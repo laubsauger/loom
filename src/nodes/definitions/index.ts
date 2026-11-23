@@ -248,6 +248,10 @@ export {
   DEPTH_COREML_UNAVAILABLE,
   DEPTH_INPUT_KEY,
   DEPTH_INPUT_SIDE,
+  DEPTH_PICTURE_CAPTURE,
+  DEPTH_PICTURE_FOLLOW,
+  DEPTH_PICTURE_KEY,
+  DEPTH_PICTURE_PUBLISH,
   DEPTH_RESULT_KEY,
 } from "./depth.ts";
 export type { DepthNodeSettings } from "./depth.ts";

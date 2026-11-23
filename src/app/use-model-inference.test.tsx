@@ -68,13 +68,13 @@ async function settleRefresh(): Promise<void> {
   });
 }
 
-function dispatchGates() {
+function passGates() {
   const gates = new Map<string, (frame: FrameEvaluationInput) => boolean>();
   const callbacks = new Map<string, (frame: FrameEvaluationInput, timing: DispatchInputTiming) => boolean>();
   const removed = vi.fn();
   return {
     gates, callbacks, removed,
-    registerDispatchGate: vi.fn((passId: string, gate: (frame: FrameEvaluationInput, timing: DispatchInputTiming) => boolean) => {
+    registerPassGate: vi.fn((passId: string, gate: (frame: FrameEvaluationInput, timing: DispatchInputTiming) => boolean) => {
       callbacks.set(passId, gate);
       // Existing fixtures model direct, already-submitted current-frame input. Tests
       // exercising open-frame provenance call callbacks with their explicit source.
@@ -117,10 +117,10 @@ it("T1323: graph deletion retires worker history; lack of demand does not", asyn
     addEventListener() {}
     terminate() {}
   });
-  const gates = dispatchGates();
+  const gates = passGates();
   const backend = {
     status: { framesSubmitted: 0 },
-    registerDispatchGate: gates.registerDispatchGate,
+    registerPassGate: gates.registerPassGate,
     readBuffer: async () => new ArrayBuffer(16),
     registerMediaSource: () => () => undefined,
   } as unknown as LoomBackend;
@@ -171,7 +171,7 @@ it("T1487b: a held model's run state is published to its node, and cleared when 
     status: { framesSubmitted: 0 },
     readBuffer: async () => new ArrayBuffer(16),
     registerMediaSource: () => () => undefined,
-    registerDispatchGate: dispatchGates().registerDispatchGate,
+    registerPassGate: passGates().registerPassGate,
   } as unknown as LoomBackend;
   const published: Array<[string, unknown]> = [];
   const sink = {
@@ -490,13 +490,13 @@ describe("T1044 — the inference result is registered on whichever backend is l
   /** Records what it was asked to serve. Only the two methods this seam ever calls. */
   function recordingBackend() {
     const registered: string[] = [];
-    const gateRegistry = dispatchGates();
+    const gateRegistry = passGates();
     return {
       registered,
       gateRegistry,
       backend: {
         status: { framesSubmitted: 0 },
-        registerDispatchGate: gateRegistry.registerDispatchGate,
+        registerPassGate: gateRegistry.registerPassGate,
         registerMediaSource: (sourceId: string) => {
           registered.push(sourceId);
           return () => {};
@@ -558,11 +558,11 @@ it("an offline lease prepares each export input and releases to the live rate ga
     acquire: async () => undefined,
   }));
   vi.stubGlobal("Worker", class { postMessage() {} addEventListener() {} terminate() {} });
-  const gates = dispatchGates();
+  const gates = passGates();
   const readBuffer = vi.fn(async () => new ArrayBuffer(16));
   const backend = {
     status: { framesSubmitted: 0 },
-    readBuffer, registerDispatchGate: gates.registerDispatchGate, registerMediaSource: () => () => undefined,
+    readBuffer, registerPassGate: gates.registerPassGate, registerMediaSource: () => () => undefined,
   } as unknown as LoomBackend;
   const graph = flatDocument(structuredClone(sounding!.graph) as GraphDocument);
   const depthId = Object.keys(graph.nodes).find(id => graph.nodes[id]!.type === "depth")!;
@@ -634,12 +634,12 @@ it.each(["depth", "pose", "matte"])("%s skips unsubmitted input and preserves ca
   };
   const plan = planFor(graph);
   expect(plan.ok).toBe(true);
-  const gates = dispatchGates();
+  const gates = passGates();
   const readBuffer = vi.fn(async () => new ArrayBuffer(16));
   const status = { framesSubmitted: 0 };
   const backend = {
     status,
-    readBuffer, registerDispatchGate: gates.registerDispatchGate, registerMediaSource: () => () => undefined,
+    readBuffer, registerPassGate: gates.registerPassGate, registerMediaSource: () => () => undefined,
   } as unknown as LoomBackend;
   const view = renderHook(() => useModelInference(backend));
   act(() => view.result.current.track(flatDocument(graph), plan));
@@ -665,7 +665,7 @@ it.each(["depth", "pose", "matte"])("%s skips unsubmitted input and preserves ca
   if (type === "pose") expect(requests[0]).toMatchObject({ width: 17, height: 1 });
   // Uniform-only tracking retains the gate; the next real compiled dispatch still starts.
   act(() => view.result.current.track(flatDocument({ ...graph, revision: 2 }), planFor(graph)));
-  expect(gates.registerDispatchGate).toHaveBeenCalledOnce();
+  expect(gates.registerPassGate).toHaveBeenCalledOnce();
   const next = inferenceFrame(60);
   // The live open-frame dispatch sees render1's pixels, even though the project
   // skipped to frame60. The compensation must count stored renders, not frame labels.
@@ -734,10 +734,10 @@ it("T1816b: a Depth Pro 2 node's Field of View is in the run request its worker 
     }
     terminate() {}
   });
-  const gates = dispatchGates();
+  const gates = passGates();
   const backend = {
     status: { framesSubmitted: 0 },
-    registerDispatchGate: gates.registerDispatchGate,
+    registerPassGate: gates.registerPassGate,
     readBuffer: async () => new ArrayBuffer(640 * 480 * 16),
     registerMediaSource: () => () => undefined,
   } as unknown as LoomBackend;
@@ -787,10 +787,10 @@ it("T1818b: a Core ML Depth node says 'desktop app' in a browser, and in the app
   vi.stubGlobal("Worker", class { constructor() { workers++; } postMessage() {} addEventListener() {} terminate() {} });
   const fetches = vi.fn();
   vi.stubGlobal("fetch", fetches);
-  const gates = dispatchGates();
+  const gates = passGates();
   const backend = {
     status: { framesSubmitted: 0 },
-    registerDispatchGate: gates.registerDispatchGate,
+    registerPassGate: gates.registerPassGate,
     readBuffer: async () => new ArrayBuffer(16),
     registerMediaSource: () => () => undefined,
     present: () => ({ dispose() {}, describe: () => ({ presentedFrames: 0 }) }),
@@ -846,4 +846,69 @@ it("T1818b: a Core ML Depth node says 'desktop app' in a browser, and in the app
   expect(gates.gates.has(preprocessId(plan, depthId))).toBe(false);
   app.unmount();
   delete (window as { loomDesktop?: unknown }).loomDesktop;
+});
+
+it("T1831b: a wired Depth Picture gets its three gates, capturing on exactly the renders the model input does", async () => {
+  const createAcquisition = acquisitionModule.createModelAcquisition;
+  vi.spyOn(acquisitionModule, "createModelAcquisition").mockImplementation(options => ({
+    ...createAcquisition(options),
+    refresh: async descriptor => {
+      options.onStateChange?.(descriptor.id, { kind: "ready" });
+      return { kind: "ready" };
+    },
+    acquire: async () => new ArrayBuffer(16),
+  }));
+  // A worker that never answers: the run stays in flight, as a slow model's does.
+  vi.stubGlobal("Worker", class { addEventListener() {} postMessage() {} terminate() {} });
+  const graphWith = (picture: boolean): GraphDocument => ({
+    revision: picture ? 2 : 1, groups: {},
+    nodes: {
+      src: { id: "src", type: "solid", definitionVersion: 1, parameters: {}, position: { x: 0, y: 0 } },
+      depth: { id: "depth", type: "depth", definitionVersion: 1, parameters: {}, position: { x: 250, y: 0 }, label: "depth1" },
+      out: { id: "out", type: "output", definitionVersion: 1, parameters: {}, position: { x: 500, y: 0 } },
+      side: { id: "side", type: "output", definitionVersion: 1, parameters: {}, position: { x: 500, y: 200 } },
+    },
+    edges: {
+      a: { id: "a", source: { nodeId: "src", portId: "out" }, target: { nodeId: "depth", portId: "input" } },
+      b: { id: "b", source: { nodeId: "depth", portId: "out" }, target: { nodeId: "out", portId: "input" } },
+      ...(picture ? { c: { id: "c", source: { nodeId: "depth", portId: "picture" }, target: { nodeId: "side", portId: "input" } } } : {}),
+    },
+  });
+  const gates = passGates();
+  const backend = { status: { framesSubmitted: 0 }, readBuffer: vi.fn(async () => new ArrayBuffer(16)),
+    registerPassGate: gates.registerPassGate, registerMediaSource: () => () => undefined } as unknown as LoomBackend;
+  const view = renderHook(() => useModelInference(backend));
+  const idsFor = (plan: CompiledGraph) => plan.passes.filter(pass => "nodeId" in pass && pass.nodeId === "depth").map(pass => pass.id);
+  const unwired = planFor(graphWith(false));
+  act(() => view.result.current.track(flatDocument(graphWith(false)), unwired));
+  await settleRefresh();
+  expect(idsFor(unwired).some(id => id.includes("picture"))).toBe(false);
+
+  // Wiring the Picture while Depth already runs adds the passes, and their gates, alone.
+  const wired = planFor(graphWith(true));
+  act(() => view.result.current.track(flatDocument(graphWith(true)), wired));
+  const role = (suffix: string) => idsFor(wired).find(id => id.endsWith(suffix))!;
+  const [publish, follow, capture] = ["picture-publish", "picture-follow", "picture-capture"].map(role);
+  for (const id of [publish, follow, capture]) expect(gates.callbacks.has(id!), id).toBe(true);
+  const frames = [inferenceFrame(0), inferenceFrame(1), inferenceFrame(2)];
+  const at = (passId: string, renderIndex: number) => gates.callbacks.get(passId)!(frames[renderIndex]!, {
+    renderIndex, source: { renderIndex, frameIndex: renderIndex, timeSeconds: renderIndex / 60 },
+  });
+  // Render 1: the model takes this frame, so the Picture copies it; no result, so it shows live.
+  expect(at(preprocessId(wired, "depth"), 1)).toBe(true);
+  expect(at(capture!, 1)).toBe(true);
+  expect(at(publish!, 1)).toBe(false);
+  expect(at(follow!, 1)).toBe(true);
+  // Render 2: the run is still out. No new model input, so no copy over the held frame.
+  await act(async () => { view.result.current.observe(frames[1]!); await Promise.resolve(); });
+  expect(at(preprocess(wired), 2)).toBe(false);
+  expect(at(capture!, 2)).toBe(false);
+
+  // Unwiring removes exactly those three; unmounting removes the rest.
+  act(() => view.result.current.track(flatDocument(graphWith(false)), unwired));
+  for (const id of [publish, follow, capture]) expect(gates.callbacks.has(id!), id).toBe(false);
+  view.unmount();
+  expect(gates.gates.size).toBe(0);
+
+  function preprocess(plan: CompiledGraph) { return preprocessId(plan, "depth"); }
 });

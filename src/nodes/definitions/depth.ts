@@ -30,6 +30,7 @@ import {
 import { RGBA_TEXTURE } from "./common-ports.ts";
 import { readCompileInputs } from "./compile-context.ts";
 import { wgsl } from "../../runtime/backend/wgsl.ts";
+import { CACHE_BLIT_WGSL } from "../shaders/cache.wgsl.ts";
 
 /**
  * Depth — a monocular depth map, inferred (T385, T715, §V585, §V586).
@@ -83,6 +84,27 @@ import { wgsl } from "../../runtime/backend/wgsl.ts";
 export const DEPTH_INPUT_SIDE = 518;
 export const DEPTH_INPUT_KEY = "modelInput";
 export const DEPTH_RESULT_KEY = "modelResult";
+
+/**
+ * T1831b — THE PICTURE A RESULT CAME FROM. A depth result lands frames after the picture
+ * that produced it, so the source wired beside it is already newer. The node holds the
+ * frame it handed the model and shows it when that frame's depth is shown, through three
+ * GATED copy passes (the runtime decides each one per frame; `registerPassGate`):
+ *
+ *   publish   held → Picture, on the frame a new result is first shown
+ *   follow    source → Picture, while there is no result (before the first, after a reset)
+ *   capture   source → held, on the frame the model input is captured
+ *
+ * In that order: a capture on a publishing frame cannot overwrite the held picture before
+ * it is shown, and a plan nobody gates (no inference host: an offline render, a test)
+ * shows the live input, because follow runs last of the two. A pass that does not run
+ * leaves its target as it was. The gates find the passes by these suffixes on the
+ * compiled pass id.
+ */
+export const DEPTH_PICTURE_KEY = "heldPicture";
+export const DEPTH_PICTURE_FOLLOW = ":picture-follow";
+export const DEPTH_PICTURE_PUBLISH = ":picture-publish";
+export const DEPTH_PICTURE_CAPTURE = ":picture-capture";
 
 /** Depth Anything V2's ViT patch size. Every legal input side is a multiple of it. */
 const PATCH = 14;
@@ -945,7 +967,16 @@ export const depthNode: NodeDefinition = {
     "Estimates a depth map from an image — near is bright, far is dark — running in the browser: Depth Anything V2 Small (relative depth), or Depth Pro 2 (metric depth in metres; research use only). Apple's Core ML builds of Depth Pro 2 run in the Loom desktop app on Apple Silicon, about twice as fast; a browser lists them but cannot choose them. The model is downloaded once per machine on first use, with your consent and a progress readout, and is never bundled. Until it is available the node publishes flat mid-grey, which Displace reads as no displacement, so a document using Depth opens and renders on a machine that cannot run it. Results arrive at the model's own rate rather than once per frame: live playback shows the most recent one and reports its age, while an offline render waits for each frame so a take reproduces.",
   tags: ["depth", "ml", "inference", "3d", "displace"],
   inputs: [{ id: "input", label: "Picture", type: RGBA_TEXTURE }],
-  outputs: [{ id: "out", label: "Depth", type: RGBA_TEXTURE }],
+  outputs: [
+    { id: "out", label: "Depth", type: RGBA_TEXTURE },
+    {
+      id: "picture",
+      label: "Picture",
+      type: RGBA_TEXTURE,
+      description:
+        "The input frame the current depth map was made from, so a cut or a displace lines up with its depth. Changes when a new result lands; the live input until the first one. Costs two picture-sized textures, only when wired.",
+    },
+  ],
   /**
    * The STATIC fallback (§T880's rule): what the palette, a help page and a fresh drop
    * see. Built from the DEFAULT model by the very function `parametersFor` uses, so the
@@ -989,9 +1020,10 @@ export const depthNode: NodeDefinition = {
     const { nodeId, inputs, outputs, parameters, resolution } = readCompileInputs(context);
     const source = inputs["input"];
     const target = outputs["out"];
-    // No input or nothing consuming the output: compile to nothing. §V585 — an unwired
+    const picture = outputs["picture"];
+    // No input or nothing consuming either output: compile to nothing. §V585 — an unwired
     // model node costs zero and, crucially, downloads nothing.
-    if (source === undefined || target === undefined) return { passes: [] };
+    if (source === undefined || (target === undefined && picture === undefined)) return { passes: [] };
 
     // Resolved through `parametersFor`, so a node on a model with a pinned input shape
     // resolves to the export size here whatever is stored (§T965's degrade rule).
@@ -1013,7 +1045,7 @@ export const depthNode: NodeDefinition = {
       nodeId,
     };
 
-    const blit: EffectPassDescriptor = {
+    const blit: EffectPassDescriptor | undefined = target === undefined ? undefined : {
       kind: "effect",
       id: `${nodeId}:result`,
       shader: DEPTH_BLIT_WGSL,
@@ -1027,9 +1059,28 @@ export const depthNode: NodeDefinition = {
       nodeId,
     };
 
+    // T1831b: the Picture output's copies, only when something reads it (see DEPTH_PICTURE_KEY).
+    const held = scratchResourceId(nodeId, DEPTH_PICTURE_KEY);
+    const copy = (suffix: string, from: string, into: string, label: string): EffectPassDescriptor => ({
+      kind: "effect",
+      id: `${nodeId}${suffix}`,
+      shader: CACHE_BLIT_WGSL,
+      target: into,
+      textures: [{ binding: "inputTexture", resourceId: from }],
+      samplers: [{ binding: "inputSampler", resourceId: source.sampler }],
+      nodeId,
+      label,
+    });
+    const before = picture === undefined ? [] : [
+      copy(DEPTH_PICTURE_PUBLISH, held, picture, "Picture (shown)"),
+      copy(DEPTH_PICTURE_FOLLOW, source.resource, picture, "Picture (live)"),
+    ];
+    const after = picture === undefined ? [] : [copy(DEPTH_PICTURE_CAPTURE, source.resource, held, "Picture (held)")];
+
     return {
-      passes: [preprocess, blit],
+      passes: [...before, preprocess, ...after, ...(blit === undefined ? [] : [blit])],
       scratch: [
+        ...(picture === undefined ? [] : [{ key: DEPTH_PICTURE_KEY, kind: "target" as const }]),
         {
           key: DEPTH_INPUT_KEY,
           kind: "buffer",

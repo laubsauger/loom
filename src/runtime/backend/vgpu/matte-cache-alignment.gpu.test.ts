@@ -108,7 +108,7 @@ it.each([false, true])("matches captured model input through skipped and wrapped
     if (preprocess === undefined) throw new Error("Compiled matte has no preprocess dispatch");
     const compiled = await backend.compile(base);
     backend.registerMediaSource("infer:matte", { currentFrame: () => sources.currentFrame("matte") });
-    backend.registerDispatchGate(preprocess.id, (frame, timing) => {
+    backend.registerPassGate(preprocess.id, (frame, timing) => {
       // Reserve one input on render2, then keep its result while RGB continues moving.
       return timing.renderIndex === 2 && timing.source !== undefined &&
         sources.prepare("matte", frame, false, timing.source);

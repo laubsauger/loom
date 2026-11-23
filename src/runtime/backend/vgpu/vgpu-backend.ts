@@ -63,7 +63,9 @@ import {
   readExecutionPlan,
   renderPassRuns,
   runSpanName,
+  type DispatchPassDescriptor,
   type DrawPassDescriptor,
+  type EffectPassDescriptor,
   type KernelStepRate,
   type PassDescriptor,
   type RenderPassRun,
@@ -422,7 +424,9 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
   /** sourceId → frame producer (T229, §V135). Backend-lifetime: survives recompiles and device loss. */
   const mediaSources = new Map<string, { source: MediaSource; token: object }>();
   const mediaExtentFailures = new Map<string, string>();
-  const dispatchGates = new Map<string, { gate: (frame: FrameEvaluationInput, timing: DispatchInputTiming) => boolean }>();
+  const passGates = new Map<string, { gate: (frame: FrameEvaluationInput, timing: DispatchInputTiming) => boolean }>();
+  /** T1831b: the passes the last encode's gates kept closed, for the post-submit stamp. */
+  let gatedOffLastEncode: ReadonlySet<string> = new Set();
   let presentationCounter = 0;
   let presentSampler: GPUSampler | undefined;
   /** GPU pass timer (T163). Exists only when the device has timestamp-query (§V12). */
@@ -1705,6 +1709,29 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
         const name = headName ?? cpuSpanName(head.id);
         cpuSpans[name] = (cpuSpans[name] ?? 0) + (performance.now() - started - inDraws);
       };
+      /** T1831b: passes a gate closed this encode — they rendered nothing, so they stamp nothing. */
+      const gatedOff = new Set<string>();
+      gatedOffLastEncode = gatedOff;
+      /**
+       * A registered gate's verdict on one pass, with the exact frame passed to render(). The
+       * passes before it in the plan have rendered THIS frame by the time it runs (§T1707b),
+       * so their targets carry this frame's stamp — except the ones a gate kept closed.
+       */
+      const gateOpens = (
+        pass: DispatchPassDescriptor | EffectPassDescriptor,
+        index: number,
+        gate: (frame: FrameEvaluationInput, timing: DispatchInputTiming) => boolean,
+      ): boolean => {
+        stampRenderedTextures(active, passes.slice(0, index), input, gatedOff);
+        const resourceId = pass.textures?.[0]?.resourceId;
+        const source = resourceId !== undefined && active.resources.externalTextures.has(resourceId)
+          ? { renderIndex: framesSubmitted + 1, frameIndex: input.frameIndex,
+              timeSeconds: absTimeSecondsOf(input) }
+          : resourceId === undefined ? undefined : active.textureFrames.get(resourceId);
+        const open = gate(input, { renderIndex: framesSubmitted + 1, source });
+        if (!open) gatedOff.add(pass.id);
+        return open;
+      };
       const preparation = active.preparations?.begin(f, active.resources, active.liveUniforms, active.skipped, (pass, destination, drawable) => {
         const span = spanFor(pass.id);
         timed(pass.id, () => f.pass({ target: destination, clear: true, ...(span === undefined ? {} : { timer: span }) }, drawable));
@@ -1732,18 +1759,8 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
         if (pass.kind === "dispatch") {
           // Reserve only an input its CPU consumer can use. The decision is made while
           // encoding, rather than again after a model may have finished asynchronously.
-          const demand = dispatchGates.get(pass.id);
-          if (demand !== undefined) {
-            // §T1707b: the passes before this one in the plan have rendered THIS frame by the
-            // time the kernel runs, so their targets carry this frame's stamp here.
-            stampRenderedTextures(active, passes.slice(0, index), input);
-            const resourceId = pass.textures?.[0]?.resourceId;
-            const source = resourceId !== undefined && active.resources.externalTextures.has(resourceId)
-              ? { renderIndex: framesSubmitted + 1, frameIndex: input.frameIndex,
-                  timeSeconds: absTimeSecondsOf(input) }
-              : resourceId === undefined ? undefined : active.textureFrames.get(resourceId);
-            if (!demand.gate(input, { renderIndex: framesSubmitted + 1, source })) continue;
-          }
+          const demand = passGates.get(pass.id);
+          if (demand !== undefined && !gateOpens(pass, index, demand.gate)) continue;
           if (demand !== undefined) {
             if (!active.resources.computes.has(pass.id)) {
               throw new Error(`Demanded dispatch ${pass.id} has no compute pipeline.`);
@@ -1832,6 +1849,10 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
         const drawable = active.resources.effects.get(pass.id);
         const resolve = active.resources.renderTargets.get(pass.id);
         if (!drawable || !resolve) continue;
+        // T1831b: a gated effect that does not run leaves its target exactly as it was —
+        // how a node HOLDS a picture across frames (Depth's Picture output).
+        const gated = passGates.get(pass.id);
+        if (gated !== undefined && !gateOpens(pass, index, gated.gate)) continue;
         const renderTarget: Target = resolve();
         // T163: span name = PASS ID — node and component timing attribution key on it.
         // T387: plus an iteration suffix from the second substep on, because vgpu allows
@@ -1869,11 +1890,17 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
   }
 
   /** Records, for a demanded dispatch's gate, which render produced each target `passes` write. */
-  function stampRenderedTextures(active: Program, passes: ReadonlyArray<PassDescriptor>, input: FrameEvaluationInput): void {
-    if (dispatchGates.size === 0) return;
+  function stampRenderedTextures(
+    active: Program,
+    passes: ReadonlyArray<PassDescriptor>,
+    input: FrameEvaluationInput,
+    gatedOff: ReadonlySet<string> = new Set(),
+  ): void {
+    if (passGates.size === 0) return;
     const stamp: DispatchSourceFrame = { renderIndex: framesSubmitted + 1,
       frameIndex: input.frameIndex, timeSeconds: absTimeSecondsOf(input) };
     for (const pass of passes) {
+      if (gatedOff.has(pass.id)) continue;
       if (pass.kind === "effect" || pass.kind === "draw") active.textureFrames.set(pass.target, stamp);
     }
   }
@@ -3147,7 +3174,7 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
           throw error;
         }
       }
-      stampRenderedTextures(active, expandedPasses(active), frameInputs.frame);
+      stampRenderedTextures(active, expandedPasses(active), frameInputs.frame, gatedOffLastEncode);
       framesSubmitted += 1;
       // T510: the seeding frame is spent — the next dispatch of every pass reads 0u
       // until storage is created or cleared again.
@@ -3918,11 +3945,11 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
       };
     },
 
-    registerDispatchGate(passId, gate) {
+    registerPassGate(passId, gate) {
       const registration = { gate };
-      dispatchGates.set(passId, registration);
+      passGates.set(passId, registration);
       return () => {
-        if (dispatchGates.get(passId) === registration) dispatchGates.delete(passId);
+        if (passGates.get(passId) === registration) passGates.delete(passId);
       };
     },
 
@@ -3936,7 +3963,7 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
       disposed = true;
       stopLoops();
       loops.clear();
-      dispatchGates.clear();
+      passGates.clear();
       mediaExtentFailures.clear();
       for (const p of presentations.values()) {
         p.disposed = true;

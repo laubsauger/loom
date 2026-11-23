@@ -71,6 +71,9 @@ import { MODEL_NEEDS_HELPER } from "@devices/helper.ts";
 import { createModelFetch } from "./model-fetch.ts";
 import { DEPTH_NATIVE_SOURCES, withNativeDepthAcquisition } from "./native-depth.ts";
 import { createNativeVisionSources, type NativeVisionTarget } from "./native-vision-sources.ts";
+import {
+  inferencePictureDecisions, picturePassesOf, registerPictureGates, samePicturePasses, type PicturePasses,
+} from "./picture-gates.ts";
 import type { RuntimeDiagnostic } from "@domain/types/diagnostics.ts";
 import { inferenceParametersAt, type InferenceParameterReads } from "./inference-parameters.ts";
 import type { Notice } from "./notices.tsx";
@@ -548,6 +551,14 @@ export function useModelInference(
   const healthRef = useRef<Readonly<Record<string, RunHealth>>>({});
   const unregisterRef = useRef<Map<string, () => void>>(new Map());
   /**
+   * T1831b — the Picture output's gates, per node, on the backend in `registeredOnRef`.
+   * `armed` is the render whose model input the preprocess gate captured; `published` the
+   * result generation last copied to the Picture output.
+   */
+  const pictureGatesRef = useRef<Map<string, { readonly passes: PicturePasses; readonly off: () => void }>>(new Map());
+  const armedRef = useRef<Map<string, number>>(new Map());
+  const publishedRef = useRef<Map<string, number>>(new Map());
+  /**
    * WHICH backend the entries in `unregisterRef` were registered on (T1044).
    *
    * The map is keyed by source id, and a source id does not change when the DEVICE does —
@@ -832,6 +843,8 @@ export function useModelInference(
   useEffect(() => () => {
     for (const off of unregisterRef.current.values()) off();
     unregisterRef.current.clear();
+    for (const gates of pictureGatesRef.current.values()) gates.off();
+    pictureGatesRef.current.clear();
     registeredOnRef.current = null;
   }, []);
 
@@ -953,6 +966,8 @@ export function useModelInference(
           preprocessOf.set(pass.nodeId, { passId: pass.id, sourceId: source.resourceId });
         }
       }
+      // T1831b: the nodes whose Picture output is wired, and their copy passes.
+      const pictures = picturePassesOf(compiled?.passes as ReadonlyArray<{ id?: string; nodeId?: string }> | undefined);
 
       const targets: DepthTarget[] = [];
       // T1818b: Core ML depth nodes — tracked for their notices, run by the native manager.
@@ -980,8 +995,10 @@ export function useModelInference(
           const box = settings.inputBox ?? { width: settings.inputSide, height: settings.inputSide };
           nativeTracked.push({ nodeId, preprocessPassId: preprocess.passId, kind, descriptor: settings.descriptor,
             size: sized.get(resultId) ?? [1, 1], sourceSize: sized.get(preprocess.sourceId) ?? [1, 1], settings, channel: node.label });
+          const picture = pictures.get(nodeId);
           nativeTargets.push({ nodeId, modelId: settings.descriptor.id, size: sized.get(resultId) ?? [1, 1],
             minIntervalSeconds: settings.minIntervalSeconds, ...(node.label === undefined ? {} : { channel: node.label }),
+            ...(picture === undefined ? {} : { picture }),
             input: { key: kind.inputKey, size: [box.width, box.height], session: `${settings.descriptor.id}|${settings.coreml.function}` } });
           continue;
         }
@@ -1022,6 +1039,9 @@ export function useModelInference(
         sources.track([]);
         for (const off of unregisterRef.current.values()) off();
         unregisterRef.current.clear();
+        for (const gates of pictureGatesRef.current.values()) gates.off();
+        pictureGatesRef.current.clear();
+        publishedRef.current.clear();
         registeredOnRef.current = attached;
       }
 
@@ -1041,7 +1061,7 @@ export function useModelInference(
           const offMedia = live.registerMediaSource(sourceId, {
             currentFrame: () => sources.currentFrame(target.nodeId),
           });
-          const offGate = live.registerDispatchGate(target.preprocessPassId, (frame, timing) => {
+          const offGate = live.registerPassGate(target.preprocessPassId, (frame, timing) => {
             const current = targetsRef.current.find(candidate => candidate.nodeId === target.nodeId);
             if (current === undefined || statesRef.current[current.descriptor.id]?.kind !== "ready") {
               sources.cancelPreparation(target.nodeId);
@@ -1062,13 +1082,40 @@ export function useModelInference(
               const policy = current.kind.settings(inferenceParametersAt(node, graph, parametersRef.current, frame));
               sources.retune(current.nodeId, { minIntervalSeconds: policy.minIntervalSeconds, hold: policy.hold });
             }
-            return sources.prepare(target.nodeId, frame,
+            const captured = sources.prepare(target.nodeId, frame,
               offlineLeasesRef.current > 0 || frame.mode !== "realtime", timing.source);
+            // T1831b: the Picture output's capture copies on exactly the renders the model input does.
+            if (captured) armedRef.current.set(target.nodeId, timing.renderIndex);
+            else armedRef.current.delete(target.nodeId);
+            return captured;
           });
           unregisterRef.current.set(
             sourceId,
             () => { offGate(); offMedia(); },
           );
+        }
+      }
+
+      /*
+       * T1831b — the Picture output's gates (`inferencePictureDecisions`), kept in step with
+       * the plan on their own: wiring Picture after Depth is already running adds three
+       * passes but no new source.
+       */
+      const workerPictures = new Map(targets.flatMap((target) => {
+        const passes = pictures.get(target.nodeId);
+        return passes === undefined ? [] : [[target.nodeId, passes] as const];
+      }));
+      for (const [nodeId, gates] of [...pictureGatesRef.current]) {
+        if (samePicturePasses(gates.passes, workerPictures.get(nodeId))) continue;
+        gates.off();
+        pictureGatesRef.current.delete(nodeId);
+      }
+      if (live !== null && live !== undefined) {
+        for (const [nodeId, passes] of workerPictures) {
+          if (pictureGatesRef.current.has(nodeId)) continue;
+          const off = registerPictureGates(live, passes,
+            inferencePictureDecisions(sources, nodeId, armedRef.current, publishedRef.current));
+          pictureGatesRef.current.set(nodeId, { passes, off });
         }
       }
 

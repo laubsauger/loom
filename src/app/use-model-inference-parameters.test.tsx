@@ -135,8 +135,8 @@ async function driveAcross(
       terminate() {}
     },
   );
-  const gates = new Map<string, Parameters<LoomBackend["registerDispatchGate"]>[1]>();
-  const registerDispatchGate = vi.fn((passId: string, gate: Parameters<LoomBackend["registerDispatchGate"]>[1]) => {
+  const gates = new Map<string, Parameters<LoomBackend["registerPassGate"]>[1]>();
+  const registerPassGate = vi.fn((passId: string, gate: Parameters<LoomBackend["registerPassGate"]>[1]) => {
     gates.set(passId, gate);
     return () => { gates.delete(passId); };
   });
@@ -144,7 +144,7 @@ async function driveAcross(
   const readBuffer = vi.fn(async () => new ArrayBuffer(16));
   const backend = {
     status,
-    registerDispatchGate,
+    registerPassGate,
     readBuffer,
     registerMediaSource: () => () => undefined,
   } as unknown as LoomBackend;
@@ -159,7 +159,7 @@ async function driveAcross(
       for (let tick = 0; tick < 4; tick += 1) await new Promise((resolve) => setTimeout(resolve, 0));
     });
   await settle();
-  expect(registerDispatchGate).toHaveBeenCalledOnce();
+  expect(registerPassGate).toHaveBeenCalledOnce();
   const gate = gates.get(preprocess.id);
   if (gate === undefined) throw new Error("Compiled preprocess has no registered gate");
   const decisions: boolean[] = [];

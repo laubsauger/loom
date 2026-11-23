@@ -403,13 +403,15 @@ export interface LoomBackend extends RenderBackend {
   registerMediaSource(sourceId: string, source: MediaSource): () => void;
 
   /**
-   * Registers demand for a CPU-consumed compute input. Evaluated before each matching
-   * dispatch, with the exact frame passed to render(), before either timing span starts.
-   * The consumer reserves that frame here and consumes it after submission. Returning
-   * false skips only this dispatch; its previous buffer contents remain unchanged.
+   * Registers a gate on one dispatch or effect pass. Evaluated before each matching pass,
+   * with the exact frame passed to render(), before either timing span starts. A dispatch
+   * gate is demand for a CPU-consumed compute input: the consumer reserves that frame here
+   * and consumes it after submission. Returning false skips only this pass; its previous
+   * buffer or target contents remain unchanged, which is how an effect HOLDS a picture
+   * across frames (T1831b), and a skipped pass does not stamp its target as rendered.
    * Registration may precede compilation. A replacement owns the pass until unregistered.
    */
-  registerDispatchGate(passId: string, gate: (frame: FrameEvaluationInput, timing: DispatchInputTiming) => boolean): () => void;
+  registerPassGate(passId: string, gate: (frame: FrameEvaluationInput, timing: DispatchInputTiming) => boolean): () => void;
 }
 
 /** §V157: "auto" must be byte-identical to "always" at EVERY frame index. */

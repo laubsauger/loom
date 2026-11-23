@@ -538,3 +538,27 @@ describe("T1818b — Depth Pro 2 on Core ML", () => {
     expect(browserBlit!.uniforms["scale"]).toBe(1);
   });
 });
+
+describe("T1831b — the Picture output costs nothing unless it is wired", () => {
+  const compile = (outputs: Record<string, { resourceId: string }>) => depthNode.compile({
+    nodeId: "depth1",
+    inputs: { input: [{ resourceId: "tex:source", samplerId: "smp" }] },
+    outputs,
+    resolution: [1920, 1080],
+    parameters: {},
+  } as never);
+  const ids = (compiled: ReturnType<typeof compile>) => compiled.passes.map((pass) => (pass as { id: string }).id);
+
+  it("adds no pass and no texture to a Depth whose Picture nothing reads", () => {
+    const depthOnly = compile({ out: { resourceId: "tex:out" } });
+    expect(ids(depthOnly)).toEqual(["depth1:preprocess", "depth1:result"]);
+    expect(depthOnly.scratch?.map((entry) => entry.key)).toEqual(["modelInput", "modelResult"]);
+  });
+
+  it("still runs the model for a Picture alone, because the Picture changes when a result lands", () => {
+    const pictureOnly = compile({ picture: { resourceId: "tex:picture" } });
+    expect(ids(pictureOnly)).toEqual(["depth1:picture-publish", "depth1:picture-follow", "depth1:preprocess", "depth1:picture-capture"]);
+    expect(pictureOnly.scratch?.map((entry) => entry.key)).toEqual(["heldPicture", "modelInput", "modelResult"]);
+    expect(compile({}).passes).toEqual([]);
+  });
+});

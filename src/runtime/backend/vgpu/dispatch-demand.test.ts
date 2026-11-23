@@ -50,7 +50,7 @@ describe("CPU consumer dispatch demand", () => {
       const spans: string[] = [];
       backend.onCpuTimings((values) => spans.push(...Object.keys(values)));
       const gate = vi.fn<(frame: FrameInputs["frame"]) => boolean>(() => false);
-      const unregister = backend.registerDispatchGate("input", gate);
+      const unregister = backend.registerPassGate("input", gate);
       const render = () => backend.render(compiled, input);
       if (open) {
         vi.useFakeTimers();
@@ -83,9 +83,9 @@ describe("CPU consumer dispatch demand", () => {
     const backend = createVgpuBackend({ host });
     try {
       // Registration before compile is supported, just as media registration is.
-      const old = backend.registerDispatchGate("input", () => true);
+      const old = backend.registerPassGate("input", () => true);
       const gate = vi.fn(() => false);
-      const current = backend.registerDispatchGate("input", gate);
+      const current = backend.registerPassGate("input", gate);
       old();
       await backend.initialize({});
       const compiled = await backend.compile(plan(false, true));
@@ -125,7 +125,7 @@ it.each([false, true])("reports sampled texture provenance, open frame=%s", asyn
       ], diagnostics: [],
     });
     const gate = vi.fn(() => false);
-    backend.registerDispatchGate("preprocess", gate);
+    backend.registerPassGate("preprocess", gate);
     const frames = [
       { ...input, frame: { ...input.frame, frameIndex: 20, absTimeSeconds: 10 } },
       { ...input, frame: { ...input.frame, frameIndex: 1, absTimeSeconds: 10.1 } },
@@ -191,7 +191,7 @@ it("stamps an indirect draw as a pass of its frame: a demanded dispatch after it
           @compute @workgroup_size(1) fn main() {}` },
     ], diagnostics: [] });
     const gate = vi.fn(() => false);
-    backend.registerDispatchGate("preprocess", gate);
+    backend.registerPassGate("preprocess", gate);
     vi.useFakeTimers();
     const loop = backend.loop(() => backend.render(compiled, input), { scheduler: "timer", fps: 60 });
     vi.advanceTimersByTime(34);

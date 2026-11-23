@@ -30,7 +30,7 @@ it.each([false, true])("keeps skipped input intact while neighboring GPU work ad
       frame: { frameIndex, timeSeconds: frameIndex / 60, deltaSeconds: 1 / 60, mode: "realtime", randomSeed: 7 },
       pointer: { x: 0, y: 0, buttons: 0 }, resolution: [8, 8],
     });
-    const off = backend.registerDispatchGate("input", (frame) => frame.frameIndex !== 2);
+    const off = backend.registerPassGate("input", (frame) => frame.frameIndex !== 2);
     let index = 0;
     let control: { stop(): void } | undefined;
     if (open) {

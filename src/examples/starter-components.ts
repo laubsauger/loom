@@ -2071,7 +2071,7 @@ export const STARTER_COMPONENT_SPECS: readonly StarterComponentSpec[] = [
     componentId: "depthCut",
     name: "DepthCut",
     description:
-      "Model-free background cut: a depth map thresholds into a soft matte and masks the picture. Removes things further away — a real matte knows who the person is; this never needs to.",
+      "Model-free background cut: a depth map thresholds into a soft matte and masks the picture. Removes things further away — a real matte knows who the person is; this never needs to. From a Depth node, wire its Depth to depth and its Picture to picture: Picture is the frame that depth came from, so the cut lines up while the model runs behind the video.",
     host: depthCutHost,
     selection: ["matte", "cut"],
     portNames: { "matte.input": "depth", "cut.input": "picture" },

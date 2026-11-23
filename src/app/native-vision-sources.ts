@@ -7,6 +7,7 @@ import { inferenceSourceIdFor } from "@runtime/execution/inference-sources.ts";
 import { scratchResourceId } from "@compiler/resources.ts";
 import { PERSON_MASK_INPUT_KEY, PERSON_MASK_INPUT_SIDE } from "@nodes/definitions/person-mask.ts";
 import { createNativeVisionSource, desktopVisionBridge, type DesktopVisionBridge } from "@devices/native-inference.ts";
+import { registerPictureGates, samePicturePasses, type PicturePasses } from "./picture-gates.ts";
 
 export interface NativeVisionTarget {
   nodeId: string;
@@ -20,6 +21,11 @@ export interface NativeVisionTarget {
    * session, as a size change is.
    */
   input?: { readonly key: string; readonly size: readonly [number, number]; readonly session: string };
+  /**
+   * T1831b — the node's Picture output passes, when it is wired. A run then starts only
+   * on a frame the capture gate armed, so the held picture is the frame the service got.
+   */
+  picture?: PicturePasses;
 }
 
 /**
@@ -68,11 +74,16 @@ interface Entry {
   resultAt?: number;
   interval?: number;
   coverage?: number;
+  /** T1831b: the Picture gates, the frame the capture gate armed, the result ids uploaded and shown. */
+  gates?: { readonly passes: PicturePasses; readonly off: () => void };
+  armed?: FrameEvaluationInput;
+  uploaded?: number;
+  published?: number;
 }
 // Failed drainage survives document replacement: a new owner cannot erase it.
 const drains = new WeakMap<LoomBackend, Map<Promise<void>, string | null>>();
 function retire(backend: LoomBackend, entry: Entry) {
-  entry.closed = true; entry.unregister?.();
+  entry.closed = true; entry.unregister?.(); entry.gates?.off(); delete entry.gates;
   if (!entry.source) return;
   let pending = drains.get(backend);
   if (!pending) { pending = new Map(); drains.set(backend, pending); }
@@ -106,6 +117,42 @@ export function createNativeVisionSources(config: NativeSourcesConfig = PERSON_M
     entry.pending = pending;
     return pending;
   };
+  /** Live scheduling: a run may start for this entry at this frame. */
+  const due = (entry: Entry, frame: FrameEvaluationInput, idle: boolean) => {
+    if (entry.error || entry.pending || !entry.initialized || !idle) return false;
+    const seconds = absTimeSecondsOf(frame);
+    return !(entry.issued !== undefined && seconds >= entry.issued && seconds - entry.issued < entry.target.minIntervalSeconds);
+  };
+  /*
+   * T1831b — the Picture output's gates. The run decision moves to the capture gate, at
+   * encode, so the copy and the service's input are one frame:
+   *   publish  a result frame not yet shown was uploaded this frame
+   *   follow   no result yet: the live input
+   *   capture  live: a run is due now (the microtask in `observe` then runs only this frame);
+   *            a take runs every frame, so it captures every frame
+   */
+  const syncGates = (entry: Entry) => {
+    if (samePicturePasses(entry.gates?.passes, entry.target.picture)) return;
+    entry.gates?.off(); delete entry.gates; delete entry.armed;
+    const passes = entry.target.picture;
+    if (!backend || !passes || !entry.source) return;
+    const source = entry.source;
+    entry.gates = { passes, off: registerPictureGates(backend, passes, {
+      publish: () => {
+        if (entry.uploaded === undefined || entry.uploaded === entry.published) return false;
+        entry.published = entry.uploaded;
+        return true;
+      },
+      follow: () => entry.uploaded === undefined,
+      capture: (frame) => {
+        // The result uploaded this frame is released after encode, so `available` would
+        // still say busy here; `idle` is the same test without it.
+        const armed = frame.mode !== "realtime" || due(entry, frame, source.idle);
+        if (armed) entry.armed = frame; else delete entry.armed;
+        return armed;
+      },
+    }) };
+  };
   return {
     track(next: readonly NativeVisionTarget[], attached: LoomBackend | null) {
       if (attached !== backend) { dispose(); backend = attached; }
@@ -113,7 +160,7 @@ export function createNativeVisionSources(config: NativeSourcesConfig = PERSON_M
       for (const [id, entry] of entries) {
         const target = wanted.get(id);
         if (target && sameInput(target, entry.target)) {
-          entry.target = target; continue;
+          entry.target = target; syncGates(entry); continue;
         }
         if (backend) retire(backend, entry);
         entries.delete(id);
@@ -140,11 +187,13 @@ export function createNativeVisionSources(config: NativeSourcesConfig = PERSON_M
           entry.unregister = backend.registerMediaSource(inferenceSourceIdFor(target.nodeId), {
             currentFrame: () => {
               const frame = source.source.currentFrame();
+              if (frame !== undefined) entry.uploaded = frame.frameId;
               if (entry.frame !== undefined) { empty = undefined; return frame; }
               return frame ?? { frameId: 0, bytes: empty! };
             },
           });
           void source.ready.then(() => { entry.initialized = true; }, error => { if (!entry.closed) entry.error = String(error); });
+          syncGates(entry);
         } catch (error) { entry.error = String(error); }
       }
     },
@@ -153,9 +202,8 @@ export function createNativeVisionSources(config: NativeSourcesConfig = PERSON_M
       if (frame.mode !== "realtime") return;
       queueMicrotask(() => {
         for (const entry of entries.values()) {
-          if (entry.error || entry.pending || !entry.initialized) continue;
-          const seconds = absTimeSecondsOf(frame);
-          if (entry.issued !== undefined && seconds >= entry.issued && seconds - entry.issued < entry.target.minIntervalSeconds) continue;
+          // T1831b: with a Picture wired, only the frame the capture gate armed (and copied).
+          if (entry.gates !== undefined ? entry.armed !== frame : !due(entry, frame, true)) continue;
           try { if (entry.source?.available) void run(entry, frame).catch(() => undefined); }
           catch (error) { entry.error = String(error); }
         }

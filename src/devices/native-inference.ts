@@ -108,6 +108,11 @@ export function createNativeVisionSource(backend: LoomBackend, bridge: DesktopVi
   } };
   return { source, ready,
     get available() { return !closed && !running && !image && sender.available; },
+    /**
+     * T1831b: `available` without the held result image. A gate asks during encode, when
+     * the image uploaded this frame is still held until a microtask releases it.
+     */
+    get idle() { return !closed && !running && sender.available; },
     async run(): Promise<NativeVisionMetadata> {
       if (closed || running) throw new Error("Native Vision source is closed or busy");
       running = true;

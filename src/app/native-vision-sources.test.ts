@@ -11,7 +11,7 @@ const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve()
 function harness() {
   const media = new Map<string, MediaSource>();
   const backend = { registerMediaSource: (id: string, source: MediaSource) => { media.set(id, source); return () => media.delete(id); } } as unknown as LoomBackend;
-  const source = { source: { currentFrame: vi.fn(() => undefined) }, ready: Promise.resolve(), available: true,
+  const source = { source: { currentFrame: vi.fn(() => undefined) }, ready: Promise.resolve(), available: true, idle: true,
     run: vi.fn(async () => ({ session: "test", sequence: 0, width: 4, height: 2, coverage: 0.2 })), close: vi.fn(async () => {}) };
   vi.mocked(createNativeVisionSource).mockReturnValue(source);
   vi.mocked(desktopVisionBridge).mockReturnValue({} as ReturnType<typeof desktopVisionBridge>);
@@ -95,4 +95,44 @@ it("failed GPU retirement remains visible and blocks a new document's export", a
   expect(replacement.diagnostics()).toEqual([{ severity: "error", code: "vision.native.retirement",
     message: "Native Vision retirement failed; new sessions and exports remain blocked: Error: GPU lease is uncertain" }]);
   await expect(replacement.drain()).rejects.toThrow(/GPU lease is uncertain/);
+});
+
+it("T1831b: with a Picture wired, a run starts only on the frame the capture gate armed and copied", async () => {
+  const h = harness();
+  const gates = new Map<string, (frame: FrameEvaluationInput) => boolean>();
+  const backend = { ...h.backend, registerMediaSource: h.backend.registerMediaSource,
+    registerPassGate: vi.fn((id: string, gate: (frame: FrameEvaluationInput) => boolean) => {
+      gates.set(id, gate); return () => gates.delete(id);
+    }) } as unknown as LoomBackend;
+  let finish!: () => void;
+  h.source.run.mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve({ session: "test", sequence: 0, width: 4, height: 2, coverage: 0.2 });
+  }));
+  h.sources.track([{ ...h.target, minIntervalSeconds: 0, picture: { publish: "p", follow: "f", capture: "c" } }], backend);
+  await flush();
+  const [first, unarmed] = [frame(0), frame(1)];
+  // No result: the Picture is the live input.
+  expect(gates.get("f")!(first)).toBe(true);
+  expect(gates.get("p")!(first)).toBe(false);
+  // The gate arms frame 0; a frame it did not arm never starts a run, even when one is due.
+  expect(gates.get("c")!(first)).toBe(true);
+  h.sources.observe(unarmed); await flush();
+  expect(h.source.run).not.toHaveBeenCalled();
+  h.sources.observe(first); await flush();
+  expect(h.source.run).toHaveBeenCalledOnce();
+  // While it is out, nothing is copied over the held frame.
+  expect(gates.get("c")!(frame(2))).toBe(false);
+  finish(); await flush();
+  // The result's upload is what publishes it, once; and the Picture stops following.
+  h.source.source.currentFrame.mockReturnValue({ frameId: 1, bytes: new Uint8Array(64) } as never);
+  h.media.values().next().value?.currentFrame();
+  expect(gates.get("p")!(frame(3))).toBe(true);
+  expect(gates.get("p")!(frame(4))).toBe(false);
+  expect(gates.get("f")!(frame(4))).toBe(false);
+  // Unwiring removes the gates and live scheduling goes back to every due frame.
+  h.sources.track([{ ...h.target, minIntervalSeconds: 0 }], backend);
+  expect(gates.size).toBe(0);
+  h.sources.observe(frame(5)); await flush();
+  expect(h.source.run).toHaveBeenCalledTimes(2);
+  h.sources.dispose(); await flush();
 });
