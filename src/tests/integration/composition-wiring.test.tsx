@@ -94,6 +94,15 @@ function transportRow(kind: string): HTMLElement {
   return row as HTMLElement;
 }
 
+/**
+ * New, Open and Save live in the top bar's File menu (7279a6ae), so a person opens it
+ * before reaching them, and so does a test (B309). Called outside an `act` scope: inside
+ * one the menu's render waits for that scope to end, after the row has been looked up.
+ */
+function openFileMenu(): void {
+  fireEvent.click(screen.getByRole("button", { name: "File" }));
+}
+
 const NO_WEBGPU: GpuStatus = { kind: "unavailable", reason: "No WebGPU in this environment." };
 
 const CAPABILITIES: BackendCapabilities = {
@@ -620,6 +629,7 @@ describe("autosave is subscribed to the store (T139, §V10)", () => {
 
     // The save command flushes autosave FIRST, so the snapshot and the file describe the
     // same document rather than two versions a debounce apart.
+    openFileMenu();
     await act(async () => {
       fireEvent.click(screen.getByTestId("project-save"));
     });
@@ -750,6 +760,7 @@ describe("a project round-trips through save and open (T43, §V10)", () => {
     });
 
     await mountApp({ status: READY, runtime: first });
+    openFileMenu();
     await act(async () => {
       fireEvent.click(screen.getByTestId("project-save"));
     });
@@ -767,6 +778,7 @@ describe("a project round-trips through save and open (T43, §V10)", () => {
     let swapped: AppRuntime | null = null;
     await mountApp({ status: READY, runtime: second, onRuntimeChange: (next) => (swapped = next) });
 
+    openFileMenu();
     await act(async () => {
       fireEvent.click(screen.getByTestId("project-open"));
     });
@@ -798,6 +810,7 @@ describe("a project round-trips through save and open (T43, §V10)", () => {
 
     let swapped: AppRuntime | null = null;
     await mountApp({ status: READY, onRuntimeChange: (next) => (swapped = next) });
+    openFileMenu();
     await act(async () => {
       fireEvent.click(screen.getByTestId("project-open"));
     });
@@ -819,6 +832,7 @@ describe("a project round-trips through save and open (T43, §V10)", () => {
 
     let swapped: AppRuntime | null = null;
     await mountApp({ status: READY, runtime, onRuntimeChange: (next) => (swapped = next) });
+    openFileMenu();
     await act(async () => {
       fireEvent.click(screen.getByTestId("project-open"));
     });
@@ -857,6 +871,7 @@ describe("a project round-trips through save and open (T43, §V10)", () => {
     } }));
 
     try {
+      openFileMenu();
       await act(async () => {
         fireEvent.click(screen.getByTestId("project-save"));
       });
@@ -895,6 +910,7 @@ describe("values written by a newer build (§V68, §V69)", () => {
     installOpenPicker(serializeProjectDocument(withFuture));
     let swapped: AppRuntime | null = null;
     await mountApp({ status: READY, onRuntimeChange: (next) => (swapped = next) });
+    openFileMenu();
     await act(async () => {
       fireEvent.click(screen.getByTestId("project-open"));
     });
@@ -1559,6 +1575,7 @@ describe("T705 — the floated viewer re-presents on a fresh canvas", () => {
  */
 describe("New replaces the project, and asks first when work is unsaved", () => {
   async function clickNew() {
+    openFileMenu();
     await act(async () => {
       fireEvent.click(screen.getByTestId("project-new"));
     });
@@ -1773,8 +1790,11 @@ describe("B68 — the reference-lines toggle is reachable from the canvas menu (
   it("offers a row that names the command, and the command is live on the mounted bus", async () => {
     const { runtime } = await mountWithNode();
 
-    const entries = menuSchemaFor("canvas", runtime.registry).entries;
-    const row = entries.find(
+    // At any depth: the row sits in the View submenu since T1724b (B309).
+    type Entry = ReturnType<typeof menuSchemaFor>["entries"][number];
+    const rows = (entries: readonly Entry[]): Entry[] =>
+      entries.flatMap((entry) => [entry, ...("submenu" in entry && entry.submenu !== undefined ? rows(entry.submenu) : [])]);
+    const row = rows(menuSchemaFor("canvas", runtime.registry).entries).find(
       (entry) => "command" in entry && entry.command === TOGGLE_REFERENCE_LINES_COMMAND,
     );
     expect(
