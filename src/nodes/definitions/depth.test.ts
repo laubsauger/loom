@@ -6,6 +6,11 @@ import { DEPTH_COREML_UNAVAILABLE, depthDescriptorFor, depthNode, depthProviders
 import { effectiveParameterSchema } from "../../domain/parameters/resolve.ts";
 import { DEPTH_ACCURATE, DEPTH_LIVE } from "../../runtime/models/model-catalogue.ts";
 import type { EnumParameter } from "../../domain/types/parameters.ts";
+import { compileGraph } from "../../compiler/index.ts";
+import type { BackendCapabilities } from "../../domain/types/backend.ts";
+import { DEFAULT_PROJECT_SETTINGS, type GraphNode } from "../../domain/types/graph.ts";
+import { createNodeRegistry } from "../registry/registry.ts";
+import { allNodeDefinitions } from "./index.ts";
 
 /**
  * T965 — THE DEPTH NODE'S PARAMETER SURFACE.
@@ -560,5 +565,39 @@ describe("T1831b — the Picture output costs nothing unless it is wired", () =>
     expect(ids(pictureOnly)).toEqual(["depth1:picture-publish", "depth1:picture-follow", "depth1:preprocess", "depth1:picture-capture"]);
     expect(pictureOnly.scratch?.map((entry) => entry.key)).toEqual(["heldPicture", "modelInput", "modelResult"]);
     expect(compile({}).passes).toEqual([]);
+  });
+});
+
+describe("T1832b — the Info port is a wire to the numbers, not a reason to run the model", () => {
+  const registry = createNodeRegistry(allNodeDefinitions).view();
+  const capabilities: BackendCapabilities = {
+    tier: "B", features: [], formats: ["rgba16float", "rgba8unorm", "r32float"],
+    timestampQuery: false, limits: { maxTextureDimension2D: 8192 },
+  };
+  const node = (id: string, type: string): GraphNode => ({ id, type, parameters: {}, definitionVersion: 1, position: { x: 0, y: 0 }, label: `${id}1` });
+  const edge = (from: string, fromPort: string, to: string, toPort: string) => ({
+    id: `${from}.${fromPort}-${to}.${toPort}`, source: { nodeId: from, portId: fromPort }, target: { nodeId: to, portId: toPort },
+  });
+  const planOf = (edges: ReturnType<typeof edge>[]) => compileGraph({
+    graph: {
+      revision: 1, groups: {},
+      nodes: { camera: node("camera", "solid"), depth: node("depth", "depth"), info: node("info", "valueNull"), output: node("output", "output") },
+      edges: Object.fromEntries(edges.map((wire) => [wire.id, wire])),
+    },
+    settings: DEFAULT_PROJECT_SETTINGS, registry, capabilities,
+  });
+  const depthPasses = (plan: ReturnType<typeof planOf>) => plan.passes.filter((pass) => "nodeId" in pass && pass.nodeId === "depth").map((pass) => pass.id.split(":").at(-1));
+
+  it("compiles beside the Depth output it reports on, and adds no pass", () => {
+    const plan = planOf([edge("camera", "out", "depth", "input"), edge("depth", "out", "output", "input"), edge("depth", "info", "info", "in")]);
+    expect(plan.diagnostics.filter((diagnostic) => diagnostic.severity === "error")).toEqual([]);
+    expect(depthPasses(plan)).toEqual(["preprocess", "result"]);
+  });
+
+  it("wired alone, runs nothing (the port's description says so)", () => {
+    const plan = planOf([edge("camera", "out", "depth", "input"), edge("camera", "out", "output", "input"), edge("depth", "info", "info", "in")]);
+    expect(plan.diagnostics.filter((diagnostic) => diagnostic.severity === "error")).toEqual([]);
+    expect(depthPasses(plan)).toEqual([]);
+    expect(depthNode.outputs.find((port) => port.id === "info")?.description).toContain("wired alone, nothing runs");
   });
 });

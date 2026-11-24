@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { GraphDocument, GraphNode } from "../types/graph.ts";
 import type { NodeId } from "../types/ids.ts";
 import type { FrameEvaluationInput } from "../types/frame.ts";
+import { publishesValueChannels } from "../types/node-definition.ts";
 import { createNodeRegistry } from "../../nodes/registry/registry.ts";
 import { allNodeDefinitions } from "../../nodes/definitions/index.ts";
 import { createValueGraphSession } from "./value-graph.ts";
@@ -667,5 +668,60 @@ describe("T1179 — a node's stored constants are resolved once per node object,
     expect(at(first, 1).byName.get("math1")).toEqual({ value: 20 });
     // An edit is another node object: the constant it stores now is the one read.
     expect(at(graphWith("add"), 1).byName.get("math1")).toEqual({ value: 12 });
+  });
+});
+
+/**
+ * T1832b — A MODEL NODE'S INFO PORT: the timing numbers its inference source publishes
+ * under its name (`op('depth_cam').chan.fps`), handed on by a value wire, so a Null shows
+ * and plots them — TouchDesigner's MediaPipe CHOP output. Through the real Depth
+ * definition, because the port and its declared channels are the node's claim.
+ */
+describe("T1832b — Depth's Info port carries the model's measured channels on a wire", () => {
+  const documentOf = (muted = false) => graphOf([
+    node("depth", "depth", { label: "depth_cam", ...(muted ? { ui: { muted: true } } : {}) }),
+    node("info", "valueNull", { label: "null_info" }),
+  ], [["depth", "info", "info", "in"]]);
+  /** What the inference source answers four seconds into a Depth Pro 2 run on a webcam. */
+  const measured: Record<string, number> = {
+    "depth_cam:ready": 1, "depth_cam:fps": 4, "depth_cam:realtimeFactor": 4 / 60,
+    "depth_cam:delaySeconds": 0.5, "depth_cam:lagFrames": 30,
+  };
+  const evaluate = (document: GraphDocument, channels?: (name: string) => number | undefined) =>
+    createValueGraphSession(registry).evaluate(flatDocument(document), frameAt(4), {
+      flattening: NO_FLATTENING, ...(channels === undefined ? {} : { channels }),
+    });
+
+  it("hands a Null the numbers an expression reads under the node's name, and only the ones the source answers", () => {
+    const result = evaluate(documentOf(), (name) => measured[name]);
+    // cacheFrames is declared and unanswered (the desktop app's path publishes none): left out, not 0.
+    expect(result.byName.get("null_info")).toEqual({ ready: 1, fps: 4, realtimeFactor: 4 / 60, delaySeconds: 0.5, lagFrames: 30 });
+    // Depth itself is no member: no bag of its own, so `op('depth_cam').chan.fps` still
+    // reads the source, and nothing waits on it (a cycle would leave the Null silent).
+    expect(result.byId.has("depth")).toBe(false);
+    expect(result.diagnostics).toEqual([]);
+  });
+
+  it("is silent, never zeros, when the node is muted or nothing measures it", () => {
+    expect(evaluate(documentOf(true), (name) => measured[name]).byName.has("null_info")).toBe(false);
+    expect(evaluate(documentOf(), () => undefined).byName.has("null_info")).toBe(false);
+    // No external source at all: the structural compile's zero-frame walk.
+    expect(evaluate(documentOf()).byName.has("null_info")).toBe(false);
+  });
+
+  it("names a channel the source failed to measure, and still carries the rest", () => {
+    const result = evaluate(documentOf(), (name) => {
+      if (name === "depth_cam:cacheFrames") throw new Error("no rendered input provenance");
+      return measured[name];
+    });
+    expect(result.byName.get("null_info")?.["fps"]).toBe(4);
+    expect(result.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.message])).toEqual([
+      ["valueGraph.measured", '"depth_cam" could not measure cacheFrames: no rendered input provenance'],
+    ]);
+  });
+
+  it("keeps the Depth tile a picture; the Null wired to Info is the plot", () => {
+    expect(publishesValueChannels(registry.get("depth"))).toBe(false);
+    expect(publishesValueChannels(registry.get("valueNull"))).toBe(true);
   });
 });

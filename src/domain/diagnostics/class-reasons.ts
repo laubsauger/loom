@@ -677,6 +677,7 @@ export const DIAGNOSTIC_CLASS_REASONS: Readonly<Record<string, string>> = {
   "valueGraph.channelShadowed": "one of two same-named channels wins",
   "valueGraph.cycle": "a loop through a wire and an op() reference: its members emit nothing",
   "valueGraph.evaluate": "a node definition's evaluate threw",
+  "valueGraph.measured": "one measured channel on an Info wire failed; the others still arrive",
   "view.fullscreenRefused": "an editor command with nothing to act on",
   "view.fullscreenUnsupported": "an editor command with nothing to act on",
   "view.noCanvas": "an editor command with nothing to act on",

@@ -203,6 +203,9 @@ function valueTopology(graph: FlatGraph, flattening: FlatteningReads, registry: 
     if (members.has(nodeId)) return [nodeId];
     const node = graph.nodes[nodeId];
     const key = `${nodeId}\u0000${portId}`;
+    // T1832b: a measured output (a model's Info port) publishes from outside this graph, so
+    // the edge reads that node's measured channels and waits for no member (`measuredBag`).
+    if (node !== undefined && node.ui?.bypassed !== true && registry.get(node.type)?.measuredValueOutput?.port === portId) return [nodeId];
     if (node === undefined || node.ui?.bypassed !== true || node.ui.muted === true || seen.has(key)) return [];
     const definition = registry.get(node.type);
     if (definition?.outputs.find((port) => port.id === portId)?.type.kind !== "value") return [];
@@ -226,7 +229,7 @@ function valueTopology(graph: FlatGraph, flattening: FlatteningReads, registry: 
       const list = incoming.get(edge.target.nodeId) ?? [];
       list.push({ edgeId, source, port: edge.target.portId });
       incoming.set(edge.target.nodeId, list);
-      orderAfter(source, edge.target.nodeId);
+      if (members.has(source)) orderAfter(source, edge.target.nodeId);
     }
   }
   {
@@ -433,6 +436,32 @@ export function createValueGraphSession(registry: NodeRegistryView): ValueGraphS
        * what every later reader of the frame would compute.
        */
       const readOptions = parameterReadOptions({ graph, registry, channels, frame, flattening }, { expressions: true });
+      /**
+       * T1832b — what a measured output carries this frame: the node's declared channels,
+       * read from the external source under its name as an expression reads them. A channel
+       * the source does not answer is left out, and none is silence (absent, as a mute is).
+       */
+      const measuredBag = (nodeId: NodeId): ValueChannels | undefined => {
+        const node = graph.nodes[nodeId];
+        const declared = node === undefined ? undefined : registry.get(node.type)?.measuredValueOutput?.channels;
+        if (node?.label === undefined || node.ui?.muted === true || declared === undefined || extras.channels === undefined) return undefined;
+        const bag: Record<string, number> = {};
+        for (const channel of Object.keys(declared)) {
+          let value: number | undefined;
+          try {
+            value = extras.channels(`${node.label}:${channel}`);
+          } catch (error) {
+            diagnostics.push({
+              severity: "warning",
+              code: "valueGraph.measured",
+              message: `"${node.label}" could not measure ${channel}: ${error instanceof Error ? error.message : String(error)}`,
+              nodeId,
+            });
+          }
+          if (value !== undefined && Number.isFinite(value)) bag[channel] = value;
+        }
+        return Object.keys(bag).length === 0 ? undefined : bag;
+      };
       /** Publishes a node's bag. A node that never calls this is SILENT (see the note). */
       const publish = (nodeId: NodeId, bag: ValueChannels): void => {
         // Non-finite numbers never leave a stage: downstream math on NaN is a graph
@@ -476,7 +505,7 @@ export function createValueGraphSession(registry: NodeRegistryView): ValueGraphS
           // sources stays ABSENT from `inputs`, which is how a consumer sees "unwired":
           // `valueSwitch` counts connected inputs, and an empty bag would still be a
           // branch. §V457's merge simply loses a contributor, deliberately.
-          const arriving = byId.get(entry.source);
+          const arriving = members.has(entry.source) ? byId.get(entry.source) : measuredBag(entry.source);
           if (arriving === undefined) continue;
           const existing = inputs[entry.port];
           /*

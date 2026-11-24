@@ -749,6 +749,20 @@ export interface NodeDefinition {
    */
   measuredChannel?: boolean;
   /**
+   * T1832b — a VALUE OUTPUT that carries this node's MEASURED channels: a model node's
+   * Info port, TouchDesigner's MediaPipe CHOP output. The numbers are made outside the
+   * value graph (`<name>:<channel>` on the external channel source, as an expression
+   * reads them); a value wire from `port` hands them on as one bag, so a Null shows and
+   * plots them. The node does NOT become a value-graph member: it keeps its picture
+   * preview, its parameters resolve once, and it can still be reported dead. A channel
+   * the source does not answer is left out; none at all is silence.
+   */
+  measuredValueOutput?: {
+    readonly port: PortId;
+    /** The channels the port carries, in the order a menu offers them, and what each is. */
+    readonly channels: Readonly<Record<string, string>>;
+  };
+  /**
    * §T1674b: channels that are a FUNCTION OF THIS NODE'S OWN PARAMETERS, read as
    * `op('name').chan.<channel>`. See `ParameterChannels`.
    */
@@ -905,7 +919,9 @@ export function nodeRuntimeRequirements(
 export function publishesValueChannels(definition: NodeDefinition | undefined): boolean {
   if (definition === undefined) return false;
   return (
-    definition.outputs.some((port) => port.type.kind === "value") ||
+    // T1832b: a measured output (a model's Info port) is not a plot of the node itself;
+    // the node previews its picture, and the Null wired to the port plots the numbers.
+    definition.outputs.some((port) => port.type.kind === "value" && port.id !== definition.measuredValueOutput?.port) ||
     definition.valueChannel !== undefined ||
     definition.valueEvaluate !== undefined ||
     definition.measuredChannel === true

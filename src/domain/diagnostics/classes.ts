@@ -728,6 +728,7 @@ export const DIAGNOSTIC_CLASSES: Readonly<Record<string, DiagnosticClassRow>> = 
   "valueGraph.channelShadowed": { class: "degraded" },
   "valueGraph.cycle": { class: "never" },
   "valueGraph.evaluate": { class: "build" },
+  "valueGraph.measured": { class: "degraded" },
   "view.fullscreenRefused": { class: "act" },
   "view.fullscreenUnsupported": { class: "act" },
   "view.noCanvas": { class: "act" },

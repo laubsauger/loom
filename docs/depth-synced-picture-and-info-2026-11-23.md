@@ -84,23 +84,35 @@ DepthCut's graph does not change: wire Depth.Depth to its `depth` and Depth.Pict
 Follow-up (T1833b): the same output on Matte and Person Mask would let MatteCut drop its
 Cache ring and its History and Scale memory controls.
 
-## T1832b: an Info output (design, not built)
+## T1832b: an Info output (built 2026-11-24, option A)
 
-The numbers exist as channels today and need an expression to read. Two shapes:
+The numbers existed as channels and needed an expression to read. Two shapes were
+offered:
 
-- **(A) A value output on Depth itself, "Info"** (what the owner asked for): channels
-  `ready`, `fps`, `realtimeFactor`, `delaySeconds`, `lagFrames`, `cacheFrames`, and `ms`
-  (the last inference time). Wire it to a Null and read or plot the numbers. This needs
-  one new shape: no node today has both a texture output and a value output. The
-  value graph evaluates a node with `valueEvaluate`, and the editor gives such a node a
-  plot preview (`publishesValueChannels`: node box aspect, node view, history sampler).
-  A mixed node must keep its picture preview and plot only the value port, and
-  `ValueEvaluateContext` needs the node's own name to read its channels. Matte, Pose and
-  Person Mask would get the same output from the same code.
+- **(A) A value output on Depth itself, "Info"** (what the owner asked for).
 - **(B) An Info node**, TouchDesigner's Info CHOP: a value source with a node parameter
-  that publishes that node's timing channels. No mixed-node change, works for any model
-  node, but it is a reference rather than a wire.
+  that publishes that node's timing channels. A reference rather than a wire.
 
-Recommendation: (A). It is what was asked for, it reads like the MediaPipe tox, and the
-mixed-node support it needs is general (a Matte with an Info port, a future Analyze with a
-picture). It needs owner review before building.
+The owner chose (A) on 2026-11-24. Depth has a value output **Info** with the channels
+`ready`, `fps`, `realtimeFactor`, `delaySeconds`, `lagFrames` and `cacheFrames`. Wire it
+to a Null to read or plot them.
+
+The design first proposed making Depth a value-graph node (`valueEvaluate`, with the node
+name added to `ValueEvaluateContext`). It was built differently, because a value-graph
+member is also a plot tile, never reported dead, and resolves its parameters twice per
+frame. Instead the definition declares `measuredValueOutput { port, channels }`, and the
+value graph reads a wire from that port as the node's declared channels from the external
+channel source, under the node's name. Those are the numbers `op('depth1').chan.fps`
+reads. Depth stays outside the value graph:
+
+- Its tile stays a picture. `publishesValueChannels` skips the measured port; the Null
+  wired to Info is the plot.
+- Nothing is ordered after it, so it cannot sit on a value cycle.
+- A channel the source does not answer is left out (the desktop app's Core ML path
+  publishes no `cacheFrames`). No channel at all is silence, as a mute is. A channel whose
+  read throws is left out and reported as `valueGraph.measured`.
+- Info alone runs no model. Depth compiles only for a texture consumer, so with only Info
+  wired it is pruned and the wire is silent. The port's description says so.
+
+Not built: `ms` (the last inference time), because no source measures it today. Matte,
+Pose and Person Mask get the same port by declaring their channels (T1834b).

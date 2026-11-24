@@ -27,7 +27,7 @@ import {
   letterboxPreprocessWgsl,
   letterboxRectPreprocessWgsl,
 } from "./inference-node.ts";
-import { RGBA_TEXTURE } from "./common-ports.ts";
+import { RGBA_TEXTURE, VALUE_PORT } from "./common-ports.ts";
 import { readCompileInputs } from "./compile-context.ts";
 import { wgsl } from "../../runtime/backend/wgsl.ts";
 import { CACHE_BLIT_WGSL } from "../shaders/cache.wgsl.ts";
@@ -976,7 +976,30 @@ export const depthNode: NodeDefinition = {
       description:
         "The input frame the current depth map was made from, so a cut or a displace lines up with its depth. Changes when a new result lands; the live input until the first one. Costs two picture-sized textures, only when wired.",
     },
+    {
+      id: "info",
+      label: "Info",
+      type: VALUE_PORT,
+      description:
+        "How the model is keeping up, as channels: ready, fps, realtimeFactor, delaySeconds, lagFrames and cacheFrames. Wire it to a Null to read or plot them. It reports the model this node runs for its Depth or Picture output; wired alone, nothing runs and it is silent.",
+    },
   ],
+  /**
+   * T1832b — the Info port carries the timing channels the inference source publishes
+   * under this node's name (`createInferenceSources`' resolver, and the desktop app's).
+   * The same numbers `op('depth1').chan.fps` reads, on a wire.
+   */
+  measuredValueOutput: {
+    port: "info",
+    channels: {
+      ready: "1 once a depth result has landed, else 0. Every other channel reads 0 until then.",
+      fps: "Completed depth results per second.",
+      realtimeFactor: "Results per displayed frame: 1 keeps up, 0.05 is one result every twenty frames.",
+      delaySeconds: "Seconds from the frame the shown depth was made from to now, inference included.",
+      lagFrames: "Project frames from the frame the shown depth was made from to now.",
+      cacheFrames: "Stored renders from that frame to the next one, for a Cache tap. Not published by the desktop app's Core ML path.",
+    },
+  },
   /**
    * The STATIC fallback (§T880's rule): what the palette, a help page and a fresh drop
    * see. Built from the DEFAULT model by the very function `parametersFor` uses, so the
