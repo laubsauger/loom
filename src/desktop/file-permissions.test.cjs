@@ -20,10 +20,11 @@ function harness() {
   contents.isDestroyed = () => false;
   const reports = [];
   const prompts = [];
-  installFilePermissions({ session, origin, report: message => reports.push(message),
+  const permissions = installFilePermissions({ session, origin, report: message => reports.push(message),
     requestSystemAccess: async () => true,
     notify: () => {},
     confirm: async (_contents, options) => { prompts.push(options); return false; } });
+  permissions.observeOutputWindows(contents);
   return { session, contents, reports, prompts,
     check: (...args) => check(...args),
     request: (permission = 'fileSystem', requested = details, from = contents) => {
@@ -110,4 +111,32 @@ test('T1408b: fullscreen and window-management are granted to Loom documents onl
   // The CHECK side (navigator.permissions.query) agrees with the request side.
   assert.equal(h.check(h.contents, 'window-management', origin, { requestingUrl: `${origin}/` }), true);
   assert.equal(h.check(foreign, 'window-management', 'https://example.com', { requestingUrl: 'https://example.com/' }), false);
+});
+
+test('only fullscreen Window Outs opened by the editor can enter fullscreen without another click', () => {
+  const h = harness();
+  const permission = 'automatic-fullscreen';
+  const frame = { requestingUrl: 'about:blank', isMainFrame: true };
+  function open(frameName, fullscreen) {
+    const popup = { getURL: () => 'about:blank', isDestroyed: () => false, mainFrame: { origin } };
+    h.contents.emit('did-create-window', { webContents: popup },
+      { url: 'about:blank', frameName, options: { fullscreen } });
+    return popup;
+  }
+  function verify(popup, allowed, request = frame) {
+    assert.equal(h.check(popup, permission, origin, request), allowed);
+    assert.deepEqual(h.request(permission, request, popup), [allowed]);
+  }
+  const output = open('loom-perform-61', true);
+  verify(output, true);
+  verify(output, false, { ...frame, isMainFrame: false });
+  verify(output, false, { ...frame, requestingUrl: 'https://example.com/' });
+  assert.equal(h.check(output, permission, 'https://example.com/', frame), false);
+  verify(open('loom-pane-viewer', true), false);
+  verify(open('loom-perform-62', false), false);
+  verify(h.contents, false);
+  output.mainFrame.origin = 'https://example.com';
+  verify(output, false);
+  h.contents.getURL = () => 'https://example.com/';
+  verify(open('loom-perform-63', true), false);
 });

@@ -1,7 +1,7 @@
 /* global require, module */
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { isAbsolute } = require('node:path');
-const { allowNavigation } = require('./policy.cjs');
+const { allowNavigation, isPerformWindowName } = require('./policy.cjs');
 const { createMediaPermissions } = require('./media-permissions.cjs');
 
 /*
@@ -51,13 +51,24 @@ function fileGrant(contents, permission, requestingUrl, details, origin) {
 
 function installFilePermissions({ session, origin, confirm, report, requestSystemAccess, notify }) {
   const media = createMediaPermissions({ origin, confirm, report, requestSystemAccess, notify });
-  session.setPermissionCheckHandler((contents, permission, requestingOrigin, details) =>
-    displayGrant(contents, permission, details?.requestingUrl ?? requestingOrigin, origin) ||
-    fileGrant(contents, permission, details?.requestingUrl ?? requestingOrigin, details, origin) ||
-    media.check(contents, permission, requestingOrigin, details));
+  // Opening the popup consumes the editor's user activation. Electron checks
+  // automatic-fullscreen on the new document when it calls requestFullscreen().
+  const fullscreenOutputs = new WeakSet();
+  const automaticFullscreen = (contents, details) => fullscreenOutputs.has(contents) &&
+    !contents.isDestroyed() && contents.getURL() === 'about:blank' && contents.mainFrame.origin === origin &&
+    details?.isMainFrame === true && details.requestingUrl === 'about:blank';
+  session.setPermissionCheckHandler((contents, permission, requestingOrigin, details) => {
+    if (permission === 'automatic-fullscreen') {
+      return allowNavigation(requestingOrigin, origin) && automaticFullscreen(contents, details);
+    }
+    return displayGrant(contents, permission, details?.requestingUrl ?? requestingOrigin, origin) ||
+      fileGrant(contents, permission, details?.requestingUrl ?? requestingOrigin, details, origin) ||
+      media.check(contents, permission, requestingOrigin, details);
+  });
   session.setPermissionRequestHandler((contents, permission, callback, details) => {
-    if (DISPLAY_PERMISSIONS.has(permission)) {
-      const granted = displayGrant(contents, permission, details?.requestingUrl, origin);
+    if (permission === 'automatic-fullscreen' || DISPLAY_PERMISSIONS.has(permission)) {
+      const granted = permission === 'automatic-fullscreen' ? automaticFullscreen(contents, details)
+        : displayGrant(contents, permission, details?.requestingUrl, origin);
       if (!granted) report(`Denied desktop permission: ${permission}`);
       callback(granted);
       return;
@@ -74,7 +85,14 @@ function installFilePermissions({ session, origin, confirm, report, requestSyste
     report('Denied restricted filesystem path');
     callback('deny');
   });
-  return media;
+  return { ...media, observeOutputWindows(editor) {
+    editor.on('did-create-window', (child, details) => {
+      if (details.url === 'about:blank' && isPerformWindowName(details.frameName) &&
+          details.options.fullscreen === true && allowNavigation(editor.getURL(), origin)) {
+        fullscreenOutputs.add(child.webContents);
+      }
+    });
+  } };
 }
 
 module.exports = { installFilePermissions };

@@ -149,6 +149,7 @@ module.exports.startDesktop = () => {
     }));
   });
   const window = new BrowserWindow({ width: 1600, height: 1000, title: 'Loom Development', webPreferences: appPreferences });
+  permissions.observeOutputWindows(window.webContents);
   installUnloadGate({ window, inputs: {
     retireOwner: owner => Promise.all([nativePreparation.retireOwner(owner), nativeInput?.retireOwner(owner), nativeNdiInput?.retireOwner(owner),
       nativeOutput?.retireOwner(owner), nativeNdiOutput?.retireOwner(owner), nativeInference?.retireOwner(owner)]),
