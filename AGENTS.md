@@ -32,6 +32,10 @@ is a separate artefact; do not confuse it with a Loom network.
 - Reads are small by default: `get_node` and `get_graph` withhold long values (shader source,
   preset banks, boards) and list them under `withheld`; ask with `include: ["source"]` or
   `parameters: [keys]`. `get_bindings` lists what every non-static parameter reads.
+- Look with `render_preview`: a thumb by default, which works while the document plays;
+  `region` for a detail, `frames` for a contact sheet of motion, `nodes` to compare stages,
+  `difference` for what changed. `pause`, `seek` and `step` give a frame you can look at
+  again; a seek leaves feedback state as it is.
 - Edit a preset bank with `update_preset`, `rename_preset`, `reorder_presets`, `copy_preset`
   and `set_preset_targets`; never rewrite the bank's `presets` parameter through
   `set_parameters`.

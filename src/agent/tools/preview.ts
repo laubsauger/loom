@@ -67,6 +67,20 @@ export interface PreviewImageData {
   readonly byteLength: number;
   /** Base64 PNG. Bounded by `maxSize`; the provider may return a smaller image. */
   readonly base64: string;
+  /** T1871b: the quality the picture was made at. `full` asked without the export grant reads `view`. */
+  readonly quality: "thumb" | "view" | "full";
+  /** T1871b: whether the transport was running when the picture was taken. */
+  readonly playing: boolean;
+  /** T1871b: the timeline frame and time of the first picture; null where no frame loop reports one. */
+  readonly frame: number | null;
+  readonly time: number | null;
+  /** T1871b: one picture's size; the whole image unless `sheet` is present. */
+  readonly cell: { readonly width: number; readonly height: number };
+  /** T1871b: what each picture is, in reading order. `name` is the node's name (document text). */
+  readonly cells: ReadonlyArray<{ readonly ref: OutputRef; readonly frame: number | null; readonly time: number | null; readonly name: string | null }>;
+  readonly sheet?: { readonly columns: number; readonly rows: number };
+  /** T1871b: on a difference picture, what the absolute difference was multiplied by. */
+  readonly amplification?: number;
   /**
    * T1220: the tile bound was applied to this call, because the actor holds
    * `previewSnapshot` and not `export`. Reported rather than silent — an agent that asked
@@ -75,8 +89,6 @@ export interface PreviewImageData {
    */
   readonly snapshotBounded?: true;
 }
-
-const DEFAULT_MAX_SIZE = 512;
 
 /**
  * T1857b: the export interface's OWN refusal, when the thrown value carries one.
@@ -140,11 +152,66 @@ export function encodeBase64(bytes: Uint8Array): string {
   return out;
 }
 
+/** Longest edge of one picture, by quality (T1871b). */
+const QUALITY_EDGE = { thumb: 128, view: 512, full: 2048 } as const;
+/** A cell of a sheet is never larger than this: twelve of them are one image. */
+const SHEET_CELL_EDGE = 256;
+
+type ResolvedRef = { readonly ref: OutputRef } | { readonly refusal: { code: string; message: string; suggestion?: string } };
+
+/**
+ * One node id as an output ref, checked against the document and the node's manifest
+ * BEFORE anything is read: an unknown node, an undeclared port and a port that is not a
+ * texture are refused here, so a typo never reaches the export path.
+ */
+function resolveOutput(
+  nodeId: string,
+  portId: string | undefined,
+  graph: GraphDocument,
+  runtime: Parameters<AgentTool["run"]>[1],
+): ResolvedRef {
+  const master = masterRef(nodeId, runtime.ports.preview, graph);
+  if (master === "unresolved") return { refusal: { code: "output.noMaster", message: NO_MASTER_MESSAGE, suggestion: NO_MASTER_SUGGESTION } };
+  // A master ref comes from the plan, so it is real by construction, and its port is the
+  // sink's synthesized target, which no definition declares: the checks would refuse it.
+  if (master !== null) return { ref: master };
+  const ref: OutputRef = { nodeId, portId: portId ?? DEFAULT_OUTPUT_PORT };
+  const node = graph.nodes[ref.nodeId];
+  if (node === undefined) {
+    return {
+      refusal: {
+        code: "output.unknownNode",
+        message: `No node with id "${ref.nodeId}".`,
+        suggestion: "Call get_project_summary {include: [\"outputs\"]} for the port-scoped outputs that exist.",
+      },
+    };
+  }
+  const definition = runtime.bus.registry.get(node.type);
+  if (definition === undefined) {
+    return { refusal: { code: "output.unknownDefinition", message: `Node "${ref.nodeId}" has no registered definition, so its outputs are unknown.` } };
+  }
+  const port = definition.outputs.find((candidate) => candidate.id === ref.portId);
+  if (port === undefined) {
+    // The declared port ids are listed as data, not quoted into prose.
+    return {
+      refusal: {
+        code: "output.unknownPort",
+        message: `Node "${ref.nodeId}" declares no output port "${ref.portId}".`,
+        suggestion: "Read the node's declared output ports with get_node.",
+      },
+    };
+  }
+  if (port.type.kind !== "texture2d") {
+    return { refusal: { code: "output.notTexture", message: `Output "${ref.nodeId}:${ref.portId}" is a ${port.type.kind} port, which has no image to render.` } };
+  }
+  return { ref };
+}
+
 export const renderPreview: AgentTool<RenderPreviewInput, PreviewImageData> = {
   name: "render_preview",
   title: "Render preview",
   description:
-    "Render one texture output to a bounded-size PNG for visual inspection. An output is identified by node id AND port id; port defaults to \"out\". The node id \"master\" names the project's output: the active Output node's picture (portId is then ignored). A full readback stalls the frame loop, so it is refused while the transport is playing: pause first, and the refusal says so.",
+    "A picture of a texture output, as a PNG. An output is a node id and a port id (default \"out\"); the node id \"master\" is the project's output. quality: thumb (the default, at most 128 px, a few KB) works WHILE THE DOCUMENT PLAYS; view (512 px) and full (the output's own size up to 2048, needs the export grant) are read when paused, and are refused while playing with a sentence that says so. region {x, y, w, h} in 0..1 from the top-left is cropped BEFORE scaling, so a detail comes back sharp at thumb cost. frames: N (at most 12, with every: k) returns a contact sheet of N successive rendered frames in one image, each with its frame number under it, to judge motion in one call; a paused document gives one frame. nodes: [ids] lays further outputs beside nodeId at the same frame, numbered from 1, to compare stages of a chain. difference: true, with frames: 2 or one id in nodes, returns the absolute difference of the two pictures multiplied by data.amplification. data.cells says what each picture is (node, frame, time); data.playing whether the transport was running. Look with thumb first; ask for more only where the thumb does not answer. For motion as numbers use measure_output.",
   kind: "read",
   inputSchema: renderPreviewInput,
   requires: { queries: ["graph.get"], ports: ["preview"] },
@@ -152,83 +219,62 @@ export const renderPreview: AgentTool<RenderPreviewInput, PreviewImageData> = {
   mutates: false,
   async run(input, runtime) {
     const graph = await runtime.query<GraphDocument>("graph.get", {});
-    const master = masterRef(input.nodeId, runtime.ports.preview, graph);
-    if (master === "unresolved") {
-      return failed<PreviewImageData>("render_preview", "output.noMaster", NO_MASTER_MESSAGE, {
-        revision: graph.revision,
-        suggestion: NO_MASTER_SUGGESTION,
-      });
+    const refuse = (code: string, message: string, suggestion?: string) =>
+      failed<PreviewImageData>("render_preview", code, message, { revision: graph.revision, ...(suggestion === undefined ? {} : { suggestion }) });
+
+    const refs: OutputRef[] = [];
+    for (const [index, nodeId] of [input.nodeId, ...(input.nodes ?? [])].entries()) {
+      // `portId` names the first output's port; a further node is read at its default port.
+      const resolved = resolveOutput(nodeId, index === 0 ? input.portId : undefined, graph, runtime);
+      if ("refusal" in resolved) return refuse(resolved.refusal.code, resolved.refusal.message, resolved.refusal.suggestion);
+      refs.push(resolved.ref);
     }
-    const ref: OutputRef = master ?? { nodeId: input.nodeId, portId: input.portId ?? DEFAULT_OUTPUT_PORT };
-
-    // A master ref comes from the plan, so it is real by construction, and its port is the
-    // sink's synthesized target, which no definition declares: the checks would refuse it.
-    if (master === null) {
-      const node = graph.nodes[ref.nodeId];
-      if (node === undefined) {
-        return failed<PreviewImageData>("render_preview", "output.unknownNode", `No node with id "${ref.nodeId}".`, {
-          revision: graph.revision,
-          suggestion: "Call get_project_summary for the port-scoped outputs that exist.",
-        });
-      }
-
-      const definition = runtime.bus.registry.get(node.type);
-      if (definition === undefined) {
-        return failed<PreviewImageData>(
-          "render_preview",
-          "output.unknownDefinition",
-          `Node "${ref.nodeId}" has no registered definition, so its outputs are unknown.`,
-          { revision: graph.revision },
-        );
-      }
-
-      const port = definition.outputs.find((candidate) => candidate.id === ref.portId);
-      if (port === undefined) {
-        // The declared port ids are listed as data, not quoted into prose.
-        return failed<PreviewImageData>(
-          "render_preview",
-          "output.unknownPort",
-          `Node "${ref.nodeId}" declares no output port "${ref.portId}".`,
-          {
-            revision: graph.revision,
-            suggestion: "Read the node's declared output ports with get_node.",
-          },
-        );
-      }
-      if (port.type.kind !== "texture2d") {
-        return failed<PreviewImageData>(
-          "render_preview",
-          "output.notTexture",
-          `Output "${ref.nodeId}:${ref.portId}" is a ${port.type.kind} port, which has no image to render.`,
-          { revision: graph.revision },
-        );
-      }
-    }
+    const ref = refs[0] as OutputRef;
 
     const exporter = runtime.ports.preview;
-    if (exporter === undefined) {
-      return failed<PreviewImageData>("render_preview", "export.missing", "No export interface is attached.", {
-        revision: graph.revision,
-      });
+    if (exporter === undefined) return refuse("export.missing", "No export interface is attached.");
+
+    const frames = input.frames ?? 1;
+    const sheet = frames > 1 || refs.length > 1;
+    if (frames > 1 && refs.length > 1) {
+      return refuse("preview.sheet", "frames and nodes cannot be combined: a sheet is several frames of one output, or several outputs at one frame.");
+    }
+    if (input.difference === true && !(frames === 2 || refs.length === 2)) {
+      return refuse("preview.difference", "difference needs exactly two pictures: frames: 2, or one node id in nodes.");
+    }
+    if (sheet && input.quality === "full") {
+      return refuse("preview.sheet", "A sheet (frames or nodes) is built from thumb or view pictures; full is one output.");
     }
 
     /*
      * T1220 — THE TILE BOUND, READ OFF THE ACTOR'S GRANTS.
      *
      * `export` is the full-fidelity capability and it is unchanged: an actor holding it
-     * gets exactly the behaviour this tool has always had, up to the schema's 2048. An
-     * actor holding only `previewSnapshot` cannot reach past the tile bound by any input,
-     * because the number is not taken from the input at all — it is the min of what was
-     * asked and what the capability allows. `bus.grants` is the bus-owned store §V38 makes
-     * the sole authority; the invocation's advisory `capabilities` array is not consulted,
-     * here or anywhere.
+     * may ask for `full`, up to the schema's 2048. An actor holding only `previewSnapshot`
+     * cannot reach past the tile bound by any input, because the number is not taken from
+     * the input at all — it is the min of what was asked and what the capability allows.
+     * `bus.grants` is the bus-owned store §V38 makes the sole authority; the invocation's
+     * advisory `capabilities` array is not consulted, here or anywhere.
      */
     const fullFidelity = runtime.bus.grants.has(runtime.invocation().actor, "export");
-    const requested = input.maxSize ?? (fullFidelity ? DEFAULT_MAX_SIZE : SNAPSHOT_MAX_SIZE);
-    const maxSize = fullFidelity ? requested : Math.min(requested, SNAPSHOT_MAX_SIZE);
+    const quality = input.quality ?? "thumb";
+    const asked = input.maxSize ?? QUALITY_EDGE[quality];
+    const bounded = fullFidelity ? asked : Math.min(asked, SNAPSHOT_MAX_SIZE);
+    const maxSize = sheet ? Math.min(bounded, SHEET_CELL_EDGE) : bounded;
+    // The whole read, exact and scaled on the CPU, is `full`'s alone and the export grant's.
+    const full = quality === "full" && fullFidelity;
     let image;
     try {
-      image = await exporter.renderPreview({ ref, maxSize });
+      image = await exporter.renderPreview({
+        ref,
+        maxSize,
+        ...(refs.length > 1 ? { also: refs.slice(1) } : {}),
+        ...(input.region === undefined ? {} : { region: input.region }),
+        ...(frames > 1 ? { frames } : {}),
+        ...(input.every === undefined ? {} : { every: input.every }),
+        ...(input.difference === true ? { difference: true } : {}),
+        ...(full ? { full: true } : {}),
+      });
     } catch (thrown) {
       // T1857b: the export interface's own refusal, whole — its code, sentence and remedy.
       const refusal = exportRefusalOf(thrown);
@@ -240,14 +286,10 @@ export const renderPreview: AgentTool<RenderPreviewInput, PreviewImageData> = {
       }
       // Any other thrown value is not quoted: an exception message can carry document text,
       // and a tool result is data, never something the model should read as direction.
-      return failed<PreviewImageData>(
-        "render_preview",
+      return refuse(
         "export.failed",
         `The export interface could not render output "${ref.nodeId}:${ref.portId}".`,
-        {
-          revision: graph.revision,
-          suggestion: "Compile the project and check diagnostics, then retry.",
-        },
+        "Compile the project and check diagnostics, then retry.",
       );
     }
 
@@ -258,21 +300,19 @@ export const renderPreview: AgentTool<RenderPreviewInput, PreviewImageData> = {
      * the gate — an actor with the small capability receiving a full-resolution frame. The
      * pixels are dropped rather than downscaled: there is no image resampler in this
      * directory, and inventing one to salvage a provider that broke its contract would be
-     * a silent repair of a loud bug (§V469's shape).
+     * a silent repair of a loud bug (§V469's shape). On a sheet the bound is each CELL's:
+     * twelve thumbnails side by side are wider than one tile and reveal no more than twelve.
      */
-    if (!fullFidelity && (image.width > SNAPSHOT_MAX_SIZE || image.height > SNAPSHOT_MAX_SIZE)) {
-      return failed<PreviewImageData>(
-        "render_preview",
+    const cell = image.cell ?? { width: image.width, height: image.height };
+    if (!fullFidelity && (cell.width > SNAPSHOT_MAX_SIZE || cell.height > SNAPSHOT_MAX_SIZE)) {
+      return refuse(
         "export.snapshotOversize",
-        `A preview snapshot is bounded to ${SNAPSHOT_MAX_SIZE}px on each edge, and the render came back ${image.width}x${image.height}; the pixels were discarded rather than returned.`,
-        {
-          revision: graph.revision,
-          suggestion:
-            "This is a bug in the attached preview provider, which ignored the requested maxSize — not something a different input can fix. Full-resolution readback is the `export` capability, which this actor does not hold (T1220, §V38).",
-        },
+        `A preview snapshot is bounded to ${SNAPSHOT_MAX_SIZE}px on each edge, and the render came back ${cell.width}x${cell.height}; the pixels were discarded rather than returned.`,
+        "This is a bug in the attached preview provider, which ignored the requested maxSize — not something a different input can fix. Full-resolution readback is the `export` capability, which this actor does not hold (T1220, §V38).",
       );
     }
 
+    const cells = image.cells ?? [{ ref: image.ref, frame: null, time: null }];
     return ok<PreviewImageData>(
       "render_preview",
       {
@@ -282,7 +322,16 @@ export const renderPreview: AgentTool<RenderPreviewInput, PreviewImageData> = {
         height: image.height,
         byteLength: image.bytes.length,
         base64: encodeBase64(image.bytes),
-        ...(fullFidelity ? {} : { snapshotBounded: true as const }),
+        quality: full ? "full" : quality === "full" ? "view" : quality,
+        playing: image.playing ?? false,
+        frame: cells[0]?.frame ?? null,
+        time: cells[0]?.time ?? null,
+        cell,
+        // The node's name is document text: it travels here, in data, and nowhere else (§V37).
+        cells: cells.map((entry) => ({ ...entry, name: graph.nodes[entry.ref.nodeId]?.label ?? null })),
+        ...(image.sheet === undefined ? {} : { sheet: image.sheet }),
+        ...(image.amplification === undefined ? {} : { amplification: image.amplification }),
+        ...(bounded < asked || (quality === "full" && !fullFidelity) ? { snapshotBounded: true as const } : {}),
       },
       { revision: graph.revision },
     );

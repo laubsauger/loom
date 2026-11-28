@@ -427,6 +427,8 @@ describe("T597/§V39 — the headless server offers the full catalogue", () => {
        *  - set_output: a deliberate stub on EVERY surface — no graph.setOutput exists.
        *  - play/pause: this server has no frame loop; it renders one offline frame per
        *    change, so a transport verb would be a button that lies (§V123).
+       *  - seek/step (T1871b): the same reason; an offline frame per change has no frame to jump to.
+       *  - show_in_viewer (T1871b): there is no viewer pane in this process.
        *  - get_channels (T1299): it reads the bags the app's per-frame value evaluation
        *    published, and this server runs no value graph — attaching a source here would
        *    mean a second evaluator, which §V275 forbids.
@@ -437,6 +439,9 @@ describe("T597/§V39 — the headless server offers the full catalogue", () => {
         "set_output",
         "play",
         "pause",
+        "seek",
+        "step",
+        "show_in_viewer",
         "get_channels",
         "import_component",
         "export_component",
@@ -627,5 +632,51 @@ describe("the published list says a tool cannot be called (T1097)", () => {
     const list = await request("tools/list", {}, 2);
     const described = describedAs(list.result?.["tools"] as Array<Record<string, unknown>>, "render_preview");
     expect(described).not.toContain("granted");
+  });
+});
+
+/**
+ * T1871b — `seek` and `step` ARE THE TRANSPORT'S OWN COMMANDS. The tools add nothing: what
+ * is pinned is that the frame an agent names is the frame the transport is told, that the
+ * frame it lands on is what comes back, and that with no transport mounted the refusal is
+ * the command's and nothing is reported as done.
+ */
+describe("seek and step drive the mounted transport (T1871b)", () => {
+  it("passes the frame and the count through and returns where the transport landed", async () => {
+    const { surface, bus } = harness();
+    const holder = registerTransportCommands(bus);
+    const calls: string[] = [];
+    let frame = 10;
+    holder.current = {
+      isPlaying: () => false,
+      togglePlay: () => undefined,
+      stepFrame: (frames: number) => {
+        calls.push(`step ${frames}`);
+        frame += frames;
+        return frame;
+      },
+      stepOnce: () => null,
+      seek: (frameIndex: number) => {
+        calls.push(`seek ${frameIndex}`);
+        frame = frameIndex;
+        return frame;
+      },
+      resetState: () => undefined,
+    } as never;
+
+    const sought = await surface.callTool("seek", { frame: 240 });
+    expect([sought.status, sought.data]).toEqual(["ok", { frameIndex: 240 }]);
+    const one = await surface.callTool("step", {});
+    expect(one.data).toEqual({ frameIndex: 241 });
+    const five = await surface.callTool("step", { frames: 5 });
+    expect(five.data).toEqual({ frameIndex: 246 });
+    expect(calls).toEqual(["seek 240", "step 1", "step 5"]);
+
+    // A negative frame never reaches the transport: the schema refuses it at the boundary.
+    expect((await surface.callTool("seek", { frame: -1 })).status).toBe("error");
+    holder.current = null;
+    const unmounted = await surface.callTool("seek", { frame: 3 });
+    expect(unmounted.status).toBe("rejected");
+    expect(calls).toHaveLength(3);
   });
 });

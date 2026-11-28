@@ -71,26 +71,45 @@ async function fixture(options: { playing: boolean }) {
   });
   bus.grants.grant(agent, "previewSnapshot");
   const surface = createAgentToolSurface({ bus, actor: agent, projectId: "p", ports });
-  return { surface, outId, solidId, ports, plan, reads: () => reads, asked };
+  return { surface, outId, solidId, ports, plan, reads: () => reads, asked, bus };
 }
 
 describe("T1857b — a pixel tool on a playing document returns the export interface's own refusal", () => {
-  it("render_preview names the stall and the remedy (pause), not 'compile and retry'", async () => {
-    const { surface, solidId, ports, reads } = await fixture({ playing: true });
-    const refused = await surface.callTool("render_preview", { nodeId: solidId });
+  /**
+   * T1871b changed this on purpose (owner, 2026-11-28: an agent checks a live session by
+   * eye too): a THUMB is a tile, so a playing document is no longer refused it. What stays
+   * refused while playing is everything larger, each with the export interface's own
+   * sentence: `view` is a tile over the live bound, `full` is the whole frame.
+   */
+  it("render_preview while playing: a thumb reads a 128-px tile; view and full are refused with their own sentence, not 'compile and retry'", async () => {
+    const { surface, solidId, ports, plan, asked, reads, bus } = await fixture({ playing: true });
+    const thumb = await surface.callTool("render_preview", { nodeId: solidId });
+    const solid = plan.outputs.find((output) => output.nodeId === solidId);
+    expect(asked).toEqual([
+      [solid?.resourceId, { x: 0, y: 0, width: solid?.size[0], height: solid?.size[1] }, { maxEdge: 128, linearize: false }],
+    ]);
+    expect(ports.exports.stats.refused).toBe(0);
+    // The GPU is absent, and that is the only reason there is no picture.
+    expect(thumb.diagnostics[0]?.code).toBe("export.failed");
 
-    expect(refused.status).toBe("error");
-    const [diagnostic] = refused.diagnostics;
+    const view = await surface.callTool("render_preview", { nodeId: solidId, quality: "view" });
+    expect(view.status).toBe("error");
+    expect(view.diagnostics[0]?.code).toBe("export/live-read-too-large");
+    expect(view.diagnostics[0]?.suggestion).toContain("pause");
+
+    // `full` is the whole frame, and it is the export grant's.
+    bus.grants.grant(agent, "export");
+    const refusedFull = await surface.callTool("render_preview", { nodeId: solidId, quality: "full" });
+    const [diagnostic] = refusedFull.diagnostics;
     expect(diagnostic?.code).toBe("export/readback-during-playback");
     expect(diagnostic?.message).toBe(
       `Refusing a full readback of "${solidId}:out" while the frame loop is running: readback stalls the pipeline (§V7).`,
     );
     expect(diagnostic?.suggestion).toContain("Pause");
-    expect(JSON.stringify(refused.diagnostics)).not.toContain("Compile the project");
-    // Refused, not attempted: §V7 keeps the readback out of the running loop.
-    expect(ports.exports.stats.refused).toBe(1);
-    expect(ports.exports.stats.readbacks).toBe(0);
-    expect(reads()).toBe(0);
+    expect(JSON.stringify(refusedFull.diagnostics)).not.toContain("Compile the project");
+    // Refused, not attempted: §V7 keeps both out of the running loop. One read was made: the thumb's.
+    expect(ports.exports.stats.refused).toBe(2);
+    expect(reads()).toBe(1);
   });
 
   /**
@@ -112,14 +131,21 @@ describe("T1857b — a pixel tool on a playing document returns the export inter
     expect(outcome.diagnostics[0]?.code).toBe("preview.statsFailed");
   });
 
-  it("measure_output reads the same tile while playing, and render_preview's full frame stays refused beside it", async () => {
-    const { surface, solidId, ports, asked } = await fixture({ playing: true });
+  it("measure_output reads the same tile while playing, and a region of a thumb is cropped before it is scaled", async () => {
+    const { surface, solidId, ports, plan, asked } = await fixture({ playing: true });
     await surface.callTool("measure_output", { nodeId: solidId, frames: 2 });
     expect(asked.map((args) => args[2])).toEqual([{ maxEdge: 128, linearize: false }]);
     expect(ports.exports.stats.refused).toBe(0);
-    const preview = await surface.callTool("render_preview", { nodeId: solidId });
-    expect(preview.diagnostics[0]?.code).toBe("export/readback-during-playback");
-    expect(ports.exports.stats.refused).toBe(1);
+    // T1871b: the region reaches the backend as the SOURCE rectangle of the tile.
+    const solid = plan.outputs.find((output) => output.nodeId === solidId);
+    const [width, height] = solid?.size ?? [0, 0];
+    await surface.callTool("render_preview", { nodeId: solidId, region: { x: 0.5, y: 0.5, w: 0.25, h: 0.25 } });
+    expect(asked.at(-1)).toEqual([
+      solid?.resourceId,
+      { x: Math.floor(width / 2), y: Math.floor(height / 2), width: Math.round(width / 4), height: Math.round(height / 4) },
+      { maxEdge: 128, linearize: false },
+    ]);
+    expect(ports.exports.stats.refused).toBe(0);
   });
 
   it("the paused document is not refused on those grounds (the guard does not swallow the legitimate read)", async () => {
@@ -141,16 +167,13 @@ describe('T1857b — "master" names the active Output\'s target in the current p
 
   it("render_preview, describe_output and measure_output read THAT output when asked for master", async () => {
     const { surface, outId, plan, asked } = await fixture({ playing: true });
-    // Playing, so the refusal names the output the call resolved to — the consumer-visible
-    // proof of which output "master" reached, with no GPU needed.
-    const refused = await surface.callTool("render_preview", { nodeId: "master" });
-    expect(refused.diagnostics[0]?.message).toContain(`"${outId}:$target"`);
-    // T1869b: the two number tools are not refused while playing, so the proof is the
-    // resource their tile read named. The Output's target stores display values, so the
-    // tile is asked to decode them.
+    // No GPU needed: the proof of which output "master" reached is the resource each
+    // tool's tile read named (T1869b, T1871b: all three read a tile while playing). The
+    // Output's target stores display values, so the tile is asked to decode them.
     const target = plan.outputs.find((output) => output.nodeId === outId)?.resourceId;
     expect(target).toBeDefined();
     for (const [tool, input] of [
+      ["render_preview", { nodeId: "master" }],
       ["describe_output", { nodeId: "master" }],
       ["measure_output", { nodeId: "master", frames: 1 }],
     ] as const) {

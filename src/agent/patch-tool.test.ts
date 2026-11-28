@@ -659,3 +659,38 @@ describe("T1863b: input order is readable, and a rewire reports what it left", (
     expect(await edgeIdsOf({ nodeIds: [sources["d"]] })).toEqual([]);
   });
 });
+
+/**
+ * T1871b — A PATCH SWITCHES A NODE OFF AND ON. The operation existed (`setNodeUi`) and no
+ * description said so, so an agent rewrote a preset's `on` row, or asked a person to press
+ * the button. Pinned here as what the document holds after the call and after its undo.
+ */
+describe("apply_graph_patch bypasses a node with setNodeUi (T1871b)", () => {
+  it("stores bypassed on the node, clears it again, and one undo takes each back", async () => {
+    const built = await fixture.surface.callTool("apply_graph_patch", {
+      baseRevision: revision(),
+      operations: [{ op: "addNode", ref: "$a", type: "test.blur", position: { x: 0, y: 0 } }],
+    });
+    const nodeId = patchData(built).createdIds["$a"] as string;
+    const bypassed = (): unknown => fixture.store.view.getGraph().nodes[nodeId]?.ui?.bypassed;
+
+    const off = await fixture.surface.callTool("apply_graph_patch", {
+      baseRevision: revision(),
+      operations: [{ op: "setNodeUi", nodeId, ui: { bypassed: true } }],
+    });
+    expect(off.status).toBe("ok");
+    expect(bypassed()).toBe(true);
+    const on = await fixture.surface.callTool("apply_graph_patch", {
+      baseRevision: revision(),
+      operations: [{ op: "setNodeUi", nodeId, ui: { bypassed: false } }],
+    });
+    expect(on.status).toBe("ok");
+    expect(bypassed()).toBe(false);
+    await fixture.surface.callTool("undo", {});
+    expect(bypassed()).toBe(true);
+
+    // The published description is where an agent learns the operation exists.
+    const described = fixture.surface.listTools().find((tool) => tool.name === "apply_graph_patch")?.description ?? "";
+    expect(described).toContain("setNodeUi {nodeId, ui: {bypassed: true | false}}");
+  });
+});

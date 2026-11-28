@@ -137,6 +137,48 @@ export function encodePng(image: Rgba8Image): PngImage {
   return { width: image.width, height: image.height, mimeType: "image/png", bytes };
 }
 
+/**
+ * T1871b — THE SAME PNG, COMPRESSED. `encodePng` stores its pixels (no deflate): right for
+ * an exported frame, which must be byte-exact and has no size to save, and four bytes a
+ * pixel for a preview an agent reads many times a session. This one filters each row
+ * against the pixel to its left (PNG filter 1, Sub) and deflates through the platform's
+ * `CompressionStream`, which a browser tab, a worker and Node all have. It decodes to
+ * exactly the same pixels; only the file is smaller.
+ */
+export async function encodePngCompressed(image: Rgba8Image): Promise<PngImage> {
+  if (image.width <= 0 || image.height <= 0 || image.data.length !== image.width * image.height * 4) {
+    throw new Error(`Cannot encode a ${image.width}x${image.height} PNG from ${image.data.length} bytes.`);
+  }
+  const rowBytes = image.width * 4;
+  const raw = new Uint8Array((rowBytes + 1) * image.height);
+  for (let y = 0; y < image.height; y += 1) {
+    const out = y * (rowBytes + 1);
+    const row = y * rowBytes;
+    raw[out] = 1;
+    for (let x = 0; x < rowBytes; x += 1) {
+      const left = x < 4 ? 0 : (image.data[row + x - 4] ?? 0);
+      raw[out + 1 + x] = ((image.data[row + x] ?? 0) - left) & 0xff;
+    }
+  }
+  const stream = new Blob([raw]).stream().pipeThrough(new CompressionStream("deflate"));
+  const deflated = new Uint8Array(await new Response(stream).arrayBuffer());
+
+  const ihdr = new Uint8Array(13);
+  const header = new DataView(ihdr.buffer);
+  header.setUint32(0, image.width);
+  header.setUint32(4, image.height);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  const parts = [Uint8Array.from(PNG_SIGNATURE), pngChunk("IHDR", ihdr), pngChunk("IDAT", deflated), pngChunk("IEND", new Uint8Array(0))];
+  const bytes = new Uint8Array(parts.reduce((total, part) => total + part.length, 0));
+  let at = 0;
+  for (const part of parts) {
+    bytes.set(part, at);
+    at += part.length;
+  }
+  return { width: image.width, height: image.height, mimeType: "image/png", bytes };
+}
+
 const BASE64 =
   "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 

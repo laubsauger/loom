@@ -322,12 +322,43 @@ export const measureOutputInput = z
   })
   .strict();
 
+/** T1871b: the transport's frame to jump to, and how many frames to render from where it stands. */
+export const seekInput = z.object({ frame: z.number().int().min(0) }).strict();
+export const stepInput = z.object({ frames: z.number().int().min(1).max(600).optional() }).strict();
+/** T1871b (§T1857b part 5): the node whose picture the viewer is pointed at. */
+export const showInViewerInput = z.object({ nodeId: z.string().min(1) }).strict();
+
+/** T1871b: most frames one contact sheet holds, and most outputs one sheet lays side by side. */
+export const PREVIEW_MAX_FRAMES = 12;
+export const PREVIEW_MAX_NODES = 8;
+
+const unitRegion = z
+  .object({
+    x: z.number().min(0).max(1),
+    y: z.number().min(0).max(1),
+    w: z.number().gt(0).max(1),
+    h: z.number().gt(0).max(1),
+  })
+  .strict();
+
 export const renderPreviewInput = z
   .object({
     nodeId: z.string().min(1),
     /** §V59: output identity is port-scoped. A single-output node defaults to "out". */
     portId: z.string().min(1).optional(),
+    /** T1871b: thumb (at most 128 px, the default), view (512) or full (the output's own size, at most 2048). */
+    quality: z.enum(["thumb", "view", "full"]).optional(),
+    /** Longest edge of one picture, over the quality's own. */
     maxSize: z.number().int().min(16).max(2048).optional(),
+    /** A rectangle in 0..1 of the output, from the top-left, cropped before scaling. */
+    region: unitRegion.optional(),
+    /** A contact sheet of this many successive rendered frames. */
+    frames: z.number().int().min(1).max(PREVIEW_MAX_FRAMES).optional(),
+    every: z.number().int().min(1).max(600).optional(),
+    /** Further node ids, laid beside nodeId at the same frame. */
+    nodes: z.array(z.string().min(1)).min(1).max(PREVIEW_MAX_NODES - 1).optional(),
+    /** The absolute difference of two pictures (frames: 2, or one entry in nodes), amplified. */
+    difference: z.boolean().optional(),
   })
   .strict();
 
@@ -571,6 +602,9 @@ export const readPointsInput = z
   .strict();
 
 export type RenderPreviewInput = z.infer<typeof renderPreviewInput>;
+export type SeekInput = z.infer<typeof seekInput>;
+export type StepInput = z.infer<typeof stepInput>;
+export type ShowInViewerInput = z.infer<typeof showInViewerInput>;
 export type MeasureOutputInput = z.infer<typeof measureOutputInput>;
 export type ReadPointsInput = z.infer<typeof readPointsInput>;
 export type EmptyInput = z.infer<typeof emptyInput>;

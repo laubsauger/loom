@@ -1,3 +1,4 @@
+import { inflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 
 import { compileGraph } from "../../compiler/index.ts";
@@ -340,6 +341,162 @@ describe("measure_output reads motion as exact numbers while frames render (T186
       const still = await live.ports.preview?.measureOutput?.({ ref: BLINK_REF, frames: 5 });
       expect(still?.playing).toBe(false);
       expect(still?.summary).toMatchObject({ sampled: 1, requested: 5, ended: "paused" });
+    } finally {
+      live.dispose();
+    }
+  }, 120_000);
+});
+
+/**
+ * T1871b on a REAL device: `render_preview` AS A PICTURE OF THE LIVE TILE.
+ *
+ * The same stage and the same tile read as above; what comes back is a PNG. Each claim is
+ * read off the decoded pixels, which are known exactly: the tile is linear light, a
+ * picture is display-encoded, so A = (0.25, 0.5, 1) is (137, 188, 255) and B =
+ * (0.75, 0.5, 0) is (225, 188, 0) by the sRGB curve.
+ */
+describe("render_preview is a picture of the tile, while frames render (T1871b, §V147)", () => {
+  const srgb8 = (linear: number): number => Math.round(255 * (linear <= 0.0031308 ? linear * 12.92 : 1.055 * linear ** (1 / 2.4) - 0.055));
+  const A8 = [srgb8(A.r), srgb8(A.g), srgb8(A.b), 255];
+  const B8 = [srgb8(B.r), srgb8(B.g), srgb8(B.b), 255];
+
+  function decode(bytes: Uint8Array): { width: number; height: number; at(x: number, y: number): number[] } {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    let offset = 8;
+    let width = 0;
+    let height = 0;
+    let idat: Uint8Array = new Uint8Array(0);
+    while (offset < bytes.length) {
+      const length = view.getUint32(offset);
+      const type = String.fromCharCode(...bytes.subarray(offset + 4, offset + 8));
+      if (type === "IHDR") {
+        width = view.getUint32(offset + 8);
+        height = view.getUint32(offset + 12);
+      }
+      if (type === "IDAT") idat = bytes.subarray(offset + 8, offset + 8 + length);
+      offset += 12 + length;
+    }
+    const raw = new Uint8Array(inflateSync(idat));
+    const row = width * 4;
+    const pixels = new Uint8Array(row * height);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < row; x += 1) {
+        const left = x < 4 ? 0 : (pixels[y * row + x - 4] ?? 0);
+        pixels[y * row + x] = ((raw[y * (row + 1) + 1 + x] ?? 0) + left) & 0xff;
+      }
+    }
+    return { width, height, at: (x, y) => [...pixels.subarray((y * width + x) * 4, (y * width + x) * 4 + 4)] };
+  }
+
+  const picture = async (live: Stage, request: Record<string, unknown>) => {
+    const image = await live.ports.preview?.renderPreview({ ref: BLINK_REF, maxSize: 128, ...request } as never);
+    if (image === undefined) throw new Error("the preview port has no renderPreview");
+    return { image, pixels: decode(image.bytes) };
+  };
+
+  it("a thumb of a playing document is the frame's picture: lit left, black right, in a few hundred bytes", async () => {
+    const live = await stage({ wait: (render) => Promise.resolve(void render()) });
+    try {
+      const frame = live.renderNext();
+      const { image, pixels } = await picture(live, {});
+      expect([pixels.width, pixels.height]).toEqual([128, 72]);
+      expect(pixels.at(10, 10)).toEqual(frame % 2 === 1 ? B8 : A8);
+      expect(pixels.at(120, 60)).toEqual([0, 0, 0, 255]);
+      expect(image.playing).toBe(true);
+      expect(image.cells).toEqual([{ ref: BLINK_REF, frame, time: frame / 60 }]);
+      // Two flat halves: the compressed file is far under the 36 KB the tile is stored.
+      expect(image.bytes.length).toBeLessThan(600);
+      // It was a tile read, counted as one, and nothing was refused.
+      expect(live.ports.exports.stats.duringPlayback).toBe(1);
+      expect(live.ports.exports.stats.refused).toBe(0);
+    } finally {
+      live.dispose();
+    }
+  }, 120_000);
+
+  it("a region is cropped before it is scaled: the lit half alone fills the picture", async () => {
+    const live = await stage({ wait: (render) => Promise.resolve(void render()) });
+    try {
+      const frame = live.renderNext();
+      const { pixels } = await picture(live, { region: LEFT });
+      // 128 x 144 of source, long side to 128: every pixel is the lit colour, edge to edge.
+      expect([pixels.width, pixels.height]).toEqual([114, 128]);
+      const lit = frame % 2 === 1 ? B8 : A8;
+      expect([pixels.at(0, 0), pixels.at(113, 127), pixels.at(57, 64)]).toEqual([lit, lit, lit]);
+    } finally {
+      live.dispose();
+    }
+  }, 120_000);
+
+  it("frames: 2 is one sheet of two successive frames, each numbered, and their difference is exact", async () => {
+    const live = await stage({ wait: (render) => Promise.resolve(void render()) });
+    try {
+      const first = live.renderNext();
+      const { image, pixels } = await picture(live, { frames: 2, region: LEFT });
+      expect(image.sheet).toEqual({ columns: 2, rows: 1 });
+      expect(image.cell).toEqual({ width: 114, height: 128 });
+      expect(image.cells?.map((cell) => cell.frame)).toEqual([first, first + 1]);
+      // Side by side with a 2-px gap: the first frame's colour, then the next frame's.
+      const colour = (frame: number) => (frame % 2 === 1 ? B8 : A8);
+      expect(pixels.at(57, 64)).toEqual(colour(first));
+      expect(pixels.at(114 + 2 + 57, 64)).toEqual(colour(first + 1));
+      expect(pixels.at(115, 64)).toEqual([0, 0, 0, 255]);
+      // Under each cell, its frame number is drawn: there is white in the label strip.
+      const strip = Array.from({ length: 12 }, (_, x) => Array.from({ length: 5 }, (_unused, y) => pixels.at(x, 128 + 1 + y)[0])).flat();
+      expect(strip).toContain(255);
+
+      const next = live.rendered() + 1;
+      live.renderNext();
+      const difference = await picture(live, { frames: 2, region: LEFT, difference: true });
+      expect(difference.image.sheet).toBeUndefined();
+      expect(difference.image.cells?.map((cell) => cell.frame)).toEqual([next, next + 1]);
+      // |A - B| in display bytes, and the brightest channel is already 255: not amplified.
+      expect(difference.image.amplification).toBe(1);
+      expect(difference.pixels.at(57, 64)).toEqual([Math.abs(A8[0]! - B8[0]!), 0, 255, 255]);
+    } finally {
+      live.dispose();
+    }
+  }, 120_000);
+
+  it("two outputs side by side at one frame; the difference of a still output with itself is black", async () => {
+    const live = await stage({ wait: (render) => Promise.resolve(void render()) });
+    try {
+      const frame = live.renderNext();
+      const { image } = await picture(live, { also: [SOLID_REF] });
+      expect(image.sheet).toEqual({ columns: 2, rows: 1 });
+      expect(image.cells).toEqual([
+        { ref: BLINK_REF, frame, time: frame / 60 },
+        { ref: SOLID_REF, frame, time: frame / 60 },
+      ]);
+      const same = await live.ports.preview?.renderPreview({ ref: SOLID_REF, also: [SOLID_REF], maxSize: 128, difference: true });
+      expect(same?.amplification).toBe(1);
+      expect(decode(same?.bytes ?? new Uint8Array(0)).at(40, 40)).toEqual([0, 0, 0, 255]);
+    } finally {
+      live.dispose();
+    }
+  }, 120_000);
+
+  it("a picture over the live bound is refused while playing and read when paused; full is the output's own pixels", async () => {
+    const live = await stage({ wait: (render) => Promise.resolve(void render()) });
+    try {
+      const frame = live.renderNext();
+      const refused = await live.ports.preview?.renderPreview({ ref: BLINK_REF, maxSize: 512 }).then(
+        () => null,
+        (thrown: unknown) => thrown,
+      );
+      expect(refused).toBeInstanceOf(ExportError);
+      expect((refused as ExportError).diagnostic.code).toBe(ExportDiagnosticCode.liveReadTooLarge);
+
+      live.setPlaying(false);
+      const view = await picture(live, { maxSize: 512 });
+      // The output is 256 x 144: a tile is never larger than its source.
+      expect([view.pixels.width, view.pixels.height]).toEqual([256, 144]);
+      expect(view.image.playing).toBe(false);
+      const full = await picture(live, { maxSize: 2048, full: true });
+      expect([full.pixels.width, full.pixels.height]).toEqual([256, 144]);
+      const lit = frame % 2 === 1 ? B8 : A8;
+      expect([view.pixels.at(20, 20), full.pixels.at(20, 20)]).toEqual([lit, lit]);
+      expect(full.pixels.at(200, 20)).toEqual([0, 0, 0, 255]);
     } finally {
       live.dispose();
     }

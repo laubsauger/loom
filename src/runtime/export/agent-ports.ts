@@ -6,6 +6,7 @@ import type { PixelProbe } from "../previews/index.ts";
 import type { ExportInterface } from "./types.ts";
 import { describeOutputTile, measureOutput, type MeasureClock } from "./measure.ts";
 import { checkNodeShaders } from "./shader-check.ts";
+import { renderPreviewPicture } from "./preview-picture.ts";
 import {
   createExportInterface,
   createPixelProbe,
@@ -13,7 +14,6 @@ import {
   describeOutputStats,
   exportOutputsFrom,
   readbackSourceFromBackend,
-  renderPreviewPng,
 } from "./index.ts";
 import { pointSetInfoFor } from "../../nodes/definitions/index.ts";
 import type { NodeRegistryView } from "../../nodes/registry/registry.ts";
@@ -64,9 +64,33 @@ export function createAgentPorts(inputs: {
     isPlaying: () => inputs.playing(),
   });
   const preview: PreviewExport = {
-    async renderPreview({ ref, maxSize }) {
-      const capture = await renderPreviewPng(exports, ref, { maxWidth: maxSize, maxHeight: maxSize });
-      return { ref, mimeType: "image/png", width: capture.width, height: capture.height, bytes: capture.bytes };
+    // T1871b: built from tiles (the read §V7 allows while playing), or the whole read when `full`.
+    async renderPreview(request) {
+      const picture = await renderPreviewPicture(
+        exports,
+        {
+          refs: [request.ref, ...(request.also ?? [])],
+          maxEdge: request.maxSize,
+          ...(request.region === undefined ? {} : { region: request.region }),
+          ...(request.frames === undefined ? {} : { frames: request.frames }),
+          ...(request.every === undefined ? {} : { every: request.every }),
+          ...(request.difference === undefined ? {} : { difference: request.difference }),
+          ...(request.full === undefined ? {} : { full: request.full }),
+        },
+        { playing: () => inputs.playing(), ...(inputs.frames === undefined ? {} : { clock: inputs.frames }) },
+      );
+      return {
+        ref: request.ref,
+        mimeType: picture.mimeType,
+        width: picture.width,
+        height: picture.height,
+        bytes: picture.bytes,
+        playing: picture.playing,
+        cell: picture.cell,
+        cells: picture.cells,
+        ...(picture.sheet === undefined ? {} : { sheet: picture.sheet }),
+        ...(picture.amplification === undefined ? {} : { amplification: picture.amplification }),
+      };
     },
     // T1869b: a playing document is read as a tile (§V7 as amended); a still one in full.
     describeOutput: (ref) => (inputs.playing() ? describeOutputTile(exports, ref) : describeOutputStats(exports, ref)),

@@ -147,19 +147,47 @@ export interface AgentRuntimeMetrics {
 }
 
 /** §V60 — an image is bytes plus everything needed to interpret them. */
+/** One picture of a sheet: which output, and the frame it shows (T1871b). */
+export interface PreviewCellData {
+  readonly ref: OutputRef;
+  /** Timeline frame and time; null where no frame loop reports one. */
+  readonly frame: number | null;
+  readonly time: number | null;
+}
+
 export interface PreviewImage {
   readonly ref: OutputRef;
   readonly mimeType: "image/png";
   readonly width: number;
   readonly height: number;
-  /** Encoded PNG bytes. Bounded by the request's `maxSize` (§I.tools). */
+  /** Encoded PNG bytes. Each cell is bounded by the request's `maxSize` (§I.tools). */
   readonly bytes: Uint8Array;
+  /** T1871b: whether the frame loop was running when the picture was taken. */
+  readonly playing?: boolean;
+  /** T1871b: one cell's size (the whole image for a single picture), and what each cell shows, in reading order. */
+  readonly cell?: { readonly width: number; readonly height: number };
+  readonly cells?: readonly PreviewCellData[];
+  /** Present when the image is several cells in a grid. */
+  readonly sheet?: { readonly columns: number; readonly rows: number };
+  /** Present on a difference picture: what the absolute difference was multiplied by. */
+  readonly amplification?: number;
 }
 
 export interface PreviewImageRequest {
   readonly ref: OutputRef;
-  /** Longest edge of the returned image, in pixels. The provider may return less. */
+  /** Longest edge of ONE cell of the returned image, in pixels. The provider may return less. */
   readonly maxSize: number;
+  /** T1871b: a rectangle in 0..1 of the output, cropped BEFORE scaling. */
+  readonly region?: { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
+  /** T1871b: successive rendered frames of `ref`, as one contact sheet. */
+  readonly frames?: number;
+  readonly every?: number;
+  /** T1871b: further outputs, laid beside `ref` at the same frame. */
+  readonly also?: readonly OutputRef[];
+  /** T1871b: the absolute difference of the two cells instead of the cells. */
+  readonly difference?: boolean;
+  /** T1871b: read the output whole (paused only) instead of a tile averaged on the GPU. */
+  readonly full?: boolean;
 }
 
 /**

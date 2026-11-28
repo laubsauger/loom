@@ -1,4 +1,15 @@
-import { emptyInput, saveProjectInput, type EmptyInput, type SaveProjectInput } from "../schemas.ts";
+import {
+  emptyInput,
+  saveProjectInput,
+  seekInput,
+  showInViewerInput,
+  stepInput,
+  type EmptyInput,
+  type SaveProjectInput,
+  type SeekInput,
+  type ShowInViewerInput,
+  type StepInput,
+} from "../schemas.ts";
 import { result } from "../tool-support.ts";
 import type { AgentTool, ToolStatus } from "../types.ts";
 
@@ -99,6 +110,83 @@ function transportTool(name: "play" | "pause", command: "transport.play" | "tran
 export const play = transportTool("play", "transport.play", "Play", "Start the frame loop. Idempotent.");
 export const pause = transportTool("pause", "transport.pause", "Pause", "Stop the frame loop. Idempotent.");
 
+/**
+ * T1871b — A REPEATABLE LOOK: the same frame again. `play` and `pause` say whether frames
+ * are produced; these two say WHICH frame is on screen, over the commands the timeline's
+ * own controls run (`transport.seek`, `transport.stepFrame`, `app/transport-commands.ts`).
+ * Nothing about what a seek does is decided here; the description repeats the command's
+ * own contract, because that contract is what an agent has to reason with:
+ *
+ * A SEEK RENDERS THE TARGET FRAME AND NOTHING ELSE, and leaves temporal state as it is
+ * (owner's ruling 2026-10-07, §V170 as amended). Feedback, a Cache and a point simulation
+ * carry on from what they hold: a sought frame of such a graph is NOT the picture that
+ * playing to that frame gives. `reset_feedback` starts them over; stepping from there
+ * replays.
+ */
+export const seek: AgentTool<SeekInput, { frameIndex: number }> = {
+  name: "seek",
+  title: "Seek",
+  description:
+    "Jump the transport to a timeline frame and render it. A seek renders the TARGET FRAME AND NOTHING ELSE: feedback, caches and point simulations keep the state they hold, so a graph with temporal state does not show what playing to that frame would give. For that, call reset_feedback, seek to the start and step forward. Works paused or playing; with pause it gives a frame you can look at again. A frame past the range cap is refused.",
+  kind: "workflow",
+  inputSchema: seekInput,
+  requires: { commands: ["transport.seek"] },
+  capabilities: [],
+  mutates: false,
+  async run(input, runtime) {
+    const dispatched = await runtime.execute<{ frameIndex: number }>("transport.seek", { frameIndex: input.frame });
+    return result<{ frameIndex: number }>("seek", dispatched.status === "applied" ? "ok" : "rejected", dispatched.output ?? null, {
+      diagnostics: dispatched.diagnostics,
+      revision: dispatched.revision,
+    });
+  },
+};
+
+export const step: AgentTool<StepInput, { frameIndex: number }> = {
+  name: "step",
+  title: "Step frames",
+  description:
+    "Render exactly frames (default 1) frames from where the transport stands, one after another, and report the last frame's index. Unlike seek this RUNS every frame, so feedback and simulations advance as they do in playback. Pause first: stepping is for looking at successive frames one by one.",
+  kind: "workflow",
+  inputSchema: stepInput,
+  requires: { commands: ["transport.stepFrame"] },
+  capabilities: [],
+  mutates: false,
+  async run(input, runtime) {
+    const dispatched = await runtime.execute<{ frameIndex: number }>("transport.stepFrame", input.frames === undefined ? {} : { frames: input.frames });
+    return result<{ frameIndex: number }>("step", dispatched.status === "applied" ? "ok" : "rejected", dispatched.output ?? null, {
+      diagnostics: dispatched.diagnostics,
+      revision: dispatched.revision,
+    });
+  },
+};
+
+/**
+ * T1871b (§T1857b part 5, half of it): point the viewer at a node, through the command the
+ * `v` key runs (`node.openViewer`). The pane picks the node's PICTURE port and remembers the
+ * pin for the project (§T1865b). It answers for THE viewer that holds the command, the last
+ * one mounted; naming one viewer of several, and reading what each shows, needs a roster the
+ * panes do not publish yet.
+ */
+export const showInViewer: AgentTool<ShowInViewerInput, { nodeId: string | null; portId: string | null }> = {
+  name: "show_in_viewer",
+  title: "Show in viewer",
+  description:
+    "Point the app's viewer at a node's picture, as pressing v on the node does, so the person watching sees the output you are working on. The result names the port that was pinned. Refused when no viewer pane is open, or when the node has no output the current plan can show. It changes what is on screen, not the document, and with several viewer panes open it answers for one of them.",
+  kind: "workflow",
+  inputSchema: showInViewerInput,
+  requires: { commands: ["node.openViewer"] },
+  capabilities: [],
+  mutates: false,
+  async run(input, runtime) {
+    const dispatched = await runtime.execute<{ nodeId: string | null; portId: string | null }>("node.openViewer", { nodeIds: [input.nodeId] });
+    return result("show_in_viewer", dispatched.status === "applied" ? "ok" : "rejected", dispatched.output ?? null, {
+      diagnostics: dispatched.diagnostics,
+      revision: dispatched.revision,
+    });
+  },
+};
+
 export interface SaveProjectData {
   readonly saved: boolean;
   /** Whatever the user named the file. Untrusted text, returned as data (§V37). */
@@ -140,5 +228,8 @@ export const workflowTools: readonly AgentTool[] = [
   compileProject,
   play,
   pause,
+  seek,
+  step,
+  showInViewer,
   saveProject,
 ] as readonly AgentTool[];

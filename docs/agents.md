@@ -90,8 +90,33 @@ The headless document has no component catalogue: it refuses a file that embeds
 components and names the reason. Open such a file in a linked tab.
 
 `render_preview`, `describe_output` and `measure_output` accept the node id `"master"`
-for the project's output (the active Output node's picture). `render_preview` is refused
-while the transport is playing, and the refusal says to pause.
+for the project's output (the active Output node's picture).
+
+## Looking at the picture
+
+`render_preview` returns a PNG, small by default.
+
+- `quality: "thumb"` (the default) is at most 128 pixels on its long side and works while
+  the transport plays. `"view"` (512) and `"full"` (the output's own size, at most 2048,
+  needs `--grant-export`) are read when paused; while playing they are refused and the
+  refusal says to pause. Without the export grant a picture is at most 384 pixels.
+- `region: { x, y, w, h }` (0..1 from the top-left) is cropped before scaling, so a detail
+  comes back sharp at thumb cost.
+- `frames: 6` (at most 12, with `every`) returns one contact sheet of successive rendered
+  frames, each with its frame number under it. A paused document gives one frame.
+- `nodes: ["blur_soft", "grade_final"]` lays further outputs beside `nodeId` at the same
+  frame, numbered from 1.
+- `difference: true`, with `frames: 2` or one id in `nodes`, returns the absolute
+  difference of the two pictures multiplied by `amplification`.
+- The result states `width`, `height`, `byteLength`, `playing`, `frame`, `time` and `cells`
+  (what each picture is: node id, name, frame, time).
+
+For a look you can repeat, `pause`, then `seek { frame }` or `step { frames }`. A seek
+renders the target frame and nothing else: feedback, caches and point simulations keep the
+state they hold. To see what playback gives at a frame, call `reset_feedback`, seek to the
+start and step forward. `show_in_viewer { nodeId }` points the app's viewer at a node.
+
+To switch a node off or on in a patch, use `setNodeUi { nodeId, ui: { bypassed: true } }`.
 
 `measure_output` and `describe_output` work while the transport plays. `measure_output`
 takes `{ "nodeId": "master", "frames": 30 }` and returns numbers for each sampled frame:

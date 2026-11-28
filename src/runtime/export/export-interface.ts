@@ -33,7 +33,12 @@ export const MAX_LIVE_INSPECT_PIXELS = 64 * 64;
  * 128, so a 16:9 output reads as 128×72: 9 216 half-float texels, 74 KiB across the bus,
  * where the full 1080p frame is 16 MiB. The tile is averaged on the GPU and only the tile
  * is copied out, so the copy that stalls a playing loop (§V7) never happens. Above this a
- * tile is a picture rather than a measurement, and it is refused while playing.
+ * tile is refused while playing.
+ *
+ * T1871b: the same tile also leaves as a PICTURE (`render_preview`'s thumb), at this bound
+ * and not above it. The bound was not raised for pictures: what a larger live tile costs a
+ * playing loop has not been measured on this path, and a bound moved without a number is a
+ * guess. `view` (512 px) is therefore a paused read.
  */
 export const MAX_LIVE_TILE_EDGE = 128;
 

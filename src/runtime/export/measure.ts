@@ -125,7 +125,7 @@ export interface OutputMeasurement {
 /** Six decimals: below what a 16-bit float tile resolves, and a third of the digits. */
 const round = (value: number): number => Math.round(value * 1e6) / 1e6;
 
-function regionInPixels(region: MeasureRegion | undefined, width: number, height: number): ReadbackRegion | undefined {
+export function regionInPixels(region: MeasureRegion | undefined, width: number, height: number): ReadbackRegion | undefined {
   if (region === undefined) return undefined;
   return {
     x: Math.floor(region.x * width),

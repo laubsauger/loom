@@ -333,6 +333,17 @@ describe("capability grants are not self-grantable (§V38, §V67)", () => {
     expect(previewRequests.at(-1)?.maxSize).toBe(SNAPSHOT_MAX_SIZE);
     expect((outcome.data as { snapshotBounded?: true }).snapshotBounded).toBe(true);
 
+    // T1871b: `quality: "full"` is the export grant's. Without it the same bound applies,
+    // the whole-frame read is NOT asked for, and the result says which quality it is.
+    const asFull = await wired.surface.callTool("render_preview", { nodeId, quality: "full" });
+    expect(previewRequests.at(-1)).toMatchObject({ maxSize: SNAPSHOT_MAX_SIZE });
+    expect(previewRequests.at(-1)?.full).toBeUndefined();
+    expect(asFull.data).toMatchObject({ quality: "view", snapshotBounded: true });
+    // The default, a thumb, is under the bound and is not reported as bounded.
+    const thumb = await wired.surface.callTool("render_preview", { nodeId });
+    expect(previewRequests.at(-1)?.maxSize).toBe(128);
+    expect((thumb.data as { snapshotBounded?: true }).snapshotBounded).toBeUndefined();
+
     // The same call by an actor that DOES hold export is unbounded, which is what makes the
     // clamp a property of the capability rather than of the tool.
     wired.bus.grants.grant(agent, "export");

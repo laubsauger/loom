@@ -175,6 +175,72 @@ describe("it refuses an unknown output before any readback (§V48)", () => {
   });
 });
 
+/**
+ * T1871b — WHAT `render_preview` ASKS ITS PROVIDER FOR. The picture itself is the export
+ * module's (`measure-output.gpu.test.ts`, on Dawn); what the tool owns is the request:
+ * which outputs, how large, which read, and what it refuses before anything is read.
+ */
+describe("render_preview is cheap by default and sharp on request (T1871b)", () => {
+  it("asks for a 128-px tile by default, 512 for view, and the whole read only for full", async () => {
+    const nodeId = await addNode("test.solid");
+    await fixture.surface.callTool("render_preview", { nodeId });
+    await fixture.surface.callTool("render_preview", { nodeId, quality: "view" });
+    await fixture.surface.callTool("render_preview", { nodeId, quality: "full" });
+    expect(fixture.requests.map((request) => [request.maxSize, request.full ?? false])).toEqual([
+      [128, false],
+      [512, false],
+      [2048, true],
+    ]);
+  });
+
+  it("passes a region through, and reports what the picture is", async () => {
+    const nodeId = await addNode("test.solid");
+    await fixture.surface.callTool("rename_node", { nodeId, label: "solid_sky", exact: true });
+    const region = { x: 0.25, y: 0.5, w: 0.25, h: 0.25 };
+    const outcome = await fixture.surface.callTool("render_preview", { nodeId, region });
+    expect(fixture.requests[0]?.region).toEqual(region);
+    const data = outcome.data as PreviewImageData;
+    expect(data.quality).toBe("thumb");
+    expect(data.cell).toEqual({ width: 64, height: 32 });
+    // The provider reported no frame loop: the node's name still says which output this is.
+    expect(data.cells).toEqual([{ ref: { nodeId, portId: "out" }, frame: null, time: null, name: "solid_sky" }]);
+    expect([data.playing, data.frame, data.time]).toEqual([false, null, null]);
+  });
+
+  it("a sheet of frames or of nodes is asked for at a bounded cell size, each node checked first", async () => {
+    const a = await addNode("test.solid");
+    const b = await addNode("test.two");
+    await fixture.surface.callTool("render_preview", { nodeId: a, frames: 6, every: 2, quality: "view" });
+    expect(fixture.requests[0]).toMatchObject({ ref: { nodeId: a, portId: "out" }, frames: 6, every: 2, maxSize: 256 });
+    await fixture.surface.callTool("render_preview", { nodeId: a, nodes: [b] });
+    expect(fixture.requests[1]).toMatchObject({ ref: { nodeId: a, portId: "out" }, also: [{ nodeId: b, portId: "out" }], maxSize: 128 });
+
+    const before = fixture.requests.length;
+    const stranger = await fixture.surface.callTool("render_preview", { nodeId: a, nodes: ["nope"] });
+    expect(stranger.diagnostics[0]?.code).toBe("output.unknownNode");
+    const mixed = await fixture.surface.callTool("render_preview", { nodeId: a, nodes: [b], frames: 2 });
+    expect(mixed.diagnostics[0]?.code).toBe("preview.sheet");
+    const fullSheet = await fixture.surface.callTool("render_preview", { nodeId: a, frames: 2, quality: "full" });
+    expect(fullSheet.diagnostics[0]?.code).toBe("preview.sheet");
+    const tooMany = await fixture.surface.callTool("render_preview", { nodeId: a, frames: 13 });
+    expect(tooMany.status).toBe("error");
+    expect(fixture.requests).toHaveLength(before);
+  });
+
+  it("difference needs exactly two pictures", async () => {
+    const a = await addNode("test.solid");
+    const b = await addNode("test.solid");
+    const one = await fixture.surface.callTool("render_preview", { nodeId: a, difference: true });
+    expect(one.diagnostics[0]?.code).toBe("preview.difference");
+    const three = await fixture.surface.callTool("render_preview", { nodeId: a, frames: 3, difference: true });
+    expect(three.diagnostics[0]?.code).toBe("preview.difference");
+    expect(fixture.requests).toHaveLength(0);
+    await fixture.surface.callTool("render_preview", { nodeId: a, nodes: [b], difference: true });
+    await fixture.surface.callTool("render_preview", { nodeId: a, frames: 2, difference: true });
+    expect(fixture.requests.map((request) => request.difference)).toEqual([true, true]);
+  });
+});
+
 describe("base64 transport encoding", () => {
   it("matches the reference encoding, including padding", () => {
     expect(encodeBase64(new Uint8Array([]))).toBe("");

@@ -2,7 +2,7 @@ import { inflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import type { ReadbackImage } from "../../domain/types/backend.ts";
 import { boundedSize, toRgba8 } from "./image.ts";
-import { encodeBase64, encodePng } from "./png.ts";
+import { encodeBase64, encodePng, encodePngCompressed } from "./png.ts";
 
 /**
  * The PNG is checked by taking it apart again — chunk lengths, CRCs, and the zlib stream fed
@@ -155,5 +155,61 @@ describe("base64 (agent tool results are JSON, §V37)", () => {
       const bytes = Uint8Array.from({ length }, (_value, index) => (index * 37) & 0xff);
       expect(encodeBase64(bytes)).toBe(Buffer.from(bytes).toString("base64"));
     }
+  });
+});
+
+/**
+ * T1871b — the compressed PNG a preview travels as. Its claim is that it is the SAME
+ * picture as the stored one, smaller: so it is undone by Node's inflater and a Sub
+ * unfilter written here, and compared pixel for pixel with what `encodePng` holds.
+ */
+describe("compressed PNG encoding (T1871b)", () => {
+  function pixelsOf(bytes: Uint8Array): { width: number; height: number; pixels: Uint8Array } {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    let at = 8;
+    let width = 0;
+    let height = 0;
+    let idat: Uint8Array | undefined;
+    while (at < bytes.length) {
+      const length = view.getUint32(at);
+      const type = String.fromCharCode(...bytes.subarray(at + 4, at + 8));
+      expect(crc32(bytes.subarray(at + 4, at + 8 + length))).toBe(view.getUint32(at + 8 + length));
+      if (type === "IHDR") {
+        width = view.getUint32(at + 8);
+        height = view.getUint32(at + 12);
+      }
+      if (type === "IDAT") idat = bytes.subarray(at + 8, at + 8 + length);
+      at += 12 + length;
+    }
+    const raw = new Uint8Array(inflateSync(idat ?? new Uint8Array(0)));
+    const row = width * 4;
+    const pixels = new Uint8Array(row * height);
+    for (let y = 0; y < height; y += 1) {
+      expect(raw[y * (row + 1)]).toBe(1); // filter: Sub
+      for (let x = 0; x < row; x += 1) {
+        const left = x < 4 ? 0 : (pixels[y * row + x - 4] ?? 0);
+        pixels[y * row + x] = ((raw[y * (row + 1) + 1 + x] ?? 0) + left) & 0xff;
+      }
+    }
+    return { width, height, pixels };
+  }
+
+  it("holds exactly the pixels the stored PNG holds, in a fraction of the bytes", async () => {
+    const image = toRgba8(readback(128, 72, (x, y) => [x * 2, y * 3, (x + y) & 0xff, 255]), { space: "encoded" });
+    const stored = encodePng(image);
+    const compressed = await encodePngCompressed(image);
+    const decoded = pixelsOf(compressed.bytes);
+    expect([decoded.width, decoded.height]).toEqual([128, 72]);
+    expect(decoded.pixels).toEqual(decodePng(stored.bytes).pixels);
+    // 128x72 stored is 36 936 bytes; a smooth picture deflates to a few hundred.
+    expect(stored.bytes.length).toBeGreaterThan(36_000);
+    expect(compressed.bytes.length).toBeLessThan(stored.bytes.length / 20);
+  });
+
+  it("round-trips noise, which does not compress, without losing a byte", async () => {
+    let seed = 7;
+    const noise = (): number => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) & 0xff;
+    const image = toRgba8(readback(17, 9, () => [noise(), noise(), noise(), noise()]), { space: "encoded" });
+    expect(pixelsOf((await encodePngCompressed(image)).bytes).pixels).toEqual(image.data);
   });
 });
