@@ -49,8 +49,10 @@ Not sure whether a run is on? One `ListAgents` call answers it. No other shaderl
 
 ## Git rules (shared index, multiple sessions — hard-learned, see SPEC §P)
 
-- **Never** `git add -A`, `git add .`, `git commit -a`, or `git add <paths> && git commit`. The index is shared; a bare commit sweeps other sessions' staged work.
-- **Never commit, checkout, reset, rebase or otherwise rewrite Git history.** Leave changes for the owner to review and commit.
+- **Commit in deliberate batches, never out of control** (owner, 2026-11-28; the old "never commit" rule was long out of date). One commit per finished, tested topic, with a Conventional Commits message that says what and why. Commit when a topic is done and its named tests, `pnpm typecheck` and, where the ladder below asks for them, the gates pass. No commit per tiny edit, no commit of half-done work, no commit that mixes unrelated topics when the files allow them to be separated (say so in the message when one file carries two topics).
+- **Every commit is path-scoped:** `git commit -m "…" -- <paths>` for tracked files; a new file is added by name (`git add -- <path>`) immediately before the path-scoped commit that includes it. **Never** `git add -A`, `git add .`, `git commit -a`, or a bare `git commit`: the index is shared, and a bare commit sweeps other sessions' staged work.
+- **Do not commit what is not yours.** A file that was already dirty when the session began carries someone else's uncommitted hunks: leave it uncommitted (and say so) unless the owner tells you to take it, or rebuild it from HEAD bytes plus only your hunks first.
+- **Never rewrite or discard:** no `checkout` of files, `reset`, `rebase`, `commit --amend` of a pushed commit, force push, or `clean`. Push only when the owner asks.
 - Preserve unrelated and uncommitted changes. Inspect the worktree before editing; do not stage another session's work.
 - **Never** `git stash`, `git restore` or overwrite a shared file with HEAD bytes. Undo only your own temporary edits, preserving every other hunk.
 
