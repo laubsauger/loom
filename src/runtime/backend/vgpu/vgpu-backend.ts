@@ -4073,6 +4073,22 @@ function planRequiresEveryFrame(
   });
 }
 
+/**
+ * T1853b — what a ping-pong pair RECORDS: the passes that write it and the resources each
+ * of them reads. Their shader text is not in it: a writer whose text was edited still
+ * records the same inputs into the same pair, and the state it left is the state the
+ * edited one continues from.
+ */
+function pairRecords(passes: ReadonlyArray<PassDescriptor>, pairId: string): string {
+  return JSON.stringify(
+    passes.flatMap((pass) =>
+      (pass.kind === "effect" || pass.kind === "draw") && pass.target === pairId
+        ? [[pass.id, (pass.textures ?? []).map((binding) => [binding.binding, binding.resourceId])]]
+        : [],
+    ),
+  );
+}
+
 /** What a per-entry diff needs from the previous build — the main Program or a preview set (T257). */
 interface CarrySource {
   readonly resourceDescriptors: ReadonlyArray<ResourceDescriptor>;
@@ -4098,6 +4114,13 @@ function computeCarryOver(
   const reusable = new Set<string>();
   for (const resource of nextResources) {
     if (oldResourceKeys.get(resource.id) === resourceStructureKey(resource)) reusable.add(resource.id);
+  }
+  // T1853b (§V22): a pair is carried for what it HOLDS, and what it holds is what its
+  // writer recorded. A Feedback re-pointed at another source keeps its id, size and format,
+  // so by those alone the new loop would start on the old loop's picture.
+  for (const resource of nextResources) {
+    if (resource.kind !== "pingPong" || !reusable.has(resource.id)) continue;
+    if (pairRecords(previous.passes, resource.id) !== pairRecords(nextPasses, resource.id)) reusable.delete(resource.id);
   }
 
   const targets = new Map<string, NonNullable<ReturnType<ResourceSet["targets"]["get"]>>>();
