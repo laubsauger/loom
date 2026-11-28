@@ -1,0 +1,80 @@
+# Dancer mapping: where it stands and what is next
+
+Written 2026-11-28, end of the session. Open `dancer-mapping-15.loom.json` (latest state,
+written from the live app through `serialize_project`; `-14` is the owner's last own save,
+a few edits older). Media: `public/media/dancer-mapping/dancer-locked.mp4` (not in git, see
+"Decisions").
+
+## What exists
+
+- One depth pass (Core ML Depth Pro 2 S in the desktop app), stage scaling, self-timed
+  glide, learned room + performer mask in one tracker node, flow, smoke, reaction-diffusion
+  jar, distance field, echoes, fluid fire, projector simulation for previz.
+- 19 scenes (`presets_looks`, quiet to loud): meridian, ripple, dusk, veil, marble, drip,
+  ink, rings, petri, strata, filigree, coral, double, facet, razor, tide, then the three old
+  bright ones jar, ember, liquid.
+- 10 fire looks (`presets_fire`), 6 feels (`presets_feel`), 5 views (`presets_view`).
+- Body looks on the performer: lit, terraces, facets, void, stripes, cell, silk, inset,
+  bars, plane (`wgsl_body.mode` 0-9).
+- Desk: Scenes · Feel · Fire · Picture (Master, Saturation, Tempo, Line weight) · Dancer
+  (Fling, Push, Wake, Body relief) · Tracking · Previz (view, Projector power, House light).
+
+## Measured on the owner's M3 Max, desktop app, 30 fps
+
+- Depth: 10-15 results/s, lagFrames 3-4 (was 6-7.5 and 4-6 before commit 67cd2d84).
+- GPU about 11-21 ms per frame with every branch cooking (114 passes).
+
+## To fix next, most important first
+
+1. **Scene changes are hard cuts.** A preset morph fades the scene selector through every
+   scene in between, so scene and fire banks recall with morph 0. Needs engine: selectors
+   that cut inside a fade, and a real crossfade of two pictures (SPEC T1862b).
+2. **Every shader push and every structural change wipes all feedback memory** (tracker,
+   jar, fire): the mask rebuilds for seconds. Blocks cook switching too: all branches cook.
+   Engine (SPEC T1853b).
+3. **Fan-shaped ghost trails behind fast moves in the mask.** Steps between depth results,
+   blended in value, not in space. Needs motion-compensated prediction of the mask, or more
+   depth results (second output surface, SPEC row proposed as T1856b by the cadence work;
+   that number is now taken by another row, so it still needs filing).
+4. **Autopair without a click in the desktop app.** Owner wants it. Changes invariant V1045
+   for the desktop case. The link chip / broker (commit c0c223b4) has never been seen
+   working: the session's helper was an old process. First: restart the helper, look.
+5. **Previz wiring got scrambled once, cause unknown** (between revisions 915 and 973).
+   Backups now refuse on any wiring or order change, so a repeat will be caught at the step.
+6. **Line weight for a real projector.** Hairline scenes and body lines are 2 pixels at
+   weight 1; start at 2-2.5 in the room and judge.
+7. **Fire** reads as flames with gradient, strands and a back sheet, but clusters on one
+   side at times; toxic (verdigris) and rose were only checked before the last flame change.
+8. **Old three scenes** (jar, ember, liquid) are bright and off the dark-room brief; kept as
+   catalogue. Dark rebuilds exist as coral, drip, marble.
+9. **Small**: a `Store` button sits in every bank (one tap overwrites a scene; wants a bank
+   lock); view buttons are small; no large "current scene" readout; the Previz strip is
+   just below the fold of the controls pane.
+10. **Tracker**: the floor strip rule held for one full clip loop; two frames showed small
+    holes in her torso. The zone bottom (0.685) is tuned to this clip.
+11. **RealSense**: nothing built. Plan: Python sender -> Syphon -> `syphonIn` -> unpack
+    shader, no engine change; borrow a D455.
+12. **Depth at 60 fps project rate** was never tried (`set_project_settings` exists now).
+
+## Engine work from this session (committed, not pushed)
+
+- 67cd2d84 depth cadence · c0c223b4 agent project tools + bridge link chip + top-bar save
+  state + dev server ignoring agent worktrees · ca538a4d commit rule.
+- Never run in a real browser: link chip/broker, `open_project`/`new_project` approval card.
+- SPEC rows filed: T1853b, T1854b, T1856b-T1864b.
+
+## Working method that held up
+
+- Shaders live as files in the session scratchpad and are pushed through a second helper
+  process that proxies to the live document; never retype a shader into a tool call.
+- Truth about the live document: `serialize_project`. `get_graph` hides input order.
+- Judge on the `output1` viewer; capture the Loom window by id (works behind other windows).
+- Engine edits only after the project is saved; they hot-reload the app.
+
+## Decisions waiting for the owner
+
+- Put the 32 MB clip `dancer-locked.mp4` (and `room-plate.png`) in git? Left out: size, and
+  the footage's licence is unknown to me. Without it the project opens with an empty movie.
+- `scratchpad/dancer-mapping-history/` holds snapshots 5-10 and the owner's `-9`; delete,
+  keep, or move back?
+- The other agent's files (`projects/hyperreal-eye/*`, two `-WHIPPED` files) are untouched.
