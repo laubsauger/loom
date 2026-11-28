@@ -5,6 +5,7 @@ import { outputNode } from "./output.ts";
 import { noiseNode } from "./noise.ts";
 import { generatorNodes } from "./generators.ts";
 import { transformNodes } from "./transforms.ts";
+import { fitNodes } from "./fit.ts";
 import { cornerPinNode } from "./corner-pin.ts";
 import { gridWarpNode } from "./grid-warp.ts";
 import { colorNodes } from "./color.ts";
@@ -18,7 +19,7 @@ import { layerNode } from "./layer.ts";
 import { temporalNodes } from "./feedback.ts";
 import { cacheNode } from "./cache.ts";
 import { pointNodeDefinitions } from "./points.ts";
-import { nullNode } from "./null-node.ts";
+import { nullNodes } from "./null-node.ts";
 import { componentIoDefinitions } from "./component-io.ts";
 import { switchNode } from "./switch.ts";
 import { valueNodeDefinitions } from "./values.ts";
@@ -37,9 +38,11 @@ import { ndiInNode } from "./ndi-in.ts";
 import { syphonOutNode } from "./syphon-out.ts";
 import { windowOutNode } from "./window-out.ts";
 import { ndiOutNode } from "./ndi-out.ts";
+import { whipOutNode } from "./whip-out.ts";
 import { spoutInNode, spoutOutNode } from "./spout.ts";
 export { spoutInNode, spoutOutNode, SPOUT_IN_TYPE, SPOUT_OUT_TYPE } from "./spout.ts";
 export { ndiOutNode, NDI_OUT_TYPE } from "./ndi-out.ts";
+export { whipOutNode, WHIP_OUT_TYPE } from "./whip-out.ts";
 export { syphonOutNode, SYPHON_OUT_TYPE } from "./syphon-out.ts";
 export { windowOutNode, WINDOW_OUT_TYPE } from "./window-out.ts";
 export { syphonInNode, SYPHON_IN_TYPE } from "./syphon-in.ts";
@@ -50,9 +53,14 @@ import { controlNodeDefinitions } from "./controls.ts";
 import { presetsNode } from "./presets.ts";
 import { cueListNode } from "./cue-list.ts";
 import { automationNode } from "./automation.ts";
+import { tempoNode } from "./tempo.ts";
 export { audioFileInNode, audioInNode, audioPatternNode } from "./audio.ts";
 export { cameraNode, geometryNode, lightNode, renderNode, sceneNodeDefinitions } from "./scene.ts";
 import { audioFileInNode, audioInNode, audioPatternNode } from "./audio.ts";
+import { audioChordNode, audioChromaNode, audioNotesNode, tonePatternNode } from "./audio-tonal.ts";
+export { audioChordNode, audioChromaNode, audioNotesNode, tonePatternNode } from "./audio-tonal.ts";
+import { harmonyNode, noteFieldNode } from "./harmony.ts";
+export { harmonyNode, noteFieldNode } from "./harmony.ts";
 import { sceneNodeDefinitions } from "./scene.ts";
 import { pointGeneratorDefinitions } from "./point-generators.ts";
 import { renderInstancesNode } from "./render-instances.ts";
@@ -74,11 +82,13 @@ import { laserOutNode } from "./laser-out.ts";
 import { pointKernelAdvancedNode } from "./point-kernel-advanced.ts";
 import { slitScanNode } from "./slit-scan.ts";
 import { midiInNode } from "./midi.ts";
+import { midiNotesNode } from "./midi-notes.ts";
+export { midiNotesNode } from "./midi-notes.ts";
 import { oscInNode, oscOutNode } from "./osc.ts";
 import { annotateNode } from "./annotate.ts";
 
 export { solidNode } from "./solid.ts";
-export { nullNode } from "./null-node.ts";
+export { nullNode, nullNodes, pointNullNode, valueNullNode } from "./null-node.ts";
 export {
   boundaryTypeFor,
   componentInput,
@@ -126,6 +136,7 @@ export { slitScanNode } from "./slit-scan.ts";
 export { midiInNode } from "./midi.ts";
 export { presetsNode } from "./presets.ts";
 export { cueListNode } from "./cue-list.ts";
+export { tempoNode } from "./tempo.ts";
 export { automationNode, AUTOMATION_NODE_TYPE } from "./automation.ts";
 export { oscInNode, oscOutNode } from "./osc.ts";
 export {
@@ -227,9 +238,14 @@ export { cameraBlurNode } from "./camera-blur.ts";
 export { echoNode, ECHO_RING_KEY } from "./echo.ts";
 export {
   depthNode,
+  depthDescriptorFor,
   depthModelChoiceFor,
+  depthPro2BoxKeyFor,
   depthProvidersFor,
   depthSettingsFor,
+  isMetricDepthModel,
+  isCoreMlDepthModel,
+  DEPTH_COREML_UNAVAILABLE,
   DEPTH_INPUT_KEY,
   DEPTH_INPUT_SIDE,
   DEPTH_RESULT_KEY,
@@ -274,6 +290,8 @@ export const coreNodeDefinitions: readonly NodeDefinition[] = [
   noiseNode,
   ...generatorNodes,
   ...transformNodes,
+  // T1824b/T1825b: TD's Fit and Resolution TOPs, sized by the Common page.
+  ...fitNodes,
   // T1491b: the 2D projection-mapping warp, the stack's mapping stage.
   cornerPinNode,
   // T1509b: the grid warp, for curved and irregular surfaces.
@@ -292,7 +310,8 @@ export const coreNodeDefinitions: readonly NodeDefinition[] = [
   cacheNode,
   echoNode,
   ...pointNodeDefinitions,
-  nullNode,
+  // T1822b: a Null per wired family — texture, points, value.
+  ...nullNodes,
   ...componentIoDefinitions,
   switchNode,
   ...valueNodeDefinitions,
@@ -309,6 +328,7 @@ export const coreNodeDefinitions: readonly NodeDefinition[] = [
   syphonOutNode,
   windowOutNode,
   ndiOutNode,
+  whipOutNode,
   spoutInNode,
   spoutOutNode,
   ...valueGraphNodeDefinitions,
@@ -318,14 +338,25 @@ export const coreNodeDefinitions: readonly NodeDefinition[] = [
   presetsNode,
   // T1500b: the cue list — GO / BACK through an ordered list of preset recalls.
   cueListNode,
+  // T1787b: the project tempo as channels, Tap and Resync as pulses.
+  tempoNode,
   // VN61: keyframed lanes over the playhead, each published as a channel.
   automationNode,
   audioInNode,
   audioFileInNode,
   audioPatternNode,
+  // T1751b: the tonal projections of the same capture.
+  audioChromaNode,
+  audioChordNode,
+  audioNotesNode,
+  tonePatternNode,
+  harmonyNode,
+  noteFieldNode,
   // T942: the controller as channels — the value family's fourth input source, after
   // Mouse, the trio and the audio pair. Page-native, no helper, no bridge.
   midiInNode,
+  // T1762b: the keyboard as voices, beside the learned-controls node.
+  midiNotesNode,
   // T942 tier 3: OSC as channels, and OSC back OUT. Both need the local helper — a page
   // cannot speak UDP — and both degrade to their declared rests with none running.
   oscInNode,

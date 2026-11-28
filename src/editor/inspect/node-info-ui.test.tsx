@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { ReactNode } from "react";
@@ -214,6 +214,7 @@ describe("T645 — the node info popup shows §V329's staleness and classificati
       inferenceBackend: string | null;
       inferenceMs: number | null;
       inferenceIsolated: boolean | null;
+      inferenceShape: { picture: readonly [number, number]; box: readonly [number, number]; fill: number; output: readonly [number, number] } | null;
     }>,
   ) =>
     buildNodeInfo({
@@ -228,6 +229,7 @@ describe("T645 — the node info popup shows §V329's staleness and classificati
         inferenceBackend: null,
         inferenceMs: null,
         inferenceIsolated: null,
+        inferenceShape: null,
         inferenceNote: null,
         message: null,
         errorCount: 0,
@@ -251,6 +253,22 @@ describe("T645 — the node info popup shows §V329's staleness and classificati
     render(<NodeInfoPopup info={infoFor("analyze")} />);
     expect(screen.getByText("no result yet")).toBeTruthy();
     expect(screen.queryByText("0 frames behind")).toBeNull();
+  });
+
+  it("T1816b — shows a Depth node what came in, what the model saw, and what went out", () => {
+    // A 16:9 picture in Depth Pro 2's 4:3 box fills three quarters of it.
+    render(<NodeInfoPopup info={infoFor("depth", {
+      inferenceBackend: "webgpu", inferenceMs: 118,
+      inferenceShape: { picture: [1920, 1080], box: [640, 480], fill: 0.75, output: [1920, 1080] },
+    })} />);
+    expect(screen.getByText("picture → model → out")).toBeTruthy();
+    expect(screen.getByText("1920×1080 → 640×480 (fills 75 %) → 1920×1080")).toBeTruthy();
+  });
+
+  it("T1816b — says 'no run yet' for the sizes before a run, never a guessed box", () => {
+    render(<NodeInfoPopup info={infoFor("depth")} />);
+    expect(screen.getByText("picture → model → out")).toBeTruthy();
+    expect(screen.getAllByText("no run yet").length).toBeGreaterThanOrEqual(2);
   });
 
   it("names a Webcam as a live device and says what would make it reproduce (§V403)", () => {
@@ -824,6 +842,31 @@ describe("the preview lens (T336)", () => {
     ]);
     expect(screen.getByRole("button", { name: "G" }).getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByRole("button", { name: "RGB" }).getAttribute("aria-pressed")).toBe("false");
+  });
+
+  /**
+   * Owner 2026-11-22: a value reads better through a colour map. The row offers the picture
+   * and each map, says which is on, and — for a node whose OWN default is a map (Depth's
+   * Turbo) — offers no reset while it is in that default.
+   */
+  it("offers the colour maps, says which is on, and asks for one by name", () => {
+    const calls: unknown[] = [];
+    const { rerender } = render(
+      <NodeInfoPopup info={lensInfo()} lens={{ lens: "rgba", exposureStops: 0, tonemap: false, colormap: "turbo" }}
+        lensIsDefault onLens={(patch) => calls.push(patch)} onLensReset={() => {}} />,
+    );
+    const group = screen.getByRole("group", { name: "Colour map" });
+    expect([...group.querySelectorAll("button")].map((button) => button.textContent)).toEqual(["off", "turbo", "spectral", "viridis", "inferno"]);
+    expect(screen.getByRole("button", { name: "turbo" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.queryByRole("button", { name: "reset" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "viridis" }));
+    expect(calls).toEqual([{ colormap: "viridis" }]);
+    rerender(
+      <NodeInfoPopup info={lensInfo()} lens={{ lens: "rgba", exposureStops: 0, tonemap: false, colormap: "none" }}
+        lensIsDefault={false} onLens={() => {}} onLensReset={() => {}} />,
+    );
+    expect(screen.getByRole("button", { name: "off" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "reset" })).toBeDefined();
   });
 
   it("reports one field at a time, so picking a channel does not clear the exposure", async () => {

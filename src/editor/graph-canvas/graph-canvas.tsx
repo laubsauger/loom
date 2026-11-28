@@ -3,8 +3,8 @@
 import "@xyflow/react/dist/style.css";
 import "./xyflow-theme.css";
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import type { MouseEvent as ReactMouseEvent, ReactNode, TouchEvent as ReactTouchEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode, TouchEvent as ReactTouchEvent } from "react";
 import {
   ConnectionLineType,
   Position,
@@ -53,6 +53,10 @@ import { playWireLanding } from "@editor/edges/wire-snap.ts";
 import type { WireEnd } from "@editor/edges/wire-snap.ts";
 import { ReferenceLines } from "@editor/edges/reference-lines.tsx";
 import { registerReferenceLinesCommand } from "@editor/edges/reference-lines-command.ts";
+import { registerWireStyleCommand } from "@editor/edges/wire-style-command.ts";
+import { createTieView } from "@editor/edges/tie-view.ts";
+import { WireTies } from "@editor/edges/wire-ties.tsx";
+import { REROUTE_EDGE_COMMAND } from "@domain/commands/wire-tie-commands.ts";
 import { registerEdgeFlowCommand } from "@editor/edges/edge-flow-command.ts";
 import { registerTimingOverlayCommand } from "@editor/nodes/timing-overlay-command.ts";
 import { createNodeTimingScaleStore } from "@editor/nodes/node-timing.ts";
@@ -68,6 +72,8 @@ import { KindLabelDriver } from "./kind-label-driver.tsx";
 import { WireRangeDriver } from "./wire-range-driver.tsx";
 import { GraphMinimap } from "./graph-minimap.tsx";
 import { registerMinimapCommand } from "./minimap-command.ts";
+import { registerScrollPanCommand } from "./scroll-pan-command.ts";
+import { RightDragSelect } from "./right-drag-select.tsx";
 import { GraphCanvasContext } from "./canvas-context.ts";
 import type {
   GraphCanvasContextValue,
@@ -120,7 +126,12 @@ const NODE_TYPES: NodeTypes = {
 const EDGE_TYPES: EdgeTypes = { [SIGNAL_EDGE_TYPE]: SignalEdge as EdgeTypes[string] };
 const DEFAULT_EDGE_OPTIONS = { type: SIGNAL_EDGE_TYPE } as const;
 /**
- * §I.ui: middle-drag pans, alt-drag pans, left-drag rubber-band selects, scroll zooms.
+ * §I.ui, TouchDesigner's network editor (`docs.derivative.ca/Network_Editor`, owner
+ * 2026-11-03: middle-drag was the hardest thing in the editor to use, and unusable on a
+ * trackpad): LEFT-drag on empty canvas pans, Shift+left-drag box-selects, the wheel and a
+ * trackpad pinch zoom about the pointer, right-click opens the canvas menu. Middle-drag
+ * still pans, and alt-drag pans over nodes (B195 below). A trackpad pans by pressing and
+ * dragging, as in TouchDesigner, which has no two-finger pan either.
  *
  * ONE array for the life of the module (T1653b). React Flow's zoom pane keys an effect on
  * this prop's IDENTITY, and that effect re-binds its non-passive `wheel` listener on the
@@ -131,10 +142,14 @@ const DEFAULT_EDGE_OPTIONS = { type: SIGNAL_EDGE_TYPE } as const;
  * repainted, 0.1 ms a node, with no DOM change at all (measured: 900 objects visited for
  * one write on a 54-node document, 15 in a frame without one).
  */
-const PAN_MOUSE_BUTTONS: number[] = [1];
+const PAN_MOUSE_BUTTONS: number[] = [0, 1];
+/** TouchDesigner's second box-select gesture (its first, right-drag, is the canvas menu here). */
+const SELECTION_KEY = "Shift";
+/** Shift-click adds to a selection in TouchDesigner, and so does Ctrl-click; Cmd-click on a Mac. One array for the module's life, as above. */
+const MULTI_SELECTION_KEYS: string[] = ["Shift", "Meta", "Control"];
 /**
- * Alt-drag is `panActivationKeyCode`, and with a trackpad it is the ONLY pan gesture.
- * React Flow gives every node wrapper its `nopan` class and its node-drag filter ignores
+ * Alt-drag is `panActivationKeyCode`: the pan that works OVER a node, where a left drag moves
+ * the node instead. React Flow gives every node wrapper its `nopan` class and its node-drag filter ignores
  * modifier keys, so alt+press on a node — any part of it — starts a node drag instead of a
  * pan. At zoom 8 one preview tile is wider than the canvas: nothing but a node is under the
  * pointer, and the canvas cannot be panned at all (B195). While the key is held the canvas
@@ -232,6 +247,16 @@ export function GraphCanvas({
 
   // One per mounted canvas: every edge writes where it is, the drop handlers read it.
   const edgeGeometry = useMemo(() => createEdgeGeometry(), []);
+  /*
+   * T1821b — where each wire tie is drawn: the document's positions, and the tie in the hand
+   * (`tie-view.ts`). Fed the document's ties before paint, so a wire and its tie's dot move
+   * in the same frame.
+   */
+  const ties = useMemo(() => createTieView(), []);
+  const domainTies = structureGraph.ties;
+  useLayoutEffect(() => {
+    ties.setDocument(domainTies);
+  }, [ties, domainTies]);
 
   const fallbackRuntime = useMemo(() => createNodeRuntimeStore(), []);
   useEffect(() => () => fallbackRuntime.dispose(), [fallbackRuntime]);
@@ -280,6 +305,12 @@ export function GraphCanvas({
   const appBus = bus.root;
   const minimap = useMemo(() => registerMinimapCommand(appBus), [appBus]);
   const showMinimap = useSyncExternalStore(minimap.subscribe, minimap.get);
+  // T1724b: a two-finger scroll pans (pinch zooms), or the wheel zooms as in TouchDesigner.
+  const scrollPan = useMemo(() => registerScrollPanCommand(appBus), [appBus]);
+  const scrollPans = useSyncExternalStore(scrollPan.subscribe, scrollPan.get);
+  // T1820b: curved, gentle or straight wires. Registered here for its command; every edge
+  // reads the one per-person store itself (`signal-edge.tsx`).
+  useMemo(() => registerWireStyleCommand(appBus), [appBus]);
   // The map's DOM lands here (see `graph-minimap.tsx`); state, not a ref, so the portal
   // renders once the host exists.
   const [minimapHost, setMinimapHost] = useState<HTMLDivElement | null>(null);
@@ -303,6 +334,17 @@ export function GraphCanvas({
   useEffect(() => {
     setViewEdges((previous) => projectEdges(domainEdges, domainNodes, registry, previous));
   }, [domainEdges, domainNodes, registry]);
+
+  /** T1821b: a tie's dot takes the hue of the first wire through it (§V26), sorted by wire id. */
+  const tieColors = useMemo(() => {
+    const colors = new Map<string, string>();
+    for (const edge of viewEdges) {
+      for (const tieId of edge.data?.via ?? []) {
+        if (!colors.has(tieId)) colors.set(tieId, edgeFamilyColor(edge.data?.portKind));
+      }
+    }
+    return colors;
+  }, [viewEdges]);
 
   /**
    * `graph.selectNodes`' performer, and the ONE place that knows what selecting means
@@ -328,11 +370,13 @@ export function GraphCanvas({
   const selectNodes = useCallback(
     (nodeIds: readonly NodeId[]) => {
       const wanted = new Set<string>(nodeIds);
+      // T1821b(c): a selection made by name is of nodes; the box's ties are let go.
+      ties.select([]);
       setViewNodes((previous) =>
         withSelection(projectNodes(bus.store.getGraph().nodes, previous), wanted),
       );
     },
-    [bus],
+    [bus, ties],
   );
 
   /**
@@ -421,6 +465,43 @@ export function GraphCanvas({
   const dragSizes = useRef(new Map<NodeId, { width: number; height: number }>());
 
   /**
+   * T1821b(c) — whether the last press on the canvas held a multi-selection key, i.e. ADDED
+   * to the selection rather than replacing it. Read when the node selection changes, which
+   * the library reports without the event that caused it.
+   */
+  const additivePress = useRef(false);
+  const notePress = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    additivePress.current = event.shiftKey || event.metaKey || event.ctrlKey;
+  }, []);
+  /** T1821b(c): a click on the empty canvas lets the ties go with the nodes. */
+  const releaseTies = useCallback(() => ties.select([]), [ties]);
+
+  /**
+   * T1821b(c) — the selected ties' `moveTies` for a drag that put `nodeId` at
+   * `committed[nodeId]`: every selected node moved by the same offset, so the ties move by
+   * it too. `null` when no tie is selected or nothing moved.
+   */
+  const selectedTiesMove = useCallback(
+    (nodeId: NodeId, committed: Readonly<Record<NodeId, { x: number; y: number }>>): GraphPatchOperation | null => {
+      const graph = bus.store.getGraph();
+      const from = graph.nodes[nodeId]?.position;
+      const to = committed[nodeId];
+      const selected = [...ties.selection()].sort().filter((tieId) => graph.ties?.[tieId] !== undefined);
+      if (from === undefined || to === undefined || selected.length === 0) return null;
+      const dx = to.x - from.x;
+      const dy = to.y - from.y;
+      if (dx === 0 && dy === 0) return null;
+      const positions: Record<string, { x: number; y: number }> = {};
+      for (const tieId of selected) {
+        const at = graph.ties?.[tieId]?.position as { x: number; y: number };
+        positions[tieId] = { x: at.x + dx, y: at.y + dy };
+      }
+      return { op: "moveTies", positions };
+    },
+    [bus, ties],
+  );
+
+  /**
    * T213 / §V14b's sibling — a NODE dropped on an edge SPLICES into it.
    *
    * The hit test is done entirely in GRAPH space: the node's centre against the wire's
@@ -444,14 +525,15 @@ export function GraphCanvas({
       const graph = bus.store.getGraph();
       const centre = { x: position.x + width / 2, y: position.y + height / 2 };
       const tolerance = Math.max(EDGE_HIT_TOLERANCE_PX, height * SPLICE_BAND_FRACTION);
-      const edgeId = edgeGeometry.nearest(centre, tolerance, (candidate) => {
+      const hit = edgeGeometry.hit(centre, tolerance, (candidate) => {
         const edge = graph.edges[candidate];
         return edge === undefined || edge.source.nodeId === nodeId || edge.target.nodeId === nodeId;
       });
-      if (edgeId === null) return [];
-      const edge = graph.edges[edgeId];
+      if (hit === null) return [];
+      const edge = graph.edges[hit.edgeId];
       if (edge === undefined) return [];
-      return spliceNodeOperations(graph, registry, edge, nodeId);
+      // T1821b: the leg it landed on decides which ties stay upstream of the node.
+      return spliceNodeOperations(graph, registry, edge, nodeId, hit.segment);
     },
     [bus, edgeGeometry, registry],
   );
@@ -521,12 +603,27 @@ export function GraphCanvas({
         onNodeLayoutChange();
       }
 
+      /*
+       * T1821b(c) — the box's ties are part of the selection, Houdini's network-dot rule. A
+       * change of the node selection lets them go, unless the press that made it ADDED to the
+       * selection (Shift, Cmd or Ctrl, the library's multi-selection keys). A box selection
+       * takes its ties after its nodes (`wire-ties.tsx`, `right-drag-select.tsx`), so the
+       * reset a fresh box makes cannot undo it.
+       */
+      if (!additivePress.current && changes.some((change) => change.type === "select")) ties.select([]);
+
       const committed: Record<NodeId, { x: number; y: number }> = {};
       const resized: Array<[NodeId, { width: number; height: number }]> = [];
       const removed: NodeId[] = [];
+      let carry: { x: number; y: number } | null = null;
       for (const change of changes) {
         if (change.type === "position") {
           if (change.position !== undefined) dragPositions.current.set(change.id, change.position);
+          // T1821b(c): the selected ties are drawn moved with the drag, by the drag's offset.
+          if (change.dragging === true && change.position !== undefined && carry === null && ties.selection().size > 0) {
+            const from = bus.store.getGraph().nodes[change.id]?.position;
+            if (from !== undefined) carry = { x: change.position.x - from.x, y: change.position.y - from.y };
+          }
           if (change.dragging === false) {
             const position = dragPositions.current.get(change.id);
             dragPositions.current.delete(change.id);
@@ -544,6 +641,7 @@ export function GraphCanvas({
           removed.push(change.id);
         }
       }
+      if (carry !== null) ties.carry(carry);
 
       if (resized.length > 0) {
         // ONE patch for the whole gesture (§V15, §V32). Dragging a top or left handle
@@ -569,6 +667,10 @@ export function GraphCanvas({
       const movedIds = Object.keys(committed);
       if (movedIds.length > 0) {
         const operations: GraphPatchOperation[] = [{ op: "moveNodes", positions: committed }];
+        // T1821b(c): the selected ties land with the nodes they were dragged with, in the
+        // same patch, so one Cmd+Z puts both back.
+        const tieMove = selectedTiesMove(movedIds[0] as NodeId, committed);
+        if (tieMove !== null) operations.push(tieMove);
         // Only a single-node drop can splice. Dropping a whole selection on a wire has no
         // one answer — which of them goes inline? — and picking one silently would be a
         // guess the user cannot see or undo separately from the move.
@@ -585,13 +687,23 @@ export function GraphCanvas({
         // cut into. Two patches would make the user undo twice for one drop, and would
         // leave a graph rewired around a node that had moved back.
         operations.push(...join, ...splice);
-        dispatch(operations, joined !== null && join.length > 0 ? joined.label : splice.length > 0 ? "Insert node into edge" : "Move node");
+        const label = joined !== null && join.length > 0 ? joined.label : splice.length > 0 ? "Insert node into edge" : "Move node";
+        if (tieMove === null) {
+          ties.carry(null);
+          dispatch(operations, label);
+        } else {
+          // Drawn where they were let go until the document says so too (`tie-view.ts`).
+          ties.releaseCarry();
+          void apply(operations, label).then((applied) => {
+            if (!applied) ties.carry(null);
+          });
+        }
       }
       if (removed.length > 0) {
         dispatch([{ op: "removeNodes", nodeIds: removed }], "Delete node");
       }
     },
-    [dispatch, spliceAt, dropJoinAt, onNodeLayoutChange],
+    [dispatch, apply, spliceAt, dropJoinAt, onNodeLayoutChange, ties, bus, selectedTiesMove],
   );
 
   const onEdgesChange = useCallback(
@@ -1124,6 +1236,38 @@ export function GraphCanvas({
    * (node-view.tsx already owns those and stops propagation) and never opens a browser
    * on top of the node you just double-clicked.
    */
+  /**
+   * T1821b — a double-click on a WIRE puts a tie on it, where it was clicked (Unreal's
+   * gesture; Houdini's Alt-click is taken by Alt-pan here, B195). The same
+   * `graph.rerouteEdge` as the edge menu's "Add tie" (§V78). The hit is asked of the wire
+   * that was double-clicked alone, so the tie lands ON it — at the nearest point of the
+   * drawn curve — and in the leg of its route that was clicked.
+   */
+  const onEdgeDoubleClick = useCallback(
+    (event: ReactMouseEvent, edge: LoomEdge) => {
+      const flow = flowRef.current;
+      if (flow === null) return;
+      const zoom = flow.getZoom();
+      if (!(zoom > 0)) return;
+      const point = flow.screenToFlowPosition({ x: event.clientX, y: event.clientY });
+      const hit = edgeGeometry.hit(point, (2 * EDGE_HIT_TOLERANCE_PX) / zoom, (edgeId) => edgeId !== edge.id);
+      const at = hit?.point ?? point;
+      if (!(Number.isFinite(at.x) && Number.isFinite(at.y))) return;
+      void bus
+        .execute(
+          REROUTE_EDGE_COMMAND,
+          {
+            edgeIds: [edge.id],
+            position: { x: at.x, y: at.y },
+            ...(hit === null ? {} : { index: hit.segment }),
+          },
+          invocation,
+        )
+        .then((result) => onPatchResult?.(result));
+    },
+    [bus, edgeGeometry, invocation, onPatchResult],
+  );
+
   const onCanvasDoubleClick = useCallback(
     (event: ReactMouseEvent<HTMLDivElement>) => {
       const element = canvasRef.current;
@@ -1178,6 +1322,7 @@ export function GraphCanvas({
       registry,
       runtime: runtimeSource,
       edgeGeometry,
+      ties,
       dispatch,
       selection: getSelection,
       toggleUi,
@@ -1201,6 +1346,7 @@ export function GraphCanvas({
       registry,
       runtimeSource,
       edgeGeometry,
+      ties,
       dispatch,
       getSelection,
       toggleUi,
@@ -1236,6 +1382,8 @@ export function GraphCanvas({
         // to both.
         onMouseDownCapture={grabConnectedEnd}
         onTouchStartCapture={grabConnectedEnd}
+        // T1821b(c): did this press add to the selection? (`additivePress`).
+        onPointerDownCapture={notePress}
       >
         <ReactFlow<LoomNode, LoomEdge>
           nodes={viewNodes}
@@ -1249,6 +1397,7 @@ export function GraphCanvas({
           connectionLineComponent={WireInFlight}
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
+          onEdgeDoubleClick={onEdgeDoubleClick}
           onConnectStart={onConnectStart}
           onConnect={onConnect}
           onConnectEnd={onConnectEnd}
@@ -1261,6 +1410,7 @@ export function GraphCanvas({
           onInit={onInit}
           isValidConnection={isValidConnection}
           onSelectionChange={reportSelection}
+          onPaneClick={releaseTies}
           onNodeClick={promoteClicked}
           onNodeMouseEnter={reportEnter}
           onNodeMouseLeave={reportLeave}
@@ -1269,7 +1419,10 @@ export function GraphCanvas({
           deleteKeyCode={null}
           panOnDrag={PAN_MOUSE_BUTTONS}
           panActivationKeyCode={PAN_KEY}
-          selectionOnDrag
+          selectionKeyCode={SELECTION_KEY}
+          multiSelectionKeyCode={MULTI_SELECTION_KEYS}
+          panOnScroll={scrollPans}
+          zoomOnScroll={!scrollPans}
           selectionMode={SelectionMode.Partial}
           zoomOnDoubleClick={false}
           /*
@@ -1294,8 +1447,12 @@ export function GraphCanvas({
           <KindLabelDriver registry={kindLabels} />
           {/* T1639b: keeps the range a wire connects from the same size on screen. Renders nothing. */}
           <WireRangeDriver />
+          {/* T1724b: TouchDesigner's right-drag box selection; a right click stays the canvas menu. */}
+          <RightDragSelect />
           {underlay}
           <ReferenceLines dependencies={dependencies} />
+          {/* T1821b: the wire ties — above wires and nodes, so a tie can always be grabbed. */}
+          <WireTies colors={tieColors} apply={apply} />
           {showMinimap ? <GraphMinimap host={minimapHost} /> : null}
         </ReactFlow>
         {showMinimap ? <div className={styles.minimapHost} ref={setMinimapHost} /> : null}
