@@ -11,10 +11,12 @@ import { createBridgeClient, type BridgeClient } from "../mcp/bridge-client.ts";
 import {
   createBridgeAutoLink,
   desktopBroker,
+  desktopBrokerConsent,
   devServerBroker,
   localBrokerConsent,
   type BridgeAutoLinkState,
   type BridgeBroker,
+  type BrokerConsent,
 } from "../mcp/bridge-auto-link.ts";
 import { AGENT_ACTOR } from "./use-agent-surface.ts";
 import { zodToJsonSchema } from "../mcp/json-schema.ts";
@@ -57,9 +59,17 @@ export interface McpTransportsView {
  * first; the dev server's route in a dev build; none in a built page served statically,
  * where the typed pairing code is the way in.
  */
-function pageBroker(): BridgeBroker | null {
+function pageBroker(): { readonly broker: BridgeBroker; readonly consent: BrokerConsent } | null {
   if (typeof window === "undefined") return null;
-  return desktopBroker(window) ?? (import.meta.env.DEV ? devServerBroker() : null);
+  /*
+   * T1870b, §V1045: the desktop app links with no click. The preload exposing the question
+   * is what makes this page the desktop app's (the same URL in a browser tab has none), and
+   * Electron main answers it for its own main frame only, from a file only this user can
+   * read. A browser tab keeps the one Allow click.
+   */
+  const desktop = desktopBroker(window);
+  if (desktop !== null) return { broker: desktop, consent: desktopBrokerConsent() };
+  return import.meta.env.DEV ? { broker: devServerBroker(), consent: localBrokerConsent() } : null;
 }
 
 const NO_LINK: BridgeAutoLinkState = { helperFound: false, consented: false };
@@ -109,21 +119,24 @@ export function useMcpTransports(surface: AgentToolSurface, bus: LoomBus): McpTr
    * the panel renders a field for. Attaching hands an outside model write access to the
    * open document, so a socket exists only after a person's act on this origin: the typed
    * pairing code, or the one Allow that lets the auto link below use the broker (T1851b).
+   * The desktop app is the amended case (T1870b, §V1045): there the person's act is having
+   * started the app and the helper as the same user, and the auto link dials by itself.
    *
    * Keyed on `registry` alone, for the reason recorded above the ref (B76).
    */
   const bridgeRef = useRef<BridgeClient | null>(null);
   /*
    * T1851b, §V1045 — THE LINK WITHOUT A TYPED CODE. Built beside the registry and started
-   * with the client below. It dials only for an origin a person allowed, with a credential
-   * a same-user broker hands over; the rules are written in `bridge-auto-link.ts`.
+   * with the client below. In a browser tab it dials only for an origin a person allowed;
+   * in the desktop app it dials unless a person disconnected (T1870b). Either way the
+   * credential comes from a same-user broker; the rules are written in `bridge-auto-link.ts`.
    */
   const autoLink = useMemo(() => {
-    const broker = pageBroker();
-    if (broker === null) return null;
+    const found = pageBroker();
+    if (found === null) return null;
     return createBridgeAutoLink({
-      broker,
-      consent: localBrokerConsent(),
+      broker: found.broker,
+      consent: found.consent,
       registry,
       dial: (token) => bridgeRef.current?.connectWithCredential(token),
       visible: () => document.visibilityState !== "hidden",

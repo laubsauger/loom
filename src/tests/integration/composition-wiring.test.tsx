@@ -1467,6 +1467,79 @@ describe("the agent tool surface is constructed (B12, T220, §V39, §V42)", () =
   });
 
   /**
+   * T1870b/§V1045 as amended: THE DESKTOP APP LINKS WITH NO CLICK, THROUGH THE APP.
+   *
+   * The preload's `loomDesktop.bridgeCredential` is what makes a page the desktop app's.
+   * With it present `App` must pick the desktop consent: the credential is dialled with no
+   * Allow, nothing is stored to get there, and a person's Disconnect is recorded so the
+   * next poll does not undo it. The browser case is the test above, which still needs the
+   * click.
+   */
+  it("T1870b: the desktop app dials a found helper with no click, and a Disconnect stays", async () => {
+    const CONSENT_KEY = "loom.bridge.broker-consent.v1";
+    const DECLINED_KEY = "loom.bridge.desktop-declined.v1";
+    const opened: FakeBridgeSocket[] = [];
+    const previous = (globalThis as Record<string, unknown>)["WebSocket"];
+    (globalThis as Record<string, unknown>)["WebSocket"] = class {
+      constructor(url: string) {
+        const socket = new FakeBridgeSocket(url);
+        opened.push(socket);
+        return socket as unknown as WebSocket;
+      }
+    };
+    let asked = 0;
+    (window as unknown as Record<string, unknown>)["loomDesktop"] = {
+      bridgeCredential: () => {
+        asked += 1;
+        return Promise.resolve({ pid: 7, token: "desktop-credential" });
+      },
+    };
+    window.localStorage.removeItem(CONSENT_KEY);
+    window.localStorage.removeItem(DECLINED_KEY);
+
+    try {
+      await mountApp({ status: READY });
+      await waitFor(() => {
+        expect(opened).toHaveLength(1);
+      });
+      const socket = opened[0];
+      await act(async () => {
+        socket?.onopen?.();
+      });
+      expect(JSON.parse(socket?.sent[0] ?? "{}")).toMatchObject({ type: "attach", token: "desktop-credential" });
+      // Linked on the same-user file alone: no consent flag and no refusal were stored.
+      expect(window.localStorage.getItem(CONSENT_KEY)).toBeNull();
+      expect(window.localStorage.getItem(DECLINED_KEY)).toBeNull();
+      await act(async () => {
+        socket?.emit({ type: "listTools", id: 1 });
+        socket?.emit({ type: "attached", serverInfo: "loom-bridge" });
+      });
+      const chip = within(await screen.findByTestId("bridge-chip"));
+      expect(chip.getByRole("button", { name: /^Agent link:/ }).textContent).toBe("Agent attached");
+
+      await act(async () => {
+        fireEvent.click(within(transportRow("bridge")).getByText("Disconnect"));
+      });
+      expect(window.localStorage.getItem(DECLINED_KEY)).toBe("1");
+      // The helper is still there and is offered, one click away, and is not dialled.
+      const askedAtDisconnect = asked;
+      await waitFor(
+        () => {
+          expect(asked).toBeGreaterThan(askedAtDisconnect);
+          expect(chip.getByRole("button", { name: /^Agent link:/ }).textContent).toBe("Agent helper found");
+        },
+        { timeout: 8_000 },
+      );
+      expect(opened).toHaveLength(1);
+    } finally {
+      delete (window as unknown as Record<string, unknown>)["loomDesktop"];
+      window.localStorage.removeItem(CONSENT_KEY);
+      window.localStorage.removeItem(DECLINED_KEY);
+      (globalThis as Record<string, unknown>)["WebSocket"] = previous;
+    }
+  });
+
+  /**
    * T399/§V342: the setup snippet is REACHABLE. `ui.openHelp` taking a section proves
    * nothing about whether a surface supplies one — B60's exact lesson — so this clicks
    * the button a user would click and asserts the snippet is on screen.

@@ -1,3 +1,4 @@
+import { incumbentMismatch, type HelperBuildIdentity } from "@devices/helper.ts";
 import type { BridgeSocket } from "@devices/transport/bridge-socket.ts";
 import { bridgeFailureResult, type BridgeToolListing } from "./bridge-protocol.ts";
 import { bridgeUrl, parseBridgeMessage } from "@devices/transport/bridge-wire.ts";
@@ -55,6 +56,12 @@ export interface BridgeProxyState {
    * and printing it was the measured cause of "I entered it and nothing happened".
    */
   readonly pairingCode: string | null;
+  /**
+   * T1870b — how the incumbent differs from this process (an older build, another commit,
+   * fewer grants) and what to do, or null. Null too when this process was given no
+   * identity of its own to compare with.
+   */
+  readonly mismatch: string | null;
   readonly detail: string;
 }
 
@@ -80,6 +87,24 @@ export interface BridgeProxyOptions {
   /** Retry cadence. Injected so a test does not wait on wall time. */
   readonly retryMs?: number;
   readonly socketFactory?: (url: string) => BridgeSocket;
+  /**
+   * T1870b — this process's own build and grants. Given by the entry point; absent in a
+   * host built by a test, which then compares nothing.
+   */
+  readonly identity?: HelperBuildIdentity;
+}
+
+/** Reads the incumbent's `build` field off `proxyAttached`; anything else is "it sent none". */
+function parseIdentity(value: unknown): HelperBuildIdentity | null {
+  if (typeof value !== "object" || value === null) return null;
+  const record = value as Record<string, unknown>;
+  const commit = record["commit"];
+  const grants = record["grants"];
+  if (!Array.isArray(grants)) return null;
+  return {
+    commit: typeof commit === "string" ? commit : null,
+    grants: grants.filter((grant): grant is string => typeof grant === "string"),
+  };
 }
 
 export interface BridgeProxy {
@@ -121,6 +146,7 @@ export function createBridgeProxy(options: BridgeProxyOptions): BridgeProxy {
   let connected = false;
   let incumbentPid: number | null = null;
   let incumbentCode: string | null = null;
+  let mismatch: string | null = null;
   let tools: readonly BridgeToolListing[] | null = null;
   let detail = `Another Loom bridge owns ${url}; connecting to it so both servers drive the same tab.`;
   let nextId = 1;
@@ -181,6 +207,7 @@ export function createBridgeProxy(options: BridgeProxyOptions): BridgeProxy {
       // Not "cannot reach it" — "there is nobody there". A different fact, and the only one
       // that makes taking the port back the right move rather than a second collision.
       detail = `No live Loom bridge is registered for 127.0.0.1:${options.port}.`;
+      mismatch = null;
       incumbentPid = null;
       incumbentCode = null;
       options.onIncumbentGone?.();
@@ -224,6 +251,13 @@ export function createBridgeProxy(options: BridgeProxyOptions): BridgeProxy {
         if (typeof pid === "number") incumbentPid = pid;
         incumbentCode = typeof code === "string" ? code : null;
         detail = `Proxying the Loom bridge on 127.0.0.1:${options.port}${incumbentPid === null ? "" : ` (PID ${incumbentPid})`}; tool calls reach the same document that bridge serves.`;
+        // T1870b: the holder is another process, and it may be another BUILD. Said once per
+        // connection, as a warning, and kept on `bridge_status` for as long as it is true.
+        mismatch =
+          options.identity === undefined
+            ? null
+            : incumbentMismatch(options.port, incumbentPid, options.identity, parseIdentity(message["build"]));
+        if (mismatch !== null) notice({ severity: "warning", message: mismatch });
         // T1773b: the code that works is the incumbent's, and this is the terminal a person
         // is reading, so it is printed here rather than left to `bridge_status` alone.
         notice({
@@ -315,6 +349,7 @@ export function createBridgeProxy(options: BridgeProxyOptions): BridgeProxy {
       port: options.port,
       pid: incumbentPid,
       pairingCode: incumbentCode,
+      mismatch,
       detail,
     }),
     dispose() {

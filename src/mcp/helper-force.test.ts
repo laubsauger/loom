@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { HELPER_DEVICES_ONLY_FLAG, HELPER_FORCE_FLAG, pairingCodeBlock } from "@devices/helper.ts";
-import { resolveHelperInvocation } from "./serve.ts";
+import { exitsWhenStdinCloses, resolveHelperInvocation } from "./serve.ts";
 
 /**
  * T1773b — `--force` TAKES THE BRIDGE FROM A LOOM HELPER, AND FROM NOTHING ELSE.
@@ -199,4 +199,70 @@ describe("`--force` takes the bridge from the Loom helper that holds it (T1773b)
     expect(pairingCode(forcing.stderr())).toBeNull();
     expect(squatter.ended(), "a process that merely owned the port was signalled").toBeNull();
   }, PROCESS_TEST_MS);
+});
+
+/**
+ * T1870b — A HELPER WHOSE MCP CLIENT WENT AWAY EXITS, AND FREES THE PORT.
+ *
+ * The live report: a reconnected MCP client started a new helper while its previous one
+ * stayed up holding the bridge port, so the new one could only proxy an old build. The
+ * cause was measured on this entry point before the fix: stdin reached EOF, the line
+ * reader closed, and the listener kept the process alive. So this runs the real entry
+ * point with a real pipe. The second test is the case the fix could swallow: a helper
+ * nobody spoke to (stdin from `/dev/null`, as every helper above is started) must stay.
+ */
+describe("a helper started by an MCP client exits when that client goes away (T1870b)", () => {
+  function clientHelper(port: number, handoffDir: string): Running {
+    return track(
+      spawn(process.execPath, ["--import", "./src/tooling/alias-hooks.ts", "./src/mcp/serve.ts"], {
+        cwd: ROOT,
+        env: { ...process.env, LOOM_TEST_BRIDGE_PORT: String(port), LOOM_TEST_HANDOFF_DIR: handoffDir },
+        stdio: ["pipe", "ignore", "pipe"],
+      }),
+    );
+  }
+
+  it("the rule: a client that spoke and left ends the helper; a terminal or a silent stdin does not", () => {
+    expect(exitsWhenStdinCloses({ heardClient: true, isTTY: false })).toBe(true);
+    expect(exitsWhenStdinCloses({ heardClient: false, isTTY: false })).toBe(false);
+    expect(exitsWhenStdinCloses({ heardClient: true, isTTY: true })).toBe(false);
+  });
+
+  it(
+    "exits 0 and removes its handoff once the client that spoke to it closes stdin",
+    async () => {
+      const port = await freePort();
+      const directory = handoffDirectory();
+      const handoff = join(directory, `bridge-${port}.json`);
+      const running = clientHelper(port, directory);
+      await until(() => pairingCode(running.stderr()) !== null, "the helper to bind", [running]);
+      expect(existsSync(handoff)).toBe(true);
+
+      running.child.stdin?.write(
+        `${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "gate", version: "0" } } })}\n`,
+      );
+      running.child.stdin?.end();
+      await until(() => running.ended() !== null, "the helper to exit after its client left", [running]);
+      expect(running.ended()).toBe(0);
+      expect(running.stderr()).toContain("The MCP client closed this helper's input");
+      // The next helper must find the port free and no file naming a dead process.
+      expect(existsSync(handoff)).toBe(false);
+      const next = helper(port, directory, [HELPER_DEVICES_ONLY_FLAG]);
+      await until(() => pairingCode(next.stderr()) !== null, "the next helper to bind the freed port", [next]);
+    },
+    PROCESS_TEST_MS,
+  );
+
+  it(
+    "stays up when stdin closes and no client ever spoke: that helper was started to stand alone",
+    async () => {
+      const port = await freePort();
+      const running = clientHelper(port, handoffDirectory());
+      await until(() => pairingCode(running.stderr()) !== null, "the helper to bind", [running]);
+      running.child.stdin?.end();
+      await new Promise((done) => setTimeout(done, 1_500));
+      expect(running.ended()).toBeNull();
+    },
+    PROCESS_TEST_MS,
+  );
 });

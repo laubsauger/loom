@@ -160,6 +160,65 @@ export function bridgeForceRefused(
 }
 
 /**
+ * T1870b — WHAT A HELPER SAYS ABOUT ITSELF TO A SIBLING THAT PROXIES IT.
+ *
+ * The minimal part of §T1861b's build-identity handshake: the commit the checkout was on
+ * when the process started (it runs from source, so that is its tool list), and the
+ * capabilities its command line granted. Neither is a secret.
+ */
+export interface HelperBuildIdentity {
+  /** `git rev-parse --short HEAD` at start, or null where there is no git to ask. */
+  readonly commit: string | null;
+  /** Capability names this invocation granted (`export`, `previewSnapshot`), sorted. */
+  readonly grants: readonly string[];
+}
+
+/**
+ * T1870b — THE HELPER THAT HOLDS THE PORT IS NOT THE ONE YOU STARTED, AND IT DIFFERS.
+ *
+ * Measured 2026-11-28: a reconnected MCP client started a new helper while the previous
+ * one still held the bridge port. The new one could only proxy the old one, so the agent
+ * got yesterday's tool list, no grants and no credential for the app to link with, and
+ * nothing said why. This is the sentence that says it, or null when the two agree.
+ *
+ * `theirs` null means the holder sent no identity at all: it predates this handshake.
+ * Here and not in the bridge because it names the command (T1110).
+ */
+export function incumbentMismatch(
+  port: number,
+  holderPid: number | null,
+  mine: HelperBuildIdentity,
+  theirs: HelperBuildIdentity | null,
+): string | null {
+  const differences: string[] = [];
+  if (theirs === null) {
+    differences.push(
+      "it is an OLDER BUILD that does not state its commit or grants, so its tool list is out of date and it may publish no credential for the app to link with",
+    );
+  } else {
+    if (mine.commit !== null && theirs.commit !== mine.commit) {
+      differences.push(
+        `it was started from commit ${theirs.commit ?? "unknown"} and this helper from ${mine.commit}, so tool calls are answered with THAT build's tool list`,
+      );
+    }
+    const missing = mine.grants.filter((grant) => !theirs.grants.includes(grant));
+    if (missing.length > 0) {
+      differences.push(
+        `it was started WITHOUT the grants this command line asked for (${missing.join(", ")}), so the tools that need them are refused there`,
+      );
+    }
+  }
+  if (differences.length === 0) return null;
+  const holder = holderPid === null ? "another Loom helper" : `the Loom helper PID ${holderPid}`;
+  const stop = holderPid === null ? "Stop that process" : `Stop that process (\`kill ${holderPid}\`)`;
+  return (
+    `STALE HELPER: port ${port} is held by ${holder}, and this helper only proxies it: ${differences.join("; and ")}. ` +
+    `${stop} and this helper takes the port within seconds, with its own tools and grants; ` +
+    `or run \`${DEVICE_HELPER_FORCE_COMMAND}\` with your flags in a terminal, which stops it and takes the port.`
+  );
+}
+
+/**
  * T1778b — THE PAIRING CODE AS A BLOCK A PERSON CANNOT MISS.
  *
  * The code used to arrive inside a sentence inside a paragraph of startup text, and it is

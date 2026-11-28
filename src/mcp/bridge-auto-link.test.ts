@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   createBridgeAutoLink,
   desktopBroker,
+  desktopBrokerConsent,
   devServerBroker,
   type BridgeAutoLink,
 } from "./bridge-auto-link.ts";
@@ -164,6 +165,115 @@ describe("what the automatic dial leaves alone (T1851b)", () => {
     await page.link.poll();
     expect(page.reads()).toBe(1);
     expect(page.dialled).toEqual(["token-a"]);
+  });
+});
+
+/**
+ * THE DESKTOP APP LINKS WITH NO CLICK (T1870b, §V1045 as amended).
+ *
+ * Owner, 2026-11-28: "it should autopair". The same auto link, given the desktop consent:
+ * a profile that never stored anything dials as soon as a helper's credential is found.
+ * What must survive that convenience is a person's Disconnect, and the browser tab's
+ * Allow click, which the first describe block above still pins with a consent that starts
+ * false.
+ */
+describe("the desktop app links without a click, and a Disconnect holds (T1870b)", () => {
+  function memoryStorage() {
+    const values = new Map<string, string>();
+    return {
+      values,
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => void values.set(key, value),
+      removeItem: (key: string) => void values.delete(key),
+    };
+  }
+
+  function desktop(storage = memoryStorage(), helper: BrokerCredential | null = { pid: 1, token: "token-a" }) {
+    let found = helper;
+    const dialled: string[] = [];
+    const registry = createMcpTransportRegistry();
+    const publish = (state: McpTransportStatus["state"]): void => {
+      registry.publish({
+        kind: "bridge",
+        label: TRANSPORT_LABEL.bridge,
+        state,
+        detail: "",
+        toolNames: [],
+        lastInvocation: null,
+        connect: null,
+        disconnect: null,
+      });
+    };
+    publish("disconnected");
+    const link = createBridgeAutoLink({
+      broker: { read: () => Promise.resolve(found) },
+      consent: desktopBrokerConsent(storage),
+      registry,
+      dial: (token) => dialled.push(token),
+    });
+    return { link, dialled, publish, storage, setHelper: (next: BrokerCredential | null) => void (found = next) };
+  }
+
+  it("dials the first credential it finds with nothing stored and nothing clicked", async () => {
+    const app = desktop();
+    expect(app.link.snapshot().consented).toBe(true);
+    await app.link.poll();
+    expect(app.dialled).toEqual(["token-a"]);
+    // No consent was written to get there: the profile is as empty as it started.
+    expect([...app.storage.values.keys()]).toEqual([]);
+  });
+
+  it("dials a helper that appears after the app started", async () => {
+    const app = desktop(memoryStorage(), null);
+    await app.link.poll();
+    expect(app.dialled).toEqual([]);
+    app.setHelper({ pid: 4, token: "token-late" });
+    await app.link.poll();
+    expect(app.dialled).toEqual(["token-late"]);
+  });
+
+  it("a person's Disconnect holds across a helper restart and across an app restart", async () => {
+    const app = desktop();
+    await app.link.poll();
+    app.publish("connected");
+    app.link.revoke();
+    app.publish("disconnected");
+
+    // The helper restarts and publishes a new credential: found, shown, not dialled.
+    app.setHelper({ pid: 2, token: "token-b" });
+    await app.link.poll();
+    expect(app.dialled).toEqual(["token-a"]);
+    expect(app.link.snapshot()).toEqual({ helperFound: true, consented: false });
+
+    // The app restarts on the same profile: a new link over the same storage.
+    const restarted = desktop(app.storage, { pid: 2, token: "token-b" });
+    await restarted.link.poll();
+    expect(restarted.dialled).toEqual([]);
+    expect(restarted.link.snapshot()).toEqual({ helperFound: true, consented: false });
+
+    // Reconnecting is the person's Allow, and after it the app links by itself again.
+    restarted.link.allow();
+    await restarted.link.poll();
+    expect(restarted.dialled).toEqual(["token-b"]);
+    const again = desktop(app.storage, { pid: 3, token: "token-c" });
+    await again.link.poll();
+    expect(again.dialled).toEqual(["token-c"]);
+  });
+
+  it("respects a Disconnect for the life of the window when storage cannot be written", async () => {
+    const broken = {
+      getItem: (): string | null => null,
+      setItem: (): void => {
+        throw new Error("storage is full");
+      },
+      removeItem: (): void => undefined,
+    };
+    const consent = desktopBrokerConsent(broken);
+    expect(consent.read()).toBe(true);
+    consent.forget();
+    expect(consent.read()).toBe(false);
+    consent.write();
+    expect(consent.read()).toBe(true);
   });
 });
 

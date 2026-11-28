@@ -32,6 +32,17 @@ import type { McpTransportRegistry, McpTransportStatus } from "./connections.ts"
  *  - A credential that was refused or could not connect is not tried again. A helper that
  *    restarts publishes a new one, and that one is tried once.
  *  - A hidden window does not poll, so the window in front is the one that links.
+ *
+ * ## The desktop app links with no click (T1870b, §V1045 as amended 2026-11-28)
+ *
+ * The owner, after the first live run of the Allow click in the desktop app: *"it should
+ * autopair"*. In the desktop app the credential comes from Electron main over the preload,
+ * which answers the app's own main frame only, and it is read from a file only this user
+ * can read. Whoever started both the app and the helper is that user, so the file
+ * permission is the consent, and a click would ask the same person the same question
+ * again. `desktopBrokerConsent` is that rule as a `BrokerConsent`: allowed unless a person
+ * disconnected. A browser tab keeps `localBrokerConsent` and its one Allow click, because
+ * a tab's origin is shared with whatever else that browser profile has loaded from it.
  */
 
 /** Something that can hand this page the live helper's page credential. */
@@ -81,6 +92,58 @@ export function localBrokerConsent(): BrokerConsent {
         store()?.removeItem(CONSENT_STORAGE_KEY);
       } catch {
         // Nothing was stored that could be removed.
+      }
+    },
+  };
+}
+
+/** Not a secret, and not a consent: the record that a person disconnected the desktop app. */
+const DESKTOP_DECLINED_STORAGE_KEY = "loom.bridge.desktop-declined.v1";
+
+/**
+ * The desktop app's consent (T1870b, §V1045): ALLOWED UNLESS A PERSON DISCONNECTED.
+ *
+ * What is stored is the refusal, never the permission, so a profile that has never run
+ * this code links with no click. `forget` is a person's Disconnect: it is written to
+ * `localStorage`, so it holds across helper restarts and across a restart of the app, and
+ * only a person's Allow (`write`) lifts it. It is also held in memory, so a profile whose
+ * storage throws still respects the Disconnect for as long as the window lives.
+ */
+export function desktopBrokerConsent(storage?: Pick<Storage, "getItem" | "setItem" | "removeItem"> | null): BrokerConsent {
+  const store = (): Pick<Storage, "getItem" | "setItem" | "removeItem"> | null => {
+    if (storage !== undefined) return storage;
+    try {
+      return (globalThis.localStorage as Storage | undefined) ?? null;
+    } catch {
+      return null;
+    }
+  };
+  let declinedHere = false;
+  return {
+    read() {
+      if (declinedHere) return false;
+      try {
+        return store()?.getItem(DESKTOP_DECLINED_STORAGE_KEY) !== "1";
+      } catch {
+        // Storage that cannot be read cannot have recorded a Disconnect made in this window
+        // (that one is `declinedHere`), and the same-user file is still the consent.
+        return true;
+      }
+    },
+    write() {
+      declinedHere = false;
+      try {
+        store()?.removeItem(DESKTOP_DECLINED_STORAGE_KEY);
+      } catch {
+        // Nothing was stored that could be removed.
+      }
+    },
+    forget() {
+      declinedHere = true;
+      try {
+        store()?.setItem(DESKTOP_DECLINED_STORAGE_KEY, "1");
+      } catch {
+        // Held in memory for this window; the next start of the app links again.
       }
     },
   };

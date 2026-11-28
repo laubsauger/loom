@@ -24,7 +24,7 @@ import { createBridgeProxy, type BridgeProxy } from "./bridge-proxy.ts";
 import type { DeviceHub, DeviceSession } from "@devices/device-hub.ts";
 import type { BridgeSocket } from "@devices/transport/bridge-socket.ts";
 import type { TerminalHost, TerminalSession } from "@devices/terminal-host.ts";
-import { DEVICE_HELPER_TERMINAL_COMMAND, PHONE_DOOR_UNAVAILABLE } from "@devices/helper.ts";
+import { DEVICE_HELPER_TERMINAL_COMMAND, PHONE_DOOR_UNAVAILABLE, type HelperBuildIdentity } from "@devices/helper.ts";
 import type { PhoneDoor } from "@devices/phone/phone-door.ts";
 import { parsePhoneRefused, parsePhoneSignal, type PhoneDoorState, type PhoneSnapshot } from "@devices/phone/phone-protocol.ts";
 import {
@@ -175,6 +175,12 @@ export interface BridgeStatus {
   /** Set only while proxying: who really owns the port. */
   readonly incumbent: { readonly port: number; readonly pid: number | null } | null;
   /**
+   * T1870b — set while proxying a helper that differs from this one: an older build,
+   * another commit, or fewer grants. The sentence names the difference and the remedy.
+   * Null when the two agree, and whenever this process is not proxying.
+   */
+  readonly incumbentMismatch: string | null;
+  /**
    * Whether a tab holds this bridge's DEVICE role, and which (T942 tier 3).
    *
    * Separate from `attached` because the two are independent by design: an agent can drive
@@ -239,6 +245,13 @@ export interface BridgeHostOptions {
    * and a host built inside a test suite must not. Asked once per lost bind, not per retry.
    */
   readonly heldRemedy?: (port: number) => string;
+  /**
+   * T1870b — this process's build and grants (§T1861b's handshake, the helper-to-helper
+   * part). Sent to a sibling in `proxyAttached` and compared with the incumbent's when this
+   * process proxies. Given by the entry point only: it asks `git`, and a host built in a
+   * test suite must not.
+   */
+  readonly identity?: HelperBuildIdentity;
   /** The proxy's socket, for a test that wants to watch the bytes. */
   readonly proxySocketFactory?: (url: string) => BridgeSocket;
   /**
@@ -972,6 +985,8 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
             // Handing over the pairing code is the point: the sibling can then name a bridge
             // that actually exists instead of its own, which never bound (T921).
             pairingCode,
+            // T1870b: what this process is, so the sibling can say when it differs.
+            ...(options.identity === undefined ? {} : { build: options.identity }),
           });
           notice({
             severity: "info",
@@ -1284,6 +1299,7 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
       client: `Loom MCP server, PID ${process.pid}`,
       onNotice: notice,
       onToolsChanged: toolsMoved,
+      ...(options.identity === undefined ? {} : { identity: options.identity }),
       onIncumbentGone: () => {
         // No live Loom bridge is registered for that port, so taking it is a promotion rather
         // than a second collision. This is the path that makes closing a Desktop session, or
@@ -1400,9 +1416,11 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
         client: null,
         pairingCode: live.pairingCode,
         incumbent: { port: live.port, pid: live.pid },
+        incumbentMismatch: live.mismatch,
         deviceAttached: false,
         deviceClient: null,
-        detail: live.detail,
+        // The difference first: it is the reason every other field reads as it does.
+        detail: live.mismatch === null ? live.detail : `${live.mismatch} ${live.detail}`,
       };
     }
     if (listenError !== null) {
@@ -1415,6 +1433,7 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
         client: null,
         pairingCode: null,
         incumbent: null,
+        incumbentMismatch: null,
         deviceAttached: false,
         deviceClient: null,
         detail: `The bridge could not listen: ${listenError}.`,
@@ -1430,6 +1449,7 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
         client: pageClient,
         pairingCode,
         incumbent: null,
+        incumbentMismatch: null,
         deviceAttached: device !== null,
         deviceClient,
         detail: `Attached to ${pageClient ?? "a Loom tab"}; tool calls run against the live document.`,
@@ -1447,6 +1467,7 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
         // this process will own a listener for it.
         pairingCode,
         incumbent: null,
+        incumbentMismatch: null,
         deviceAttached: device !== null,
         deviceClient,
         detail: `Binding ${BRIDGE_HOST}:${wantedPort}; it is not yet known whether this process owns the bridge.`,
@@ -1461,6 +1482,7 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
       client: null,
       pairingCode,
       incumbent: null,
+      incumbentMismatch: null,
       deviceAttached: device !== null,
       deviceClient,
       detail: agentDoor
@@ -1480,7 +1502,7 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
     name: BRIDGE_STATUS_TOOL,
     title: "Bridge status",
     description:
-      "Reports this Loom MCP server's bridge AS IT IS RIGHT NOW: the pairing code that currently works, the bound port, this process's PID, whether a Loom tab is attached, and — if another Loom server owns the port — which PID that is. " +
+      "Reports this Loom MCP server's bridge AS IT IS RIGHT NOW: the pairing code that currently works, the bound port, this process's PID, whether a Loom tab is attached, and — if another Loom server owns the port — which PID that is, and in `incumbentMismatch` whether that server is an older build or holds fewer grants than this one, with what to do about it. " +
       "Call this before telling a user a pairing code. The code is minted per process and announced only once, as a notification, so a code repeated from earlier in the conversation may name a server that no longer exists. Takes no arguments.",
     available: true,
     missing: { commands: [], queries: [], ports: [] },
@@ -1643,6 +1665,7 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
           `Loom MCP server, PID ${current.pid}. This process did NOT bind the bridge port — another Loom server ` +
           `(PID ${current.incumbent?.pid ?? "unknown"}) owns ${BRIDGE_HOST}:${current.port} — so it PROXIES that bridge and your tool ` +
           "calls reach the same document that bridge serves. There is no second HEADLESS copy in play. " +
+          (current.incumbentMismatch === null ? "" : `${current.incumbentMismatch} Tell the user. `) +
           `The pairing code for that bridge is ${current.pairingCode}; tell the user to open the agent panel's Connections section and enter it. ` +
           `${readTheTool} ` +
           "Every tool result carries a `bridge` field saying which document it touched. " +

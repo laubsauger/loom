@@ -23,6 +23,20 @@ connection serves devices and agents. Optional flags enable additional access:
 Terminal and pixel access are enabled only at helper startup. `--all` does not
 include phone access and cannot be combined with `--devices-only`.
 
+## Linking without the code
+
+In the desktop app, an agent's helper links by itself: when a helper started by your
+user is running, the app attaches to it with no code and no click, at start and when a
+helper appears later. **Disconnect** in the app is remembered, also across restarts of
+the helper and of the app; the top bar then shows `Agent helper found` with **Allow**,
+and one click links again and restores linking by itself.
+
+A browser tab served by `pnpm dev` finds the helper the same way and asks once: press
+**Allow** in the top bar, and that browser links by itself from then on. A built page on
+a static host has no way to find the helper, so it takes the pairing code.
+
+Devices and terminal panes always take the pairing code.
+
 ## When another helper holds the bridge
 
 The bridge uses one fixed loopback port, and the first helper to start holds it. Each
@@ -38,6 +52,15 @@ helper loses its Loom tools until it restarts them. `--force` stops only a Loom 
 if any other program holds the port, or the holder cannot be identified (no `lsof`, as
 on Windows), it names what it found, stops nothing and exits. Use it in a terminal, not
 in an MCP client configuration, where two servers started together would stop each other.
+
+A helper that an MCP client started exits when that client closes its connection, and
+frees the bridge for the next one. A helper nobody spoke to over its standard input (one
+started in a terminal, or with input from `/dev/null`) stays up until you stop it.
+
+When the helper that holds the bridge is an older build than the one that proxies it, or
+was started with fewer access flags, the proxying helper says so: in its own output, and
+in `bridge_status` under `incumbentMismatch`, with the PID to stop. Once that process is
+gone the proxying helper takes the bridge within seconds.
 
 ## Terminal panes
 

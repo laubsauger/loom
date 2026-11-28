@@ -5,7 +5,7 @@ import type { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { DEVICE_HELPER_COMMAND } from "@devices/helper.ts";
+import { DEVICE_HELPER_COMMAND, DEVICE_HELPER_FORCE_COMMAND, type HelperBuildIdentity } from "@devices/helper.ts";
 
 import { createGraphStore } from "../domain/graph/store.ts";
 import { createDomainBus } from "../domain/commands/index.ts";
@@ -163,6 +163,8 @@ interface BridgedServerOptions {
    * out-of-band human consent the attach then reports to whichever tab pairs with it.
    */
   readonly grantExport?: boolean;
+  /** T1870b: the build and grants the entry point would state for this helper. */
+  readonly identity?: HelperBuildIdentity;
 }
 
 async function bridgedServer(options: BridgedServerOptions = {}): Promise<Harness> {
@@ -175,6 +177,7 @@ async function bridgedServer(options: BridgedServerOptions = {}): Promise<Harnes
       port: options.port ?? 0,
       handoffDir: options.handoffDir ?? handoffDirectory(),
       ...(options.proxyRetryMs === undefined ? {} : { proxyRetryMs: options.proxyRetryMs }),
+      ...(options.identity === undefined ? {} : { identity: options.identity }),
     },
   });
   cleanups.push(() => {
@@ -782,14 +785,25 @@ async function callPayload(
 }
 
 /** A winner and a loser fighting over ONE port, with one handoff directory between them. */
-async function racingServers(shared: { handoffDir?: string; proxyRetryMs?: number } = {}) {
+async function racingServers(
+  shared: {
+    handoffDir?: string;
+    proxyRetryMs?: number;
+    incumbentIdentity?: HelperBuildIdentity;
+    loserIdentity?: HelperBuildIdentity;
+  } = {},
+) {
   const handoffDir = shared.handoffDir ?? handoffDirectory();
-  const incumbent = await bridgedServer({ handoffDir });
+  const incumbent = await bridgedServer({
+    handoffDir,
+    ...(shared.incumbentIdentity === undefined ? {} : { identity: shared.incumbentIdentity }),
+  });
   const loser = await bridgedServer({
     port: incumbent.port,
     handoffDir,
     proxyRetryMs: shared.proxyRetryMs ?? 25,
     expectBound: false,
+    ...(shared.loserIdentity === undefined ? {} : { identity: shared.loserIdentity }),
   });
   return { incumbent, loser, handoffDir };
 }
@@ -942,6 +956,74 @@ describe("bridge_status reports the bridge as it is NOW (T921, §V288)", () => {
     const instructions = String(init.result?.["instructions"]);
     expect(instructions).toContain(code);
     expect(instructions).toContain("did NOT bind the bridge port");
+  });
+});
+
+/**
+ * T1870b — THE HELPER THAT HOLDS THE PORT IS A DIFFERENT BUILD, AND THE NEWCOMER SAYS SO.
+ *
+ * The live case: a reconnected MCP client's new helper proxied the previous one, which
+ * answered with an older tool list, no grants and no credential file, and `bridge_status`
+ * read as a healthy proxy. What is asserted is what an agent and a person read back: the
+ * status field, the warning on the notification channel and the `instructions`, each
+ * naming the difference and both remedies. The agreeing pair is the case the report must
+ * not swallow.
+ */
+describe("a newcomer says when the helper holding the port differs from it (T1870b)", () => {
+  const MINE: HelperBuildIdentity = { commit: "new1111", grants: ["export", "previewSnapshot"] };
+
+  async function proxied(incumbentIdentity: HelperBuildIdentity | undefined) {
+    const servers = await racingServers({
+      loserIdentity: MINE,
+      ...(incumbentIdentity === undefined ? {} : { incumbentIdentity }),
+    });
+    await until(
+      () =>
+        servers.loser.server.bridgeStatus()?.mode === "proxying" &&
+        (servers.loser.server.bridgeStatus()?.pairingCode ?? null) !== null,
+      "the proxy to reach the incumbent",
+    );
+    const status = await callPayload(servers.loser, "bridge_status", {}, 940);
+    return { ...servers, status };
+  }
+
+  it("an incumbent that states no build is reported as an older build, with what to do", async () => {
+    const { loser, status } = await proxied(undefined);
+    const said = String(status.data?.["incumbentMismatch"]);
+    expect(said).toContain("OLDER BUILD");
+    expect(said).toContain(`PID ${process.pid}`);
+    expect(said).toContain(`kill ${process.pid}`);
+    expect(said).toContain(DEVICE_HELPER_FORCE_COMMAND);
+    // The sentence a reader sees first, and the two channels that carry it unasked.
+    expect(String(status.data?.["detail"]).startsWith("STALE HELPER")).toBe(true);
+    expect(
+      loser.sent.some((message) => message["method"] !== undefined && JSON.stringify(message).includes("STALE HELPER")),
+      "the mismatch to reach the notification channel",
+    ).toBe(true);
+    const init = await loser.request("initialize", {}, 941);
+    expect(String(init.result?.["instructions"])).toContain("STALE HELPER");
+  });
+
+  it("names both commits and the grants the incumbent lacks", async () => {
+    const { status } = await proxied({ commit: "old0000", grants: [] });
+    const said = String(status.data?.["incumbentMismatch"]);
+    expect(said).toContain("commit old0000");
+    expect(said).toContain("from new1111");
+    expect(said).toContain("(export, previewSnapshot)");
+    expect(said).not.toContain("OLDER BUILD");
+  });
+
+  it("reports fewer grants alone when the commit agrees", async () => {
+    const { status } = await proxied({ commit: "new1111", grants: ["previewSnapshot"] });
+    const said = String(status.data?.["incumbentMismatch"]);
+    expect(said).toContain("(export)");
+    expect(said).not.toContain("commit new1111");
+  });
+
+  it("says nothing when the incumbent is the same build with at least the same grants", async () => {
+    const { status } = await proxied({ commit: "new1111", grants: ["export", "previewSnapshot"] });
+    expect(status.data?.["incumbentMismatch"]).toBeNull();
+    expect(String(status.data?.["detail"])).not.toContain("STALE HELPER");
   });
 });
 

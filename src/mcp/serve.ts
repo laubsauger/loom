@@ -1,5 +1,8 @@
+import { execFileSync } from "node:child_process";
 import { userInfo } from "node:os";
+import { dirname } from "node:path";
 import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
 
 import { createGraphStore } from "../domain/graph/store.ts";
 import { createDomainBus } from "../domain/commands/index.ts";
@@ -44,6 +47,7 @@ import {
   bridgeHeldRemedy,
   bridgeTakenOver,
   pairingCodeBlock,
+  type HelperBuildIdentity,
 } from "@devices/helper.ts";
 import { BRIDGE_PORT } from "@devices/transport/bridge-wire.ts";
 import { defaultHandoffDir } from "./bridge-handoff.ts";
@@ -163,6 +167,8 @@ export interface HeadlessMcpServerOptions {
     readonly proxyRetryMs?: number;
     /** T1773b — see `BridgeHostOptions.heldRemedy`. Given by `serveStdio` only. */
     readonly heldRemedy?: (port: number) => string;
+    /** T1870b — see `BridgeHostOptions.identity`. Given by `serveStdio` only. */
+    readonly identity?: HelperBuildIdentity;
     /**
      * Where a HUMAN reads the bridge's news — the pairing code above all.
      *
@@ -649,6 +655,7 @@ export function createHeadlessMcpServer(options: HeadlessMcpServerOptions): Head
           ...(options.bridge.handoffDir === undefined ? {} : { handoffDir: options.bridge.handoffDir }),
           ...(options.bridge.proxyRetryMs === undefined ? {} : { proxyRetryMs: options.bridge.proxyRetryMs }),
           ...(options.bridge.heldRemedy === undefined ? {} : { heldRemedy: options.bridge.heldRemedy }),
+          ...(options.bridge.identity === undefined ? {} : { identity: options.bridge.identity }),
           onToolsChanged: () => {
             connection.refreshTools();
           },
@@ -848,6 +855,42 @@ function pairingBlockPrinter(status: () => BridgeStatus | null): () => void {
   };
 }
 
+/**
+ * T1870b — the commit this helper's source was on when it started. The process runs from
+ * source, so that names its tool list; a sibling compares it with its own. Null where
+ * there is no git or no checkout, and then nothing is claimed about the build.
+ */
+function helperCommit(): string | null {
+  try {
+    const said = execFileSync("git", ["rev-parse", "--short", "HEAD"], {
+      cwd: dirname(fileURLToPath(import.meta.url)),
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 2_000,
+    }).trim();
+    return said === "" ? null : said;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * T1870b — WHETHER A HELPER WHOSE STDIN CLOSED SHOULD EXIT.
+ *
+ * Measured 2026-11-28 on the real entry point: an MCP client that reconnects closes the
+ * old helper's stdin and starts a new one. The old process read the EOF, closed its line
+ * reader and stayed up, because the bridge listener holds the event loop. It kept the port,
+ * and the new helper could only proxy it: old tool list, old grants, no credential file.
+ *
+ * The rule: a helper an MCP client SPOKE TO on stdin exits when that stdin closes, because
+ * its client is gone and a new one starts its own. A helper nobody ever spoke to was
+ * started to stand alone (a terminal, `< /dev/null`, a service manager) and stays up; so
+ * does one whose stdin is a terminal, whatever was typed into it.
+ */
+export function exitsWhenStdinCloses(stdin: { readonly heardClient: boolean; readonly isTTY: boolean }): boolean {
+  return stdin.heardClient && !stdin.isTTY;
+}
+
 export function serveStdio(
   options: { readonly terminal?: boolean; readonly grantExport?: boolean; readonly phone?: boolean } & HelperBinding = {},
 ): void {
@@ -871,6 +914,10 @@ export function serveStdio(
       ...(options.port === undefined ? {} : { port: options.port }),
       ...(options.handoffDir === undefined ? {} : { handoffDir: options.handoffDir }),
       heldRemedy: heldRemedyFor(options),
+      identity: {
+        commit: helperCommit(),
+        grants: options.grantExport === true ? ["export", "previewSnapshot"] : [],
+      },
     },
   });
   if (options.terminal === true || options.phone === true) {
@@ -890,8 +937,18 @@ export function serveStdio(
   }
 
   const lines = createInterface({ input: process.stdin });
+  let heardClient = false;
+  lines.on("close", () => {
+    // T1870b: the client that started this helper is gone. Dispose first, so the handoff
+    // file is removed and the port is free for the helper the client starts next.
+    if (!exitsWhenStdinCloses({ heardClient, isTTY: process.stdin.isTTY === true })) return;
+    process.stderr.write(`[loom bridge] The MCP client closed this helper's input; PID ${process.pid} exits and frees the bridge port.\n`);
+    server.dispose();
+    process.exit(0);
+  });
   lines.on("line", (line) => {
     if (line.trim().length === 0) return;
+    heardClient = true;
     let parsed: unknown;
     try {
       parsed = JSON.parse(line);
