@@ -47,6 +47,7 @@ export function clearProblemSources(sources: readonly ProblemSource[]): void {
  * app source makes the author decide what the headless server should say about it.
  */
 export const HEADLESS_ABSENT_PROBLEM_SOURCES: Readonly<Record<string, string>> = {
+  harmonyAudio: "generated audio playback uses the browser's shared AudioContext; headless graph evaluation is silent.",
   valueGraph:
     "no value graph runs headless. A channel reference that cannot resolve is reported by the compile instead (`parameter.channels.unavailable`).",
   media:
@@ -60,11 +61,14 @@ export const HEADLESS_ABSENT_PROBLEM_SOURCES: Readonly<Record<string, string>> =
   phoneCameras: "phone cameras arrive over a page's device client and phone door, and a headless session has none.",
   nativeOutputs:
     "native video outputs (Syphon, NDI, Spout) are opened through the desktop shell's bridge in a page, and this process opens none.",
+  whipOutputs:
+    "a WHIP stream is a canvas capture and an RTCPeerConnection in a page, and this process has neither. It never names a WHIP Out as a sink, so the node renders and sends nothing here.",
   requirements:
     "the host facts a node's requirements are checked against (browser or desktop, helper reachable) are a page's facts (`pageHostFacts`), and this process has no such model.",
   osc: "the OSC session belongs to the page's bridge hook. This process only hosts the door that page dials.",
   laser: "the laser session belongs to the page's bridge hook. This process only hosts the door that page dials.",
   vision: "the Vision session belongs to the page's bridge hook. This process only hosts the door that page dials.",
+  depth: "a Core ML depth session is the desktop app's native service behind a page's preload, and this process has neither.",
   rejection:
     "a refused GESTURE has nowhere else to show. An agent's refused command already returns its diagnostics in the tool result.",
   autosave: "the autosave snapshot ring is IndexedDB in a browser tab.",

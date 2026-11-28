@@ -48,6 +48,9 @@ import { isComponentNodeType } from "@domain/components/component-type.ts";
 import { supportsChannelMask } from "@domain/graph/channel-mask.ts";
 import { LASER_OUT_TYPE } from "@nodes/definitions/laser-out.ts";
 import { WINDOW_OUT_TYPE } from "@nodes/definitions/window-out.ts";
+import { WHIP_OUT_TYPE } from "@nodes/definitions/whip-out.ts";
+import { WhipSection, whipSectionParameters } from "./whip-section.tsx";
+import type { WhipSectionSurface } from "./whip-section.tsx";
 import type { MidiSectionSurface } from "./midi-section.tsx";
 import { ADVANCED_GROUP, DEFAULT_GROUP, groupParameters } from "./parameter-groups.ts";
 import { createParameterEditor } from "./parameter-editor.ts";
@@ -237,6 +240,11 @@ export interface InspectorProps {
    * stays an ordinary text row.
    */
   performWindows?: WindowSectionSurface;
+  /**
+   * §T1809b: the WHIP sessions, for the Stream section on WHIP Out nodes — the measured
+   * state and the session-only token. Absent (tests, embeds): section hidden.
+   */
+  whip?: WhipSectionSurface;
   variant?: ControlVariant;
   /**
    * The channel resolver a `driven` parameter reads through (B46, T374, §V61).
@@ -378,6 +386,7 @@ export function Inspector({
   midi,
   laser,
   performWindows,
+  whip,
   components,
   flattened,
   instanceParameters,
@@ -723,11 +732,15 @@ export function Inspector({
   const showsWebcamSection = node.type === "webcam";
   const nativeInputTransport = NATIVE_INPUT_TRANSPORTS[node.type];
   const showsSyphonSection = nativeInputTransport !== undefined;
-  const showsMidiSection = midi !== undefined && node.type === "midiIn";
+  // T1762b: MIDI Notes shows the same section without the learn table: it needs the access
+  // status, the button that asks and the device picker, and learns nothing.
+  const showsMidiSection = midi !== undefined && (node.type === "midiIn" || node.type === "midiNotes");
   // The CONSTANT, not the literal: §T1005's tripwire reads an emitting type's literal
   // in session code as an unregistered pump's tell, and this section is a surface.
   const showsLaserSection = laser !== undefined && node.type === LASER_OUT_TYPE;
   const showsWindowSection = performWindows !== undefined && node.type === WINDOW_OUT_TYPE;
+  // The CONSTANT, as for the laser: an emitting type's literal here reads as a pump (§T1005).
+  const showsWhipSection = whip !== undefined && node.type === WHIP_OUT_TYPE;
   /* T1065 — the instance's session controls (version, upgrade, enter, detach), only
      when a registry view is supplied: headless mounts and plain-node inspectors carry
      no components and render no section. */
@@ -739,17 +752,19 @@ export function Inspector({
   const bankView = bankViewOf(node, presetCatalogue);
   const showsPresetBankSection = bankView !== undefined;
   const showsCueListSection = node.type === CUE_LIST_NODE_TYPE;
-  const imageFit = resolved.entries.find(
-    (entry) => entry.key === "imageFit" && entry.definition.group === "Common",
-  );
+  /* Every parameter a node files under "Common" is drawn INSIDE the Common section. Image fit
+     was special-cased alone; the media framing rows that joined it (anchor X/Y, zoom,
+     262d69ab) then drew a second "Common" section of their own. */
+  const commonEntries = resolved.entries.filter((entry) => entry.definition.group === "Common");
   const presentedBySections = new Set<string>([
-    ...(imageFit === undefined ? [] : [imageFit.key]),
+    ...commonEntries.map((entry) => entry.key),
     ...(showsAudioSection ? audioSectionParameters(node.type as "audioIn" | "audioFileIn") : []),
     ...(showsWebcamSection ? webcamSectionParameters() : []),
     ...(showsSyphonSection ? nativeInputSectionParameters() : []),
     ...(showsMidiSection ? midiSectionParameters() : []),
     ...(showsLaserSection ? laserSectionParameters() : []),
     ...(showsWindowSection ? windowSectionParameters() : []),
+    ...(showsWhipSection ? whipSectionParameters() : []),
     ...(showsComponentSection ? componentSectionParameters() : []),
     ...(showsPresetBankSection ? presetBankSectionParameters() : []),
     // T1505b: the instance's own preset state is the section's to show, never two JSON rows on the page.
@@ -913,23 +928,24 @@ export function Inspector({
       editor={editor}
       variant={variant}
     >
-      {imageFit === undefined ? null : (
-        <div data-parameter-key={imageFit.key}>
+      {commonEntries.map((entry) => (
+        <div key={entry.key} data-parameter-key={entry.key}>
           <ParameterControl
-            parameterKey={imageFit.key}
-            definition={imageFit.definition}
-            value={imageFit.value}
-            {...(live === null ? {} : { liveValue: live.get(imageFit.key)?.value })}
+            parameterKey={entry.key}
+            definition={entry.definition}
+            value={entry.value}
+            {...(live === null ? {} : { liveValue: live.get(entry.key)?.value })}
             variant={variant}
-            driven={imageFit.driven}
-            slot={imageFit.slot}
+            driven={entry.driven}
+            inactive={entry.definition.inactiveWhen?.(resolved.values) ?? null}
+            slot={entry.slot}
             references={references}
-            diagnostic={imageFit.diagnostic}
+            diagnostic={entry.diagnostic}
             onStoredChange={rowWriters.stored}
-            onChange={rowWriters.changeFor(imageFit.key)}
+            onChange={rowWriters.changeFor(entry.key)}
           />
         </div>
-      )}
+      ))}
     </CommonSection>
   );
 
@@ -1020,6 +1036,9 @@ export function Inspector({
       />
     ) : null;
 
+  /* §T1809b: the stream's state and its session-only token, on the WHIP Out node. */
+  const whipSection = showsWhipSection && whip !== undefined ? <WhipSection nodeId={node.id} whip={whip} /> : null;
+
   const componentSection =
     showsComponentSection && components !== undefined ? (
       <ComponentSection
@@ -1069,11 +1088,11 @@ export function Inspector({
   ) : null;
 
   const midiSection =
-    showsMidiSection && node.type === "midiIn" ? (
+    showsMidiSection ? (
       <MidiSection
         nodeId={node.id}
         device={typeof resolved.values["device"] === "string" ? (resolved.values["device"] as string) : ""}
-        mapping={typeof resolved.values["mapping"] === "string" ? (resolved.values["mapping"] as string) : ""}
+        mapping={node.type === "midiNotes" ? null : typeof resolved.values["mapping"] === "string" ? (resolved.values["mapping"] as string) : ""}
         midi={midi}
         editor={editor}
       />
@@ -1279,6 +1298,7 @@ export function Inspector({
         {midiSection}
         {laserSection}
         {windowSection}
+        {whipSection}
         {componentSection}
         {presetBankSection}
         {cueListSection}
@@ -1307,6 +1327,7 @@ export function Inspector({
           {midiSection}
           {laserSection}
           {windowSection}
+        {whipSection}
         {componentSection}
           {presetBankSection}
           {cueListSection}

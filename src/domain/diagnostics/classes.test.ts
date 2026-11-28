@@ -97,6 +97,7 @@ const NOT_A_DIAGNOSTIC: Ledger<string> = {
   "src/nodes/definitions/material-wgsl.ts": { "{ code, params }": WGSL, "{ code, paramsDeclaration, fields, uniforms, ..., ..., sourceMap }": WGSL },
   "src/nodes/shaders/scene-render.wgsl.ts": { "{ code, paramsDeclaration, fields }": WGSL, "{ ..., code }": WGSL },
   "src/runtime/backend/vgpu/vgpu-backend.ts": { "{ code, label }": "a shader module's descriptor", "{ code }": "a shader module's descriptor" },
+  "src/runtime/backend/vgpu/output-accumulator.ts": { "{ label, code }": "a shader module's descriptor" },
   "src/runtime/backend/photo-depth-refinement.ts": { "{ label, code }": "a shader module's descriptor; code holds WGSL source" },
 };
 
@@ -109,6 +110,13 @@ const LISTED: Ledger<readonly string[]> = {
   "src/app/use-file-references.ts": {
     // Every status of a retained file but `ready`, which never reports.
     "`asset.reference.${status!.kind}`": ["asset.reference.pending", "asset.reference.permission", "asset.reference.missing", "asset.reference.error"],
+  },
+  "src/app/native-vision-sources.ts": {
+    // T1818b: one manager runs both native models; its config's `family` is "vision"
+    // (Person Mask) or "depth" (Depth on Core ML, `native-depth.ts`).
+    "`${config.family}.native.refused`": ["vision.native.refused", "depth.native.refused"],
+    "`${config.family}.native.starting`": ["vision.native.starting", "depth.native.starting"],
+    "`${config.family}.native.retirement`": ["vision.native.retirement", "depth.native.retirement"],
   },
   "src/domain/components/parent-scope.ts": {
     "`component.parentScope.${lookup.reason}`": ["component.parentScope.no-scope", "component.parentScope.too-deep", "component.parentScope.unknown-key"],
