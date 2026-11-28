@@ -45,6 +45,12 @@ export interface AgentProposal {
    * `summary` is the composition root's authored sentence, never document text (§V37).
    */
   readonly grant?: { readonly capability: CapabilityClass; readonly summary: string };
+  /**
+   * T1856b: set when the card asks whether ONE held call may run although it throws
+   * something away (opening over unsaved edits). Allow runs that call once; nothing is
+   * granted. `summary` is the tool's authored sentence, never document text (§V37).
+   */
+  readonly confirm?: { readonly summary: string };
 }
 
 /**

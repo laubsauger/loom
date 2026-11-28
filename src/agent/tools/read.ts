@@ -1,3 +1,4 @@
+import type { ProjectDirtySnapshot, ProjectSnapshot } from "@domain/commands/state-queries.ts";
 import type { CapabilityClass } from "@domain/types/commands.ts";
 import type { RuntimeDiagnostic } from "@domain/types/diagnostics.ts";
 import type { EdgeId, NodeId, PortId, Revision } from "@domain/types/ids.ts";
@@ -106,6 +107,17 @@ export interface ProjectSummary {
   readonly textureOutputs: readonly OutputRef[];
   /** Capability classes this actor currently holds, read from the bus-owned store. */
   readonly grantedCapabilities: readonly CapabilityClass[];
+  /**
+   * T1858b: the project envelope from `project.get` — name, settings (output resolution,
+   * fps, frame range, working format, limits) and assets. Null where the session registers
+   * no `project.get`. The name and asset names are untrusted document text (§V37).
+   */
+  readonly project: Pick<ProjectSnapshot, "name" | "schemaVersion" | "settings" | "assets"> | null;
+  /**
+   * T1856b: whether the project has changed since it was last saved or opened, from
+   * `project.dirty`. Null where the session does not track it.
+   */
+  readonly dirty: boolean | null;
 }
 
 export interface NodeDefinitionSummary {
@@ -232,7 +244,7 @@ export const getProjectSummary: AgentTool<EmptyInput, ProjectSummary> = {
   name: "get_project_summary",
   title: "Project summary",
   description:
-    "Counts, revision, port-scoped texture outputs and the capabilities this actor holds. Read this before planning an edit.",
+    "Project name, settings (output resolution, fps, frame range, working format), assets and whether there are unsaved edits; node and edge counts, revision, port-scoped texture outputs and the capabilities this actor holds. Read this before planning an edit.",
   kind: "read",
   inputSchema: emptyInput,
   requires: { queries: ["graph.get"] },
@@ -254,6 +266,12 @@ export const getProjectSummary: AgentTool<EmptyInput, ProjectSummary> = {
       }
     }
 
+    const projectQuery = runtime.bus.hasQuery("project.get");
+    const snapshot = projectQuery ? await runtime.query<ProjectSnapshot>("project.get", {}) : null;
+    const dirty = runtime.bus.hasQuery("project.dirty")
+      ? (await runtime.query<ProjectDirtySnapshot>("project.dirty", {})).dirty
+      : null;
+
     const summary: ProjectSummary = {
       projectId: invocation.projectId,
       revision: graph.revision,
@@ -263,6 +281,16 @@ export const getProjectSummary: AgentTool<EmptyInput, ProjectSummary> = {
       nodeTypeCounts,
       textureOutputs,
       grantedCapabilities: runtime.bus.grants.list(invocation.actor).map((grant) => grant.capability),
+      project:
+        snapshot === null
+          ? null
+          : {
+              name: snapshot.name,
+              schemaVersion: snapshot.schemaVersion,
+              settings: snapshot.settings,
+              assets: snapshot.assets,
+            },
+      dirty,
     };
 
     // T1146: this diagnostic used to ride on EVERY call claiming "the bus has no project
@@ -270,7 +298,6 @@ export const getProjectSummary: AgentTool<EmptyInput, ProjectSummary> = {
     // attaches (`use-agent-surface.ts`) and the headless server does not. A note that is
     // wrong half the time and paid for every time is worse than no note: it told an agent
     // to register a query that already exists, and cost ~230 characters to do it.
-    const projectQuery = runtime.bus.hasQuery("project.get");
     return ok("get_project_summary", summary, {
       revision: graph.revision,
       diagnostics: projectQuery

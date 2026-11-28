@@ -3,10 +3,11 @@ import { storedNeverFindings } from "@compiler/document-findings.ts";
 import { buildProjectFile, loadProject, nextProjectFileName } from "@domain/project/index.ts";
 import type { LoadProjectSuccess } from "@domain/project/index.ts";
 import type { RuntimeDiagnostic } from "@domain/types/diagnostics.ts";
+import type { ProjectDocument } from "@domain/types/graph.ts";
 import type { AppRuntime } from "./app-runtime.ts";
 import { createRuntimeCatalogue } from "./app-runtime.ts";
 import { registerProjectCommands } from "./project-commands.ts";
-import type { ProjectNewResult, ProjectOpenResult, ProjectSaveResult } from "./project-commands.ts";
+import type { ProjectNewResult, ProjectOpenResult, ProjectSaveResult, ProjectSerializeResult } from "./project-commands.ts";
 import { readProjectFile, writeProjectFile } from "./project-io.ts";
 import type { OpenOutcome, SaveOutcome } from "./project-io.ts";
 
@@ -109,6 +110,12 @@ export interface ProjectWiring {
   openText(text: string, fileName?: string): void;
 }
 
+/** The project as a file, exactly as Save builds it (T1856b: `save` and `serialize` share it). */
+function buildFile(runtime: AppRuntime): { document: ProjectDocument; file: ReturnType<typeof buildProjectFile> } {
+  const document = runtime.projectDocument();
+  return { document, file: buildProjectFile({ document, components: runtime.components.all() }) };
+}
+
 export function useProject(runtime: AppRuntime, options: ProjectWiringOptions): ProjectWiring {
   const {
     flushAutosave,
@@ -166,17 +173,25 @@ export function useProject(runtime: AppRuntime, options: ProjectWiringOptions): 
 
   const [pending, setPending] = useState<PendingConfirm | null>(null);
 
+  /**
+   * T1856b: what Save writes, without writing it — the same document, the same builder and
+   * the same name Save would offer, so `project.serialize` and a save cannot differ. It
+   * touches neither the picker nor the save state: reading the text out is not a save.
+   */
+  const serialize = useCallback((): ProjectSerializeResult => {
+    const current = latest.current.runtime;
+    const { document, file } = buildFile(current);
+    const neverEffective = storedNeverFindings({ graph: document.graph, registry: current.registry, components: current.components });
+    return { fileName: fileSession.current.name ?? file.fileName, text: file.text, diagnostics: neverEffective };
+  }, []);
+
   const save = useCallback(async (): Promise<ProjectSaveResult> => {
     const { runtime: current, flushAutosave: flush, write: writeFile } = latest.current;
     // Before the picker opens, not after: the debounced snapshot and the file the user
     // is about to choose must describe the same document.
     await flush();
 
-    const document = current.projectDocument();
-    const file = buildProjectFile({
-      document,
-      components: current.components.all(),
-    });
+    const { document, file } = buildFile(current);
     /*
      * T697 — the name we offer is the file this project CAME FROM, counted up past the
      * names this session has already written.
@@ -401,11 +416,12 @@ export function useProject(runtime: AppRuntime, options: ProjectWiringOptions): 
       const saved = await handlers.save({ saveAs: false });
       return saved.saved ? null : [...saved.diagnostics];
     }
-    holder.current = handlers;
+    holder.current = { ...handlers, serialize };
+    const installed = holder.current;
     return () => {
-      if (holder.current === handlers) holder.current = null;
+      if (holder.current === installed) holder.current = null;
     };
-  }, [askUnsaved, open, runtime.bus, save]);
+  }, [askUnsaved, open, runtime.bus, save, serialize]);
 
   // §V29: the buttons execute the command; they do not call the handler this hook just
   // registered. Same path as the hotkey, the palette and an agent adapter.

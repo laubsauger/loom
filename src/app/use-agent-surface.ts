@@ -110,7 +110,7 @@ export const PAGE_GRANT_ROUTES = {
   localFile: {
     obtainable: false,
     guidance:
-      "No surface in this browser tab can issue the localFile grant. The user saves through the app's own Save control, which opens the browser's file picker — the consent gesture a tool call cannot stand in for.",
+      "No surface in this browser tab can issue the localFile grant. The user saves through the app's own Save control, which opens the browser's file picker — the consent gesture a tool call cannot stand in for. To take the project out without writing a file, call serialize_project: it returns the text Save would write (T1856b).",
   },
   /**
    * T1494b: `import_component`. T1510b: obtainable, by ASKING — the first call that needs it
@@ -149,6 +149,11 @@ export interface AgentSurfaceState {
    * Absent where no value graph runs, and then `values.channels` is never registered.
    */
   readonly channels?: () => ValueChannelsSnapshot;
+  /**
+   * T1856b: the app's one unsaved-work flag (`useDocumentDirty().isDirty`), read at the call.
+   * Attached as `project.dirty`; absent, the query is never registered.
+   */
+  readonly dirty?: () => boolean;
 }
 
 export function useAgentSurface(
@@ -202,7 +207,10 @@ export function useAgentSurface(
           droppedTimingFrames: snapshot.frame.droppedFrames ?? 0,
         };
       },
-      project: () => runtime.project,
+      // T1858b: settings from the STORE, as a save reads them (`projectDocument`).
+      // `runtime.project` holds the copy the document was opened with (§V177).
+      project: () => ({ ...runtime.project, settings: runtime.settings }),
+      ...(stateRef.current.dirty === undefined ? {} : { dirty: () => stateRef.current.dirty?.() ?? false }),
       ...(stateRef.current.channels === undefined
         ? {}
         : { channels: () => stateRef.current.channels?.() ?? { nodes: [] } }),
@@ -223,6 +231,9 @@ export function useAgentSurface(
         onOperatorGrant: (capability) => {
           runtime.bus.grants.grant(AGENT_ACTOR, capability);
         },
+        // T1856b: a person reads this surface's pending list (the agent pane), so a tool
+        // that would discard unsaved work files its Allow / Deny card there.
+        operatorConfirms: true,
         // No `requireApproval` here on purpose. §V42 requires agent activity to be
         // VISIBLE and revertible, which the presence pane provides; holding every edit
         // for a click is a product policy nobody has asked for, and the surface already

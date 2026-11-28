@@ -69,6 +69,7 @@ import { TopBar } from "./top-bar.tsx";
 import { FrameMsReadout } from "./gpu-readout.tsx";
 import { useAgentSurface } from "./use-agent-surface.ts";
 import { useMcpTransports } from "./use-mcp-transports.ts";
+import { BridgeChip } from "@editor/agent/index.ts";
 import { useAgentPorts } from "./agent-ports.ts";
 import { usePulseFiring } from "./pulse-firing.ts";
 import { useRuntimeCommands } from "./runtime-commands.ts";
@@ -1474,7 +1475,7 @@ export function App({
    */
   // T291: the pixel ports — export interface over the live backend and the CURRENT
   // plan, so render_preview and describe_output work in the product, not only in tests.
-  const agentPorts = useAgentPorts({ backend, compiled: compile.compiled, playing: frameLoop.playing, graph: runtime.bus.store.getGraph });
+  const agentPorts = useAgentPorts({ backend, compiled: compile.compiled, playing: frameLoop.playing, graph: runtime.bus.store.getGraph, registry: runtime.registry });
   useRuntimeCommands({ bus: runtime.bus, backend, compiled: compile.compiled });
   /**
    * T433/§V220 — the seam that makes "render the timeline out" real.
@@ -1674,12 +1675,31 @@ export function App({
       // T1652b: asked when the surface is, so a value written since the last render counts as looked at.
       diagnosticsRevision: compile.answersFor ?? compile.graph.revision,
       channels: agentChannels,
+      dirty: dirty.isDirty, // T1856b: `project.dirty`, the flag the top bar's label shows
     },
     agentPorts,
   );
   // T397/§V338: publishing the surface to a transport AND reporting what that publication
   // found. The row this produces is the app's only answer to "is an agent attached?".
   const mcpTransports = useMcpTransports(agentSurface, runtime.bus);
+  // T1851b: the top bar's agent link chip reads the bridge's own row. Held while only
+  // `lastInvocation` moved, which it does on every tool call: the bar must not re-render
+  // per call (T1238), and the chip shows none of it.
+  const liveBridgeRow = mcpTransports.transports.find((transport) => transport.kind === "bridge");
+  const bridgeRowRef = useRef(liveBridgeRow);
+  const heldBridgeRow = bridgeRowRef.current;
+  if (
+    liveBridgeRow === undefined ||
+    heldBridgeRow === undefined ||
+    liveBridgeRow.state !== heldBridgeRow.state ||
+    liveBridgeRow.detail !== heldBridgeRow.detail ||
+    liveBridgeRow.connect !== heldBridgeRow.connect ||
+    liveBridgeRow.disconnect !== heldBridgeRow.disconnect ||
+    liveBridgeRow.takeOver !== heldBridgeRow.takeOver
+  ) {
+    bridgeRowRef.current = liveBridgeRow;
+  }
+  const bridgeRow = bridgeRowRef.current;
 
   /** The installed catalogue, for the library panes and the help panel's node reference. */
   const definitions = useMemo(() => [...runtime.registry.list()], [runtime]);
@@ -2073,6 +2093,7 @@ export function App({
     () => (
       <TopBar
         projectName={project.fileName ?? runtime.project.name}
+        dirty={dirty.dirty}
         // B172: the header's GPU number, subscribed to the hub on its own <= 10 Hz
         // tick (§V16). Nothing had ever passed `gpuMs`, so this read "—" forever.
         gpuMetric={<FrameMsReadout telemetry={runtime.telemetry} />}
@@ -2112,6 +2133,7 @@ export function App({
             }
           />
         }
+        agentLink={bridgeRow === undefined ? undefined : <BridgeChip bridge={bridgeRow} onAllow={mcpTransports.allowHelper} />}
         trailing={
           <ProjectActions
             busy={project.busy}
@@ -2132,6 +2154,8 @@ export function App({
     [
       audioTrack.frames,
       audioTrack.recording,
+      bridgeRow,
+      mcpTransports.allowHelper,
       frameLoop.latestFrame,
       frameLoop.looping,
       frameLoop.playing,
@@ -2147,6 +2171,7 @@ export function App({
       onToggleLoop,
       openHelp,
       openSettings,
+      dirty.dirty,
       project.busy,
       project.create,
       project.fileName,

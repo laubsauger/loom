@@ -72,7 +72,8 @@ export const HEADLESS_ABSENT_PROBLEM_SOURCES: Readonly<Record<string, string>> =
   rejection:
     "a refused GESTURE has nowhere else to show. An agent's refused command already returns its diagnostics in the tool result.",
   autosave: "the autosave snapshot ring is IndexedDB in a browser tab.",
-  project: "this server registers no project.save or project.open (the T597 waiver), so it has no save or open to report on.",
+  project:
+    "the page's source holds the last save's or open's diagnostics for the Problems tab. Here open_project and serialize_project return theirs in the tool result (T1856b), and nothing is saved to a file.",
   frameLoop: "there is no frame loop. This server renders one offline frame per change, and the backend reports a failed one.",
   componentEditing: "there is no component editor in this process.",
   renderRange: "render-range takes are recorded in a browser tab (WebCodecs and a file handle), and this server records none.",

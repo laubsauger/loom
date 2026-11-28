@@ -12,6 +12,8 @@ const nativePreparation = require('./native-preparation.cjs').installNativePrepa
   executor: createMarigoldExecutor({ executable: join(marigoldDirectory, 'runtime/loom-marigold'),
     assetsDirectory: join(marigoldDirectory, 'models'), manifest: require('../devices/native/marigold-model-manifest.json') }),
 });
+// T1851b: the same-user broker. Main reads the helper's 0600 handoff for the app's main frame.
+require('./bridge-credential.cjs').installBridgeCredential({ ipcMain, origin });
 const nativeOutput = process.env.LOOM_NATIVE_OUTPUT_ADDON
   ? require('./native-output.cjs').installNativeOutput(require(process.env.LOOM_NATIVE_OUTPUT_ADDON), origin) : null;
 if (Boolean(nativeOutput) !== Boolean(process.env.LOOM_NATIVE_INPUT_ADDON))

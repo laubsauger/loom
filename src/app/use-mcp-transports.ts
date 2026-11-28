@@ -8,6 +8,14 @@ import { createMcpTransportRegistry } from "../mcp/connections.ts";
 import type { McpTransportStatus } from "../mcp/connections.ts";
 import { registerWebMcp } from "../mcp/webmcp.ts";
 import { createBridgeClient, type BridgeClient } from "../mcp/bridge-client.ts";
+import {
+  createBridgeAutoLink,
+  desktopBroker,
+  devServerBroker,
+  localBrokerConsent,
+  type BridgeAutoLinkState,
+  type BridgeBroker,
+} from "../mcp/bridge-auto-link.ts";
 import { AGENT_ACTOR } from "./use-agent-surface.ts";
 import { zodToJsonSchema } from "../mcp/json-schema.ts";
 
@@ -36,7 +44,27 @@ import { zodToJsonSchema } from "../mcp/json-schema.ts";
 export interface McpTransportsView {
   readonly transports: readonly McpTransportStatus[];
   readonly describeTool: (name: string) => McpToolDetail | null;
+  /**
+   * T1851b: a local helper the broker found that this origin has not been allowed to use.
+   * `allow` is the person's one click. Null when there is nothing to allow: no broker (a
+   * static build), no helper, or consent already given.
+   */
+  readonly allowHelper: (() => void) | null;
 }
+
+/**
+ * T1851b — which same-user broker this page has, if any. The desktop app's main process
+ * first; the dev server's route in a dev build; none in a built page served statically,
+ * where the typed pairing code is the way in.
+ */
+function pageBroker(): BridgeBroker | null {
+  if (typeof window === "undefined") return null;
+  return desktopBroker(window) ?? (import.meta.env.DEV ? devServerBroker() : null);
+}
+
+const NO_LINK: BridgeAutoLinkState = { helperFound: false, consented: false };
+const noSubscription = (): (() => void) => () => undefined;
+const noLink = (): BridgeAutoLinkState => NO_LINK;
 
 export function useMcpTransports(surface: AgentToolSurface, bus: LoomBus): McpTransportsView {
   const registry = useMemo(() => createMcpTransportRegistry(), []);
@@ -78,14 +106,29 @@ export function useMcpTransports(surface: AgentToolSurface, bus: LoomBus): McpTr
    * THE BRIDGE (T451) — the transport we ship, with no third party in it.
    *
    * Constructed on mount and dialling nothing: it publishes its idle row with the `connect`
-   * the panel renders a field for, and no socket exists until a human types the pairing code
-   * the MCP server printed. Attaching hands an outside model write access to the open
-   * document, so it is an explicit act with a visible result, never a side effect of
-   * opening a tab.
+   * the panel renders a field for. Attaching hands an outside model write access to the
+   * open document, so a socket exists only after a person's act on this origin: the typed
+   * pairing code, or the one Allow that lets the auto link below use the broker (T1851b).
    *
    * Keyed on `registry` alone, for the reason recorded above the ref (B76).
    */
   const bridgeRef = useRef<BridgeClient | null>(null);
+  /*
+   * T1851b, §V1045 — THE LINK WITHOUT A TYPED CODE. Built beside the registry and started
+   * with the client below. It dials only for an origin a person allowed, with a credential
+   * a same-user broker hands over; the rules are written in `bridge-auto-link.ts`.
+   */
+  const autoLink = useMemo(() => {
+    const broker = pageBroker();
+    if (broker === null) return null;
+    return createBridgeAutoLink({
+      broker,
+      consent: localBrokerConsent(),
+      registry,
+      dial: (token) => bridgeRef.current?.connectWithCredential(token),
+      visible: () => document.visibilityState !== "hidden",
+    });
+  }, [registry]);
   useEffect(() => {
     const bridge = createBridgeClient({
       surface: () => surfaceRef.current,
@@ -112,16 +155,21 @@ export function useMcpTransports(surface: AgentToolSurface, bus: LoomBus): McpTr
         // what an attached model reads them from (§V338, T1097).
         bridgeRef.current?.toolsChanged();
       },
+      // A person's Disconnect withdraws the broker consent too, or the next poll would
+      // re-attach what they just revoked (T1851b).
+      onRevoked: () => autoLink?.revoke(),
     });
     bridgeRef.current = bridge;
+    const stopLink = autoLink?.start();
     return () => {
+      stopLink?.();
       bridgeRef.current = null;
       // WITHOUT `forget` on purpose (T925): this is a component teardown — a StrictMode
       // double-mount or an HMR swap — not a human revoking the attachment. Forgetting here
       // would wipe the remembered code with the very reload the memory exists to survive.
       bridge.disconnect();
     };
-  }, [registry]);
+  }, [registry, autoLink]);
 
   // A new surface means ports may have mounted or gone, so the agent's `tools/list` is
   // stale. Telling the bridge turns that into a `tools/list_changed` on the MCP client —
@@ -151,5 +199,15 @@ export function useMcpTransports(surface: AgentToolSurface, bus: LoomBus): McpTr
     [surface],
   );
 
-  return useMemo(() => ({ transports, describeTool }), [transports, describeTool]);
+  const link = useSyncExternalStore(
+    autoLink?.subscribe ?? noSubscription,
+    autoLink?.snapshot ?? noLink,
+    autoLink?.snapshot ?? noLink,
+  );
+  const allowHelper = useMemo(
+    () => (autoLink !== null && link.helperFound && !link.consented ? () => autoLink.allow() : null),
+    [autoLink, link],
+  );
+
+  return useMemo(() => ({ transports, describeTool, allowHelper }), [transports, describeTool, allowHelper]);
 }

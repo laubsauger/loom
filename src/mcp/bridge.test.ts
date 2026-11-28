@@ -13,7 +13,10 @@ import { createNodeRegistry } from "../nodes/registry/registry.ts";
 import { allNodeDefinitions } from "../nodes/definitions/index.ts";
 import { createAgentToolSurface } from "../agent/surface.ts";
 import { applyBridgeOperatorConsent, SNAPSHOT_MAX_SIZE } from "../agent/capabilities.ts";
+import { createBridgeAutoLink } from "./bridge-auto-link.ts";
+import { readBrokerCredential } from "./bridge-broker.ts";
 import { createBridgeClient } from "./bridge-client.ts";
+import { readHandoff } from "./bridge-handoff.ts";
 import { createMcpTransportRegistry } from "./connections.ts";
 import { createHeadlessMcpServer } from "./serve.ts";
 import { tagsOf } from "../examples/capabilities.ts";
@@ -1510,5 +1513,272 @@ describe("the shipped corpus is reachable over MCP (T1211, T1162)", () => {
     const harness = await bridgedServer();
     const missing = await callTool(harness, "get_example", { fileName: "E999-Nope.loom.json" }, 1);
     expect(missing.status).toBe("error");
+  });
+});
+
+/**
+ * T1851b, §V1045 — THE LINK WITHOUT A TYPED CODE, OVER THE SAME REAL SOCKET.
+ *
+ * The helper publishes a page credential in its handoff file; a same-user broker hands it
+ * to a page of its own origin. These tests read the file the real helper wrote, through
+ * the broker's own reader, and attach the product's client with what it returned. The
+ * attacker is a page on another localhost port: it passes the Origin fence, and has no
+ * way to the file.
+ */
+
+/** One raw handshake from `origin`, then ONE masked text frame, then the server's answer. */
+async function rawAttach(port: number, origin: string, message: Record<string, unknown>): Promise<Record<string, unknown>> {
+  return await new Promise((resolve, reject) => {
+    const outgoing = httpRequest({
+      host: "127.0.0.1",
+      port,
+      headers: {
+        Connection: "Upgrade",
+        Upgrade: "websocket",
+        "Sec-WebSocket-Key": randomBytes(16).toString("base64"),
+        "Sec-WebSocket-Version": "13",
+        Origin: origin,
+      },
+    });
+    outgoing.on("error", reject);
+    outgoing.on("upgrade", (_response, socket: Socket) => {
+      const payload = Buffer.from(JSON.stringify(message), "utf8");
+      if (payload.length > 125) throw new Error("rawAttach sends short frames only");
+      const mask = randomBytes(4);
+      const masked = Buffer.from(payload.map((byte, index) => byte ^ (mask[index % 4] ?? 0)));
+      socket.write(Buffer.concat([Buffer.from([0x81, 0x80 | payload.length]), mask, masked]));
+      socket.once("data", (frame: Buffer) => {
+        const short = frame[1] ?? 0;
+        const offset = short < 126 ? 2 : 4;
+        const length = short < 126 ? short : frame.readUInt16BE(2);
+        socket.destroy();
+        resolve(JSON.parse(frame.subarray(offset, offset + length).toString("utf8")) as Record<string, unknown>);
+      });
+    });
+    outgoing.end();
+    setTimeout(() => reject(new Error("no answer frame arrived")), 5_000);
+  });
+}
+
+/** A page client that has typed nothing, with the row it publishes. */
+function coldPage(harness: Harness, extras: { memory?: ReturnType<typeof fakeMemory>["memory"]; onRevoked?: () => void } = {}) {
+  const page = pageHarness();
+  const registry = createMcpTransportRegistry();
+  const client = createBridgeClient({
+    surface: () => page.surface,
+    registry,
+    port: harness.port,
+    client: "vitest-page",
+    ...(extras.memory === undefined ? {} : { memory: extras.memory }),
+    ...(extras.onRevoked === undefined ? {} : { onRevoked: extras.onRevoked }),
+  });
+  cleanups.push(() => {
+    client.disconnect();
+  });
+  const row = () => registry.snapshot().find((transport) => transport.kind === "bridge");
+  return { ...page, client, registry, row };
+}
+
+function brokerTokenOf(handoffDir: string, harness: Harness): string {
+  const credential = readBrokerCredential(handoffDir, harness.port);
+  if (credential === null) throw new Error("the helper published no page credential");
+  return credential.token;
+}
+
+describe("the helper's page credential attaches a page with no code typed (T1851b, §V1045)", () => {
+  it("a stdio tools/call edits the page that attached with the broker's credential", async () => {
+    const handoffDir = handoffDirectory();
+    const harness = await bridgedServer({ handoffDir });
+    const page = coldPage(harness);
+
+    page.client.connectWithCredential(brokerTokenOf(handoffDir, harness));
+    await until(() => page.row()?.state === "connected", "the page to attach by credential");
+
+    const added = await callPayload(harness, "add_node", { type: "solid" }, 10);
+    expect(added.bridge?.["attached"]).toBe(true);
+    // What differs if the credential had not attached: the node lands in the headless twin.
+    expect(Object.values(page.store.view.getGraph().nodes).map((node) => node.type)).toEqual(["solid"]);
+  });
+
+  it("never shows the credential in the row a person reads", async () => {
+    const handoffDir = handoffDirectory();
+    const harness = await bridgedServer({ handoffDir });
+    const page = coldPage(harness);
+    const token = brokerTokenOf(handoffDir, harness);
+    const said: string[] = [];
+    page.registry.subscribe(() => said.push(page.row()?.detail ?? ""));
+
+    page.client.connectWithCredential(token);
+    await until(() => page.row()?.state === "connected", "the page to attach by credential");
+    expect(said.length).toBeGreaterThan(0);
+    expect(said.join("\n")).not.toContain(token);
+  });
+
+  it("refuses a wrong credential by name, and the proxy's token and the pairing code are not page credentials", async () => {
+    const handoffDir = handoffDirectory();
+    const harness = await bridgedServer({ handoffDir });
+    const proxyToken = readHandoff(handoffDir, harness.port)?.proxyToken ?? "";
+    expect(proxyToken).not.toBe("");
+
+    for (const wrong of ["0".repeat(48), proxyToken, pairingCodeOf(harness)]) {
+      const page = coldPage(harness);
+      page.client.connectWithCredential(wrong);
+      await until(() => page.row()?.state === "error", "the bridge to refuse the credential");
+      expect(page.row()?.detail).toContain("page credential does not match");
+      expect(page.row()?.takeOver ?? null).toBeNull();
+    }
+    expect(harness.server.bridgeStatus()?.attached).toBe(false);
+  });
+
+  it("a page on another localhost port passes the Origin fence and still cannot attach or take over", async () => {
+    const handoffDir = handoffDirectory();
+    const harness = await bridgedServer({ handoffDir });
+    const owner = coldPage(harness);
+    owner.client.connectWithCredential(brokerTokenOf(handoffDir, harness));
+    await until(() => owner.row()?.state === "connected", "the owner's page to attach");
+
+    const hostile = "http://localhost:3000";
+    // The fence does let it in, which is why the credential has to hold on its own.
+    expect(isPermittedOrigin(hostile)).toBe(true);
+    for (const attempt of [
+      { type: "attach", client: "hostile" },
+      { type: "attach", takeover: true, client: "hostile" },
+      { type: "attach", token: "0".repeat(48), takeover: true, client: "hostile" },
+      { type: "attach", token: "", takeover: true, client: "hostile" },
+      { type: "attach", code: "AAAAAA", takeover: true, client: "hostile" },
+    ]) {
+      const said = await rawAttach(harness.port, hostile, attempt);
+      expect(said["type"]).toBe("refused");
+      expect(said["occupied"]).toBeUndefined();
+    }
+    // The owner's link is untouched: a refused take-over displaced nobody.
+    expect(owner.row()?.state).toBe("connected");
+    const added = await callPayload(harness, "add_node", { type: "solid" }, 11);
+    expect(added.bridge?.["target"]).toBe("vitest-page");
+    expect(Object.values(owner.store.view.getGraph().nodes)).toHaveLength(1);
+  });
+});
+
+describe("two Loom windows, one page slot: take over (T1851b)", () => {
+  it("the second window is offered the take-over, and taking it moves the agent's edits there", async () => {
+    const handoffDir = handoffDirectory();
+    const harness = await bridgedServer({ handoffDir });
+    const token = brokerTokenOf(handoffDir, harness);
+    const tab = coldPage(harness);
+    tab.client.connectWithCredential(token);
+    await until(() => tab.row()?.state === "connected", "the tab to attach");
+
+    const desktop = coldPage(harness);
+    desktop.client.connectWithCredential(token);
+    await until(() => desktop.row()?.state === "error", "the second window to be told the slot is held");
+    expect(desktop.row()?.detail).toContain("already attached");
+    expect(desktop.row()?.takeOver).toBeTypeOf("function");
+    // Not taken yet: being offered the take-over cost the first window nothing.
+    expect(tab.row()?.state).toBe("connected");
+
+    desktop.row()?.takeOver?.();
+    await until(() => desktop.row()?.state === "connected", "the second window to take over");
+    await until(() => tab.row()?.state === "disconnected", "the first window to be told it lost the link");
+    expect(tab.row()?.detail).toContain("took over");
+
+    const added = await callPayload(harness, "add_node", { type: "solid" }, 12);
+    expect(added.status).toBe("ok");
+    expect(Object.values(desktop.store.view.getGraph().nodes)).toHaveLength(1);
+    expect(Object.values(tab.store.view.getGraph().nodes)).toHaveLength(0);
+
+    // And back: the displaced window keeps what it proved and can take the link again.
+    tab.row()?.takeOver?.();
+    await until(() => tab.row()?.state === "connected", "the first window to take the link back");
+    await until(() => desktop.row()?.state === "disconnected", "the second window to be displaced");
+    expect(harness.server.bridgeStatus()?.attached).toBe(true);
+  });
+
+  it("a typed code that meets a held slot is kept, and takes over with one click", async () => {
+    const harness = await bridgedServer();
+    const code = pairingCodeOf(harness);
+    const first = await attachPage(harness, { code });
+    await until(() => first.row()?.state === "connected", "the first page to attach");
+
+    const storage = fakeMemory(code);
+    // A reload of a tab that paired earlier (T925): the silent attempt meets a held slot.
+    const second = coldPage(harness, { memory: storage.memory });
+    await until(() => second.row()?.state === "error", "the remembered attempt to be told the slot is held");
+    // The code was RIGHT, so it is not forgotten, and the row does not call it stale.
+    expect(storage.current()).toBe(code);
+    expect(second.row()?.detail).not.toContain("no longer valid");
+
+    second.row()?.takeOver?.();
+    await until(() => second.row()?.state === "connected", "the second page to take over");
+    expect(storage.current()).toBe(code);
+  });
+
+  it("a person's Disconnect reports the revocation; a component teardown does not", async () => {
+    const handoffDir = handoffDirectory();
+    const harness = await bridgedServer({ handoffDir });
+    let revoked = 0;
+    const page = coldPage(harness, { onRevoked: () => (revoked += 1) });
+    page.client.connectWithCredential(brokerTokenOf(handoffDir, harness));
+    await until(() => page.row()?.state === "connected", "the page to attach");
+
+    page.client.disconnect();
+    expect(revoked).toBe(0);
+    page.client.connectWithCredential(brokerTokenOf(handoffDir, harness));
+    await until(() => page.row()?.state === "connected", "the page to attach again");
+    page.row()?.disconnect?.();
+    expect(revoked).toBe(1);
+  });
+});
+
+describe("consent, then zero clicks: the auto link against a real helper (T1851b, §V1045)", () => {
+  function memoryConsent(initial = false) {
+    let given = initial;
+    return {
+      consent: { read: () => given, write: () => void (given = true), forget: () => void (given = false) },
+      given: () => given,
+    };
+  }
+
+  it("does not dial until a person allows, then re-attaches to a restarted helper with nobody clicking", async () => {
+    const handoffDir = handoffDirectory();
+    const first = await bridgedServer({ handoffDir });
+    const port = first.port;
+    const page = pageHarness();
+    const registry = createMcpTransportRegistry();
+    const consent = memoryConsent();
+    // `port` is fixed for the page, as BRIDGE_PORT is in the product.
+    const client = createBridgeClient({ surface: () => page.surface, registry, port, client: "vitest-page" });
+    cleanups.push(() => client.disconnect());
+    const link = createBridgeAutoLink({
+      broker: { read: () => Promise.resolve(readBrokerCredential(handoffDir, port)) },
+      consent: consent.consent,
+      registry,
+      dial: (token) => client.connectWithCredential(token),
+    });
+    const row = () => registry.snapshot().find((transport) => transport.kind === "bridge");
+
+    // THE GATE: a helper is found and nothing is dialled, because nobody allowed it.
+    await link.poll();
+    expect(link.snapshot()).toEqual({ helperFound: true, consented: false });
+    expect(row()?.state).toBe("disconnected");
+    expect(first.server.bridgeStatus()?.attached).toBe(false);
+
+    // ONE click.
+    link.allow();
+    await until(() => row()?.state === "connected", "the allowed page to attach");
+    expect(consent.given()).toBe(true);
+
+    // The helper restarts: a new process, a new credential, the same port.
+    // A process exit drops its sockets; `dispose` inside one test process only closes the
+    // listener, so the page's socket is dropped here the way the exit would drop it.
+    first.server.dispose();
+    client.disconnect();
+    expect(row()?.state).toBe("disconnected");
+    const second = await bridgedServer({ handoffDir, port });
+    // ZERO clicks: the next poll finds the new credential and attaches.
+    await link.poll();
+    await until(() => row()?.state === "connected", "the page to re-attach to the restarted helper");
+    const added = await callPayload(second, "add_node", { type: "solid" }, 13);
+    expect(added.bridge?.["attached"]).toBe(true);
+    expect(Object.values(page.store.view.getGraph().nodes)).toHaveLength(1);
   });
 });

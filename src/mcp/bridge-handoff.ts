@@ -53,6 +53,13 @@ export interface BridgeHandoff {
   readonly pid: number;
   /** The proxy-role credential. Never printed anywhere a human or a model can read it. */
   readonly proxyToken: string;
+  /**
+   * The PAGE-role credential (T1851b, §V1045): what a same-user broker hands a Loom page of
+   * its own origin so nobody types the pairing code. Never printed, like the proxy token,
+   * and never accepted for the proxy, device or terminal roles. Absent in a file written by
+   * a helper older than T1851b, and the page then falls back to the typed code.
+   */
+  readonly pageToken?: string;
   /** Epoch ms, for a human reading the file during a diagnosis. */
   readonly startedAt: number;
 }
@@ -74,6 +81,11 @@ export function handoffPath(directory: string, port: number): string {
  * person, so there is no reason to make it short or to trim the alphabet.
  */
 export function mintProxyToken(): string {
+  return randomBytes(24).toString("hex");
+}
+
+/** A page-role credential (T1851b): the same 192 bits, minted separately from the proxy's. */
+export function mintPageToken(): string {
   return randomBytes(24).toString("hex");
 }
 
@@ -132,10 +144,12 @@ export function readHandoff(directory: string, port: number): BridgeHandoff | nu
     return null;
   }
   if (!processAlive(pid)) return null;
+  const pageToken = record["pageToken"];
   return {
     port: filePort,
     pid,
     proxyToken,
+    ...(typeof pageToken === "string" && pageToken.length > 0 ? { pageToken } : {}),
     startedAt: typeof startedAt === "number" ? startedAt : 0,
   };
 }

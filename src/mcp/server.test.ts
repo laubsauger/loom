@@ -427,8 +427,6 @@ describe("T597/§V39 — the headless server offers the full catalogue", () => {
        *  - set_output: a deliberate stub on EVERY surface — no graph.setOutput exists.
        *  - play/pause: this server has no frame loop; it renders one offline frame per
        *    change, so a transport verb would be a button that lies (§V123).
-       *  - save_project: the page's save targets a browser project store this process
-       *    does not have.
        *  - get_channels (T1299): it reads the bags the app's per-frame value evaluation
        *    published, and this server runs no value graph — attaching a source here would
        *    mean a second evaluator, which §V275 forbids.
@@ -439,7 +437,6 @@ describe("T597/§V39 — the headless server offers the full catalogue", () => {
         "set_output",
         "play",
         "pause",
-        "save_project",
         "get_channels",
         "import_component",
         "export_component",

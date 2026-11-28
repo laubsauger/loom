@@ -181,7 +181,17 @@ export interface PreviewExport {
    * reports unavailable-as-data when absent.
    */
   describeOutput?(ref: OutputRef): Promise<OutputStatsData>;
+  /**
+   * T1857b: the output the viewer presents and render-out writes — the active picture
+   * sink's synthesized target, read from the CURRENT PLAN — or null when the plan has none.
+   * It is what the node id `"master"` names. The rule is the compiler's (`presentsPicture`);
+   * the provider answers it, so no tool decides which node is the output (§V39).
+   */
+  master?(): OutputRef | null;
 }
+
+/** T1857b: the node id that names the active picture sink's target in the pixel tools. */
+export const MASTER_OUTPUT = "master";
 
 /** Texture-as-numbers (T291): what `describe_output` returns. */
 export interface OutputStatsData {
@@ -299,7 +309,25 @@ export interface AgentTool<TInput = unknown, TData = unknown> {
    * A preview that differs from the edit it previews is the review gate lying.
    */
   readonly preview?: (input: TInput, registry: LoomBus["registry"]) => readonly GraphPatchOperation[];
+  /**
+   * T1856b: asked before a call that can throw work away. Non-null = this call needs a
+   * person's yes first, and the answer says what to ask them and what to tell the caller
+   * where nobody can be asked. The tool reads the fact from the bus (`project.dirty`); the
+   * surface only files the card or refuses. No tool input can answer the question for the
+   * person, which is why there is no `discard` field anywhere.
+   */
+  readonly confirm?: (input: TInput, runtime: ToolRuntime) => Promise<ToolConfirmation | null>;
   run(input: TInput, runtime: ToolRuntime): Promise<ToolResult<TData>> | ToolResult<TData>;
+}
+
+/** T1856b: what a tool asks a person before it runs. Authored prose only (§V37). */
+export interface ToolConfirmation {
+  /** The card's heading. */
+  readonly label: string;
+  /** One sentence for the person deciding: what Allow will do. */
+  readonly summary: string;
+  /** The refusal the caller reads on a surface where nobody can be asked. */
+  readonly refusal: { readonly code: string; readonly message: string; readonly suggestion: string };
 }
 
 /** What `listTools` publishes. `available: false` is honest, not hidden. */

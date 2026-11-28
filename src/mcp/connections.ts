@@ -87,6 +87,12 @@ export interface McpTransportStatus {
    * explicit act with a visible result, never a side effect of opening a tab (T451).
    */
   readonly connect: ((secret: string) => void) | null;
+  /**
+   * T1851b: takes the bridge's one page slot from another Loom window, with the credential
+   * this window already proved. Present only while that other window holds the slot or has
+   * just taken it from this one; absent or `null` otherwise.
+   */
+  readonly takeOver?: (() => void) | null;
   /** Revokes the publication. `null` when the transport genuinely cannot be revoked. */
   readonly disconnect: (() => void) | null;
 }

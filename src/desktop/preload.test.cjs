@@ -285,3 +285,10 @@ test('depth preparation routes progress to its own job only and cannot start whi
   await h.api.lifecycle.prepareForUnload();
   await assert.rejects(h.api.depth.prepare('depthpro2-s-coreml', () => {}), /retiring/);
 });
+
+test('the bridge credential is one fixed question: a caller argument never reaches main (T1851b)', async () => {
+  const h = harness({ video: false });
+  h.handle(async () => ({ pid: 7, token: 'page-secret' }));
+  assert.deepEqual(await h.api.bridgeCredential('/etc/passwd', 1234), { pid: 7, token: 'page-secret' });
+  assert.deepEqual(h.calls, [['loom-bridge-credential']]);
+});

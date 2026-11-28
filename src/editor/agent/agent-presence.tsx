@@ -132,6 +132,9 @@ interface ProposalCardProps {
  */
 function ProposalCard({ proposal, onApprove, onReject }: ProposalCardProps) {
   const grant = proposal.grant;
+  // T1856b: a card asking whether one held call may run reads like a grant card: the
+  // tool's sentence, then Allow / Deny.
+  const question = grant?.summary ?? proposal.confirm?.summary;
   return (
     <article className={styles.card} data-status={proposal.status} data-proposal={proposal.id}>
       <header className={styles.cardHead}>
@@ -140,7 +143,7 @@ function ProposalCard({ proposal, onApprove, onReject }: ProposalCardProps) {
           {proposal.tool} · rev {proposal.baseRevision}
         </span>
       </header>
-      {grant === undefined ? (
+      {question === undefined ? (
         <ul className={styles.operations} data-testid="proposal-operations">
           {proposal.operations.map((operation, index) => {
             const row = describeOperation(operation);
@@ -154,8 +157,8 @@ function ProposalCard({ proposal, onApprove, onReject }: ProposalCardProps) {
           })}
         </ul>
       ) : (
-        <p className={styles.opDetail} data-capability={grant.capability}>
-          {grant.summary}
+        <p className={styles.opDetail} data-capability={grant?.capability}>
+          {question}
         </p>
       )}
       <div className={styles.actions}>
@@ -164,7 +167,7 @@ function ProposalCard({ proposal, onApprove, onReject }: ProposalCardProps) {
             onApprove(proposal.id);
           }}
         >
-          {grant === undefined ? "Apply" : "Allow"}
+          {question === undefined ? "Apply" : "Allow"}
         </Button>
         <Button
           variant="ghost"
@@ -172,7 +175,7 @@ function ProposalCard({ proposal, onApprove, onReject }: ProposalCardProps) {
             onReject(proposal.id);
           }}
         >
-          {grant === undefined ? "Discard" : "Deny"}
+          {question === undefined ? "Discard" : "Deny"}
         </Button>
       </div>
     </article>

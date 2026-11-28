@@ -8,6 +8,7 @@ import type { LoomBackend } from "@runtime/backend/index.ts";
 import { createAgentPorts } from "@runtime/export/agent-ports.ts";
 import { createAgentLibraryCatalogue } from "@editor/library/agent-library.ts";
 import type { GraphDocument } from "@domain/types/graph.ts";
+import type { NodeRegistryView } from "@nodes/registry/registry.ts";
 
 /**
  * The agent's pixel ports, CONSTRUCTED (T291 — and B12's shape closed a third time):
@@ -29,6 +30,8 @@ export function useAgentPorts(inputs: {
   compiled: CompiledGraph | null;
   playing: boolean;
   graph: () => GraphDocument;
+  /** T1857b: so `"master"` resolves — see `createAgentPorts`. */
+  registry?: Pick<NodeRegistryView, "get">;
 }): AgentPorts & { probe?: PixelProbe | undefined; exports?: ExportInterface | undefined } {
   const compiledRef = useRef(inputs.compiled);
   compiledRef.current = inputs.compiled;
@@ -38,6 +41,7 @@ export function useAgentPorts(inputs: {
   graphRef.current = inputs.graph;
 
   const backend = inputs.backend;
+  const registry = inputs.registry;
   const library = useMemo(() => createAgentLibraryCatalogue(), []);
   return useMemo(() => {
     if (backend === undefined) return { library };
@@ -48,8 +52,9 @@ export function useAgentPorts(inputs: {
         compiled: () => compiledRef.current,
         playing: () => playingRef.current,
         graph: () => graphRef.current(),
+        ...(registry === undefined ? {} : { registry }),
         now: Date.now,
       }),
     };
-  }, [backend, library]);
+  }, [backend, library, registry]);
 }

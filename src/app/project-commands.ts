@@ -55,12 +55,21 @@ declare module "@domain/types/commands.ts" {
     };
     /** Start an empty project, replacing what is open (§V165). Confirms when dirty. */
     "project.new": { input: Record<string, never>; output: { created: boolean } };
+    /**
+     * T1856b: the text Save would write right now, returned as data and written nowhere.
+     * A read: no picker, no file, no change to the save state.
+     */
+    "project.serialize": {
+      input: Record<string, never>;
+      output: { fileName: string | null; text: string | null };
+    };
   }
 }
 
 export const SAVE_PROJECT_COMMAND = "project.save";
 export const OPEN_PROJECT_COMMAND = "project.open";
 export const NEW_PROJECT_COMMAND = "project.new";
+export const SERIALIZE_PROJECT_COMMAND = "project.serialize";
 
 export interface ProjectSaveResult {
   readonly saved: boolean;
@@ -71,6 +80,14 @@ export interface ProjectSaveResult {
 export interface ProjectOpenResult {
   readonly opened: boolean;
   readonly fileName: string | null;
+  readonly diagnostics: readonly RuntimeDiagnostic[];
+}
+
+export interface ProjectSerializeResult {
+  /** The name Save would offer. Untrusted document text (§V37). */
+  readonly fileName: string | null;
+  /** The file's text, or null when it could not be built. */
+  readonly text: string | null;
   readonly diagnostics: readonly RuntimeDiagnostic[];
 }
 
@@ -92,6 +109,11 @@ export interface ProjectHandlers {
    * hotkey that did not would be two behaviours for one action (§V52).
    */
   create(): Promise<ProjectNewResult>;
+  /**
+   * T1856b: the text `save` would write, built the same way and written nowhere. Optional so
+   * a surface that predates it answers `project.serialize` with a named refusal.
+   */
+  serialize?(): ProjectSerializeResult | Promise<ProjectSerializeResult>;
 }
 
 export interface ProjectHolder {
@@ -191,6 +213,30 @@ export function registerProjectCommands(bus: LoomBus): ProjectHolder {
         };
       },
       rejectionOutput: () => ({ created: false }),
+    });
+  }
+
+  if (!bus.hasCommand(SERIALIZE_PROJECT_COMMAND)) {
+    bus.registerCommand({
+      name: SERIALIZE_PROJECT_COMMAND,
+      inSession: "app",
+      inputSchema: NO_INPUT,
+      description: "Return the text Save would write for the open project. Writes nothing.",
+      handler: async (_input, context) => {
+        const revision = context.store.getRevision();
+        const serialize = holder.current?.serialize;
+        if (holder.current === null || serialize === undefined) {
+          return { status: "rejected", revision, diagnostics: [NO_SURFACE], output: { fileName: null, text: null } };
+        }
+        const result = await serialize.call(holder.current);
+        return {
+          status: result.text === null ? "rejected" : "applied",
+          revision,
+          output: { fileName: result.fileName, text: result.text },
+          ...(result.diagnostics.length === 0 ? {} : { diagnostics: [...result.diagnostics] }),
+        };
+      },
+      rejectionOutput: () => ({ fileName: null, text: null }),
     });
   }
 

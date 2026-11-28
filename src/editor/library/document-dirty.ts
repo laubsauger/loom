@@ -46,6 +46,12 @@ export interface DocumentDirty {
   readonly dirty: boolean;
   /** Record the current revision as written. */
   markSaved: () => void;
+  /**
+   * T1856b: the same answer as `dirty`, read at the moment of the call rather than at the
+   * last render — what the `project.dirty` query reports, so a tool that edits and then asks
+   * in the same turn is not told the document is still clean.
+   */
+  isDirty: () => boolean;
 }
 
 /** Just the catalogue's change signal (`ComponentRegistryView.subscribe`). */
@@ -100,8 +106,16 @@ export function useDocumentDirty(bus: LoomBus, catalogue?: CatalogueChanges): Do
     bump((count) => count + 1);
   }, [bus]);
 
+  const isDirty = useCallback(
+    () =>
+      bus.store.getRevision() > baseline.current.revision ||
+      writesRef.current > baseline.current.catalogueWrites,
+    [bus],
+  );
+
   return {
     dirty: ahead || catalogueWrites > baseline.current.catalogueWrites,
     markSaved,
+    isDirty,
   };
 }

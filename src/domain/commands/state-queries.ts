@@ -45,6 +45,8 @@ declare module "../types/commands.ts" {
     "values.channels": { input: Record<string, never>; output: ValueChannelsSnapshot };
     /** The open project minus its graph — name, settings, assets (§V10). */
     "project.get": { input: Record<string, never>; output: ProjectSnapshot };
+    /** T1856b: whether the open project has changed since it was last saved or opened. */
+    "project.dirty": { input: Record<string, never>; output: ProjectDirtySnapshot };
   }
 }
 
@@ -132,6 +134,17 @@ export interface ProjectSnapshot {
 }
 
 /**
+ * T1856b: the app's one "unsaved work" flag, as a query. The source is whoever knows what
+ * was last written: in a tab the flag the top bar's save-state label shows, in the headless
+ * helper the revision at which the project text last left the process.
+ */
+export interface ProjectDirtySnapshot {
+  readonly dirty: boolean;
+  /** The graph revision the answer was read at. */
+  readonly revision: Revision;
+}
+
+/**
  * T1299: the value channels the app's ONE per-frame evaluation last published (§V275).
  *
  * The same bags the node plots draw, so an agent reads what a human sees: root nodes by
@@ -156,6 +169,8 @@ export interface StateSources {
   channels?: () => ValueChannelsSnapshot;
   /** Everything about the open project except its graph, which the store already has. */
   project?: () => Omit<ProjectDocument, "graph">;
+  /** T1856b: true while the project holds work that no save or open covers. */
+  dirty?: () => boolean;
 }
 
 interface SourceHolder {
@@ -267,6 +282,20 @@ export function attachStateSources(bus: LoomBus, sources: StateSources): void {
           updatedAt: project.updatedAt,
           revision,
         };
+      },
+    });
+  }
+
+  if (holder.sources.dirty !== undefined && !bus.hasQuery("project.dirty")) {
+    bus.registerQuery({
+      name: "project.dirty",
+      description: "Whether the open project has changed since it was last saved or opened.",
+      handler: (_input, context): ProjectDirtySnapshot => {
+        const read = holder.sources.dirty;
+        if (read === undefined) {
+          throw new Error("project.dirty was registered without a source.");
+        }
+        return { dirty: read(), revision: context.graph.revision };
       },
     });
   }

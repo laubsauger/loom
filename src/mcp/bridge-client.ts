@@ -40,6 +40,10 @@ import { toolListings } from "./published-tools.ts";
  *    if the human attached this tab earlier in this browser session, the code is in
  *    `sessionStorage` and one silent attempt is made. An agent still cannot attach to a tab
  *    whose owner never attached it, and a tab the owner closed forgets everything.
+ *    T1851b adds the second door, `connectWithCredential`: the helper's page credential,
+ *    handed over by a same-user broker and dialled only for an origin a person allowed
+ *    (`bridge-auto-link.ts`, §V1045). This client stores neither that credential nor the
+ *    consent.
  *  - **The pairing code is typed by the human, and outlives only the tab.** It is minted by
  *    the bridge process and published only through the bridge's own channels, so a page the
  *    user did not open cannot produce one — which is what stops any site in any other tab
@@ -79,6 +83,11 @@ import { toolListings } from "./published-tools.ts";
  */
 const BRIDGE_IDLE_DETAIL =
   `Not attached — a desktop client (Claude Desktop, any stdio MCP client) drives THIS tab through the bridge: run \`${DEVICE_HELPER_COMMAND}\` in the project, read the pairing code it prints, and enter it here. That one process is also Loom's DEVICE bridge, so this same pairing is what lets this tab reach OSC, a laser DAC or the Vision worker — those need no agent and no MCP client (T1103). Until a tab attaches, the server answers from a headless copy of the project — an agent can build a graph there that this tab never shows. Bridge expected on ${BRIDGE_HOST}:${BRIDGE_PORT}.`;
+
+/** What opens the page role: the typed pairing code, or the broker's page credential. */
+type BridgeCredential =
+  | { readonly kind: "code"; readonly value: string }
+  | { readonly kind: "token"; readonly value: string };
 
 export interface BridgeClientOptions {
   /**
@@ -121,11 +130,22 @@ export interface BridgeClientOptions {
    * it with it, and a page that never attached never had it.
    */
   readonly onOperatorConsent?: (consent: { readonly snapshots: boolean } | null) => void;
+  /**
+   * T1851b: a HUMAN pressed Disconnect. The composition root withdraws the per-origin
+   * broker consent with it, or the next poll would re-attach what was just revoked.
+   */
+  readonly onRevoked?: () => void;
 }
 
 export interface BridgeClient {
   /** Attaches with the pairing code the user typed. Only ever called from a user action. */
   connect(pairingCode: string): void;
+  /**
+   * T1851b, §V1045: attaches with the helper's PAGE credential, which a same-user broker
+   * handed this page. Called only after a person allowed this origin (`bridge-auto-link.ts`).
+   * The credential is never remembered here: the broker hands it over again.
+   */
+  connectWithCredential(token: string): void;
   /**
    * Withdraws the tools and closes the socket. Safe to call when not attached.
    *
@@ -153,8 +173,11 @@ export function createBridgeClient(options: BridgeClientOptions): BridgeClient {
   let wanted = false;
   /** Set once the bridge has confirmed the pairing. */
   let attached = false;
-  /** The code of the attempt in flight, so a confirmed attach can remember it (T925). */
-  let attempting: string | null = null;
+  /**
+   * The credential of the attempt in flight. A confirmed CODE is remembered (T925); either
+   * kind is what a take-over re-presents (T1851b).
+   */
+  let attempting: BridgeCredential | null = null;
   /** Whether the attempt in flight came from memory rather than from a person typing. */
   let attemptWasRemembered = false;
   /**
@@ -170,6 +193,8 @@ export function createBridgeClient(options: BridgeClientOptions): BridgeClient {
     state: "disconnected" | "connecting" | "connected" | "error",
     detail: string,
     toolNames: readonly string[] = [],
+    /** T1851b: the proved credential a take-over would present, when one is on offer. */
+    takeOverWith: BridgeCredential | null = null,
   ): void => {
     registry?.publish({
       kind: "bridge",
@@ -193,6 +218,12 @@ export function createBridgeClient(options: BridgeClientOptions): BridgeClient {
               client.disconnect({ forget: true });
             }
           : null,
+      takeOver:
+        takeOverWith === null
+          ? null
+          : () => {
+              dial(takeOverWith, { takeover: true });
+            },
     });
   };
 
@@ -247,7 +278,7 @@ export function createBridgeClient(options: BridgeClientOptions): BridgeClient {
         attached = true;
         // Remembered only once the bridge has CONFIRMED it, so a wrong code is never stored
         // and never replayed on the next reload (T925).
-        if (attempting !== null) memory.write(attempting);
+        if (attempting?.kind === "code") memory.write(attempting.value);
         /*
          * T1220 — THE SECOND CONSENT LANDS HERE, and only here.
          *
@@ -287,7 +318,7 @@ export function createBridgeClient(options: BridgeClientOptions): BridgeClient {
            * can pair it. The state is `disconnected`, not `error`, because nothing failed:
            * there are no agent tools here, and the field stays open for another helper.
            */
-          if (attempting !== null) memory.write(attempting);
+          if (attempting?.kind === "code") memory.write(attempting.value);
           wanted = false;
           attached = false;
           attempting = null;
@@ -304,25 +335,49 @@ export function createBridgeClient(options: BridgeClientOptions): BridgeClient {
           );
           return;
         }
+        const tried = attempting;
         wanted = false;
         attached = false;
         reportConsent(null);
-        // A refused code is forgotten, and NOT retried. Codes are minted per process, so a
-        // stale one after the server respawned is the EXPECTED case, not an exceptional one
-        // — and a retry loop would hammer a bridge that can never accept it (T925).
-        memory.forget();
         const live = socket;
         socket = null;
         if (live !== null) {
           live.onclose = null;
           live.close();
         }
+        if (message["occupied"] === true) {
+          // T1851b: the credential MATCHED and another Loom window holds the one page slot.
+          // Nothing is forgotten, and the row offers the take-over instead of a silent no.
+          publish("error", `The bridge refused: ${typeof said === "string" ? said : "no reason given"}`, [], tried);
+          return;
+        }
+        // A refused code is forgotten, and NOT retried. Codes are minted per process, so a
+        // stale one after the server respawned is the EXPECTED case, not an exceptional one
+        // — and a retry loop would hammer a bridge that can never accept it (T925). A refused
+        // broker credential (T1851b) leaves the typed code alone: it was never the one tried.
+        if (tried?.kind !== "token") memory.forget();
         publish(
           "error",
           wasRemembered
             ? `The code this tab remembered from before the reload is no longer valid — the Loom MCP server mints a new pairing code every time it starts. Enter the current one; an agent connected to that server can read it out with the bridge_status tool. (The bridge said: ${typeof said === "string" ? said : "no reason given"})`
             : `The bridge refused: ${typeof said === "string" ? said : "no reason given"}`,
         );
+        return;
+      }
+      case "displaced": {
+        // T1851b: a person in another Loom window took the slot. Said by name, with the way
+        // back, and the socket is dropped quietly so no "bridge closed" error follows it.
+        const tried = attempting;
+        wanted = false;
+        attached = false;
+        reportConsent(null);
+        const live = socket;
+        socket = null;
+        if (live !== null) {
+          live.onclose = null;
+          live.close();
+        }
+        publish("disconnected", "Another Loom window took over the agent link. Take over to bring it back here.", [], tried);
         return;
       }
       case "ping": {
@@ -333,6 +388,69 @@ export function createBridgeClient(options: BridgeClientOptions): BridgeClient {
       default:
         return;
     }
+  };
+
+  /** The ONE way a socket is opened: a typed code, a remembered one, a broker credential. */
+  const dial = (
+    credential: BridgeCredential,
+    how: { readonly remembered?: boolean; readonly takeover?: boolean } = {},
+  ): void => {
+    if (wanted) return;
+    wanted = true;
+    attemptWasRemembered = how.remembered === true;
+    // Held for the `attached` confirmation. NEVER put into a published detail or a log —
+    // the panel row is rendered on screen and copied into bug reports.
+    attempting = credential;
+    publish("connecting", `Attaching to the bridge at ${url}…`);
+    let live: BridgeSocket;
+    try {
+      live = openSocket(url);
+    } catch (error) {
+      wanted = false;
+      publish("error", `Could not open a socket to ${url}: ${error instanceof Error ? error.message : String(error)}`);
+      return;
+    }
+    socket = live;
+    live.onopen = () => {
+      if (!wanted) {
+        live.close();
+        return;
+      }
+      // The credential goes in the first MESSAGE, never in the URL (T398).
+      const hello: Record<string, unknown> =
+        credential.kind === "code"
+          ? { type: "attach", code: credential.value, client: clientName }
+          : { type: "attach", token: credential.value, client: clientName };
+      if (how.takeover === true) hello["takeover"] = true;
+      live.send(JSON.stringify(hello));
+    };
+    live.onmessage = (event) => {
+      const message = parseBridgeMessage(event.data);
+      if (message !== null) handle(message);
+    };
+    live.onclose = () => {
+      if (socket !== live) return;
+      socket = null;
+      attempting = null;
+      // Before the `wanted` early-out: a socket that dies ends the attachment whether or
+      // not anybody wanted it to, and the capability must not survive it (T1220).
+      reportConsent(null);
+      if (!wanted) return;
+      wanted = false;
+      // §V288: a connection that dies says so. Silence would leave the panel reading
+      // "Connected" while nothing on the other end could reach the document.
+      publish(
+        "error",
+        attached
+          ? "The bridge closed the connection. The MCP server may have stopped; tool calls are running headless again."
+          : `Could not attach to a bridge at ${url}. Is the Loom MCP server running?`,
+      );
+      attached = false;
+    };
+    live.onerror = () => {
+      if (socket !== live) return;
+      publish("error", `The bridge connection failed. Check that the local helper (\`${DEVICE_HELPER_COMMAND}\`) is running on ${url}.`);
+    };
   };
 
   const client: BridgeClient = {
@@ -346,56 +464,12 @@ export function createBridgeClient(options: BridgeClientOptions): BridgeClient {
         publish("error", `No pairing code entered. The local helper (\`${DEVICE_HELPER_COMMAND}\`) prints one at startup; an agent connected to it can also read it out.`);
         return;
       }
-      wanted = true;
-      attemptWasRemembered = fromMemory;
-      // Held for the `attached` confirmation. NEVER put into a published detail or a log —
-      // the panel row is rendered on screen and copied into bug reports.
-      attempting = code;
-      publish("connecting", `Attaching to the bridge at ${url}…`);
-      let live: BridgeSocket;
-      try {
-        live = openSocket(url);
-      } catch (error) {
-        wanted = false;
-        publish("error", `Could not open a socket to ${url}: ${error instanceof Error ? error.message : String(error)}`);
-        return;
-      }
-      socket = live;
-      live.onopen = () => {
-        if (!wanted) {
-          live.close();
-          return;
-        }
-        // The code goes in the first MESSAGE, never in the URL (T398).
-        live.send(JSON.stringify({ type: "attach", code, client: clientName }));
-      };
-      live.onmessage = (event) => {
-        const message = parseBridgeMessage(event.data);
-        if (message !== null) handle(message);
-      };
-      live.onclose = () => {
-        if (socket !== live) return;
-        socket = null;
-        attempting = null;
-        // Before the `wanted` early-out: a socket that dies ends the attachment whether or
-        // not anybody wanted it to, and the capability must not survive it (T1220).
-        reportConsent(null);
-        if (!wanted) return;
-        wanted = false;
-        // §V288: a connection that dies says so. Silence would leave the panel reading
-        // "Connected" while nothing on the other end could reach the document.
-        publish(
-          "error",
-          attached
-            ? "The bridge closed the connection. The MCP server may have stopped; tool calls are running headless again."
-            : `Could not attach to a bridge at ${url}. Is the Loom MCP server running?`,
-        );
-        attached = false;
-      };
-      live.onerror = () => {
-        if (socket !== live) return;
-        publish("error", `The bridge connection failed. Check that the local helper (\`${DEVICE_HELPER_COMMAND}\`) is running on ${url}.`);
-      };
+      dial({ kind: "code", value: code }, { remembered: fromMemory });
+    },
+
+    connectWithCredential(token) {
+      if (token === "") return;
+      dial({ kind: "token", value: token });
     },
 
     disconnect(disconnectOptions) {
@@ -409,7 +483,10 @@ export function createBridgeClient(options: BridgeClientOptions): BridgeClient {
       reportConsent(null);
       // Explicit revocation is explicit: a human pressing Disconnect must not be silently
       // re-attached by the next reload. A component teardown passes nothing (T925).
-      if (disconnectOptions?.forget === true) memory.forget();
+      if (disconnectOptions?.forget === true) {
+        memory.forget();
+        options.onRevoked?.();
+      }
       const live = socket;
       socket = null;
       if (live !== null) {

@@ -5,7 +5,12 @@ import { createGraphStore } from "../domain/graph/store.ts";
 import { createDomainBus } from "../domain/commands/index.ts";
 import { createNodeRegistry } from "../nodes/registry/registry.ts";
 import { allNodeDefinitions } from "../nodes/definitions/index.ts";
-import { createAgentToolSurface } from "../agent/surface.ts";
+import { createAgentToolSurface, type AgentToolSurface } from "../agent/surface.ts";
+import { registerProjectCommands } from "../app/project-commands.ts";
+import { buildProjectFile, loadProject, type LoadProjectSuccess } from "../domain/project/index.ts";
+import { createComponentSystem } from "../domain/components/index.ts";
+import { retainedProjectAssets } from "../domain/media/file-reference.ts";
+import { SCHEMA_VERSION } from "../domain/types/schemas.ts";
 import { attachStateSources } from "../domain/commands/index.ts";
 import { registerCompileCommand } from "../app/compile-command.ts";
 import { registerResetFeedbackCommand } from "../app/runtime-commands.ts";
@@ -16,7 +21,7 @@ import { compileGraph, timelineStructureRequest, type CompileRequest } from "../
 import { buildTimelineStructure } from "../domain/presets/timeline-cues.ts";
 import type { BackendCapabilities } from "../domain/types/backend.ts";
 import { frameFromClock } from "../domain/types/frame.ts";
-import type { ProjectSettings } from "../domain/types/graph.ts";
+import { DEFAULT_PROJECT_SETTINGS, type ProjectDocument, type ProjectSettings } from "../domain/types/graph.ts";
 import { createVgpuBackend } from "../runtime/backend/vgpu/vgpu-backend.ts";
 import { nodeGpuHost, probeDawn } from "../runtime/backend/vgpu/node-gpu-host.ts";
 import { createAgentPorts } from "../runtime/export/agent-ports.ts";
@@ -93,7 +98,12 @@ import { findBridgeHolder, takeOverBridge } from "./bridge-takeover.ts";
  * `createDeviceHelper` below carries that trade in full.
  */
 
-/** Mirrors the app's new-project defaults until documents carry settings (T272). */
+/**
+ * The settings the document this server STARTS with is seeded with. Only a seed since
+ * T1858b: the store holds the settings, `project.setSettings` changes them, and every
+ * compile, frame and resolution below reads the store. `new_project` starts from the
+ * app's own `DEFAULT_PROJECT_SETTINGS`, as File → New does, and an opened file brings its own.
+ */
 const HEADLESS_SETTINGS: ProjectSettings = {
   outputResolution: { width: 1280, height: 720 },
   workingFormat: "rgba16float",
@@ -108,7 +118,10 @@ const HEADLESS_SETTINGS: ProjectSettings = {
   },
 };
 
-/** The rate this server steps its offline frames at: frame n is n / 60 s (§T1544b reads the timeline at it). */
+/**
+ * The rate this server steps its offline frames at when the project states none: frame n is
+ * n / 60 s (§T1544b reads the timeline at it). A project `fps` setting replaces it (T1858b).
+ */
 const HEADLESS_FPS = 60;
 
 export interface HeadlessMcpServer {
@@ -197,10 +210,49 @@ export interface HeadlessMcpServerOptions {
   };
 }
 
+/**
+ * One open document and everything built around it (T1856b). `GraphStore` has no replace,
+ * so opening a project here does what the app does (`project-commands.ts`): build a new
+ * store, bus and surface around the loaded document and drop the old ones.
+ */
+interface HeadlessSession {
+  readonly store: ReturnType<typeof createGraphStore>;
+  readonly bus: ReturnType<typeof createDomainBus>["bus"];
+  readonly surface: AgentToolSurface;
+  /** The project minus its graph and live settings, which the store holds. */
+  readonly project: Omit<ProjectDocument, "graph">;
+  readonly compileHolder: ReturnType<typeof registerCompileCommand>;
+  /**
+   * The revision at which this project's text last left the process (`serialize_project`),
+   * or at which it was opened. This process writes no file, so that is its only save;
+   * `project.dirty` is "the revision is above it".
+   */
+  savedRevision: number;
+}
+
+/** A brand-new project's envelope, as the app's `newProjectDocument` writes one. */
+function newHeadlessProject(settings: ProjectSettings): Omit<ProjectDocument, "graph"> {
+  const stamp = new Date().toISOString();
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    projectId: "mcp-session",
+    name: "untitled",
+    settings,
+    assets: [],
+    createdAt: stamp,
+    updatedAt: stamp,
+  };
+}
+
+function withoutGraph(document: ProjectDocument): Omit<ProjectDocument, "graph"> {
+  const { graph: _graph, ...rest } = document;
+  return rest;
+}
+
 export function createHeadlessMcpServer(options: HeadlessMcpServerOptions): HeadlessMcpServer {
-  const store = createGraphStore();
   const registry = createNodeRegistry(allNodeDefinitions).view();
-  const { bus } = createDomainBus({ store, registry });
+  // Assigned by `openSession` below, before anything reads it.
+  let session!: HeadlessSession;
 
   let backend: ReturnType<typeof createVgpuBackend> | undefined;
   let compiled: ReturnType<typeof compileGraph> | null = null;
@@ -215,19 +267,24 @@ export function createHeadlessMcpServer(options: HeadlessMcpServerOptions): Head
   let backendProblems: readonly RuntimeDiagnostic[] = [];
   let frameIndex = 0;
   let disposed = false;
+  /** T1858b: the project's own rate when it states one. */
+  const fps = (): number => session.store.view.getSettings().fps ?? HEADLESS_FPS;
   /**
    * §T1544b — the compile request for the frame `at`: the document with the timeline's
    * structural overrides at that playhead applied (`timelineStructureRequest`), so a timed
    * cue that switches a Layer, a picture or a compile-time key renders switched here too.
-   * This server steps one offline frame per change at `HEADLESS_FPS`.
+   * This server steps one offline frame per change at `fps()`.
+   *
+   * T1858b: the settings are the STORE's. They were the constant above, so a setting
+   * written by `project.setSettings`, or carried by an opened file, changed nothing here.
    */
   const requestAt = (at: number, capabilities: BackendCapabilities): CompileRequest => {
-    const graph = store.view.getGraph();
-    const request: CompileRequest = { graph, settings: HEADLESS_SETTINGS, registry, capabilities };
+    const graph = session.store.view.getGraph();
+    const request: CompileRequest = { graph, settings: session.store.view.getSettings(), registry, capabilities };
     const structure = buildTimelineStructure({ document: graph, registry });
     return structure === null
       ? request
-      : timelineStructureRequest(request, structure.at({ timeSeconds: at / HEADLESS_FPS, fps: HEADLESS_FPS, subframes: 1 }));
+      : timelineStructureRequest(request, structure.at({ timeSeconds: at / fps(), fps: fps(), subframes: 1 }));
   };
 
   // MUTABLE on purpose: the surface reads `ports[name]` at list/call time, so
@@ -242,20 +299,26 @@ export function createHeadlessMcpServer(options: HeadlessMcpServerOptions): Head
    * table, so the two surfaces cannot describe one file differently.
    */
   ports["library"] = createNodeLibraryCatalogue();
-  const surface = createAgentToolSurface({
+  const mcpActor = { kind: "agent", id: "mcp", label: "MCP client" } as const;
+  const buildSurface = (bus: HeadlessSession["bus"], projectId: string): AgentToolSurface => createAgentToolSurface({
     bus,
-    actor: { kind: "agent", id: "mcp", label: "MCP client" },
-    projectId: "mcp-session",
+    actor: mcpActor,
+    projectId,
     ports,
     /**
      * T1097 (§V38): here the export grant IS reachable, and the refusal now says how.
      * Unlike a browser tab — which has no in-page grant path at all and says so — this
      * process holds the flag that issues it, so "not granted yet" is the truthful reading
      * and a client that restarts with the flag gets a different answer. `localFile` is
-     * absent on purpose: nothing in this process can ever issue it, and `save_project`
-     * reports unavailable here anyway (no `project.save` in a headless twin).
+     * declared unobtainable: nothing in this process issues it, so `save_project` is denied
+     * here and the refusal names what does work (T1856b).
      */
     grantRoutes: {
+      localFile: {
+        obtainable: false,
+        guidance:
+          "This helper writes no project file. Call serialize_project for the project's text and write the .loom.json yourself.",
+      },
       export: {
         obtainable: true,
         guidance:
@@ -282,10 +345,16 @@ export function createHeadlessMcpServer(options: HeadlessMcpServerOptions): Head
    * `project.compile` and `runtime.resetFeedback` come from the same registration
    * modules the app uses, never a re-implementation. What is NOT registered is waived
    * BY NAME in the T597 parity gates: transport.play/pause (there is no frame loop —
-   * this server renders one offline frame per change), project.save (the page's save
-   * targets a browser project store this process does not have), graph.setOutput
-   * (a deliberate stub on every surface, see mutate.ts), and component.import/export
-   * (T1494b: this twin has no component catalogue at all).
+   * this server renders one offline frame per change), graph.setOutput (a deliberate stub
+   * on every surface, see mutate.ts), and component.import/export (T1494b: this twin has
+   * no component catalogue at all).
+   *
+   * T1856b/T1858b: the project commands ARE registered here now (`registerProjectCommands`,
+   * the app's own module): `project.serialize`, `project.open {text}` and `project.new`
+   * answer through the handlers below, and `project.get` / `project.dirty` have sources.
+   * `project.save` is registered with them and refuses by name: this process has no picker
+   * and holds no `localFile` grant, so `save_project` is denied here and the text leaves
+   * through `serialize_project` instead.
    *
    * T1555b: `problemSources` is the Problems registry the page reads too
    * (`app/problem-sources.ts`), holding the sources this process actually has. Every other
@@ -297,56 +366,231 @@ export function createHeadlessMcpServer(options: HeadlessMcpServerOptions): Head
     { id: "compile", read: () => attempted?.diagnostics ?? [] },
     { id: "backend", read: () => backendProblems },
   ];
-  attachStateSources(bus, {
-    selection: () => ({ nodeIds: [], edgeIds: [] }),
-    diagnostics: () => ({
-      diagnostics: readProblemSources(problemSources),
-      revision: store.view.getGraph().revision,
-    }),
-    metrics: () => ({
-      timingAvailable: false,
-      framesRendered: frameIndex,
-      lastFrameIndex: frameIndex - 1,
-      frameGpuMs: null,
-      passCount: compiled?.passes.length ?? 0,
-      nodeCount: compiled?.order.length ?? 0,
-      prunedCount: compiled?.pruned.length ?? 0,
-      estimatedResourceBytes: compiled?.estimatedResourceBytes ?? null,
-      memoryBudgetBytes: HEADLESS_SETTINGS.limits.memoryBudgetBytes,
-      overBudget: false,
-      // T1295: this server has no GPU timer at all (`timingAvailable: false` above), so no
-      // frame's timing can be lost. Zero is the honest count, not a stub.
-      droppedTimingFrames: 0,
-    }),
-  });
-  const compileHolder = registerCompileCommand(bus);
-  registerResetFeedbackCommand(bus, {
-    backend: () => backend,
-    compiled: () => compiled,
-    // This surface has no CPU ValueGraphSession; the backend owns all its temporal state.
-    resetState: () => {
-      if (backend === undefined) throw new Error("No GPU backend is attached.");
-      backend.resetTemporalHistory(undefined, { buffers: true, silent: true });
-    },
-  });
 
-  // T334 (§V38): export — pixels and readbacks leaving the process — is granted only
-  // when the INVOCATION carried --grant-export. Default-OFF fails loudly (the refusal
-  // names the flag) where default-ON would fail silently; and with a webcam node in
-  // the catalogue, "pixels leave the process" can mean a camera. The authority model
-  // is intact either way: the grant lives in the bus store, nothing on the wire can
-  // write one, and the MCP host's own approval flow gates tool USE, not our grants.
-  //
-  // T1220: the flag issues BOTH classes. `previewSnapshot` is the tile-bounded half that
-  // `render_preview` and `describe_output` now need, and a person who typed a flag allowing
-  // full-fidelity pixels has already allowed a 384px thumbnail — so withholding it would be
-  // a wall in front of nothing. The implication runs one way only: `previewSnapshot` never
-  // implies `export`, and this composition root is the only party that may decide either.
-  if (options.grantExport === true) {
-    const mcpActor = { kind: "agent", id: "mcp", label: "MCP client" } as const;
-    bus.grants.grant(mcpActor, "export");
-    bus.grants.grant(mcpActor, "previewSnapshot");
-  }
+  /** `project.compile` for one session, live once a device report exists (§V12). */
+  const attachCompile = (target: HeadlessSession): void => {
+    const live = backend;
+    if (live === undefined) return;
+    target.compileHolder.current = {
+      compileNow: () => {
+        const capabilities = live.capabilities;
+        if (capabilities === null || capabilities === undefined) {
+          return { compiled: null, diagnostics: [] };
+        }
+        // §T1544b: in the timeline's structure at the frame last rendered — the plan the
+        // backend holds — so the report and the pixels describe one structure.
+        const plan = compileGraph(requestAt(Math.max(0, frameIndex - 1), capabilities));
+        compiled = plan;
+        attempted = plan;
+        return { compiled: plan, diagnostics: [...plan.diagnostics] };
+      },
+    };
+  };
+
+  /**
+   * Builds the store, bus and surface for one document (T1856b): the empty one this server
+   * starts with, the one `project.new` asks for, or a loaded file.
+   */
+  const openSession = (loaded?: LoadProjectSuccess, seed: ProjectSettings = DEFAULT_PROJECT_SETTINGS): HeadlessSession => {
+    const store = createGraphStore(
+      loaded === undefined
+        ? { initialSettings: seed }
+        : { initialGraph: loaded.document.graph, initialSettings: loaded.document.settings },
+    );
+    const { bus } = createDomainBus({ store, registry });
+    const project: Omit<ProjectDocument, "graph"> =
+      loaded === undefined ? newHeadlessProject(seed) : withoutGraph(loaded.document);
+    const next: HeadlessSession = {
+      store,
+      bus,
+      surface: buildSurface(bus, project.projectId),
+      project,
+      compileHolder: registerCompileCommand(bus),
+      savedRevision: store.view.getRevision(),
+    };
+    /** The project as a save would write it: settings and assets as they are NOW (§V177). */
+    const projectNow = (): Omit<ProjectDocument, "graph"> => ({
+      ...project,
+      settings: store.view.getSettings(),
+      assets: retainedProjectAssets(project.assets, [store.view.getGraph()]),
+    });
+
+    attachStateSources(bus, {
+      selection: () => ({ nodeIds: [], edgeIds: [] }),
+      diagnostics: () => ({
+        diagnostics: readProblemSources(problemSources),
+        revision: store.view.getGraph().revision,
+      }),
+      metrics: () => ({
+        timingAvailable: false,
+        framesRendered: frameIndex,
+        lastFrameIndex: frameIndex - 1,
+        frameGpuMs: null,
+        passCount: compiled?.passes.length ?? 0,
+        nodeCount: compiled?.order.length ?? 0,
+        prunedCount: compiled?.pruned.length ?? 0,
+        estimatedResourceBytes: compiled?.estimatedResourceBytes ?? null,
+        memoryBudgetBytes: store.view.getSettings().limits.memoryBudgetBytes,
+        overBudget: false,
+        // T1295: this server has no GPU timer at all (`timingAvailable: false` above), so no
+        // frame's timing can be lost. Zero is the honest count, not a stub.
+        droppedTimingFrames: 0,
+      }),
+      // T1858b: the envelope `get_project_summary` reports.
+      project: projectNow,
+      // T1856b: see `savedRevision`.
+      dirty: () => store.view.getRevision() > next.savedRevision,
+    });
+    registerResetFeedbackCommand(bus, {
+      backend: () => backend,
+      compiled: () => compiled,
+      // This surface has no CPU ValueGraphSession; the backend owns all its temporal state.
+      resetState: () => {
+        if (backend === undefined) throw new Error("No GPU backend is attached.");
+        backend.resetTemporalHistory(undefined, { buffers: true, silent: true });
+      },
+    });
+    attachCompile(next);
+
+    /*
+     * T1856b: the project lifecycle, through the app's own commands. Open and New replace
+     * the session as the app replaces its runtime; the handler runs on the OUTGOING bus and
+     * the next call lands on the incoming one.
+     */
+    registerProjectCommands(bus).current = {
+      save: () =>
+        Promise.resolve({
+          saved: false,
+          fileName: null,
+          diagnostics: [
+            {
+              severity: "error",
+              code: "project.save.noFile",
+              message: "This helper has no file picker and writes no project file.",
+              suggestion: "Call serialize_project and write the returned text to a .loom.json file yourself.",
+            },
+          ],
+        }),
+      serialize: () => {
+        const file = buildProjectFile({
+          document: { ...projectNow(), graph: store.view.getGraph() },
+          // No component catalogue exists in this process (T1494b), so none is embedded.
+          components: [],
+        });
+        next.savedRevision = store.view.getRevision();
+        return { fileName: file.fileName, text: file.text, diagnostics: [] };
+      },
+      open: (input) => {
+        const fileName = input.fileName ?? null;
+        if (input.text === undefined) {
+          return Promise.resolve({
+            opened: false,
+            fileName,
+            diagnostics: [
+              {
+                severity: "error",
+                code: "project.open.noPicker",
+                message: "This helper has no file picker: a project is opened from its text.",
+                suggestion: "Read the .loom.json file and pass its text to open_project.",
+              },
+            ],
+          });
+        }
+        // The app's own load path (parse, migrate, validate), against a catalogue that can
+        // receive the file's component library so the file is read as it would be in a tab.
+        const catalogue = createComponentSystem(registry);
+        const result = loadProject(input.text, { nodes: catalogue.nodes, components: catalogue.components });
+        if (!result.ok) {
+          return Promise.resolve({
+            opened: false,
+            fileName,
+            diagnostics: [
+              ...result.diagnostics,
+              {
+                severity: "error",
+                code: "project.open.rejected",
+                message: `That file is not a project this build can open: ${result.reason}`,
+                suggestion: "The project that was open has not been touched.",
+              },
+            ],
+          });
+        }
+        if (result.components.length > 0) {
+          // Loud, not degraded: every instance would compile as an unknown node type here.
+          return Promise.resolve({
+            opened: false,
+            fileName,
+            diagnostics: [
+              {
+                severity: "error",
+                code: "project.open.componentsUnsupported",
+                message: `That file embeds ${result.components.length} component definition(s), and this headless helper has no component catalogue (T1494b): it could not compile their instances. The project that was open has not been touched.`,
+                suggestion:
+                  "Open it in a Loom tab paired with this helper (bridge_status gives the pairing code); open_project then runs in that tab, which installs embedded components.",
+              },
+            ],
+          });
+        }
+        adopt(openSession(result));
+        return Promise.resolve({ opened: true, fileName, diagnostics: result.diagnostics });
+      },
+      create: () => {
+        adopt(openSession());
+        return Promise.resolve({ created: true, diagnostics: [] });
+      },
+    };
+
+    // T334 (§V38): export — pixels and readbacks leaving the process — is granted only
+    // when the INVOCATION carried --grant-export. Default-OFF fails loudly (the refusal
+    // names the flag) where default-ON would fail silently; and with a webcam node in
+    // the catalogue, "pixels leave the process" can mean a camera. The authority model
+    // is intact either way: the grant lives in the bus store, nothing on the wire can
+    // write one, and the MCP host's own approval flow gates tool USE, not our grants.
+    //
+    // T1220: the flag issues BOTH classes. `previewSnapshot` is the tile-bounded half that
+    // `render_preview` and `describe_output` now need, and a person who typed a flag allowing
+    // full-fidelity pixels has already allowed a 384px thumbnail — so withholding it would be
+    // a wall in front of nothing. The implication runs one way only: `previewSnapshot` never
+    // implies `export`, and this composition root is the only party that may decide either.
+    //
+    // T1856b: per session, because the grant store is the bus's and an opened project is a
+    // new bus. The invocation's flag has not changed, so neither has the answer.
+    if (options.grantExport === true) {
+      bus.grants.grant(mcpActor, "export");
+      bus.grants.grant(mcpActor, "previewSnapshot");
+    }
+
+    store.view.subscribe((state) => {
+      // A replaced session's store can still tick once (the open command's own audit).
+      if (session !== next) return;
+      connection.notifyRevision(state.graph.revision);
+      // T294: registrations do not tick the store, but a store tick is the cheapest
+      // plausible moment to re-check; identical lists send nothing.
+      connection.refreshTools();
+      scheduleCompile();
+    });
+    return next;
+  };
+
+  /** Makes `next` the open document: the plan, the problems and the GPU's history are the old one's. */
+  const adopt = (next: HeadlessSession): void => {
+    session = next;
+    compiled = null;
+    attempted = null;
+    backendProblems = [];
+    backend?.resetTemporalHistory(undefined, { buffers: true, silent: true });
+    connection.notifyRevision(next.store.view.getGraph().revision);
+    connection.refreshTools();
+    scheduleCompile();
+  };
+
+  session = openSession(undefined, HEADLESS_SETTINGS);
+
+  /** What the connection and the bridge hold: whichever session is open when they ask. */
+  const surface: Pick<AgentToolSurface, "listTools" | "callTool"> = {
+    listTools: () => session.surface.listTools(),
+    callTool: (name, input) => session.surface.callTool(name, input),
+  };
 
   /**
    * The bridge sits BETWEEN the connection and the surface (T451).
@@ -440,21 +684,23 @@ export function createHeadlessMcpServer(options: HeadlessMcpServerOptions): Head
     }
     const built = await live.compile(plan);
     compiled = plan;
+    // T1858b: the store's settings, read with the document this frame renders.
+    const settings = session.store.view.getSettings();
     live.render(built, {
-      // T1554b: the rate is stated, so `fps` reads HEADLESS_FPS rather than agreeing with
+      // T1554b: the rate is stated, so `fps` reads the session's rate rather than agreeing with
       // the default by coincidence. This frame index never wraps, so the absolute pair the
       // constructor fills from the timeline is the absolute clock; and the server mints no
       // epoch (no app attaches a frame clock here, so a morph commits as a cut, T1497b).
       frame: frameFromClock({
-        timeSeconds: frameIndex / HEADLESS_FPS,
-        deltaSeconds: 1 / HEADLESS_FPS,
+        timeSeconds: frameIndex / fps(),
+        deltaSeconds: 1 / fps(),
         frameIndex,
         mode: "offline",
-        randomSeed: HEADLESS_SETTINGS.randomSeed,
-        fps: HEADLESS_FPS,
+        randomSeed: settings.randomSeed,
+        fps: fps(),
       }),
       pointer: { x: 0, y: 0, buttons: 0 },
-      resolution: [HEADLESS_SETTINGS.outputResolution.width, HEADLESS_SETTINGS.outputResolution.height],
+      resolution: [settings.outputResolution.width, settings.outputResolution.height],
     });
     frameIndex += 1;
   };
@@ -505,41 +751,22 @@ export function createHeadlessMcpServer(options: HeadlessMcpServerOptions): Head
     // T597: project.compile becomes live once a device report exists (§V12 — no
     // capabilities, no compile; before this point the command is registered and
     // rejects with its own reason, exactly as the page does before its first compile).
-    compileHolder.current = {
-      compileNow: () => {
-        const capabilities = live.capabilities;
-        if (capabilities === null || capabilities === undefined) {
-          return { compiled: null, diagnostics: [] };
-        }
-        // §T1544b: in the timeline's structure at the frame last rendered — the plan the
-        // backend holds — so the report and the pixels describe one structure.
-        const plan = compileGraph(requestAt(Math.max(0, frameIndex - 1), capabilities));
-        compiled = plan;
-        attempted = plan;
-        return { compiled: plan, diagnostics: [...plan.diagnostics] };
-      },
-    };
+    attachCompile(session);
     Object.assign(
       ports,
       createAgentPorts({
         backend: live,
         compiled: () => compiled,
         playing: () => false,
-        graph: () => store.view.getGraph(),
+        graph: () => session.store.view.getGraph(),
+        // T1857b: so `"master"` resolves to the active Output's target.
+        registry,
         now: Date.now,
       }),
     );
     connection.refreshTools();
     scheduleCompile();
   })();
-
-  store.view.subscribe((state) => {
-    connection.notifyRevision(state.graph.revision);
-    // T294: registrations do not tick the store, but a store tick is the cheapest
-    // plausible moment to re-check; identical lists send nothing.
-    connection.refreshTools();
-    scheduleCompile();
-  });
 
   return {
     async receive(message) {

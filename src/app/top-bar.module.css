@@ -35,6 +35,23 @@
   max-width: 28ch;
 }
 
+/* Saved or edited, beside the name. Text tokens only: the status hues are run state (§V90). */
+.saveState {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.saveState[data-state="edited"] {
+  color: var(--text);
+}
+
+.saveState[data-state="edited"]::before {
+  content: "\25CF\00A0";
+}
+
 .transport {
   display: flex;
   align-items: center;

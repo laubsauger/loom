@@ -7,6 +7,11 @@ import styles from "./top-bar.module.css";
 
 export interface TopBarProps {
   projectName?: string;
+  /**
+   * Whether the project has changed since it was last saved or opened: the app's one dirty
+   * flag (`useDocumentDirty`, T189), shown beside the name. Omitted, the bar shows no state.
+   */
+  dirty?: boolean | undefined;
   /** Transport state. The runtime owns it; the bar only reflects and requests. */
   playing?: boolean;
   onPlayPause?: (() => void) | undefined;
@@ -55,6 +60,11 @@ export interface TopBarProps {
   rendering?: boolean;
   /** Frames the current range would produce, for the control's tooltip. */
   renderFrames?: number;
+  /**
+   * T1851b: the agent link chip, between the readouts and the trailing chrome. A slot so
+   * the bar stays free of transports; the shell passes `BridgeChip`.
+   */
+  agentLink?: ReactNode;
   /** Extra trailing chrome (the shell puts its layout menu here). */
   trailing?: ReactNode;
 }
@@ -68,6 +78,7 @@ export interface TopBarProps {
  */
 export function TopBar({
   projectName = "untitled",
+  dirty,
   playing = false,
   onPlayPause,
   onStep,
@@ -85,6 +96,7 @@ export function TopBar({
   cpuMetric,
   cpuMs = null,
   performance,
+  agentLink,
   trailing,
 }: TopBarProps) {
   return (
@@ -92,6 +104,16 @@ export function TopBar({
       <div className={styles.brand}>
         <span className={styles.mark}>loom</span>
         <span className={styles.project}>{projectName}</span>
+        {dirty === undefined ? null : (
+          <span
+            className={styles.saveState}
+            data-testid="project-save-state"
+            data-state={dirty ? "edited" : "saved"}
+            title={dirty ? "Changed since the last save or open" : "No changes since the last save or open"}
+          >
+            {dirty ? "edited" : "saved"}
+          </span>
+        )}
       </div>
 
       <div className={styles.transport} role="group" aria-label="Transport">
@@ -171,6 +193,8 @@ export function TopBar({
           </span>
         </div>
       </div>
+
+      {agentLink}
 
       {trailing ? <div className={styles.trailing}>{trailing}</div> : null}
     </div>

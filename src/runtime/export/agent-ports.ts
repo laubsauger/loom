@@ -14,6 +14,8 @@ import {
   renderPreviewPng,
 } from "./index.ts";
 import { pointSetInfoFor } from "../../nodes/definitions/index.ts";
+import type { NodeRegistryView } from "../../nodes/registry/registry.ts";
+import { presentsPicture } from "../../compiler/prune.ts";
 
 /**
  * The agent's pixel ports as a PURE factory (T294 splitting T291's hook): the same
@@ -35,9 +37,14 @@ export function createAgentPorts(inputs: {
   compiled: () => CompiledGraph | null;
   playing: () => boolean;
   graph: () => GraphDocument;
+  /**
+   * T1857b: the node catalogue, so `"master"` can be resolved by the compiler's own rule
+   * for which sink is the picture (`presentsPicture`). Absent, the port offers no `master`.
+   */
+  registry?: Pick<NodeRegistryView, "get">;
   now: () => number;
 }): AgentPorts & { readonly probe: PixelProbe; readonly exports: ExportInterface } {
-  const { backend } = inputs;
+  const { backend, registry } = inputs;
   const exports = createExportInterface({
     source: readbackSourceFromBackend(backend),
     outputs: () => exportOutputsFrom(inputs.compiled()?.outputs ?? []),
@@ -49,6 +56,27 @@ export function createAgentPorts(inputs: {
       return { ref, mimeType: "image/png", width: capture.width, height: capture.height, bytes: capture.bytes };
     },
     describeOutput: (ref) => describeOutputStats(exports, ref),
+    ...(registry === undefined
+      ? {}
+      : {
+          /*
+           * T1857b: the rule the viewer and render-out apply (`side-panes.tsx`,
+           * `use-render-range.ts`), over the same plan this interface reads from: the first
+           * resolved output whose node presents the picture. Its port is the synthesized
+           * sink target, which no definition declares and no caller could have guessed.
+           */
+          master: () => {
+            const graph = inputs.graph();
+            for (const output of inputs.compiled()?.outputs ?? []) {
+              const type = graph.nodes[output.nodeId]?.type;
+              const definition = type === undefined ? undefined : registry.get(type);
+              if (definition !== undefined && presentsPicture(definition)) {
+                return { nodeId: output.nodeId, portId: output.portId };
+              }
+            }
+            return null;
+          },
+        }),
   };
   const points: PointsExport = createPointsReadback({
     readBuffer: (resourceId) => backend.readBuffer(resourceId),

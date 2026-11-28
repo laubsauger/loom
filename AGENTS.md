@@ -18,6 +18,11 @@ is a separate artefact; do not confuse it with a Loom network.
   Inspect the current document and bridge state; verify that edits reach the intended
   network. Validate, compile, inspect diagnostics, preview when available, and save through
   the published interface. Reopen the saved file to check embedded components and assets.
+  The tools for that: `set_project_settings` for the output size and frame rate,
+  `serialize_project` for the `.loom.json` text (write it to the destination yourself; no
+  tool writes a file for an agent), `open_project {text}` to load a file's text back, and
+  `new_project` for an empty document. Open and New never discard unsaved edits on the
+  caller's word: a tab asks the person, the headless helper refuses until the text is out.
 - Keep ordinary user networks at the user's requested destination, or under `projects/`
   when they request an in-repo deliverable. Change only the network and required assets;
   do not add project builders, render scripts, tests, dependencies, launch configuration,
@@ -38,7 +43,7 @@ specifications with the source/regeneration rules below; change them only when r
 
 ## Non-negotiables
 
-- Never commit, checkout, reset, rebase, or otherwise rewrite Git history.
+- Commit in deliberate batches (owner, 2026-11-28): one path-scoped commit per finished, tested topic (`git commit -m "…" -- <paths>`; a new file is added by name just before). Never `git add -A`, `git add .`, `git commit -a` or a bare `git commit`; never commit a file that was already dirty with someone else's work; never checkout files, reset, rebase, force push or otherwise rewrite or discard history. Push only when the owner asks. Full rule: CLAUDE.md, "Git rules".
 - Preserve unrelated and uncommitted user changes. Inspect the worktree before editing.
 - Fix root causes. Do not add silent catches, speculative compatibility paths, or fallback behavior for core functionality. Surface an explicit diagnostic or throw when an invariant cannot be satisfied.
 - Use current stable APIs and verify time-sensitive assumptions instead of choosing legacy patterns by default.

@@ -10,6 +10,7 @@ import { componentExportInputSchema, componentImportInputSchema } from "@domain/
 import { presetRecallInputSchema, presetStoreInputSchema } from "@domain/presets/commands.ts";
 import { presetDeleteInputSchema } from "@domain/presets/delete-command.ts";
 import { cueNamedInputSchema, cueStepInputSchema } from "@domain/presets/cue-commands.ts";
+import { setSettingsInputSchema } from "@domain/commands/settings-commands.ts";
 
 /**
  * Tool input schemas — the "schema" half of "transport plus schema" (§V39, §V66).
@@ -80,6 +81,8 @@ export const NETWORK_AUTHORING =
   "registrations or engine changes unless the user explicitly requests Loom development. " +
   "If a tool or capability is missing, report the blocker and ask before changing Loom's implementation. " +
   "Validate, compile, inspect diagnostics, preview when available, save and reopen the network. " +
+  "`set_project_settings` sets the output size and frame rate; `serialize_project` returns the " +
+  "`.loom.json` text for you to write to the destination, and `open_project` loads a file's text back. " +
   "A code diff (`.patch`) is a separate artefact from a Loom network (`.loom.json`).";
 
 /**
@@ -388,6 +391,26 @@ export const historyInput = z.object({ dryRun }).strict();
 export const saveProjectInput = z.object({ saveAs: z.boolean().optional() }).strict();
 
 /**
+ * T1858b: `project.setSettings`' own schema (§T1556b) with `dryRun`, minus `label` — the
+ * undo entry is named by the tool, as every other edit tool names its own.
+ */
+export const setProjectSettingsInput = setSettingsInputSchema.omit({ label: true }).extend({ dryRun }).strict();
+
+/**
+ * T1856b: a project crosses as TEXT, never as a path, for the reason a component file does
+ * (T1494b): the page cannot open a path. There is deliberately no `discard` field — whether
+ * unsaved work may be thrown away is the person's answer, not the caller's.
+ */
+export const openProjectInput = z
+  .object({
+    /** The whole `.loom.json` file, as `serialize_project` returns it. */
+    text: z.string().min(1),
+    /** The name the app shows and the next save offers. Untrusted text (§V37). */
+    fileName: z.string().min(1).optional(),
+  })
+  .strict();
+
+/**
  * T1494b: a component file crosses as TEXT, never as a path — the page cannot open a path,
  * and a tool that works on one transport is the split §V39 exists to prevent (§V485).
  */
@@ -477,6 +500,8 @@ export type SetOutputInput = z.infer<typeof setOutputInput>;
 export type ResetFeedbackInput = z.infer<typeof resetFeedbackInput>;
 export type HistoryInput = z.infer<typeof historyInput>;
 export type SaveProjectInput = z.infer<typeof saveProjectInput>;
+export type SetProjectSettingsInput = z.infer<typeof setProjectSettingsInput>;
+export type OpenProjectInput = z.infer<typeof openProjectInput>;
 export type ImportComponentInput = z.infer<typeof importComponentInput>;
 export type ExportComponentInput = z.infer<typeof exportComponentInput>;
 export type ListPresetsInput = z.infer<typeof listPresetsInput>;

@@ -21,6 +21,7 @@ import { createAppRuntime, newProjectDocument } from "../../app/app-runtime.ts";
 import type { AppRuntime } from "../../app/app-runtime.ts";
 import type { GpuStatus } from "../../app/gpu-status.ts";
 import { SCHEMA_VERSION } from "@domain/types/schemas.ts";
+import { BRIDGE_BROKER_HEADER, BRIDGE_BROKER_PATH } from "../../mcp/bridge-broker-wire.ts";
 
 /**
  * The LAST MILE (T139 + wiring).
@@ -797,6 +798,53 @@ describe("a project round-trips through save and open (T43, §V10)", () => {
     expect(opened.settings).toEqual(first.settings);
   });
 
+  it("the top bar says whether the project differs from what was last saved or opened", async () => {
+    // What the owner reads before closing a window: "edited" means a save is owed. It has
+    // to follow the document, and a save or an open has to clear it, or it is noise.
+    const runtime = newRuntime();
+    let written: string | null = null;
+    installSavePicker((text) => {
+      written = text;
+    });
+    let swapped: AppRuntime | null = null;
+    await mountApp({ status: READY, runtime, onRuntimeChange: (next) => (swapped = next) });
+    const state = () => screen.getByTestId("project-save-state").textContent;
+    expect(state()).toBe("saved");
+
+    await act(async () => {
+      await seedRenderable(runtime);
+    });
+    expect(state()).toBe("edited");
+
+    openFileMenu();
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("project-save"));
+    });
+    await waitFor(() => {
+      expect(state()).toBe("saved");
+    });
+    expect(written).not.toBeNull();
+
+    // An opened file is clean although its graph revision is above zero.
+    installOpenPicker(written as unknown as string);
+    openFileMenu();
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("project-open"));
+    });
+    await waitFor(() => {
+      expect(swapped).not.toBeNull();
+    });
+    const opened = swapped as AppRuntime | null;
+    if (opened === null) throw new Error("expected the open to replace the runtime");
+    expect(opened.bus.store.getRevision()).toBeGreaterThan(0);
+    expect(state()).toBe("saved");
+
+    await act(async () => {
+      await seedRenderable(opened);
+    });
+    expect(state()).toBe("edited");
+  });
+
   it("takes its settings from the loaded document, not from the app defaults", async () => {
     const loaded: ProjectDocument = {
       ...restorableDocument("loaded-project"),
@@ -1339,6 +1387,81 @@ describe("the agent tool surface is constructed (B12, T220, §V39, §V42)", () =
       expect(socket?.closed).toBe(true);
       expect(screen.getByTestId("mcp-state-bridge").textContent).toBe("Disconnected");
     } finally {
+      (globalThis as Record<string, unknown>)["WebSocket"] = previous;
+    }
+  });
+
+  /**
+   * T1851b/§V1045, §V220: THE LINK WITHOUT A TYPED CODE, THROUGH THE APP.
+   *
+   * `App` builds its own broker, consent flag and auto link; this test answers the dev
+   * server's broker route and plays the bridge on the socket the app opens. What it pins is
+   * the wiring: a found helper reaches the top bar, nothing is dialled before the click,
+   * the click dials with the broker's credential, and Disconnect withdraws the consent.
+   * §V382 as above: the socket is a fake, and the real one is in `mcp/bridge.test.ts`.
+   */
+  it("T1851b: a helper the broker found is one Allow click from the top bar, and not dialled before it", async () => {
+    const CONSENT_KEY = "loom.bridge.broker-consent.v1";
+    const opened: FakeBridgeSocket[] = [];
+    const previous = (globalThis as Record<string, unknown>)["WebSocket"];
+    (globalThis as Record<string, unknown>)["WebSocket"] = class {
+      constructor(url: string) {
+        const socket = new FakeBridgeSocket(url);
+        opened.push(socket);
+        return socket as unknown as WebSocket;
+      }
+    };
+    const realFetch = globalThis.fetch;
+    const brokerAsked: Array<RequestInit | undefined> = [];
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) !== BRIDGE_BROKER_PATH) return realFetch(input, init);
+      brokerAsked.push(init);
+      return Promise.resolve(new Response(JSON.stringify({ helper: { pid: 7, token: "page-credential" } })));
+    });
+    window.localStorage.removeItem(CONSENT_KEY);
+
+    try {
+      await mountApp({ status: READY });
+      const chip = within(await screen.findByTestId("bridge-chip"));
+      // Found, said so in the bar, and NOT dialled: nobody has allowed this origin.
+      await waitFor(() => {
+        expect(chip.getByRole("button", { name: /^Agent link:/ }).textContent).toBe("Agent helper found");
+      });
+      expect(brokerAsked[0]?.headers).toMatchObject({ [BRIDGE_BROKER_HEADER]: "1" });
+      expect(opened).toHaveLength(0);
+      expect(window.localStorage.getItem(CONSENT_KEY)).toBeNull();
+
+      await act(async () => {
+        fireEvent.click(chip.getByRole("button", { name: "Allow" }));
+      });
+      await waitFor(() => {
+        expect(opened).toHaveLength(1);
+      });
+      const socket = opened[0];
+      await act(async () => {
+        socket?.onopen?.();
+      });
+      const attach = JSON.parse(socket?.sent[0] ?? "{}") as Record<string, unknown>;
+      expect(attach).toMatchObject({ type: "attach", token: "page-credential" });
+      expect(attach["code"]).toBeUndefined();
+      // The flag is the consent, and it is not the credential.
+      expect(window.localStorage.getItem(CONSENT_KEY)).toBe("1");
+
+      await act(async () => {
+        socket?.emit({ type: "listTools", id: 1 });
+        socket?.emit({ type: "attached", serverInfo: "loom-bridge" });
+      });
+      expect(chip.getByRole("button", { name: /^Agent link:/ }).textContent).toBe("Agent attached");
+      expect(chip.queryByRole("button", { name: "Allow" })).toBeNull();
+
+      // A person's Disconnect withdraws the consent, so the next poll cannot re-attach.
+      await act(async () => {
+        fireEvent.click(within(transportRow("bridge")).getByText("Disconnect"));
+      });
+      expect(window.localStorage.getItem(CONSENT_KEY)).toBeNull();
+    } finally {
+      window.localStorage.removeItem(CONSENT_KEY);
+      vi.unstubAllGlobals();
       (globalThis as Record<string, unknown>)["WebSocket"] = previous;
     }
   });
@@ -2058,4 +2181,266 @@ describe("T1530b — the composition root hands the CPU readers the morphs and t
       runtime.dispose();
     }
   }, 15_000);
+});
+
+/**
+ * T1856b / T1858b — an agent drives the project lifecycle in the LIVE app.
+ *
+ * The audit's finding: an agent attached to the owner's tab could edit the graph and could
+ * not set the output size, read the project's file out, or load one in — it stubbed the
+ * browser's file pickers and clicked the File menu, and a stray click once wrote over a
+ * file. These run the tools against the mounted app, through the surface the transports
+ * publish, and assert what the agent and the person each read back.
+ */
+describe("T1856b/T1858b — the agent surface drives the project lifecycle in a tab", () => {
+  interface Summary {
+    readonly dirty: boolean | null;
+    readonly project: { readonly name: string; readonly settings: Record<string, unknown> } | null;
+  }
+  interface Mounted {
+    readonly runtime: AppRuntime;
+    readonly surface: () => AgentToolSurface;
+    readonly swapped: () => AppRuntime | null;
+  }
+
+  async function mountWithAgent(runtime = newRuntime()): Promise<Mounted> {
+    let surface: AgentToolSurface | null = null;
+    let swapped: AppRuntime | null = null;
+    await mountApp({
+      status: READY,
+      runtime,
+      onAgentSurface: (next) => (surface = next),
+      onRuntimeChange: (next) => (swapped = next),
+    });
+    return {
+      runtime,
+      // Read at the call: an open builds a new runtime, and with it a new surface.
+      surface: () => {
+        if (surface === null) throw new Error("the composition root constructed no agent surface");
+        return surface;
+      },
+      swapped: () => swapped,
+    };
+  }
+
+  const summaryOf = async (surface: AgentToolSurface): Promise<Summary> =>
+    (await surface.callTool("get_project_summary", {})).data as Summary;
+  const graphOf = async (surface: AgentToolSurface) =>
+    (await surface.callTool("get_graph", { includeParameters: true })).data as { nodes: unknown[]; edges: unknown[] };
+
+  it("set_project_settings to 1920x1080 @ 30: the summary and compile_project report that size, in one undo step", async () => {
+    const runtime = newRuntime();
+    await seedRenderable(runtime);
+    const { surface } = await mountWithAgent(runtime);
+    const built = surface();
+
+    const targetSize = async (): Promise<readonly [number, number] | null> => {
+      const report = await built.callTool("compile_project", {});
+      expect(report.status, JSON.stringify(report.diagnostics)).toBe("ok");
+      const outputs = (report.data as { outputs: Array<{ portId: string; width: number; height: number }> }).outputs;
+      const target = outputs.find((output) => output.portId === "$target");
+      return target === undefined ? null : [target.width, target.height];
+    };
+
+    await act(async () => {
+      expect(await targetSize()).toEqual([1280, 720]);
+      const set = await built.callTool("set_project_settings", {
+        settings: { outputResolution: { width: 1920, height: 1080 }, fps: 30 },
+      });
+      expect(set.status, JSON.stringify(set.diagnostics)).toBe("ok");
+      expect(set.data).toEqual({ changed: ["fps", "outputResolution"], structural: true });
+      // Not awaiting a render: the compile reads the store, as the agent's next call would.
+      expect(await targetSize()).toEqual([1920, 1080]);
+    });
+
+    // The envelope reads the STORE (it read the copy taken at open, which never moved).
+    const settings = (await summaryOf(built)).project?.settings;
+    expect(settings?.["outputResolution"]).toEqual({ width: 1920, height: 1080 });
+    expect(settings?.["fps"]).toBe(30);
+    expect(runtime.settings.outputResolution).toEqual({ width: 1920, height: 1080 });
+
+    await act(async () => {
+      expect((await built.callTool("undo", {})).status).toBe("ok");
+    });
+    expect(runtime.settings.outputResolution).toEqual({ width: 1280, height: 720 });
+    expect(runtime.settings.fps).toBeUndefined();
+  });
+
+  it("serialize_project returns what Save writes, and open_project loads it into a fresh runtime: same graph, same settings", async () => {
+    const source = newRuntime();
+    await seedRenderable(source);
+    let saved: string | null = null;
+    installSavePicker((text) => {
+      saved = text;
+    });
+    const first = await mountWithAgent(source);
+    let serialized: string | null = null;
+    await act(async () => {
+      await first.surface().callTool("set_project_settings", {
+        settings: { outputResolution: { width: 1080, height: 1920 }, fps: 30 },
+      });
+      const out = await first.surface().callTool("serialize_project", {});
+      expect(out.status, JSON.stringify(out.diagnostics)).toBe("ok");
+      serialized = (out.data as { text: string }).text;
+    });
+    // Reading the text out is not a save: the label the person reads still says so.
+    expect(screen.getByTestId("project-save-state").textContent).toBe("edited");
+    const before = await graphOf(first.surface());
+    const beforeSettings = (await summaryOf(first.surface())).project?.settings;
+
+    // "The exact text Save would write": the same document, apart from the save's own stamp.
+    openFileMenu();
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("project-save"));
+    });
+    await waitFor(() => {
+      expect(saved).not.toBeNull();
+    });
+    const strip = (text: string) => ({ ...(JSON.parse(text) as Record<string, unknown>), updatedAt: null });
+    expect(strip(serialized as unknown as string)).toEqual(strip(saved as unknown as string));
+
+    cleanup();
+    const second = await mountWithAgent();
+    expect((await graphOf(second.surface())).nodes).toEqual([]);
+    await act(async () => {
+      const opened = await second.surface().callTool("open_project", {
+        text: serialized,
+        fileName: "portrait.loom.json",
+      });
+      expect(opened.status, JSON.stringify(opened.diagnostics)).toBe("ok");
+      expect(opened.data).toEqual({ opened: true, fileName: "portrait.loom.json" });
+    });
+    await waitFor(() => {
+      expect(second.swapped()).not.toBeNull();
+    });
+    // The surface the transports now publish is the OPENED document's.
+    await waitFor(async () => {
+      expect((await graphOf(second.surface())).nodes).toHaveLength(2);
+    });
+    expect(await graphOf(second.surface())).toEqual(before);
+    const after = await summaryOf(second.surface());
+    expect(after.project?.settings).toEqual(beforeSettings);
+    expect(after.project?.settings["outputResolution"]).toEqual({ width: 1080, height: 1920 });
+    // An opened file is clean, for the agent and on the bar alike.
+    expect(after.dirty).toBe(false);
+    expect(screen.getByTestId("project-save-state").textContent).toBe("saved");
+    // The name the agent gave is the one the bar shows (and the next save offers).
+    expect(screen.getByText("portrait.loom.json")).toBeDefined();
+  });
+
+  it("project.dirty is the flag the top bar shows, read at the call", async () => {
+    const { runtime, surface } = await mountWithAgent();
+    const label = () => screen.getByTestId("project-save-state").textContent;
+    expect((await summaryOf(surface())).dirty).toBe(false);
+    expect(label()).toBe("saved");
+
+    await act(async () => {
+      await surface().callTool("add_node", { type: "solid" });
+      // In the same turn as the edit, before any render: the query must not lag the store.
+      expect((await runtime.bus.query("project.dirty", {}, runtime.invocation)).dirty).toBe(true);
+    });
+    expect((await summaryOf(surface())).dirty).toBe(true);
+    expect(label()).toBe("edited");
+
+    installSavePicker(() => {});
+    openFileMenu();
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("project-save"));
+    });
+    await waitFor(() => {
+      expect(label()).toBe("saved");
+    });
+    expect((await summaryOf(surface())).dirty).toBe(false);
+  });
+
+  it("open_project over unsaved edits waits for the person: Deny keeps the work, Allow replaces it", async () => {
+    const donor = newRuntime();
+    await seedRenderable(donor);
+    const text = serializeProjectDocument(donor.projectDocument());
+
+    const { runtime, surface, swapped } = await mountWithAgent();
+    const first = surface();
+    await act(async () => {
+      await first.callTool("add_node", { type: "solid" });
+      await first.callTool("add_node", { type: "solid" });
+      await first.callTool("add_node", { type: "solid" });
+    });
+    const mine = runtime.bus.store.getGraph();
+    expect(Object.keys(mine.nodes)).toHaveLength(3);
+
+    const ask = async () => {
+      let outcome: Awaited<ReturnType<AgentToolSurface["callTool"]>> | null = null;
+      await act(async () => {
+        outcome = await first.callTool("open_project", { text });
+      });
+      return outcome as unknown as Awaited<ReturnType<AgentToolSurface["callTool"]>>;
+    };
+    const card = () => document.querySelector<HTMLElement>('[data-proposal][data-status="pending"]');
+
+    // The call is HELD: the agent is told so, nothing has changed, and a card asks the person.
+    const held = await ask();
+    expect(held.status).toBe("awaiting-approval");
+    expect(held.diagnostics[0]?.code).toBe("tool.awaitingApproval");
+    expect(swapped()).toBeNull();
+    expect(runtime.bus.store.getGraph()).toBe(mine);
+    const asked = card();
+    if (asked === null) throw new Error("no card was filed for the person at the keyboard");
+    expect(within(asked).getByText(/unsaved edits/)).toBeDefined();
+    // No input waves the question through: the schema has no such field.
+    let forced: Awaited<ReturnType<AgentToolSurface["callTool"]>> | null = null;
+    await act(async () => {
+      forced = await first.callTool("open_project", { text, discard: true });
+    });
+    expect((forced as unknown as { status: string }).status).toBe("error");
+    // A repeat call does not stack a second card.
+    await ask();
+    expect(document.querySelectorAll('[data-proposal][data-status="pending"]')).toHaveLength(1);
+
+    await act(async () => {
+      fireEvent.click(within(card() as HTMLElement).getByRole("button", { name: "Deny" }));
+    });
+    expect(card()).toBeNull();
+    expect(swapped()).toBeNull();
+    expect(runtime.bus.store.getGraph(), "Deny must leave the unsaved document exactly as it was").toBe(mine);
+
+    // Asked again, and this time allowed: the held call runs once, as it would have.
+    expect((await ask()).status).toBe("awaiting-approval");
+    await act(async () => {
+      fireEvent.click(within(card() as HTMLElement).getByRole("button", { name: "Allow" }));
+    });
+    await waitFor(() => {
+      expect(swapped()).not.toBeNull();
+    });
+    const opened = swapped() as unknown as AppRuntime;
+    expect(Object.keys(opened.bus.store.getGraph().nodes)).toEqual(Object.keys(donor.bus.store.getGraph().nodes));
+  });
+
+  it("new_project over unsaved edits is held the same way, and a clean document is replaced without asking", async () => {
+    const { runtime, surface, swapped } = await mountWithAgent();
+    await act(async () => {
+      await surface().callTool("add_node", { type: "solid" });
+    });
+    let held: Awaited<ReturnType<AgentToolSurface["callTool"]>> | null = null;
+    await act(async () => {
+      held = await surface().callTool("new_project", {});
+    });
+    expect((held as unknown as { status: string }).status).toBe("awaiting-approval");
+    expect(swapped()).toBeNull();
+    expect(Object.keys(runtime.bus.store.getGraph().nodes)).toHaveLength(1);
+
+    cleanup();
+    const seeded = newRuntime();
+    await seedRenderable(seeded);
+    // Mounted AFTER the seed, so this document is clean (see the New tests above).
+    const clean = await mountWithAgent(seeded);
+    await act(async () => {
+      const created = await clean.surface().callTool("new_project", {});
+      expect(created.status, JSON.stringify(created.diagnostics)).toBe("ok");
+      expect(created.data).toEqual({ created: true });
+    });
+    await waitFor(() => {
+      expect(clean.swapped()).not.toBeNull();
+    });
+    expect(Object.keys((clean.swapped() as unknown as AppRuntime).bus.store.getGraph().nodes)).toEqual([]);
+  });
 });

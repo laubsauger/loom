@@ -169,6 +169,8 @@ const lifecycle = {
 };
 
 contextBridge.exposeInMainWorld('loomDesktop', {
+  // T1851b: the live helper's page credential, read by main. Takes no caller argument.
+  bridgeCredential: () => ipcRenderer.invoke('loom-bridge-credential'),
   preparation: {
     probe: () => ipcRenderer.invoke('loom-preparation-probe'),
     start: async request => {

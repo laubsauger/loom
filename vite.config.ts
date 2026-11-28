@@ -2,6 +2,7 @@ import { execSync } from "node:child_process";
 import { fileURLToPath, URL } from "node:url";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
+import { bridgeBrokerPlugin } from "./src/mcp/bridge-broker.ts";
 
 /**
  * T705 follow-up: the commit the DEV SERVER started from, stamped into the bundle and
@@ -56,7 +57,8 @@ export default defineConfig({
     __BUILD_COMMIT__: JSON.stringify(buildCommit),
     __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
   },
-  plugins: [react()],
+  // T1851b: the dev server hands the local helper's page credential to its own page only.
+  plugins: [react(), bridgeBrokerPlugin()],
   /**
    * §B151/T760: the inference worker (`use-model-inference.ts`) is a `new Worker(new
    * URL(...), { type: "module" })` that pulls onnxruntime-web, so its bundle code-splits.
@@ -72,7 +74,10 @@ export default defineConfig({
     headers: isolationHeaders,
     // Native build/model caches contain upstream HTML and many source files.
     // They must not reload the editor while an explicit preparation is running.
-    watch: { ignored: ["**/.cache/**"] },
+    // Agent worktrees are whole copies of this repository, config files and node_modules
+    // included. A copy appearing or changing under the root reloaded the editor and dropped
+    // an unsaved project (2026-11-28): parallel engine work must never reach a live session.
+    watch: { ignored: ["**/.cache/**", "**/.claude/worktrees/**"] },
   },
   preview: { headers: isolationHeaders },
   resolve: {

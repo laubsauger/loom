@@ -16,6 +16,7 @@ import {
 import {
   clearHandoff,
   defaultHandoffDir,
+  mintPageToken,
   mintProxyToken,
   writeHandoff,
 } from "./bridge-handoff.ts";
@@ -346,6 +347,9 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
   // Not minted at all without an agent door: there is no proxy role to credential, and
   // `proxyTokenMatches` refuses an empty expectation, so the branch is fenced twice.
   const proxyToken = agentDoor ? mintProxyToken() : "";
+  // T1851b: the page role's file-only credential, for the same-user broker. Fenced the same
+  // way: no agent door, no token, and the matcher refuses an empty expectation.
+  const pageToken = agentDoor ? mintPageToken() : "";
   const wantedPort = options.port ?? BRIDGE_PORT;
   const handoffDir = options.handoffDir ?? defaultHandoffDir();
   const callTimeoutMs = options.callTimeoutMs ?? DEFAULT_CALL_TIMEOUT_MS;
@@ -978,7 +982,8 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
         if (type === "deviceAttach") {
           // The DEVICE role, gated by the SAME human-typed pairing code the page role is
           // — not the proxy token, which exists only in a 0600 file. A device attachment
-          // is exactly as hard to obtain as a page attachment, and no easier (T942).
+          // is exactly as hard to obtain as a page attachment, and no easier (T942). The
+          // page token (T1851b) does not open this role or the terminal's: decided, §T1852b.
           const devices = options.devices;
           if (devices === undefined) {
             clearTimeout(silence);
@@ -1075,10 +1080,27 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
           return;
         }
         if (type !== "attach") return;
+        /*
+         * T1851b, §V1045 — TWO credentials open the page role, and each proves a person.
+         * The CODE was read off the helper's banner and typed. The TOKEN exists only in the
+         * 0600 handoff file, so a page holds it only because a same-user broker (Electron
+         * main, or the dev server answering its own origin) handed it over; a page on
+         * another localhost port passes the Origin fence above and still has neither.
+         */
         const code = message["code"];
-        if (typeof code !== "string" || !pairingCodeMatches(pairingCode, code)) {
+        const token = message["token"];
+        const byToken = token !== undefined;
+        const proved = byToken
+          ? proxyTokenMatches(pageToken, token)
+          : typeof code === "string" && pairingCodeMatches(pairingCode, code);
+        if (!proved) {
           clearTimeout(silence);
-          refuse(socket, "that pairing code does not match the one this bridge printed.");
+          refuse(
+            socket,
+            byToken
+              ? "that page credential does not match the one this helper published."
+              : "that pairing code does not match the one this bridge printed.",
+          );
           return;
         }
         if (!agentDoor) {
@@ -1103,12 +1125,26 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
         // The one-PAGE rule, checked at the moment a page claims the role rather than at
         // connect: a proxying sibling is not a page and must never consume the slot (T921).
         if (page !== null) {
-          clearTimeout(silence);
-          refuse(
-            socket,
-            "a Loom tab is already attached to this bridge. Disconnect it first — one tab at a time, so an agent's edits always land somewhere identifiable.",
-          );
-          return;
+          if (message["takeover"] !== true) {
+            clearTimeout(silence);
+            // T1851b: marked, and sent only after the credential matched, so the page keeps
+            // what it proved and offers "Take over" instead of asking for the code again.
+            refuse(
+              socket,
+              "a Loom tab is already attached to this bridge. Take over from this window, or disconnect the other one — one at a time, so an agent's edits always land somewhere identifiable.",
+              { occupied: true },
+            );
+            return;
+          }
+          // T1851b: a person in THIS window asked for the link. The old holder is told why
+          // it lost it (so it does not dial back) before the slot changes hands.
+          const displaced = page;
+          send(displaced, {
+            type: "displaced",
+            reason: "another Loom window took over the agent link.",
+          });
+          detach("another Loom window took over");
+          displaced.close();
         }
         role = "page";
         clearTimeout(silence);
@@ -1282,6 +1318,7 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
               port,
               pid: process.pid,
               proxyToken,
+              pageToken,
               startedAt: Date.now(),
             })
           : null;

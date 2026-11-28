@@ -22,7 +22,8 @@ import type { AgentTool, ToolStatus } from "../types.ts";
  * tool waited for the command rather than growing an implementation of its own.
  *
  * `save_project` is real: `project.save` is registered by the composition root, and it
- * writes a file, so it is gated behind the `localFile` capability (§V38).
+ * writes a file, so it is gated behind the `localFile` capability (§V38). The ungated way
+ * out is `serialize_project` (T1856b, `tools/project.ts`), which returns the same text.
  */
 
 
@@ -113,7 +114,7 @@ export const saveProject: AgentTool<SaveProjectInput, SaveProjectData> = {
     // has no issuer anywhere in the codebase, so no user can grant it either. The published
     // description carries `grantRefusal`, which states the surface's real answer; this
     // sentence only has to name the gate, not invent a key for it.
-    "Write the open project to a .loom.json file. Writing a file needs the localFile capability.",
+    "Write the open project to a .loom.json file. Writing a file needs the localFile capability. For the file's text without writing anything, call serialize_project.",
   kind: "workflow",
   inputSchema: saveProjectInput,
   requires: { commands: ["project.save"] },

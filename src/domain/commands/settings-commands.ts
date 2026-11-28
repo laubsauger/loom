@@ -66,6 +66,14 @@ function invalid(message: string, suggestion?: string): RuntimeDiagnostic {
   };
 }
 
+/**
+ * What `project.setSettings` takes. Exported so the agent tool over it extends THIS schema
+ * rather than mirroring it (§T1556b, T1858b).
+ */
+export const setSettingsInputSchema = z
+  .object({ settings: projectSettingsSchema.partial(), label: z.string().optional() })
+  .strict();
+
 export function registerSettingsCommands(bus: LoomBus): void {
   if (bus.hasCommand(SET_SETTINGS_COMMAND)) return;
 
@@ -73,7 +81,7 @@ export function registerSettingsCommands(bus: LoomBus): void {
     name: SET_SETTINGS_COMMAND,
     inSession: "app",
     description: "Change project settings: resolution, format, frame rate, seed, limits.",
-    inputSchema: z.object({ settings: projectSettingsSchema.partial(), label: z.string().optional() }).strict(),
+    inputSchema: setSettingsInputSchema,
     handler: (input, context) => {
       const revision = context.store.getRevision();
       const diagnostics: RuntimeDiagnostic[] = [];

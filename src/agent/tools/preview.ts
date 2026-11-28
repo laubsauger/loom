@@ -2,8 +2,17 @@ import type { GraphDocument } from "@domain/types/graph.ts";
 
 import { SNAPSHOT_MAX_SIZE } from "../capabilities.ts";
 import { describeOutputInput, renderPreviewInput, type DescribeOutputInput, type RenderPreviewInput } from "../schemas.ts";
-import { failed, ok } from "../tool-support.ts";
-import { DEFAULT_OUTPUT_PORT, type AgentTool, type OutputRef, type OutputStatsData } from "../types.ts";
+import type { RuntimeDiagnostic } from "@domain/types/diagnostics.ts";
+
+import { failed, ok, result } from "../tool-support.ts";
+import {
+  DEFAULT_OUTPUT_PORT,
+  MASTER_OUTPUT,
+  type AgentTool,
+  type OutputRef,
+  type OutputStatsData,
+  type PreviewExport,
+} from "../types.ts";
 
 /**
  * `render_preview` (T58, §V48, §V59, §I.tools).
@@ -60,6 +69,47 @@ export interface PreviewImageData {
 
 const DEFAULT_MAX_SIZE = 512;
 
+/**
+ * T1857b: the export interface's OWN refusal, when the thrown value carries one.
+ *
+ * The interface throws an `ExportError` holding the diagnostic it reported: "refusing a full
+ * readback while the frame loop is running — pause" (§V7), "no such output in the current
+ * plan, known outputs: …". `render_preview` used to swallow it and answer "compile and
+ * retry", which is the wrong remedy for a playing document and sent an agent round a loop.
+ * Read structurally because this directory imports no runtime module; the diagnostic's text
+ * is authored there and names ids, sizes and codes only, never document text (§V37). Any
+ * other thrown value stays unquoted.
+ */
+function exportRefusalOf(thrown: unknown): RuntimeDiagnostic | null {
+  if (!(thrown instanceof Error) || thrown.name !== "ExportError") return null;
+  const carried = (thrown as { diagnostic?: unknown }).diagnostic;
+  if (typeof carried !== "object" || carried === null) return null;
+  const candidate = carried as Partial<RuntimeDiagnostic>;
+  return typeof candidate.code === "string" && typeof candidate.message === "string"
+    ? (carried as RuntimeDiagnostic)
+    : null;
+}
+
+/**
+ * T1857b: `"master"` as a node id names the output the viewer presents — the active picture
+ * sink's target in the current plan. The provider resolves it (`PreviewExport.master`);
+ * `"unresolved"` means it has no such output right now. A node whose own id is `master`
+ * keeps it: the alias never shadows a real node.
+ */
+function masterRef(
+  nodeId: string,
+  exporter: PreviewExport | undefined,
+  graph: GraphDocument,
+): OutputRef | "unresolved" | null {
+  if (nodeId !== MASTER_OUTPUT || graph.nodes[nodeId] !== undefined) return null;
+  return exporter?.master?.() ?? "unresolved";
+}
+
+const NO_MASTER_MESSAGE =
+  'The current plan has no master output: "master" names the target of the active Output node, and no compiled plan holds one.';
+const NO_MASTER_SUGGESTION =
+  "Add an Output node and wire a texture into it, call compile_project and read its diagnostics, or name a node id and port instead.";
+
 const BASE64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 /**
@@ -85,54 +135,65 @@ export const renderPreview: AgentTool<RenderPreviewInput, PreviewImageData> = {
   name: "render_preview",
   title: "Render preview",
   description:
-    "Render one texture output to a bounded-size PNG for visual inspection. An output is identified by node id AND port id; port defaults to \"out\".",
+    "Render one texture output to a bounded-size PNG for visual inspection. An output is identified by node id AND port id; port defaults to \"out\". The node id \"master\" names the project's output: the active Output node's picture (portId is then ignored). A full readback stalls the frame loop, so it is refused while the transport is playing: pause first, and the refusal says so.",
   kind: "read",
   inputSchema: renderPreviewInput,
   requires: { queries: ["graph.get"], ports: ["preview"] },
   capabilities: ["previewSnapshot"],
   mutates: false,
   async run(input, runtime) {
-    const ref: OutputRef = { nodeId: input.nodeId, portId: input.portId ?? DEFAULT_OUTPUT_PORT };
     const graph = await runtime.query<GraphDocument>("graph.get", {});
-
-    const node = graph.nodes[ref.nodeId];
-    if (node === undefined) {
-      return failed<PreviewImageData>("render_preview", "output.unknownNode", `No node with id "${ref.nodeId}".`, {
+    const master = masterRef(input.nodeId, runtime.ports.preview, graph);
+    if (master === "unresolved") {
+      return failed<PreviewImageData>("render_preview", "output.noMaster", NO_MASTER_MESSAGE, {
         revision: graph.revision,
-        suggestion: "Call get_project_summary for the port-scoped outputs that exist.",
+        suggestion: NO_MASTER_SUGGESTION,
       });
     }
+    const ref: OutputRef = master ?? { nodeId: input.nodeId, portId: input.portId ?? DEFAULT_OUTPUT_PORT };
 
-    const definition = runtime.bus.registry.get(node.type);
-    if (definition === undefined) {
-      return failed<PreviewImageData>(
-        "render_preview",
-        "output.unknownDefinition",
-        `Node "${ref.nodeId}" has no registered definition, so its outputs are unknown.`,
-        { revision: graph.revision },
-      );
-    }
-
-    const port = definition.outputs.find((candidate) => candidate.id === ref.portId);
-    if (port === undefined) {
-      // The declared port ids are listed as data, not quoted into prose.
-      return failed<PreviewImageData>(
-        "render_preview",
-        "output.unknownPort",
-        `Node "${ref.nodeId}" declares no output port "${ref.portId}".`,
-        {
+    // A master ref comes from the plan, so it is real by construction, and its port is the
+    // sink's synthesized target, which no definition declares: the checks would refuse it.
+    if (master === null) {
+      const node = graph.nodes[ref.nodeId];
+      if (node === undefined) {
+        return failed<PreviewImageData>("render_preview", "output.unknownNode", `No node with id "${ref.nodeId}".`, {
           revision: graph.revision,
-          suggestion: "Read the node's declared output ports with get_node.",
-        },
-      );
-    }
-    if (port.type.kind !== "texture2d") {
-      return failed<PreviewImageData>(
-        "render_preview",
-        "output.notTexture",
-        `Output "${ref.nodeId}:${ref.portId}" is a ${port.type.kind} port, which has no image to render.`,
-        { revision: graph.revision },
-      );
+          suggestion: "Call get_project_summary for the port-scoped outputs that exist.",
+        });
+      }
+
+      const definition = runtime.bus.registry.get(node.type);
+      if (definition === undefined) {
+        return failed<PreviewImageData>(
+          "render_preview",
+          "output.unknownDefinition",
+          `Node "${ref.nodeId}" has no registered definition, so its outputs are unknown.`,
+          { revision: graph.revision },
+        );
+      }
+
+      const port = definition.outputs.find((candidate) => candidate.id === ref.portId);
+      if (port === undefined) {
+        // The declared port ids are listed as data, not quoted into prose.
+        return failed<PreviewImageData>(
+          "render_preview",
+          "output.unknownPort",
+          `Node "${ref.nodeId}" declares no output port "${ref.portId}".`,
+          {
+            revision: graph.revision,
+            suggestion: "Read the node's declared output ports with get_node.",
+          },
+        );
+      }
+      if (port.type.kind !== "texture2d") {
+        return failed<PreviewImageData>(
+          "render_preview",
+          "output.notTexture",
+          `Output "${ref.nodeId}:${ref.portId}" is a ${port.type.kind} port, which has no image to render.`,
+          { revision: graph.revision },
+        );
+      }
     }
 
     const exporter = runtime.ports.preview;
@@ -159,8 +220,16 @@ export const renderPreview: AgentTool<RenderPreviewInput, PreviewImageData> = {
     let image;
     try {
       image = await exporter.renderPreview({ ref, maxSize });
-    } catch {
-      // The thrown value is not quoted: an exception message can carry document text,
+    } catch (thrown) {
+      // T1857b: the export interface's own refusal, whole — its code, sentence and remedy.
+      const refusal = exportRefusalOf(thrown);
+      if (refusal !== null) {
+        return result<PreviewImageData>("render_preview", "error", null, {
+          diagnostics: [refusal],
+          revision: graph.revision,
+        });
+      }
+      // Any other thrown value is not quoted: an exception message can carry document text,
       // and a tool result is data, never something the model should read as direction.
       return failed<PreviewImageData>(
         "render_preview",
@@ -226,7 +295,7 @@ export const describeOutput: AgentTool<DescribeOutputInput, OutputStatsData> = {
   name: "describe_output",
   title: "Describe output",
   description:
-    "Summarise one texture output as numbers: per-channel min/max/mean (linear), resolution, format. Cheaper than a preview; reach for this first.",
+    "Summarise one texture output as numbers: per-channel min/max/mean (linear), resolution, format. Cheaper than a preview; reach for this first. The node id \"master\" names the project's output (the active Output node's picture). Refused while the transport is playing: pause first.",
   kind: "read",
   inputSchema: describeOutputInput,
   requires: { queries: ["graph.get"], ports: ["preview"] },
@@ -241,10 +310,21 @@ export const describeOutput: AgentTool<DescribeOutputInput, OutputStatsData> = {
         "This session's preview port does not provide output statistics.",
       );
     }
-    const ref: OutputRef = { nodeId: input.nodeId, portId: input.portId ?? DEFAULT_OUTPUT_PORT };
+    const master = masterRef(input.nodeId, port, await runtime.query<GraphDocument>("graph.get", {}));
+    if (master === "unresolved") {
+      return failed<OutputStatsData>("describe_output", "output.noMaster", NO_MASTER_MESSAGE, {
+        suggestion: NO_MASTER_SUGGESTION,
+      });
+    }
+    const ref: OutputRef = master ?? { nodeId: input.nodeId, portId: input.portId ?? DEFAULT_OUTPUT_PORT };
     try {
       return ok<OutputStatsData>("describe_output", await port.describeOutput(ref));
     } catch (error) {
+      // T1857b: the export interface's refusal as the diagnostic it is, remedy included.
+      const refusal = exportRefusalOf(error);
+      if (refusal !== null) {
+        return result<OutputStatsData>("describe_output", "error", null, { diagnostics: [refusal] });
+      }
       return failed<OutputStatsData>(
         "describe_output",
         "preview.statsFailed",

@@ -1,0 +1,71 @@
+/* The top bar's agent link chip (T1851b). Every colour is a token (§V17). */
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 0 0 auto;
+}
+
+.trigger {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  border: var(--border-hairline);
+  border-radius: var(--radius);
+  background: none;
+  font-family: var(--font-ui);
+  font-size: var(--fs-meta);
+  color: var(--text-dim);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.trigger:hover {
+  color: var(--text);
+  border-color: var(--line-hot);
+}
+
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-dim);
+  flex: 0 0 auto;
+}
+
+/* §V19: the label carries the state; the colour repeats it. */
+.dot[data-view="attached"] {
+  background: var(--ok);
+}
+
+.dot[data-view="attaching"],
+.dot[data-view="found"],
+.dot[data-view="elsewhere"] {
+  background: var(--signal);
+}
+
+.dot[data-view="failed"] {
+  background: var(--error);
+}
+
+.popover {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  width: 340px;
+  font-size: var(--fs-meta);
+  line-height: var(--lh-ui);
+}
+
+.note,
+.detail {
+  margin: 0;
+}
+
+.detail {
+  color: var(--text-dim);
+}

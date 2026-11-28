@@ -28,15 +28,19 @@
  *
  *  - **Loopback only.** `BRIDGE_HOST` is `127.0.0.1`, never `0.0.0.0`. T458 MEASURED the
  *    third-party relay binding `*:4797` and called it a local relay; we do not repeat it.
- *  - **The page initiates, by hand, every time.** Nothing dials on load and nothing is
- *    persisted, so a reload does not silently restore an attachment.
- *  - **A pairing code the page cannot guess.** Loopback is not an authorisation boundary:
+ *  - **The page initiates, and only for an origin a person consented on (§V1045).** Nothing
+ *    dials for an origin nobody attached from: a tab that typed the code re-attaches for
+ *    its own session (T925), and an origin a person allowed re-attaches through the
+ *    same-user broker (T1851b). No secret is persisted beyond the tab.
+ *  - **A credential the page cannot guess.** Loopback is not an authorisation boundary:
  *    any page in any tab can open a WebSocket to `127.0.0.1`, and a same-origin policy does
- *    not apply to WebSockets. The code is minted by the HOST, reaches the user through the
- *    host's own channels (its stderr banner, its MCP `instructions`, and the note on every
- *    headless tool result), and is typed into the panel by the human. A page the user did
- *    not open never sees it. This is the whole gate; the origin check below is a second
- *    fence, not the first.
+ *    not apply to WebSockets. The pairing CODE is minted by the HOST, reaches the user
+ *    through the host's own channels (its stderr banner, its MCP `instructions`, and the
+ *    note on every headless tool result), and is typed into the panel by the human. The
+ *    page TOKEN (T1851b) is minted by the HOST into its 0600 handoff file and handed to a
+ *    Loom page by a same-user broker, same-origin only; it opens the page role and no
+ *    other. A page the user did not open sees neither. This is the whole gate; the origin
+ *    check below is a second fence, not the first.
  *  - **The code is never in a URL or a query string.** T398's finding about the deprecated
  *    relay, whose session token rides the socket URL: URLs land in logs, in referrers and in
  *    process listings. It travels as the first MESSAGE on an opened socket instead.

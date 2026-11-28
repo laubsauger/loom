@@ -20,6 +20,7 @@ import { pointsTools } from "./tools/points.ts";
 import { previewTools } from "./tools/preview.ts";
 import { componentTools } from "./tools/components.ts";
 import { presetTools } from "./tools/presets.ts";
+import { projectTools } from "./tools/project.ts";
 import { libraryTools } from "./tools/library.ts";
 import { readTools } from "./tools/read.ts";
 import { workflowTools } from "./tools/workflow.ts";
@@ -94,6 +95,13 @@ export interface AgentSurfaceOptions {
    * root — the grant store's owner — decides what it is worth. Absent → nothing is asked.
    */
   onOperatorGrant?: (capability: CapabilityClass) => void;
+  /**
+   * T1856b: true when a person reads this surface's pending list. A tool whose `confirm`
+   * asks then gets its Allow / Deny card there and the call is HELD (the §V42 mechanism,
+   * the same list T1510b's grant cards use). Absent, nobody can be asked, so the call is
+   * refused with the tool's own remedy — never run on the caller's say-so.
+   */
+  operatorConfirms?: boolean;
   presence?: AgentPresenceStore;
   now?: () => number;
 }
@@ -175,6 +183,7 @@ const ALL_TOOLS: readonly AgentTool[] = [
   ...workflowTools,
   ...componentTools,
   ...presetTools,
+  ...projectTools,
 ];
 
 /** Tool kind → the presence state the UI shows while it runs (§V42). */
@@ -514,6 +523,59 @@ export function createAgentToolSurface(options: AgentSurfaceOptions): AgentToolS
     if (ungranted.length > 0) {
       await askOperator(tool, ungranted);
       return deniedResult(tool, ungranted);
+    }
+
+    // T1856b: a call that would throw work away waits for the person, or is refused where
+    // there is none. One card per tool: a repeat call replaces the held input, so an agent
+    // looping on "awaiting-approval" cannot stack prompts.
+    if (tool.confirm !== undefined && !readDryRun(parsed.data)) {
+      const ask = await tool.confirm(parsed.data, runtimeFor(false));
+      if (ask !== null) {
+        const baseRevision = await runtimeFor(false).revision();
+        if (options.operatorConfirms !== true) {
+          return result(tool.name, "rejected", null, {
+            revision: baseRevision,
+            diagnostics: [
+              diagnostic("error", ask.refusal.code, ask.refusal.message, { suggestion: ask.refusal.suggestion }),
+            ],
+          });
+        }
+        const pending = presence
+          .snapshot()
+          .proposals.find(
+            (proposal) => proposal.status === "pending" && proposal.tool === tool.name && proposal.confirm !== undefined,
+          );
+        let proposalId = pending?.id;
+        if (proposalId === undefined || !held.has(proposalId)) {
+          proposalCount += 1;
+          proposalId = `proposal-${proposalCount}`;
+          presence.addProposal({
+            id: proposalId,
+            tool: tool.name,
+            label: ask.label,
+            baseRevision,
+            operations: [],
+            transactionId,
+            confirm: { summary: ask.summary },
+          });
+        }
+        held.set(proposalId, { tool, input: parsed.data });
+        return result(tool.name, "awaiting-approval", null, {
+          revision: baseRevision,
+          proposalId,
+          diagnostics: [
+            diagnostic(
+              "info",
+              "tool.awaitingApproval",
+              `"${tool.name}" is waiting for the person at the keyboard: an Allow / Deny card is under Pending changes in the agent panel. ${ask.summary}`,
+              {
+                suggestion:
+                  "Nothing has changed yet. The call runs once if they choose Allow and not at all on Deny; its result is not sent back here, so read get_project_summary afterwards. Calling again does not answer the card.",
+              },
+            ),
+          ],
+        });
+      }
     }
 
     // §V42: a mutation the user asked to review is HELD, visibly, not applied quietly.

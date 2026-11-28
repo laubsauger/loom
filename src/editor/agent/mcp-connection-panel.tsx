@@ -180,8 +180,10 @@ interface ConnectFormProps {
  * Masking a transcribed code hides the typo it exists to prevent, and hides nothing worth
  * hiding — the same code is printed in the server log the user is reading it from. The
  * panel still keeps no copy after submit.
+ *
+ * Exported for the top bar's link chip (T1851b), which shows this same form in its popover.
  */
-function ConnectForm({ kind, onConnect }: ConnectFormProps) {
+export function ConnectForm({ kind, onConnect }: ConnectFormProps) {
   const [token, setToken] = useState("");
   return (
     <form
