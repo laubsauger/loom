@@ -15,6 +15,7 @@ connection serves devices and agents. Optional flags enable additional access:
 | --- | --- |
 | `--terminal` | A local shell in each terminal pane |
 | `--grant-export` | Rendered pixels and GPU readbacks for agents |
+| `--grant-preview` | Small previews and output measurements for agents, no full readbacks |
 | `--all` | Devices, terminal panes and pixels |
 | `--devices-only` | Devices without the MCP server |
 | `--phone` | Arm a phone control panel on your local network |

@@ -55,8 +55,12 @@ async function fixture(options: { playing: boolean }) {
   expect(plan.ok, JSON.stringify(plan.diagnostics)).toBe(true);
 
   let reads = 0;
+  const asked: unknown[][] = [];
   // Every method of the backend counts as a read: none may be reached by these questions.
-  const backend = new Proxy({}, { get: () => () => ((reads += 1), Promise.reject(new Error("no GPU in this test"))) }) as unknown as LoomBackend;
+  const backend = new Proxy(
+    {},
+    { get: () => (...args: unknown[]) => ((reads += 1), asked.push(args), Promise.reject(new Error("no GPU in this test"))) },
+  ) as unknown as LoomBackend;
   const ports = createAgentPorts({
     backend,
     compiled: () => plan,
@@ -67,7 +71,7 @@ async function fixture(options: { playing: boolean }) {
   });
   bus.grants.grant(agent, "previewSnapshot");
   const surface = createAgentToolSurface({ bus, actor: agent, projectId: "p", ports });
-  return { surface, outId, solidId, ports, plan, reads: () => reads };
+  return { surface, outId, solidId, ports, plan, reads: () => reads, asked };
 }
 
 describe("T1857b — a pixel tool on a playing document returns the export interface's own refusal", () => {
@@ -89,12 +93,33 @@ describe("T1857b — a pixel tool on a playing document returns the export inter
     expect(reads()).toBe(0);
   });
 
-  it("describe_output returns the same diagnostic, code and remedy included", async () => {
-    const { surface, solidId } = await fixture({ playing: true });
-    const refused = await surface.callTool("describe_output", { nodeId: solidId });
-    expect(refused.status).toBe("error");
-    expect(refused.diagnostics[0]?.code).toBe("export/readback-during-playback");
-    expect(refused.diagnostics[0]?.suggestion).toContain("Pause");
+  /**
+   * T1869b changed this on purpose (owner: MCP must be able to verify a live session):
+   * `describe_output` is numbers only, so a playing document is no longer refused. It asks
+   * the backend for a TILE (§V7 as amended) and never for the frame. There is no GPU here,
+   * so the read fails; what is pinned is that it was a tile read and that nothing was
+   * refused. The numbers themselves are `measure-output.gpu.test.ts`, on Dawn.
+   */
+  it("describe_output is not refused while playing: it reads a 128-px tile, never the frame", async () => {
+    const { surface, solidId, ports, plan, asked } = await fixture({ playing: true });
+    const outcome = await surface.callTool("describe_output", { nodeId: solidId });
+    expect(ports.exports.stats.refused).toBe(0);
+    const solid = plan.outputs.find((output) => output.nodeId === solidId);
+    expect(asked).toEqual([
+      [solid?.resourceId, { x: 0, y: 0, width: solid?.size[0], height: solid?.size[1] }, { maxEdge: 128, linearize: false }],
+    ]);
+    // The GPU is absent, and that is the only reason it did not answer.
+    expect(outcome.diagnostics[0]?.code).toBe("preview.statsFailed");
+  });
+
+  it("measure_output reads the same tile while playing, and render_preview's full frame stays refused beside it", async () => {
+    const { surface, solidId, ports, asked } = await fixture({ playing: true });
+    await surface.callTool("measure_output", { nodeId: solidId, frames: 2 });
+    expect(asked.map((args) => args[2])).toEqual([{ maxEdge: 128, linearize: false }]);
+    expect(ports.exports.stats.refused).toBe(0);
+    const preview = await surface.callTool("render_preview", { nodeId: solidId });
+    expect(preview.diagnostics[0]?.code).toBe("export/readback-during-playback");
+    expect(ports.exports.stats.refused).toBe(1);
   });
 
   it("the paused document is not refused on those grounds (the guard does not swallow the legitimate read)", async () => {
@@ -114,13 +139,25 @@ describe('T1857b — "master" names the active Output\'s target in the current p
     expect(ports.preview?.master?.()).toEqual({ nodeId: outId, portId: "$target" });
   });
 
-  it("render_preview and describe_output read THAT output when asked for master", async () => {
-    const { surface, outId } = await fixture({ playing: true });
+  it("render_preview, describe_output and measure_output read THAT output when asked for master", async () => {
+    const { surface, outId, plan, asked } = await fixture({ playing: true });
     // Playing, so the refusal names the output the call resolved to — the consumer-visible
     // proof of which output "master" reached, with no GPU needed.
-    for (const tool of ["render_preview", "describe_output"]) {
-      const refused = await surface.callTool(tool, { nodeId: "master" });
-      expect(refused.diagnostics[0]?.message, tool).toContain(`"${outId}:$target"`);
+    const refused = await surface.callTool("render_preview", { nodeId: "master" });
+    expect(refused.diagnostics[0]?.message).toContain(`"${outId}:$target"`);
+    // T1869b: the two number tools are not refused while playing, so the proof is the
+    // resource their tile read named. The Output's target stores display values, so the
+    // tile is asked to decode them.
+    const target = plan.outputs.find((output) => output.nodeId === outId)?.resourceId;
+    expect(target).toBeDefined();
+    for (const [tool, input] of [
+      ["describe_output", { nodeId: "master" }],
+      ["measure_output", { nodeId: "master", frames: 1 }],
+    ] as const) {
+      asked.length = 0;
+      await surface.callTool(tool, input);
+      expect(asked.map((args) => args[0]), tool).toEqual([target]);
+      expect((asked[0]?.[2] as { maxEdge?: number } | undefined)?.maxEdge, tool).toBe(128);
     }
   });
 

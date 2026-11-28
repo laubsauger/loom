@@ -150,6 +150,99 @@ describe("§V59 — output identity is port-scoped", () => {
   });
 });
 
+/**
+ * T1869b, §V7 as amended: A TILE IS READ WHILE PLAYING, AND ONLY A TILE.
+ *
+ * The amendment must not become the way a frame leaves a playing session. So beside the
+ * allowance (a tile within the bound, counted and said once) stand the three things it
+ * could swallow: a tile above the bound, the full-frame read that is still refused, and a
+ * source that answers a tile request with something that is not the tile it was asked for.
+ */
+describe("§V7 (amended, T1869b): a tile is read while playing, and only a tile", () => {
+  /** A source that answers a tile request with a `width × height` float tile and records what it was asked. */
+  function tileSource(width: number, height: number, format: ReadbackImage["format"] = "rgba16float") {
+    const asked: Array<{ region: ReadbackRegion; tile: unknown }> = [];
+    const source: ReadbackSource = {
+      read: (_target, region, tile) => {
+        asked.push({ region, tile });
+        const bytesPerPixel = format === "rgba16float" ? 8 : 4;
+        return Promise.resolve({ width, height, format, rowStride: width * bytesPerPixel, bytes: new Uint8Array(width * height * bytesPerPixel) });
+      },
+    };
+    return { asked, source };
+  }
+  const WIDE = output({ width: 1920, height: 1080, format: "rgba16float" });
+
+  it("allows a tile within the bound while playing, counts it, and says so once", async () => {
+    const onDiagnostic = vi.fn();
+    const { asked, source } = tileSource(128, 72);
+    const api = createExportInterface({ source, outputs: () => [WIDE], isPlaying: () => true, onDiagnostic });
+    const image = await api.read(COLOR, { tile: { maxEdge: 128 } });
+    await api.read(COLOR, { tile: { maxEdge: 128 } });
+    expect([image.width, image.height]).toEqual([128, 72]);
+    expect(api.stats.duringPlayback).toBe(2);
+    expect(api.stats.bytesRead).toBe(2 * 128 * 72 * 8);
+    // The source was asked for the tile, over the whole output, and nothing is refused.
+    expect(asked[0]).toEqual({ region: { x: 0, y: 0, width: 1920, height: 1080 }, tile: { maxEdge: 128, linearize: false } });
+    expect(api.stats.refused).toBe(0);
+    expect(onDiagnostic).toHaveBeenCalledTimes(1);
+    expect(onDiagnostic.mock.calls[0]?.[0]).toMatchObject({ severity: "info", code: "export/readback-during-playback" });
+  });
+
+  it("refuses a tile above the bound while playing, and reads it when paused", async () => {
+    let playing = true;
+    const { asked, source } = tileSource(384, 216);
+    const api = createExportInterface({ source, outputs: () => [WIDE], isPlaying: () => playing });
+    await expect(api.read(COLOR, { tile: { maxEdge: 384 } })).rejects.toThrow(/at most 128 px/);
+    expect(asked).toEqual([]);
+    expect(api.stats.refused).toBe(1);
+    playing = false;
+    expect((await api.read(COLOR, { tile: { maxEdge: 384 } })).width).toBe(384);
+    expect(api.stats.duringPlayback).toBe(0);
+  });
+
+  it("still refuses the full frame of the output a tile was just read from", async () => {
+    const { source } = tileSource(128, 72);
+    const api = createExportInterface({ source, outputs: () => [WIDE], isPlaying: () => true });
+    await api.read(COLOR, { tile: { maxEdge: 128 } });
+    await expect(api.read(COLOR)).rejects.toThrow(/while the frame loop is running/i);
+    await expect(api.read(COLOR, { reason: "test" })).rejects.toThrow(/while the frame loop is running/i);
+  });
+
+  it("refuses an answer that is not the tile: over the bound, or not the linear float a tile is", async () => {
+    const big = createExportInterface({ source: tileSource(1920, 1080).source, outputs: () => [WIDE], isPlaying: () => true });
+    await expect(big.read(COLOR, { tile: { maxEdge: 128 } })).rejects.toThrow(/not decodable/i);
+    const bytes = createExportInterface({ source: tileSource(128, 72, "rgba8unorm").source, outputs: () => [WIDE] });
+    await expect(bytes.read(COLOR, { tile: { maxEdge: 128 } })).rejects.toThrow(/linear rgba16float/);
+  });
+
+  it("asks for the sRGB decode only where the graph declared display values and the format does not decode them", async () => {
+    const linearize = async (partial: Partial<ExportOutput>): Promise<unknown> => {
+      const { asked, source } = tileSource(2, 2);
+      const api = createExportInterface({ source, outputs: () => [output({ width: 2, height: 2, ...partial })] });
+      await api.read(COLOR, { tile: { maxEdge: 128 } });
+      return (asked[0]?.tile as { linearize?: boolean }).linearize;
+    };
+    expect(await linearize({ format: "rgba16float", space: "encoded" })).toBe(true);
+    expect(await linearize({ format: "rgba8unorm", space: "encoded" })).toBe(true);
+    expect(await linearize({ format: "rgba8unorm-srgb", space: "encoded" })).toBe(false);
+    expect(await linearize({ format: "rgba16float", space: "linear" })).toBe(false);
+  });
+
+  it("a backend that predates the tile is still called with two arguments for a plain read", async () => {
+    const calls: unknown[][] = [];
+    const source = readbackSourceFromBackend({
+      readOutput: (...args: unknown[]) => {
+        calls.push(args);
+        return Promise.resolve(paddedRgba8());
+      },
+    } as never);
+    await source.read(output(), { x: 0, y: 0, width: 2, height: 2 });
+    await source.read(output(), { x: 0, y: 0, width: 2, height: 2 }, { maxEdge: 128, linearize: false });
+    expect(calls.map((args) => args.length)).toEqual([2, 3]);
+  });
+});
+
 describe("§V7 — readback never quietly stalls playback", () => {
   it("refuses a full-frame read while the frame loop is running", async () => {
     const api = make(paddedRgba8(), { isPlaying: () => true });

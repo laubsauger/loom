@@ -51,6 +51,7 @@ import {
 } from "@devices/helper.ts";
 import { BRIDGE_PORT } from "@devices/transport/bridge-wire.ts";
 import { defaultHandoffDir } from "./bridge-handoff.ts";
+import { MCP_GRANT_PREVIEW_FLAG } from "./client-config.ts";
 import { findBridgeHolder, takeOverBridge } from "./bridge-takeover.ts";
 
 /**
@@ -146,6 +147,11 @@ export interface HeadlessMcpServerOptions {
   send: (message: Record<string, unknown>) => void;
   /** T334: pixels/readbacks leave the process only when the INVOCATION said so. */
   grantExport?: boolean;
+  /**
+   * T1857b part 4: `--grant-preview`, the narrower grant. Issues `previewSnapshot` and
+   * never `export`: tile-bounded previews and output numbers, no full-resolution readback.
+   */
+  grantPreview?: boolean;
   /**
    * Open the loopback bridge so a Loom tab can attach and take over execution (T451).
    *
@@ -337,7 +343,7 @@ export function createHeadlessMcpServer(options: HeadlessMcpServerOptions): Head
       previewSnapshot: {
         obtainable: true,
         guidance:
-          "Restart this MCP server with the `--grant-export` flag on its own invocation, which issues the tile-bounded snapshot capability alongside export (T334, T1220); nothing on the wire can grant it.",
+          `Restart this MCP server with the \`${MCP_GRANT_PREVIEW_FLAG}\` flag on its own invocation, which issues the tile-bounded snapshot capability alone, or with \`--grant-export\`, which issues it alongside export (T334, T1220, T1857b); nothing on the wire can grant it.`,
       },
     },
   });
@@ -561,10 +567,11 @@ export function createHeadlessMcpServer(options: HeadlessMcpServerOptions): Head
     //
     // T1856b: per session, because the grant store is the bus's and an opened project is a
     // new bus. The invocation's flag has not changed, so neither has the answer.
-    if (options.grantExport === true) {
-      bus.grants.grant(mcpActor, "export");
-      bus.grants.grant(mcpActor, "previewSnapshot");
-    }
+    if (options.grantExport === true) bus.grants.grant(mcpActor, "export");
+    // T1857b part 4: `--grant-preview` issues the tile-bounded class by itself. It is the
+    // implication above read the other way round, and it stays one-way: nothing here turns
+    // a preview grant into `export`.
+    if (options.grantExport === true || options.grantPreview === true) bus.grants.grant(mcpActor, "previewSnapshot");
 
     store.view.subscribe((state) => {
       // A replaced session's store can still tick once (the open command's own audit).
@@ -645,7 +652,7 @@ export function createHeadlessMcpServer(options: HeadlessMcpServerOptions): Head
           headless: surface,
           // T1220: the operator's out-of-band consent, carried to whichever tab the
           // operator then pairs. The bridge only reports it; the page composes it.
-          operatorGrantedSnapshots: options.grantExport === true,
+          operatorGrantedSnapshots: options.grantExport === true || options.grantPreview === true,
           ...(doors === null
             ? {}
             : { devices: doors.devices, laser: doors.laser, vision: doors.vision, models: doors.models }),
@@ -738,7 +745,9 @@ export function createHeadlessMcpServer(options: HeadlessMcpServerOptions): Head
           severity: "info",
           code: "mcp/export-ungranted",
           message:
-            "Pixel tools (render_preview, describe_output, read_points) are present but ungranted; start the server with --grant-export to enable them (T334).",
+            options.grantPreview === true
+              ? `Started with ${MCP_GRANT_PREVIEW_FLAG}: render_preview (tile-bounded), describe_output and measure_output are granted; read_points and full-resolution previews need --grant-export (T334, T1857b).`
+              : `Pixel tools (render_preview, describe_output, measure_output, read_points) are present but ungranted; start the server with ${MCP_GRANT_PREVIEW_FLAG} for tile-bounded previews and output numbers, or with --grant-export for those and full readbacks (T334, T1857b).`,
         },
       ]);
     }
@@ -892,7 +901,12 @@ export function exitsWhenStdinCloses(stdin: { readonly heardClient: boolean; rea
 }
 
 export function serveStdio(
-  options: { readonly terminal?: boolean; readonly grantExport?: boolean; readonly phone?: boolean } & HelperBinding = {},
+  options: {
+    readonly terminal?: boolean;
+    readonly grantExport?: boolean;
+    readonly grantPreview?: boolean;
+    readonly phone?: boolean;
+  } & HelperBinding = {},
 ): void {
   const showPairingCode = pairingBlockPrinter(() => server.bridgeStatus());
   const server: HeadlessMcpServer = createHeadlessMcpServer({
@@ -902,6 +916,7 @@ export function serveStdio(
     // T1343b: the argv read moved to `resolveHelperInvocation` with the other two, so ONE
     // function answers "which doors does this command line open" and a test can ask it.
     grantExport: options.grantExport === true,
+    grantPreview: options.grantPreview === true,
     // The listener is ON here and nowhere else: this is the one caller that owns a process
     // (T451). stdout is the JSON-RPC channel, so everything a HUMAN reads goes to stderr.
     bridge: {
@@ -916,7 +931,12 @@ export function serveStdio(
       heldRemedy: heldRemedyFor(options),
       identity: {
         commit: helperCommit(),
-        grants: options.grantExport === true ? ["export", "previewSnapshot"] : [],
+        grants:
+          options.grantExport === true
+            ? ["export", "previewSnapshot"]
+            : options.grantPreview === true
+              ? ["previewSnapshot"]
+              : [],
       },
     },
   });
@@ -1138,6 +1158,8 @@ export type HelperInvocation =
       /** T1773b — stop the Loom helper that holds the bridge port before binding. */
       readonly force: boolean;
       readonly grantExport: boolean;
+      /** T1857b part 4 — `previewSnapshot` without `export`. Implied by `--all` only through `grantExport`. */
+      readonly grantPreview: boolean;
       /** The `--all` startup line, or null when this invocation opened nothing extra. */
       readonly banner: string | null;
     };
@@ -1159,6 +1181,7 @@ export function resolveHelperInvocation(args: readonly string[]): HelperInvocati
     phone,
     force,
     grantExport: all || args.includes("--grant-export"),
+    grantPreview: args.includes(MCP_GRANT_PREVIEW_FLAG),
     banner: all ? HELPER_ALL_BANNER : null,
   };
 }
@@ -1211,6 +1234,7 @@ if (process.argv[1]?.endsWith("serve.ts") === true) {
       serveStdio({
         terminal: invocation.terminal,
         grantExport: invocation.grantExport,
+        grantPreview: invocation.grantPreview,
         phone: invocation.phone,
         ...binding,
       });

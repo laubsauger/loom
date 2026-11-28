@@ -404,6 +404,68 @@ describe("capability grants are not self-grantable (§V38, §V67)", () => {
     expect(outcome.status).toBe("ok");
   });
 
+  /**
+   * T1869b — `measure_output` IS NUMBERS UNDER THE SNAPSHOT GRANT, AND NOTHING WITHOUT IT.
+   *
+   * It runs while the owner's document plays, so the gate matters more here than on the
+   * paused tools: an ungranted agent must not reach the port at all (the provider is never
+   * called), and a granted one gets exactly what the provider measured, for the ref and
+   * the options it asked for. `export` is not what opens it.
+   */
+  it("refuses measure_output without previewSnapshot, and with it passes the request through and the numbers back", async () => {
+    const asked: unknown[] = [];
+    const measured = {
+      ref: { nodeId: "n1", portId: "out" },
+      source: { width: 256, height: 144, format: "rgba16float" },
+      region: { x: 0, y: 0, width: 128, height: 144 },
+      tile: { width: 114, height: 128 },
+      level: 0.25,
+      playing: true,
+      samples: [],
+      summary: { sampled: 0, requested: 4, ended: "stopped" as const, frameSpan: 0, maxDifference: 0, meanDifference: 0 },
+    };
+    const wired = createFixture({
+      ports: {
+        preview: {
+          ...previewPort,
+          measureOutput: (request) => {
+            asked.push(request);
+            return Promise.resolve({ ...measured, ref: request.ref });
+          },
+        },
+      },
+      grantRoutes: {
+        previewSnapshot: { obtainable: true, guidance: "Restart the server with --grant-preview." },
+      },
+    });
+    const added = await addSolid(wired.surface);
+    const nodeId = createdNodeId(added);
+    const input = { nodeId, frames: 4, every: 2, region: { x: 0, y: 0, w: 0.5, h: 1 }, level: 0.25 };
+
+    const denied = await wired.surface.callTool("measure_output", input);
+    expect(denied.status).toBe("denied");
+    expect(denied.diagnostics[0]?.code).toBe("capability.denied");
+    expect(asked).toEqual([]);
+
+    // The full-fidelity class is a different one: holding it does not open this tool.
+    wired.bus.grants.grant(agent, "export");
+    expect((await wired.surface.callTool("measure_output", input)).status).toBe("denied");
+    expect(asked).toEqual([]);
+
+    wired.bus.grants.grant(agent, "previewSnapshot");
+    const outcome = await wired.surface.callTool("measure_output", input);
+    expect(outcome.status).toBe("ok");
+    expect(asked).toEqual([
+      { ref: { nodeId, portId: "out" }, frames: 4, every: 2, region: { x: 0, y: 0, w: 0.5, h: 1 }, level: 0.25 },
+    ]);
+    expect(outcome.data).toEqual({ ...measured, ref: { nodeId, portId: "out" } });
+
+    // A frame count past the cap is refused by the schema, before any read.
+    const tooMany = await wired.surface.callTool("measure_output", { nodeId, frames: 121 });
+    expect(tooMany.status).not.toBe("ok");
+    expect(asked).toHaveLength(1);
+  });
+
   it("gates save_project behind localFile, before and after the command exists", async () => {
     const info = fixture.surface.describeTool("save_project");
     expect(info?.capabilities).toEqual(["localFile"]);
@@ -519,7 +581,8 @@ describe("a permanent denial says so (T1097, §V38)", () => {
 
     const gated = tools.filter((tool) => tool.capabilities.length > 0).map((tool) => tool.name);
     // T1494b: the fifth, `import_component` — §V38's "component install", a decision.
-    expect(gated).toEqual(["render_preview", "describe_output", "read_points", "save_project", "import_component"]);
+    // T1869b: the sixth, `measure_output` — numbers of a tile, the same class as the first two.
+    expect(gated).toEqual(["render_preview", "describe_output", "measure_output", "read_points", "save_project", "import_component"]);
 
     for (const name of gated) {
       const tool = tools.find((candidate) => candidate.name === name);

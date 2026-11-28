@@ -592,6 +592,8 @@ export const DIAGNOSTIC_CLASS_REASONS: Readonly<Record<string, string>> = {
   "preset.target.unknownType": "a target of a node type this build does not have",
   "preset.value.invalid": "a stored value the node's parameter refuses",
   "preview.noTarget": "the agent tool's input or surface",
+  "preview.measureFailed": "the agent tool's input or surface",
+  "preview.measureUnavailable": "the agent tool's input or surface",
   "preview.statsFailed": "the agent tool's input or surface",
   "preview.statsUnavailable": "the agent tool's input or surface",
   "preview.unknownLens": "the agent tool's input or surface",

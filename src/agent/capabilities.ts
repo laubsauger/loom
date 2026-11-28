@@ -79,6 +79,8 @@ import type { Actor, CapabilityClass } from "@domain/types/commands.ts";
 export const TOOL_CAPABILITIES: Readonly<Record<string, readonly CapabilityClass[]>> = Object.freeze({
   render_preview: Object.freeze(["previewSnapshot"] as const),
   describe_output: Object.freeze(["previewSnapshot"] as const),
+  // T1869b: numbers of a tile, never a picture; the same class as the two above.
+  measure_output: Object.freeze(["previewSnapshot"] as const),
   read_points: Object.freeze(["export"] as const),
   save_project: Object.freeze(["localFile"] as const),
   import_component: Object.freeze(["componentInstall"] as const),

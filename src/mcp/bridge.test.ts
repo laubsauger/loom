@@ -163,6 +163,8 @@ interface BridgedServerOptions {
    * out-of-band human consent the attach then reports to whichever tab pairs with it.
    */
   readonly grantExport?: boolean;
+  /** T1857b part 4: `--grant-preview`, the snapshot consent without export. */
+  readonly grantPreview?: boolean;
   /** T1870b: the build and grants the entry point would state for this helper. */
   readonly identity?: HelperBuildIdentity;
 }
@@ -172,6 +174,7 @@ async function bridgedServer(options: BridgedServerOptions = {}): Promise<Harnes
   const server = createHeadlessMcpServer({
     send: (message) => sent.push(message),
     ...(options.grantExport === undefined ? {} : { grantExport: options.grantExport }),
+    ...(options.grantPreview === undefined ? {} : { grantPreview: options.grantPreview }),
     bridge: {
       // Port 0: the OS picks, so parallel suites never collide on the shared constant.
       port: options.port ?? 0,
@@ -551,6 +554,19 @@ describe("preview snapshots from an attached tab (T1220, §V38, §V382)", () => 
     expect(page.bus.grants.list(PAGE_ACTOR).map((grant) => grant.capability)).toEqual([
       "previewSnapshot",
     ]);
+  });
+
+  it("`--grant-preview` hands a linked tab the same snapshot capability, with no export anywhere (T1857b)", async () => {
+    const harness = await bridgedServer({ grantPreview: true });
+    const page = await attachPage(harness, { grantsFromAttach: true, ports: tabPorts });
+    await untilPageAttached(page.registry, "the page to attach");
+    expect(page.bus.grants.list(PAGE_ACTOR).map((grant) => grant.capability)).toEqual(["previewSnapshot"]);
+
+    // And the helper's own document: tiles and numbers are granted, the readback is not.
+    const tools = (await harness.request("tools/list", undefined, 45)).result?.["tools"] as Array<{ name: string }> | undefined;
+    expect(tools?.some((tool) => tool.name === "measure_output")).toBe(true);
+    const readOut = await callPayload(harness, "read_points", { nodeId: "n", attribute: "position" }, 46);
+    expect(readOut.status).not.toBe("ok");
   });
 
   it("a stdio agent SEES the attached tab, bounded to the tile size, and still cannot read it out", async () => {

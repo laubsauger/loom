@@ -1,4 +1,4 @@
-import type { ReadbackImage, ReadbackRegion } from "../../domain/types/backend.ts";
+import type { ReadbackImage, ReadbackRegion, ReadbackTile } from "../../domain/types/backend.ts";
 import type { TextureFormat } from "../../domain/types/node-definition.ts";
 import { BYTES_PER_PIXEL } from "./pixel-format.ts";
 import type { ExportOutput, ReadbackSource, ResolvedOutputLike } from "./types.ts";
@@ -115,9 +115,12 @@ export function cropReadback(image: ReadbackImage, region: ReadbackRegion): Read
  * comes from the thing that did the copy, exactly as §V60 wanted.
  */
 export function readbackSourceFromBackend(backend: {
-  readOutput(outputId: string, region?: ReadbackRegion): Promise<ReadbackImage>;
+  readOutput(outputId: string, region?: ReadbackRegion, tile?: ReadbackTile): Promise<ReadbackImage>;
 }): ReadbackSource {
   return {
-    read: (target, region) => backend.readOutput(target.resourceId, region),
+    // A call without a tile keeps its two arguments, so a backend that predates the tile
+    // (and every test double) sees exactly what it always saw.
+    read: (target, region, tile) =>
+      tile === undefined ? backend.readOutput(target.resourceId, region) : backend.readOutput(target.resourceId, region, tile),
   };
 }

@@ -74,6 +74,17 @@ export const LEGACY_HELPER_SCRIPT = "mcp:serve";
 export const MCP_GRANT_EXPORT_FLAG = "--grant-export";
 
 /**
+ * T1857b part 4, T1869b: the NARROWER grant. `previewSnapshot` alone: tile-bounded previews
+ * and an output's numbers (`render_preview`, `describe_output`, `measure_output`), for the
+ * helper's own document and for a tab linked to it. It never issues `export`, so
+ * full-resolution readbacks and point buffers stay refused.
+ */
+export const MCP_GRANT_PREVIEW_FLAG = "--grant-preview";
+
+/** "Start the helper so an agent may look, and no more" (T1857b part 4). Composed, like the one below. */
+export const MCP_HELPER_GRANT_PREVIEW_COMMAND = `${DEVICE_HELPER_COMMAND} ${MCP_GRANT_PREVIEW_FLAG}`;
+
+/**
  * The one spelling of "start the helper so an agent may see pixels" (T1220, T1110).
  *
  * Composed from the two constants that already own their halves — the script name lives in

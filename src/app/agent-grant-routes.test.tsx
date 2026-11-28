@@ -130,7 +130,7 @@ describe("the tab's agent surface tells the truth about grants it can never hold
     expect(first?.message).toContain("camera frame");
   });
 
-  it("marks all five capability-gated tools, not just the one someone tried", () => {
+  it("marks all six capability-gated tools, not just the one someone tried", () => {
     const { surface } = pageSurface();
     const gated = surface.listTools()
       .filter((tool) => tool.capabilities.length > 0)
@@ -147,6 +147,8 @@ describe("the tab's agent surface tells the truth about grants it can never hold
     expect(gated).toEqual([
       { name: "render_preview", ungranted: ["previewSnapshot"], unobtainable: [] },
       { name: "describe_output", ungranted: ["previewSnapshot"], unobtainable: [] },
+      // T1869b: numbers of a tile, under the same class a paired tab can be given.
+      { name: "measure_output", ungranted: ["previewSnapshot"], unobtainable: [] },
       { name: "read_points", ungranted: ["export"], unobtainable: ["export"] },
       { name: "save_project", ungranted: ["localFile"], unobtainable: ["localFile"] },
       // T1494b: installing a component file is §V38's "component install". T1510b: a tab

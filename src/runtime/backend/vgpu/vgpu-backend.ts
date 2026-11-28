@@ -96,6 +96,7 @@ import {
 } from "./resources.ts";
 import { createWarmEffects, type WarmEffects } from "./warm-effects.ts";
 import { createOutputAccumulator } from "./output-accumulator.ts";
+import { createOutputTileReader, type OutputTileReader } from "./output-tile.ts";
 import { createEnvironmentPreparation } from "./environment-preparation.ts";
 
 /**
@@ -396,6 +397,8 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
   const guard = createFrameGuard();
 
   let session: GpuSession | undefined;
+  /** T1869b: the tile reader of the device it was built on; a recovered device gets a new one. */
+  let tileReader: { readonly device: GPUDevice; readonly reader: OutputTileReader } | undefined;
   let initOptions: BackendInitOptions | undefined;
   let capabilities: BackendCapabilities | undefined;
   let program: Program | undefined;
@@ -3225,7 +3228,7 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
       if (program?.resources.pingPongs.has(outputId)) clearTemporalHistory("resolution");
     },
 
-    async readOutput(outputId, region) {
+    async readOutput(outputId, region, tile) {
       // §V48: the only readback in the runtime, and never inside the playback loop.
       guard.assertOutsideFrame("output readback");
       if (halted) {
@@ -3257,6 +3260,29 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
       const [width, height] = descriptor.size;
       const format = descriptor.format;
       const bytesPerPixel = bytesPerPixelFor(format);
+
+      if (tile !== undefined) {
+        /*
+         * T1869b: the same readback, of a tile. The region is averaged down on the GPU and
+         * only the tile is copied out, so a playing session is not stalled by the copy
+         * (§V7 as amended). Counted like every other readback.
+         */
+        const active = requireSession("readOutput()");
+        if (tileReader?.device !== active.gpu.gpu) {
+          tileReader?.reader.dispose();
+          tileReader = { device: active.gpu.gpu, reader: createOutputTileReader(active.gpu.gpu) };
+        }
+        const x = Math.max(0, Math.min(Math.trunc(region?.x ?? 0), width - 1));
+        const y = Math.max(0, Math.min(Math.trunc(region?.y ?? 0), height - 1));
+        const clamped = {
+          x,
+          y,
+          width: Math.max(1, Math.min(Math.trunc(region?.width ?? width), width - x)),
+          height: Math.max(1, Math.min(Math.trunc(region?.height ?? height), height - y)),
+        };
+        readbacks += 1;
+        return tileReader.reader.read(first.color.gpu, { region: clamped, maxEdge: tile.maxEdge, linearize: tile.linearize });
+      }
 
       readbacks += 1;
       // vgpu returns an owned, unpadded Uint8Array after releasing its staging buffer.
@@ -4007,6 +4033,12 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
       warmEffects?.clear();
       warmEffects = undefined;
       program = undefined;
+      try {
+        tileReader?.reader.dispose();
+      } catch {
+        // A lost device already tore its resources down.
+      }
+      tileReader = undefined;
       try {
         session?.dispose();
       } catch {

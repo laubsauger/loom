@@ -60,6 +60,10 @@ pixel access, but cannot inspect rendered frames. A paired tab exposes preview-s
 images; full-resolution readbacks and point data come from the helper's headless
 runtime.
 
+`--grant-preview` is the narrower flag: preview-size images and an output's numbers
+(`render_preview`, `describe_output`, `measure_output`), and no full-resolution readback
+or point data.
+
 Keep the helper running to reuse the pairing code across chats. Additional clients
 attach to that process. If it stops, those connections report an error.
 
@@ -85,9 +89,18 @@ changes**; the call runs once on Allow. The headless document refuses instead, u
 The headless document has no component catalogue: it refuses a file that embeds
 components and names the reason. Open such a file in a linked tab.
 
-`render_preview` and `describe_output` accept the node id `"master"` for the project's
-output (the active Output node's picture). Both are refused while the transport is
-playing, and the refusal says to pause.
+`render_preview`, `describe_output` and `measure_output` accept the node id `"master"`
+for the project's output (the active Output node's picture). `render_preview` is refused
+while the transport is playing, and the refusal says to pause.
+
+`measure_output` and `describe_output` work while the transport plays. `measure_output`
+takes `{ "nodeId": "master", "frames": 30 }` and returns numbers for each sampled frame:
+the mean, min and max of each channel, the mean absolute difference to the previous
+sample, and the share of pixels above `level` (default 0.5). Use it to judge flicker, a
+frozen picture or a mask that dropped out, without pausing. `every` takes every k-th
+frame and `region` (`x`, `y`, `w`, `h` in 0..1) restricts the numbers to part of the
+picture. While playing, both tools read a tile of at most 128 pixels on its long side,
+so a min or max is taken over averaged pixels.
 
 ## Input order
 

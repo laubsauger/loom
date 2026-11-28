@@ -108,6 +108,21 @@ export interface ReadbackRegion {
   readonly height: number;
 }
 
+/**
+ * T1869b — a readback of a TILE instead of the texture: `region` box-averaged on the GPU,
+ * in linear light, to at most `maxEdge` pixels on its long side, and returned as linear
+ * `rgba16float`. Only the tile crosses the bus, which is what lets it be read between the
+ * frames of a playing session (§V7 as amended).
+ */
+export interface ReadbackTile {
+  readonly maxEdge: number;
+  /**
+   * The stored values are display-encoded and the format does not decode them on load
+   * (`space: "encoded"` without an `-srgb` format), so each texel is decoded before the mean.
+   */
+  readonly linearize: boolean;
+}
+
 /** The sole vgpu boundary. All direct vgpu imports live behind this (§V3, §V10). */
 export interface RenderBackend {
   initialize(options: BackendInitOptions): Promise<BackendCapabilities>;
@@ -118,9 +133,10 @@ export interface RenderBackend {
   /**
    * §V48/§V60: the ONLY readback. Returns the full descriptor — bytes are
    * uninterpretable without width/format/rowStride. `region` crops server-side so a
-   * 1×1 pixel probe is expressible; rows in the result are tightly packed.
+   * 1×1 pixel probe is expressible; rows in the result are tightly packed. With `tile`
+   * (T1869b) the region is averaged down on the GPU first and only the tile is copied out.
    */
-  readOutput(outputId: string, region?: ReadbackRegion): Promise<ReadbackImage>;
+  readOutput(outputId: string, region?: ReadbackRegion, tile?: ReadbackTile): Promise<ReadbackImage>;
   onDiagnostic(listener: (diagnostic: RuntimeDiagnostic) => void): () => void;
   dispose(): void;
 }

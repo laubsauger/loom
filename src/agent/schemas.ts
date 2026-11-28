@@ -274,6 +274,29 @@ export const describeOutputInput = z
   })
   .strict();
 
+/** T1869b: most samples one `measure_output` call takes. The export module holds the same bound. */
+export const MEASURE_OUTPUT_MAX_FRAMES = 120;
+
+export const measureOutputInput = z
+  .object({
+    nodeId: z.string().min(1),
+    /** §V59: output identity is port-scoped. A single-output node defaults to "out". */
+    portId: z.string().min(1).optional(),
+    frames: z.number().int().min(1).max(MEASURE_OUTPUT_MAX_FRAMES),
+    every: z.number().int().min(1).max(600).optional(),
+    region: z
+      .object({
+        x: z.number().min(0).max(1),
+        y: z.number().min(0).max(1),
+        w: z.number().gt(0).max(1),
+        h: z.number().gt(0).max(1),
+      })
+      .strict()
+      .optional(),
+    level: z.number().optional(),
+  })
+  .strict();
+
 export const renderPreviewInput = z
   .object({
     nodeId: z.string().min(1),
@@ -479,6 +502,7 @@ export const readPointsInput = z
   .strict();
 
 export type RenderPreviewInput = z.infer<typeof renderPreviewInput>;
+export type MeasureOutputInput = z.infer<typeof measureOutputInput>;
 export type ReadPointsInput = z.infer<typeof readPointsInput>;
 export type EmptyInput = z.infer<typeof emptyInput>;
 export type GetGraphInput = z.infer<typeof getGraphInput>;

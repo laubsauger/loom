@@ -26,6 +26,7 @@ import {
 import * as helperModule from "./helper.ts";
 import { createDeviceDoors } from "./doors.ts";
 import { createDeviceHelper, resolveHelperInvocation } from "../mcp/serve.ts";
+import { MCP_GRANT_PREVIEW_FLAG, MCP_HELPER_GRANT_PREVIEW_COMMAND } from "../mcp/client-config.ts";
 
 /**
  * ONE SPELLING OF THE COMMAND, AND A GATE THAT SAYS SO (T1110, §V39).
@@ -224,6 +225,30 @@ describe("the helper command has exactly one spelling (T1110)", () => {
  * both modes, since the door rides the device role), and the `--all` banner tells the
  * reader it was left out and which flag adds it.
  */
+/**
+ * T1857b part 4 — `--grant-preview` IS THE SMALL GRANT, AND ONLY THAT.
+ *
+ * The owner's call from §T1730b: a flag that lets an agent look (tile-bounded previews,
+ * output numbers) without the full-resolution readback `--grant-export` carries. The
+ * failure mode is widening, so the negative is pinned beside the positive; the bus-side
+ * half (which capability the flag issues) is `serve.gpu.test.ts` and `bridge.test.ts`.
+ */
+describe("`--grant-preview` asks for previews without export (T1857b)", () => {
+  it("is its own flag: it does not imply export, and export does not need it", () => {
+    const preview = resolveHelperInvocation([MCP_GRANT_PREVIEW_FLAG]);
+    expect(preview.kind === "stdio" && preview.grantPreview).toBe(true);
+    expect(preview.kind === "stdio" && preview.grantExport).toBe(false);
+    const bare = resolveHelperInvocation([]);
+    expect(bare.kind === "stdio" && (bare.grantPreview || bare.grantExport)).toBe(false);
+    const all = resolveHelperInvocation([HELPER_ALL_FLAG]);
+    expect(all.kind === "stdio" && all.grantExport).toBe(true);
+  });
+
+  it("is composed into its command from the two constants, like the export one", () => {
+    expect(MCP_HELPER_GRANT_PREVIEW_COMMAND).toBe(`${DEVICE_HELPER_COMMAND} ${MCP_GRANT_PREVIEW_FLAG}`);
+  });
+});
+
 describe("`--phone` arms the phone door, and `--all` does not (T1396b)", () => {
   it("is NOT implied by --all", () => {
     const all = resolveHelperInvocation([HELPER_ALL_FLAG]);

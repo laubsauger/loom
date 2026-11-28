@@ -68,6 +68,87 @@ describe("headless MCP server on Dawn (T294)", () => {
     server.dispose();
   });
 
+  /**
+   * T1869b + T1857b part 4, through the real server on Dawn: `--grant-preview` alone lets
+   * an agent MEASURE and DESCRIBE an output and see a bounded tile, and nothing more. The
+   * numbers are the solid's own (0 and 1 are fixed points of the colour decode, §V147);
+   * this process has no frame loop, so a measurement is one sample and says why.
+   */
+  it("--grant-preview: measure_output and describe_output answer in numbers, read_points stays refused", async () => {
+    const probe = await probeDawn();
+    if (!probe.available) throw new Error(`Dawn unavailable: ${probe.error}`);
+    const sent: Array<Record<string, unknown>> = [];
+    const server = createHeadlessMcpServer({ send: (message) => sent.push(message), grantPreview: true });
+    await server.ready;
+    let nextId = 1;
+    interface Reply {
+      status?: string;
+      data?: Record<string, unknown>;
+      diagnostics?: Array<{ code?: string }>;
+    }
+    const call = async (name: string, args: Record<string, unknown>): Promise<Reply> => {
+      const id = nextId++;
+      await server.receive({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } });
+      const reply = sent.findLast((message) => message["id"] === id) as { result?: { content?: Array<{ type?: string; text?: string }> } };
+      return JSON.parse(reply.result?.content?.find((entry) => entry.type === "text")?.text ?? "{}") as Reply;
+    };
+    try {
+      const added = await call("add_node", { type: "solid", parameters: { color: [1, 0, 1, 1] } });
+      const solidId = (added.data?.["createdIds"] as Record<string, string> | undefined)?.["$node"] ?? "";
+      const out = await call("add_node", { type: "output", placement: { relativeTo: solidId, direction: "right" } });
+      const outId = (out.data?.["createdIds"] as Record<string, string> | undefined)?.["$node"] ?? "";
+      await call("connect_ports", { source: { nodeId: solidId, portId: "out" }, target: { nodeId: outId, portId: "input" } });
+
+      const measured = await call("measure_output", { nodeId: solidId, frames: 3, region: { x: 0, y: 0, w: 0.5, h: 0.5 } });
+      expect(measured.status).toBe("ok");
+      const flat = (value: number) => ({ mean: value, min: value, max: value });
+      expect(measured.data?.["samples"]).toEqual([
+        { frame: null, time: null, r: flat(1), g: flat(0), b: flat(1), a: flat(1), difference: null, above: 1 },
+      ]);
+      expect(measured.data?.["playing"]).toBe(false);
+      expect(measured.data?.["summary"]).toEqual({
+        sampled: 1,
+        requested: 3,
+        ended: "paused",
+        frameSpan: 0,
+        maxDifference: 0,
+        meanDifference: 0,
+      });
+      // The master alias reaches the same tool: the Output's picture, whatever its id.
+      expect((await call("measure_output", { nodeId: "master", frames: 1 })).status).toBe("ok");
+
+      const described = await call("describe_output", { nodeId: solidId });
+      expect((described.data?.["channels"] as Record<string, unknown> | undefined)?.["r"]).toEqual({ min: 1, max: 1, mean: 1 });
+
+      // A tile, bounded and said so; the full-fidelity class was never issued.
+      const preview = await call("render_preview", { nodeId: solidId, maxSize: 2048 });
+      expect(preview.data?.["snapshotBounded"]).toBe(true);
+      expect(Math.max(Number(preview.data?.["width"]), Number(preview.data?.["height"]))).toBeLessThanOrEqual(384);
+      const points = await call("read_points", { nodeId: solidId, attribute: "position" });
+      expect(points.status).toBe("denied");
+      expect(points.diagnostics?.[0]?.code).toBe("capability.denied");
+    } finally {
+      server.dispose();
+    }
+  });
+
+  it("refuses measure_output with no grant flag at all", async () => {
+    const sent: Array<Record<string, unknown>> = [];
+    const server = createHeadlessMcpServer({ send: (message) => sent.push(message) });
+    await server.ready;
+    await server.receive({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "measure_output", arguments: { nodeId: "anything", frames: 2 } },
+    });
+    const reply = sent.findLast((message) => message["id"] === 1) as { result?: { content?: Array<{ text?: string }> } };
+    const result = JSON.parse(reply.result?.content?.[0]?.text ?? "{}") as { status?: string; diagnostics?: Array<{ code?: string; message?: string }> };
+    expect(result.status).toBe("denied");
+    expect(result.diagnostics?.[0]?.code).toBe("capability.denied");
+    server.dispose();
+  });
+
   it("refuses pixel tools without --grant-export, naming the gap (T334)", async () => {
     const sent: Array<Record<string, unknown>> = [];
     const server = createHeadlessMcpServer({ send: (message) => sent.push(message) });

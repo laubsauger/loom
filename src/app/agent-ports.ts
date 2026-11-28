@@ -9,6 +9,11 @@ import { createAgentPorts } from "@runtime/export/agent-ports.ts";
 import { createAgentLibraryCatalogue } from "@editor/library/agent-library.ts";
 import type { GraphDocument } from "@domain/types/graph.ts";
 import type { NodeRegistryView } from "@nodes/registry/registry.ts";
+import { absFrameIndexOf } from "@domain/types/frame.ts";
+import type { FrameInputs } from "@domain/types/backend.ts";
+
+/** T1869b: how often a measurement looks for the next rendered frame. Well under a 120 Hz frame. */
+const MEASURE_POLL_MS = 3;
 
 /**
  * The agent's pixel ports, CONSTRUCTED (T291 — and B12's shape closed a third time):
@@ -32,6 +37,11 @@ export function useAgentPorts(inputs: {
   graph: () => GraphDocument;
   /** T1857b: so `"master"` resolves — see `createAgentPorts`. */
   registry?: Pick<NodeRegistryView, "get">;
+  /**
+   * T1869b: the last frame the loop rendered, sampled (§V16), so `measure_output` can tell
+   * one rendered frame from the next while the document plays.
+   */
+  latestFrame?: () => FrameInputs | null;
 }): AgentPorts & { probe?: PixelProbe | undefined; exports?: ExportInterface | undefined } {
   const compiledRef = useRef(inputs.compiled);
   compiledRef.current = inputs.compiled;
@@ -39,6 +49,8 @@ export function useAgentPorts(inputs: {
   playingRef.current = inputs.playing;
   const graphRef = useRef(inputs.graph);
   graphRef.current = inputs.graph;
+  const latestFrameRef = useRef(inputs.latestFrame);
+  latestFrameRef.current = inputs.latestFrame;
 
   const backend = inputs.backend;
   const registry = inputs.registry;
@@ -54,6 +66,16 @@ export function useAgentPorts(inputs: {
         graph: () => graphRef.current(),
         ...(registry === undefined ? {} : { registry }),
         now: Date.now,
+        // The timer lives here, at a composition root, like the wall clock above (§V44).
+        frames: {
+          frame: () => {
+            const frame = latestFrameRef.current?.()?.frame;
+            return frame === undefined
+              ? null
+              : { tick: absFrameIndexOf(frame), frameIndex: frame.frameIndex, timeSeconds: frame.timeSeconds };
+          },
+          wait: () => new Promise<void>((done) => setTimeout(done, MEASURE_POLL_MS)),
+        },
       }),
     };
   }, [backend, library, registry]);

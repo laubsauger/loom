@@ -1,5 +1,5 @@
 import type { OutputRef as DomainOutputRef } from "../../domain/types/ids.ts";
-import type { ReadbackImage, ReadbackRegion } from "../../domain/types/backend.ts";
+import type { ReadbackImage, ReadbackRegion, ReadbackTile } from "../../domain/types/backend.ts";
 import type { RuntimeDiagnostic } from "../../domain/types/diagnostics.ts";
 import type { NodeId, PortId } from "../../domain/types/ids.ts";
 import type { ColorSpace } from "../../domain/types/ports.ts";
@@ -20,7 +20,7 @@ import type { TextureFormat } from "../../domain/types/node-definition.ts";
  * imports, so the whole interface is usable headless.
  */
 
-export type { ReadbackImage, ReadbackRegion };
+export type { ReadbackImage, ReadbackRegion, ReadbackTile };
 
 /**
  * Port-scoped output identity (§V59).
@@ -105,6 +105,14 @@ export interface ReadOptions {
   readonly reason?: ReadbackReason;
   /** §V7. Defaults to "refuse" for full-frame reads while the frame loop is running. */
   readonly whilePlaying?: "refuse" | "allow";
+  /**
+   * T1869b — read a TILE: the region box-averaged on the GPU, in linear light, to at most
+   * `maxEdge` pixels on its long side. The image that comes back is LINEAR `rgba16float`
+   * whatever the output's own format and colour space are. A tile of at most
+   * `MAX_LIVE_TILE_EDGE` is allowed while the frame loop runs (§V7 as amended), counted
+   * in `stats.duringPlayback` and flagged once; a larger one is refused while playing.
+   */
+  readonly tile?: { readonly maxEdge: number };
 }
 
 /**
@@ -119,7 +127,8 @@ export interface ReadOptions {
  * source never has to infer what "no region" means.
  */
 export interface ReadbackSource {
-  read(target: ExportOutput, region: ReadbackRegion): Promise<ReadbackImage>;
+  /** `tile` (T1869b): average the region down on the GPU and copy out only the tile. */
+  read(target: ExportOutput, region: ReadbackRegion, tile?: ReadbackTile): Promise<ReadbackImage>;
 }
 
 /** Counters, so "did playback stay GPU-to-GPU" is a question with an answer (§V7, §V48). */

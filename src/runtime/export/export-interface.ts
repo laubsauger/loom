@@ -28,6 +28,16 @@ import {
 export const MAX_LIVE_INSPECT_PIXELS = 64 * 64;
 
 /**
+ * Longest edge of a tile that may be read while the graph is playing, in pixels (T1869b).
+ *
+ * 128, so a 16:9 output reads as 128×72: 9 216 half-float texels, 74 KiB across the bus,
+ * where the full 1080p frame is 16 MiB. The tile is averaged on the GPU and only the tile
+ * is copied out, so the copy that stalls a playing loop (§V7) never happens. Above this a
+ * tile is a picture rather than a measurement, and it is refused while playing.
+ */
+export const MAX_LIVE_TILE_EDGE = 128;
+
+/**
  * The sole readback surface (T68, §V48).
  *
  * Three jobs, none of which belongs to a caller:
@@ -49,6 +59,7 @@ export function createExportInterface(options: ExportInterfaceOptions): ExportIn
   let refused = 0;
   let bytesRead = 0;
   let warnedDuringPlayback = false;
+  let warnedTileDuringPlayback = false;
 
   function report(diagnostic: RuntimeDiagnostic): void {
     options.onDiagnostic?.(diagnostic);
@@ -106,6 +117,44 @@ export function createExportInterface(options: ExportInterfaceOptions): ExportIn
     if (!(options.isPlaying?.() ?? false)) return false;
     const reason = opts.reason ?? "export";
 
+    /*
+     * T1869b, §V7 as amended: a TILE is read while playing. What §V7 keeps out of the
+     * loop is the full-frame copy, and a tile never makes it: the backend averages the
+     * region down on the GPU and copies out the tile alone. The read is still issued
+     * between frames (the backend asserts that itself), still counted, and still flagged
+     * once, so a session that samples its output cannot look like one that does not.
+     */
+    if (opts.tile !== undefined) {
+      if (opts.tile.maxEdge > MAX_LIVE_TILE_EDGE) {
+        refuse(
+          exportDiagnostic(
+            "error",
+            ExportDiagnosticCode.liveReadTooLarge,
+            `A tile of ${opts.tile.maxEdge} px is refused while the frame loop is running: at most ` +
+              `${MAX_LIVE_TILE_EDGE} px on the long side is read while playing (§V7).`,
+            {
+              nodeId: output.ref.nodeId,
+              portId: output.ref.portId,
+              suggestion: `Ask for ${MAX_LIVE_TILE_EDGE} px or less, or pause.`,
+            },
+          ),
+        );
+      }
+      if (!warnedTileDuringPlayback) {
+        warnedTileDuringPlayback = true;
+        report(
+          exportDiagnostic(
+            "info",
+            ExportDiagnosticCode.readbackDuringPlayback,
+            `A ${opts.tile.maxEdge}-px tile of "${outputRefKey(output.ref)}" was read while playing, by request. ` +
+              `The tile is averaged on the GPU and only it is copied out (§V7); ExportInterface.stats.duringPlayback counts these reads.`,
+            { nodeId: output.ref.nodeId, portId: output.ref.portId },
+          ),
+        );
+      }
+      return true;
+    }
+
     if (reason === "inspect") {
       if (region.width * region.height > maxLiveInspectPixels) {
         refuse(
@@ -160,10 +209,25 @@ export function createExportInterface(options: ExportInterfaceOptions): ExportIn
    * A descriptor that cannot decode its own bytes is worse than no descriptor: the caller
    * trusts it. Checked once, here, so no consumer has to.
    */
-  function validate(image: ReadbackImage, region: ReadbackRegion, output: ExportOutput): void {
+  function validate(
+    image: ReadbackImage,
+    region: ReadbackRegion,
+    output: ExportOutput,
+    tile?: { readonly maxEdge: number },
+  ): void {
     const tight = image.width * BYTES_PER_PIXEL[image.format];
     const problems: string[] = [];
-    if (image.width !== region.width || image.height !== region.height) {
+    if (tile !== undefined) {
+      // A tile is the source's size class, not its size: bounded, never empty, never larger
+      // than what it was averaged from, and always the linear float the option promises.
+      if (image.width < 1 || image.height < 1 || image.width > region.width || image.height > region.height) {
+        problems.push(`returned a ${image.width}x${image.height} tile for a ${region.width}x${region.height} region`);
+      }
+      if (Math.max(image.width, image.height) > Math.max(1, Math.trunc(tile.maxEdge))) {
+        problems.push(`returned a ${image.width}x${image.height} tile for a ${tile.maxEdge}-px bound`);
+      }
+      if (image.format !== "rgba16float") problems.push(`returned a ${image.format} tile; a tile is linear rgba16float`);
+    } else if (image.width !== region.width || image.height !== region.height) {
       problems.push(
         `returned ${image.width}x${image.height} for a ${region.width}x${region.height} request`,
       );
@@ -213,8 +277,14 @@ export function createExportInterface(options: ExportInterfaceOptions): ExportIn
       const region =
         opts.region === undefined ? fullRegion(output) : clampRegion(output, opts.region);
       const playing = guardPlayback(output, region, opts);
-      const image = await options.source.read(output, region);
-      validate(image, region, output);
+      // T1869b: whether the stored values need the sRGB decode before they are averaged.
+      // An `-srgb` format decodes on load, so only a graph-declared encoding is left to do.
+      const tile =
+        opts.tile === undefined
+          ? undefined
+          : { maxEdge: opts.tile.maxEdge, linearize: output.space === "encoded" && output.format !== "rgba8unorm-srgb" };
+      const image = tile === undefined ? await options.source.read(output, region) : await options.source.read(output, region, tile);
+      validate(image, region, output, opts.tile);
       readbacks += 1;
       if (playing) duringPlayback += 1;
       bytesRead += image.bytes.byteLength;

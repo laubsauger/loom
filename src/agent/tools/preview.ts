@@ -1,7 +1,15 @@
 import type { GraphDocument } from "@domain/types/graph.ts";
 
 import { SNAPSHOT_MAX_SIZE } from "../capabilities.ts";
-import { describeOutputInput, renderPreviewInput, type DescribeOutputInput, type RenderPreviewInput } from "../schemas.ts";
+import {
+  MEASURE_OUTPUT_MAX_FRAMES,
+  describeOutputInput,
+  measureOutputInput,
+  renderPreviewInput,
+  type DescribeOutputInput,
+  type MeasureOutputInput,
+  type RenderPreviewInput,
+} from "../schemas.ts";
 import type { RuntimeDiagnostic } from "@domain/types/diagnostics.ts";
 
 import { failed, ok, result } from "../tool-support.ts";
@@ -9,6 +17,7 @@ import {
   DEFAULT_OUTPUT_PORT,
   MASTER_OUTPUT,
   type AgentTool,
+  type OutputMeasurementData,
   type OutputRef,
   type OutputStatsData,
   type PreviewExport,
@@ -295,7 +304,7 @@ export const describeOutput: AgentTool<DescribeOutputInput, OutputStatsData> = {
   name: "describe_output",
   title: "Describe output",
   description:
-    "Summarise one texture output as numbers: per-channel min/max/mean (linear), resolution, format. Cheaper than a preview; reach for this first. The node id \"master\" names the project's output (the active Output node's picture). Refused while the transport is playing: pause first.",
+    "Summarise one texture output as numbers: per-channel min/max/mean (linear), resolution, format. Cheaper than a preview; reach for this first. The node id \"master\" names the project's output (the active Output node's picture). Works while the transport is playing: the numbers then come from a small tile of the output (each tile pixel is the mean of the pixels it covers) and the result carries `sampled` with the tile's size.",
   kind: "read",
   inputSchema: describeOutputInput,
   requires: { queries: ["graph.get"], ports: ["preview"] },
@@ -334,4 +343,78 @@ export const describeOutput: AgentTool<DescribeOutputInput, OutputStatsData> = {
   },
 };
 
-export const previewTools: readonly AgentTool[] = [renderPreview, describeOutput] as readonly AgentTool[];
+/**
+ * `measure_output` (T1869b): MOTION AS NUMBERS, WHILE THE DOCUMENT PLAYS.
+ *
+ * Flicker, shimmer and "did the mask drop" were judged from screenshots and a paused
+ * transport. This samples one output on successive rendered frames and returns numbers per
+ * frame; the provider reads a small tile through the export interface each time (§V48),
+ * which is the read §V7 allows while playing. It refuses before it reads, by the same ref
+ * checks `render_preview` makes, and returns the export interface's own refusal whole.
+ *
+ * Same grant as `describe_output`: `previewSnapshot`. There is no input by which the
+ * numbers become an image: the tile bound is the provider's, not a parameter.
+ */
+export const measureOutput: AgentTool<MeasureOutputInput, OutputMeasurementData> = {
+  name: "measure_output",
+  title: "Measure output",
+  description:
+    `Measure one texture output over time, as numbers, WITHOUT pausing: samples it on \`frames\` successive rendered frames (1 to ${MEASURE_OUTPUT_MAX_FRAMES}; \`every: k\` takes every k-th) while the transport plays. Per sample: timeline \`frame\` and \`time\`, per-channel mean/min/max (linear), \`difference\` (mean absolute difference to the previous sample: \`rgb\` and \`a\`; null on the first), and \`above\` (share of pixels whose brightest colour channel is above \`level\`, default 0.5). \`summary\` gives the max and mean difference. Use it to judge flicker (a high difference between neighbours), a still picture (difference 0) or a dropped mask (\`above\` or a channel mean falling to 0). \`region\` {x, y, w, h} in 0..1 from the top-left restricts the numbers to part of the picture. The numbers come from a tile of at most 128 px on its long side: each tile pixel is the mean of the pixels it covers. A read can take longer than a frame, so read each sample's own \`frame\`; on a paused document one sample is returned. The node id "master" names the project's output. Cost: about 220 result characters per sample (30 samples are about 6.6 KB, the 120 maximum about 26 KB).`,
+  kind: "read",
+  inputSchema: measureOutputInput,
+  requires: { queries: ["graph.get"], ports: ["preview"] },
+  capabilities: ["previewSnapshot"],
+  mutates: false,
+  async run(input, runtime) {
+    const port = runtime.ports.preview;
+    if (port?.measureOutput === undefined) {
+      return failed<OutputMeasurementData>(
+        "measure_output",
+        "preview.measureUnavailable",
+        "This session's preview port does not measure outputs over time.",
+      );
+    }
+    const graph = await runtime.query<GraphDocument>("graph.get", {});
+    const master = masterRef(input.nodeId, port, graph);
+    if (master === "unresolved") {
+      return failed<OutputMeasurementData>("measure_output", "output.noMaster", NO_MASTER_MESSAGE, {
+        revision: graph.revision,
+        suggestion: NO_MASTER_SUGGESTION,
+      });
+    }
+    const ref: OutputRef = master ?? { nodeId: input.nodeId, portId: input.portId ?? DEFAULT_OUTPUT_PORT };
+    if (master === null && graph.nodes[ref.nodeId] === undefined) {
+      return failed<OutputMeasurementData>("measure_output", "output.unknownNode", `No node with id "${ref.nodeId}".`, {
+        revision: graph.revision,
+        suggestion: "Call get_project_summary for the port-scoped outputs that exist.",
+      });
+    }
+    try {
+      const measured = await port.measureOutput({
+        ref,
+        frames: input.frames,
+        ...(input.every === undefined ? {} : { every: input.every }),
+        ...(input.region === undefined ? {} : { region: input.region }),
+        ...(input.level === undefined ? {} : { level: input.level }),
+      });
+      return ok<OutputMeasurementData>("measure_output", measured, { revision: graph.revision });
+    } catch (error) {
+      const refusal = exportRefusalOf(error);
+      if (refusal !== null) {
+        return result<OutputMeasurementData>("measure_output", "error", null, {
+          diagnostics: [refusal],
+          revision: graph.revision,
+        });
+      }
+      // Not quoted: an exception message can carry document text (§V37).
+      return failed<OutputMeasurementData>(
+        "measure_output",
+        "preview.measureFailed",
+        `The export interface could not measure output "${ref.nodeId}:${ref.portId}".`,
+        { revision: graph.revision, suggestion: "Compile the project and check diagnostics, then retry." },
+      );
+    }
+  },
+};
+
+export const previewTools: readonly AgentTool[] = [renderPreview, describeOutput, measureOutput] as readonly AgentTool[];

@@ -188,6 +188,55 @@ export interface PreviewExport {
    * the provider answers it, so no tool decides which node is the output (§V39).
    */
   master?(): OutputRef | null;
+  /**
+   * T1869b: an output sampled on successive rendered frames, as numbers. Optional like
+   * `describeOutput`; the tool reports unavailable-as-data when the provider has none.
+   */
+  measureOutput?(request: MeasureOutputRequest): Promise<OutputMeasurementData>;
+}
+
+/** What `measure_output` asks its provider for (T1869b). Mirrors the export module's shape. */
+export interface MeasureOutputRequest {
+  readonly ref: OutputRef;
+  readonly frames: number;
+  readonly every?: number;
+  /** A rectangle in 0..1 of the output's width and height, from the top-left. */
+  readonly region?: { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
+  readonly level?: number;
+}
+
+interface MeasuredChannelData {
+  readonly mean: number;
+  readonly min: number;
+  readonly max: number;
+}
+
+/** What `measure_output` returns (T1869b). Mirrors the export module's shape. */
+export interface OutputMeasurementData {
+  readonly ref: OutputRef;
+  readonly source: { readonly width: number; readonly height: number; readonly format: string };
+  readonly region: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+  readonly tile: { readonly width: number; readonly height: number };
+  readonly level: number;
+  readonly playing: boolean;
+  readonly samples: ReadonlyArray<{
+    readonly frame: number | null;
+    readonly time: number | null;
+    readonly r: MeasuredChannelData;
+    readonly g: MeasuredChannelData;
+    readonly b: MeasuredChannelData;
+    readonly a: MeasuredChannelData;
+    readonly difference: { readonly rgb: number; readonly a: number } | null;
+    readonly above: number;
+  }>;
+  readonly summary: {
+    readonly sampled: number;
+    readonly requested: number;
+    readonly ended: "paused" | "stopped" | "stalled" | null;
+    readonly frameSpan: number;
+    readonly maxDifference: number;
+    readonly meanDifference: number;
+  };
 }
 
 /** T1857b: the node id that names the active picture sink's target in the pixel tools. */
@@ -205,6 +254,12 @@ export interface OutputStatsData {
     readonly b: { min: number; max: number; mean: number };
     readonly a: { min: number; max: number; mean: number };
   };
+  /**
+   * T1869b: set when the numbers came from a TILE of the output, which is how a playing
+   * document is read. Each tile pixel is the mean of the source pixels it covers, so a min
+   * or max here is the darkest or brightest such mean. Absent for a full-resolution read.
+   */
+  readonly sampled?: { readonly width: number; readonly height: number };
 }
 
 /** One window of point-attribute values (T125). Mirrors the export module's shape. */

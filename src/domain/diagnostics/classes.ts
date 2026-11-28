@@ -643,6 +643,8 @@ export const DIAGNOSTIC_CLASSES: Readonly<Record<string, DiagnosticClassRow>> = 
   "preset.target.unknownType": { class: "elsewhereBuild" },
   "preset.value.invalid": { class: "never", local: true },
   "preview.noTarget": { class: "act" },
+  "preview.measureFailed": { class: "act" },
+  "preview.measureUnavailable": { class: "act" },
   "preview.statsFailed": { class: "act" },
   "preview.statsUnavailable": { class: "act" },
   "preview.unknownLens": { class: "act" },

@@ -4,6 +4,7 @@ import type { LoomBackend } from "../backend/index.ts";
 import type { GraphDocument } from "../../domain/types/graph.ts";
 import type { PixelProbe } from "../previews/index.ts";
 import type { ExportInterface } from "./types.ts";
+import { describeOutputTile, measureOutput, type MeasureClock } from "./measure.ts";
 import {
   createExportInterface,
   createPixelProbe,
@@ -43,6 +44,11 @@ export function createAgentPorts(inputs: {
    */
   registry?: Pick<NodeRegistryView, "get">;
   now: () => number;
+  /**
+   * T1869b: the frame loop as `measure_output` samples it: the last frame rendered, and a
+   * short wait. Given where a loop runs (the tab); absent, a measurement is one sample.
+   */
+  frames?: MeasureClock;
 }): AgentPorts & { readonly probe: PixelProbe; readonly exports: ExportInterface } {
   const { backend, registry } = inputs;
   const exports = createExportInterface({
@@ -55,7 +61,13 @@ export function createAgentPorts(inputs: {
       const capture = await renderPreviewPng(exports, ref, { maxWidth: maxSize, maxHeight: maxSize });
       return { ref, mimeType: "image/png", width: capture.width, height: capture.height, bytes: capture.bytes };
     },
-    describeOutput: (ref) => describeOutputStats(exports, ref),
+    // T1869b: a playing document is read as a tile (§V7 as amended); a still one in full.
+    describeOutput: (ref) => (inputs.playing() ? describeOutputTile(exports, ref) : describeOutputStats(exports, ref)),
+    measureOutput: (request) =>
+      measureOutput(exports, request, {
+        playing: () => inputs.playing(),
+        ...(inputs.frames === undefined ? {} : { clock: inputs.frames }),
+      }),
     ...(registry === undefined
       ? {}
       : {

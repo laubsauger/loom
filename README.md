@@ -67,6 +67,7 @@ use the helper.
 | `pnpm helper` | Device connections and the MCP server |
 | `pnpm helper --terminal` | Terminal panes running a local shell |
 | `pnpm helper --grant-export` | Agent access to rendered pixels and readbacks |
+| `pnpm helper --grant-preview` | Agent access to small previews and output measurements only |
 | `pnpm helper --all` | Device, terminal and pixel access |
 | `pnpm helper --devices-only` | Device connections without the MCP server |
 | `pnpm helper --phone` | A phone control panel on your local network |

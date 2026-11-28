@@ -38,7 +38,7 @@ export type {
   ResolvedOutputLike,
 } from "./types.ts";
 
-export { MAX_LIVE_INSPECT_PIXELS, createExportInterface, createPixelProbe } from "./export-interface.ts";
+export { MAX_LIVE_INSPECT_PIXELS, MAX_LIVE_TILE_EDGE, createExportInterface, createPixelProbe } from "./export-interface.ts";
 
 export {
   READBACK_ROW_ALIGNMENT,
@@ -66,6 +66,8 @@ export type { Plane, Rgba8Image, ToRgba8Options, TransferMode } from "./image.ts
 export { encodeBase64, encodePng } from "./png.ts";
 export { describeOutputStats } from "./inspect.ts";
 export type { ChannelStats, OutputStats } from "./inspect.ts";
+export { MEASURE_MAX_FRAMES, MEASURE_TILE_EDGE, describeOutputTile, measureOutput } from "./measure.ts";
+export type { MeasureClock, MeasureFrame, MeasureRequest, MeasuredFrame, OutputMeasurement } from "./measure.ts";
 export type { PngImage } from "./png.ts";
 
 export {
