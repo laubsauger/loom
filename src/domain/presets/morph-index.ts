@@ -38,7 +38,10 @@ import { buildTimelineCueIndex, withTimelineCues } from "./timeline-cues.ts";
  *  3. WHICH KEYS FADE: numbers, vectors and colours, and never a STRUCTURAL key — one
  *     declared `compileTime`, or one a parameter resolution policy reads for the node's
  *     size. Those cut at the start, because the document already holds the end state and a
- *     structural value that moved per frame would recompile per frame (§V5). Deciding it
+ *     structural value that moved per frame would recompile per frame (§V5). A number
+ *     declared a CHOICE (`NumberParameter.choice`, T1862b) cuts with them, for another
+ *     reason: it picks one of N things and has no in-between, so fading it from 4 to 12
+ *     shows 5 to 11 on the way. Deciding it
  *     here, from the definitions, is what makes `keysOf` (what the values-only compile
  *     re-resolves) and `stepsAt` (what the fold moves) the same set by construction;
  *     `frame-compile.test.ts` holds it against `structuralParameterKeys` for every
@@ -144,6 +147,9 @@ export function morphableKey(definition: NodeDefinition | undefined, node: Graph
   if (rootDefinition === undefined || keyDefinition === undefined) return false;
   if (!BLENDABLE.has(keyDefinition.type)) return false;
   if (rootDefinition.compileTime === true) return false;
+  // T1862b: a choice has no in-between. Read off the key's own definition, which for a
+  // number is the root's.
+  if (keyDefinition.type === "number" && keyDefinition.choice === true) return false;
   const policy = definition.resolutionPolicy as unknown as { kind?: unknown; width?: unknown; height?: unknown } | undefined;
   if (policy?.kind === "parameter" && (policy.width === root || policy.height === root)) return false;
   return true;

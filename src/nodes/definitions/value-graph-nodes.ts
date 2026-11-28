@@ -604,6 +604,8 @@ const VALUE_SWITCH_PARAMETERS: ParameterSchema = {
     label: "Index",
     // T1054: conditional on crossfade, see `switchParametersFor`.
     step: 1,
+    // T1862b: a choice of input while it counts; a preset morph cuts it.
+    choice: true,
     default: 0,
     // No min/max, for the texture Switch's reason (T235): out of range is the NORMAL
     // case for a driven index, and the node's answer is to wrap it. A declared range

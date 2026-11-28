@@ -119,6 +119,23 @@ export interface NumberParameter extends ParameterBase {
    * The stored value, the inspector and the resolver all keep the authored number.
    */
   scalesWithOutput?: boolean;
+  /**
+   * T1862b — the value is a CHOICE, not an amount: it picks one of N things (a scene, a
+   * mode, an input) and nothing lies between two of them. A preset morph and a timed cue
+   * therefore CUT it at their start instead of fading it, the way they cut a structural
+   * key (`morphableKey`, `presets/morph-index.ts`): going from 4 to 12 must not show 5 to
+   * 11 on the way.
+   *
+   * Declared, never inferred (§V437). `step: 1` is not this: an iteration count or a
+   * stripe count has a step of 1 and reads fine stepping through its values, so those
+   * keep fading. A reflected `i32`/`u32` shader field declares it by its type, an `f32`
+   * one with `@choice` beside its `@default` (`params-reflection.ts`), a Switch's `index`
+   * while crossfade is off (T1054).
+   *
+   * It says nothing about the value at rest: a choice is still a number, takes every
+   * mode, and an expression may sweep it.
+   */
+  choice?: true;
 }
 
 export interface BooleanParameter extends ParameterBase {

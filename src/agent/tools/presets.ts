@@ -298,7 +298,7 @@ export const storePreset: AgentTool<StorePresetInput, PresetStoreOutput> = {
 };
 
 const HOW_IT_LANDED =
-  "The document takes the END values at once either way; transition says what the SCREEN did. morph, with record, means a fade is running on the transport (list_presets reports its progress). cut means it changed at once, and morphUnavailable true means a morph was asked for but this surface has no transport to fade on (the headless server): do not report a fade.";
+  "The document takes the END values at once either way; transition says what the SCREEN did. morph, with record, means a fade is running on the transport (list_presets reports its progress). cut means it changed at once, and morphUnavailable true means a morph was asked for but this surface has no transport to fade on (the headless server): do not report a fade. Inside a morph a value with no in-between still cuts at the start: a structural setting, an enum or a toggle, and a number that is a CHOICE (an i32 or u32 shader field, an f32 field marked `@choice`, a Switch's index while its crossfade is off).";
 
 export const recallPreset: AgentTool<RecallPresetInput, RecallPresetData> = {
   name: "recall_preset",

@@ -53,6 +53,9 @@ export const parameterDefinitionSchema = z.discriminatedUnion("type", [
     scale: z.enum(["linear", "log"]).optional(),
     unit: z.enum(["px", "percent", "degrees", "radians", "seconds", "hz"]).optional(),
     precision: z.number().optional(),
+    // T1862b: named, or zod strips it and a published selector fades again after a
+    // save and reopen (§V802, the note above).
+    choice: z.literal(true).optional(),
   }),
   z.object({ ...parameterBase, type: z.literal("boolean"), default: z.boolean() }),
   z.object({

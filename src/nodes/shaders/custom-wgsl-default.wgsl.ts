@@ -62,6 +62,13 @@ import { wgsl } from "../../runtime/backend/wgsl.ts";
  * pixel to prove it exists would have made the first thing anybody sees a picture they did
  * not ask for.
  *
+ * ONE ANNOTATION THE STARTER DOES NOT DEMONSTRATE (T1862b): `@choice`, written after the
+ * `@default` (`kind: f32, // @default 0 @choice  Which scene.`). It declares that the field
+ * picks one of N and has no in-between, so a preset morph or a timed cue cuts it instead of
+ * fading through the values between; an `i32`/`u32` field is one by its type. Neither field
+ * here is a selector, and the text is stored on every node made from it, so it is described
+ * in the `source` parameter's own description (`custom-wgsl.ts`) and not added to the bytes.
+ *
  * ⚠ NOTHING RE-DERIVES THIS. `addNode` spreads `defaultParameters` into the document, so the
  * text is STORED on the node from the moment it is created; a user who deletes the struct is
  * editing their own bytes and reflection then honestly reports no fields. The default is a

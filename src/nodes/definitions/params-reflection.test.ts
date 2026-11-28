@@ -248,6 +248,28 @@ describe("T1184 — a shader declares its own defaults", () => {
   const definitionOf = (fields: string, key: string) =>
     effectiveParameterSchema(customWgslNode, { [SHADER_SOURCE_PARAMETER]: shader(fields) })[key];
 
+  it("T1862b: `@choice` after the default declares an f32 a choice, and the sentence is still the help", () => {
+    expect(definitionOf("kind: f32, // @default 4 @choice  Which scene is drawn.", "kind"))
+      .toEqual({ type: "number", label: "Kind", default: 4, choice: true, description: "Which scene is drawn." });
+    // Alone, and before the default: the same declaration.
+    expect(definitionOf("kind: f32, // @choice", "kind")).toMatchObject({ default: 0, choice: true });
+    expect(definitionOf("kind: f32, // @choice @default 4 Which scene.", "kind"))
+      .toMatchObject({ default: 4, choice: true, description: "Which scene." });
+  });
+
+  it("T1862b: an integer field is a choice by its type; an unmarked f32 is an amount", () => {
+    expect(definitionOf("mode: i32, // @default 1  Which ramp.", "mode")).toMatchObject({ default: 1, step: 1, choice: true });
+    expect(definitionOf("slot: u32,", "slot")).toMatchObject({ step: 1, choice: true });
+    expect(definitionOf("gain: f32, // @default 1  How bright.", "gain")).not.toHaveProperty("choice");
+  });
+
+  it("T1862b: `@choice` is not read out of prose, and on a vector it stays visible in the help", () => {
+    expect(definitionOf("gain: f32, // @default 1  Not a @choice at all.", "gain"))
+      .toEqual({ type: "number", label: "Gain", default: 1, description: "Not a @choice at all." });
+    expect(definitionOf("offset: vec2f, // @default 0 @choice  Where.", "offset"))
+      .toMatchObject({ type: "vector", default: [0, 0], description: "@choice  Where." });
+  });
+
   it("resets a scalar to the DECLARED number, not the type's zero", () => {
     expect(definitionOf("octaves: f32, // @default 6  how many times the fold refines", "octaves"))
       .toMatchObject({ type: "number", default: 6, description: "how many times the fold refines" });

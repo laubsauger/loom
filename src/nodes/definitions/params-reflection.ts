@@ -79,6 +79,22 @@ export interface ReflectedField {
    * impossible on the SHIPPED shaders, where it would otherwise be discovered by a user.
    */
   readonly declaredDefault?: number | readonly number[];
+  /**
+   * T1862b — THE FIELD IS A CHOICE, NOT AN AMOUNT: the author wrote `@choice` at the head of
+   * the trailing comment, after the `@default` when there is one
+   * (`kind: f32, // @default 4 @choice  Which scene is drawn.`).
+   *
+   * A field that picks one of N pictures is a number like any other, so a preset morph faded
+   * it and going from scene 4 to scene 12 showed scenes 5 to 11 on the way. The shader is the
+   * only thing that knows `kind` is a selector and `gain` is not, so it says so here, in the
+   * one place it already writes about the field (the `@default` argument above). The control
+   * it reflects to carries `choice: true` and a morph or a timed cue then cuts it.
+   *
+   * An `i32` or `u32` field needs no annotation: a shader integer has no in-between, so
+   * `paramForField` declares it by the type. On a vector the word means nothing and is NOT
+   * consumed: it stays in the note, visible, like a malformed `@default`.
+   */
+  readonly choice?: true;
 }
 
 /**
@@ -95,6 +111,35 @@ export interface ReflectedField {
  * which is also how it reads.
  */
 const DECLARED_DEFAULT = /^@default\s+(\[[^\]]*\]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)(?:\s+|$)/;
+
+/** `@choice` at the head of a note (T1862b). Anchored for `DECLARED_DEFAULT`'s reason. */
+const DECLARED_CHOICE = /^@choice(?:\s+|$)/;
+
+/**
+ * The annotations at the head of a note, split off it: `@default <literal>` (T1184) and
+ * `@choice` (T1862b), in either order, then the sentence. `@choice` is a declaration only on
+ * a scalar field; anywhere else nothing is stripped and the author reads it back in the help.
+ */
+function splitAnnotations(note: string, wgsl: string): Pick<ReflectedField, "declaredDefault" | "choice" | "note"> {
+  const scalar = componentsOf(wgsl) === 1;
+  let choice = false;
+  const takeChoice = (text: string | undefined): string | undefined => {
+    if (!scalar || text === undefined) return text;
+    const match = DECLARED_CHOICE.exec(text);
+    if (match === null) return text;
+    choice = true;
+    const rest = text.slice(match[0].length).trim();
+    return rest === "" ? undefined : rest;
+  };
+  const head = takeChoice(note);
+  const split = head === undefined ? {} : splitDeclaredDefault(head, wgsl);
+  const rest = split.declaredDefault === undefined ? split.note : takeChoice(split.note);
+  return {
+    ...(split.declaredDefault === undefined ? {} : { declaredDefault: split.declaredDefault }),
+    ...(choice ? { choice: true as const } : {}),
+    ...(rest === undefined ? {} : { note: rest }),
+  };
+}
 
 /** How many numbers a WGSL type holds. Anything else reflects to no control at all. */
 function componentsOf(wgsl: string): number {
@@ -311,7 +356,7 @@ function scanStruct(source: string, pattern: RegExp): readonly ReflectedField[] 
       const note = noteAt(source, visible, bodyStart + offset + field[0].length, bodyStart + body.length);
       // T1184: the note carries BOTH the sentence and the author's default, so it is split
       // here — one scan, one line, one reading of what the author wrote about this field.
-      fields.push({ name: field[1], wgsl: field[2], ...(note === undefined ? {} : splitDeclaredDefault(note, field[2])) });
+      fields.push({ name: field[1], wgsl: field[2], ...(note === undefined ? {} : splitAnnotations(note, field[2])) });
     }
     // Every delimiter this splits on is one character wide, so the running offset stays exact.
     offset += line.length + 1;
@@ -455,14 +500,17 @@ export function paramForField(field: ReflectedField, description?: string): Para
   // 1 is the DEFAULT half of that, and T1184 lets a source override it the same way as any
   // other field — the slider is what §V147 pins, not the number under it.
   if (field.name === "amount" && field.wgsl === "f32") {
-    return { type: "number", label: "Amount", default: scalar(1), min: 0, max: 1, range: "bounded", description: "Reaches the kernel as `params.amount`. Whatever your shader makes of it." };
+    return { type: "number", label: "Amount", default: scalar(1), min: 0, max: 1, range: "bounded", ...(field.choice === true ? { choice: true as const } : {}), description: "Reaches the kernel as `params.amount`. Whatever your shader makes of it." };
   }
   switch (field.wgsl) {
     case "f32":
-      return { type: "number", label, default: scalar(0), description: help };
+      // T1862b: an amount unless the author declared it a choice with `@choice`.
+      return { type: "number", label, default: scalar(0), ...(field.choice === true ? { choice: true as const } : {}), description: help };
     case "i32":
     case "u32":
-      return { type: "number", label, default: scalar(0), step: 1, description: help };
+      // T1862b: a shader integer has no in-between, so it is a choice by its type: a preset
+      // morph cuts it. A count that should fade through its values is declared `f32`.
+      return { type: "number", label, default: scalar(0), step: 1, choice: true, description: help };
     case "vec2f":
       return { type: "vector", size: 2, label, default: vector([0, 0]), description: help };
     case "vec3f":

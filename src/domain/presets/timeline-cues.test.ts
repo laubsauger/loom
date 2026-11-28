@@ -192,6 +192,21 @@ describe("T1508b — the value at the playhead", () => {
     expect(valueAt(graph, "flip", "flipx", 30)).toBe(true);
     expect(valueAt(graph, "flip", "flipx", 45)).toBe(true);
   });
+
+  it("T1862b: a number declared a CHOICE cuts at its cue, and the amount in the same cue fades", () => {
+    const source = "struct Params {\n  kind: f32, // @default 4 @choice  Which scene.\n  mode: i32, // @default 1\n  gain: f32, // @default 0.2\n};\n@group(0) @binding(3) var<uniform> params: Params;";
+    const graph = doc([
+      node("scenes", "customWgsl", "wgsl_scenes", { source, kind: 4, mode: 1, gain: 0.2 }),
+      presetBankNode("fx", "fx", "wgsl_scenes", [{ name: "twelve", values: { wgsl_scenes: { kind: 12, mode: 5, gain: 0.8 } } }]),
+      list("show", "show", [{ name: "1", bank: "fx", preset: "twelve", morph: LINEAR_1S, at: 1 }]),
+    ]);
+    expect([valueAt(graph, "scenes", "kind", 29), valueAt(graph, "scenes", "mode", 29), valueAt(graph, "scenes", "gain", 29)]).toEqual([4, 1, 0.2]);
+    // Half a second into the cue's 1 s fade: the choices arrived at the cue, the amount is half way.
+    expect([valueAt(graph, "scenes", "kind", 30), valueAt(graph, "scenes", "mode", 30)]).toEqual([12, 5]);
+    expect([valueAt(graph, "scenes", "kind", 45), valueAt(graph, "scenes", "mode", 45)]).toEqual([12, 5]);
+    expect(valueAt(graph, "scenes", "gain", 45)).toBe(0.5);
+    expect(valueAt(graph, "scenes", "gain", 60)).toBe(0.8);
+  });
 });
 
 describe("T1508b — what covers a key, and what does not", () => {

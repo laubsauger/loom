@@ -224,6 +224,144 @@ describe("T1497b: a structural key in a recall CUTS — it never animates (§5.3
 });
 
 /* ------------------------------------------------------------------------------------ */
+/* T1862b: a CHOICE has no in-between, so it cuts while the amounts beside it fade        */
+/* ------------------------------------------------------------------------------------ */
+
+/**
+ * A shader that picks one of N pictures: `kind` an f32 the author marked `@choice`, `mode`
+ * an i32 (a choice by its type), `plain` an f32 selector nobody marked, `gain` an amount.
+ */
+const SCENES_SOURCE = `struct Params {
+  kind: f32, // @default 4 @choice  Which scene is drawn.
+  mode: i32, // @default 1  Which ramp colours it.
+  plain: f32, // @default 4  The same selector, undeclared.
+  gain: f32, // @default 0.2  How bright.
+};
+@group(0) @binding(0) var inputSampler: sampler;
+@group(0) @binding(1) var inputTexture: texture_2d<f32>;
+@group(0) @binding(3) var<uniform> params: Params;
+@fragment
+fn fs(@location(0) uv: vec2f) -> @location(0) vec4f {
+  let c = textureSampleLevel(inputTexture, inputSampler, uv, 0.0);
+  return vec4f(c.rgb * params.gain * (params.kind + params.plain + f32(params.mode)), c.a);
+}`;
+
+/** Solid → the scenes shader (scene 4) → Output, and a bank whose preset is scene 12. */
+function scenesDocument(): GraphDocument {
+  return {
+    revision: 1,
+    groups: {},
+    nodes: {
+      src: node("src", "solid", { color: [1, 1, 1, 1] }, "solid1"),
+      scenes: node("scenes", "customWgsl", { source: SCENES_SOURCE, kind: 4, mode: 1, plain: 4, gain: 0.2 }, "wgsl_scenes"),
+      out: node("out", "output", {}, "out1"),
+      bank: presetBankNode("bank", "looks", "wgsl_scenes", [
+        { name: "bright", values: { wgsl_scenes: { kind: 12, mode: 5, plain: 12, gain: 0.8 } } },
+      ]),
+    },
+    edges: {
+      e0: edge("e0", ["src", "out"], ["scenes", "input"]),
+      e1: edge("e1", ["scenes", "out"], ["out", "input"]),
+    },
+  };
+}
+
+/** Three Solids → Switch (index 0) → Output, and a bank whose preset is input 2. */
+function switchDocument(crossfade: boolean): GraphDocument {
+  return {
+    revision: 1,
+    groups: {},
+    nodes: {
+      a: node("a", "solid", { color: [1, 0, 0, 1] }, "solid_a"),
+      b: node("b", "solid", { color: [0, 1, 0, 1] }, "solid_b"),
+      c: node("c", "solid", { color: [0, 0, 1, 1] }, "solid_c"),
+      pick: node("pick", "switch", { index: 0, crossfade }, "switch_pick"),
+      out: node("out", "output", {}, "out1"),
+      bank: presetBankNode("bank", "looks", "switch_pick", [{ name: "bright", values: { switch_pick: { index: 2 } } }]),
+    },
+    edges: {
+      e0: { ...edge("e0", ["a", "out"], ["pick", "inputs"]), order: 0 },
+      e1: { ...edge("e1", ["b", "out"], ["pick", "inputs"]), order: 1 },
+      e2: { ...edge("e2", ["c", "out"], ["pick", "inputs"]), order: 2 },
+      e3: edge("e3", ["pick", "out"], ["out", "input"]),
+    },
+  };
+}
+
+describe("T1862b: a choice CUTS at the morph's start; the amount beside it fades", () => {
+  it("scene 4 → 12 is 12 on the first frame (never 5..11), while gain is in between and an undeclared f32 still fades", async () => {
+    const graph = await recalled(scenesDocument());
+    const at = (index: number, key: string): unknown =>
+      uniformOf(compileGraph(requestFor(graph, { resolution: { frame: frameAt(index) } })), "scenes", key);
+    for (const index of [0, 1, 15, 30, 59, 60]) {
+      // The f32 the author marked `@choice`, and the i32 that is one by its type.
+      expect(at(index, "kind"), `kind at frame ${String(index)}`).toBe(12);
+      expect(at(index, "mode"), `mode at frame ${String(index)}`).toBe(5);
+    }
+    // The amount in the same recall is where a 1 s linear fade puts it.
+    expect(at(0, "gain")).toBe(0.2);
+    expect(at(30, "gain")).toBe(0.5);
+    expect(at(60, "gain")).toBe(0.8);
+    // The legitimate case the rule must not swallow: the SAME selector without the
+    // annotation is an amount, and passes through 8 on its way from 4 to 12.
+    expect(at(0, "plain")).toBe(4);
+    expect(at(30, "plain")).toBe(8);
+
+    // `keysOf` and `stepsAt` stay one set: the choices are not offered to the frame path.
+    const morphs = buildMorphIndex({ document: graph, registry });
+    expect([...(morphs.keysOf("scenes") ?? [])].sort()).toEqual(["gain", "plain"]);
+    expect(morphs.stepsAt("scenes", "kind", frameAt(30))).toBeUndefined();
+    const prepared = prepareFrameCompiler(requestFor(graph));
+    expect(prepared.uniformOnly).toBe(true);
+    const spliced = prepared.compileFrame({ frame: frameAt(30) }) as CompiledGraph;
+    expect([uniformOf(spliced, "scenes", "kind"), uniformOf(spliced, "scenes", "gain")]).toEqual([12, 0.5]);
+  });
+
+  it("a Switch's index is a choice while crossfade is off, and an amount again once it is on (T1054)", async () => {
+    // What the Switch's pass tells the GPU: the input it samples, the next one, the mix.
+    const picked = async (crossfade: boolean, frame: number): Promise<unknown[]> => {
+      const graph = await recalled(switchDocument(crossfade));
+      const plan = compileGraph(requestFor(graph, { resolution: { frame: frameAt(frame) } }));
+      return [uniformOf(plan, "pick", "index"), uniformOf(plan, "pick", "next"), uniformOf(plan, "pick", "blend")];
+    };
+    // Off: 0 → 2 is input 2 at once and never input 1.
+    expect(await picked(false, 0)).toEqual([2, 0, 0]);
+    expect(await picked(false, 30)).toEqual([2, 0, 0]);
+    // On: the index travels, because the fraction IS the crossfade. A quarter in it is
+    // half way from input 0 to input 1; half in it sits on input 1.
+    expect(await picked(true, 0)).toEqual([0, 1, 0]);
+    expect(await picked(true, 15)).toEqual([0, 1, 0.5]);
+    expect(await picked(true, 30)).toEqual([1, 2, 0]);
+    expect(await picked(true, 60)).toEqual([2, 0, 0]);
+
+    const definition = allNodeDefinitions.find((each) => each.type === "switch") as NodeDefinition;
+    expect(morphableKey(definition, node("pick", "switch", { crossfade: false }), "index")).toBe(false);
+    expect(morphableKey(definition, node("pick", "switch", { crossfade: true }), "index")).toBe(true);
+  });
+
+  it("a count that reads fine stepping through keeps fading: `step: 1` alone is not a choice", () => {
+    const stepped: string[] = [];
+    for (const definition of allNodeDefinitions) {
+      const stored = defaultParameters(effectiveParameterSchema(definition, {}));
+      const structural = structuralParameterKeys(definition, stored);
+      for (const [key, parameter] of Object.entries(effectiveParameterSchema(definition, stored))) {
+        if (parameter.type !== "number" || parameter.step !== 1 || parameter.choice === true || structural.has(key)) continue;
+        if (!morphableKey(definition, node("subject", definition.type, stored), key)) continue;
+        stepped.push(`${definition.type}.${key}`);
+      }
+    }
+    expect(stepped.length).toBeGreaterThan(0);
+    // And the declared ones are exactly the two Switches' indices.
+    const declared = allNodeDefinitions.flatMap((definition) =>
+      Object.entries(effectiveParameterSchema(definition, {})).flatMap(([key, parameter]) =>
+        parameter.type === "number" && parameter.choice === true ? [`${definition.type}.${key}`] : [],
+      ),
+    );
+    expect(declared.sort()).toEqual(["switch.index", "valueSwitch.index"]);
+  });
+});
+
+/* ------------------------------------------------------------------------------------ */
 /* Inside a component: the published knob's fade reaches the internal parameter           */
 /* ------------------------------------------------------------------------------------ */
 

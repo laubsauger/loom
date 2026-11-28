@@ -107,7 +107,9 @@ export function switchParametersFor(
   if (switchCrossfadeIsOff(stored)) return base;
   const index = base["index"];
   if (index === undefined || index.type !== "number") return base;
-  const { step: _snapped, ...freed } = index;
+  // T1862b: and with the fraction the control, the index is an amount again, so a preset
+  // morph fades it (the crossfade IS the in-between). Off, it stays a choice and cuts.
+  const { step: _snapped, choice: _discrete, ...freed } = index;
   return { ...base, index: freed };
 }
 
@@ -131,6 +133,9 @@ const SWITCH_PARAMETERS: ParameterSchema = {
     // IS the control and the rung would hide the feature, so `switchParametersFor` drops
     // this key for that instance. Discrete selection keeps it.
     step: 1,
+    // T1862b: while it counts it is a CHOICE of input, so a preset morph cuts it instead
+    // of showing every input in between. Conditional with the step, for the same reason.
+    choice: true,
     // NO min or max, on purpose. Out-of-range is the normal case here — a driven index
     // ramps past the end — and the node's answer is to wrap it. A declared range would
     // REJECT a static 9 (§V66 validates against it) while an expression producing 9
