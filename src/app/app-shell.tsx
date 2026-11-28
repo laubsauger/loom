@@ -16,7 +16,8 @@ import type { OpenPaneWindow } from "./pane-window.tsx";
 import { registerLayoutCommands } from "./layout-commands.ts";
 import { TopBar } from "./top-bar.tsx";
 import type { LayoutStorage, PaneId } from "./layout-storage.ts";
-import { PANE_IDS, PANE_TITLES, clearLegacyLayout, isPresetLayoutId } from "./layout-storage.ts";
+import { PANE_IDS, PANE_TITLES, clearLegacyLayout, defaultLayoutStorage, isPresetLayoutId } from "./layout-storage.ts";
+import { forgetViewerPins } from "./viewer-pins.ts";
 import {
   addTab,
   allTabs,
@@ -222,6 +223,8 @@ export function AppShell({
   onResizeGesture,
 }: AppShellProps) {
   const initial = useMemo(() => readPaneTreeStore(storage), [storage]);
+  /** §T1865b: the storage the layout is in, resolved once, for what is remembered beside it. */
+  const paneStorage = useMemo(() => (storage === undefined ? defaultLayoutStorage() : storage), [storage]);
   const storeRef = useRef<PaneTreeStore>(initial);
   const [tree, setTree] = useState<PaneTreeLayout>(initial.current);
   /** Bumped when stored ratios must win over live panel sizes (restore, reset). */
@@ -258,12 +261,20 @@ export function AppShell({
   /** The one write path for a STRUCTURE change: ref, state and storage in step. */
   const applyLayout = useCallback(
     (change: (layout: PaneTreeLayout) => PaneTreeLayout) => {
-      const next = change(storeRef.current.current);
-      if (next === storeRef.current.current) return;
+      const before = storeRef.current.current;
+      const next = change(before);
+      if (next === before) return;
       persist({ ...storeRef.current, current: next });
+      /* §T1865b: a viewer tab that was closed, or given another role, is forgotten. A named
+         layout's restore does not come through here, so switching layouts forgets nothing. */
+      const viewers = new Set(allTabs(next).filter((tab) => tab.role === "viewer").map((tab) => tab.key));
+      forgetViewerPins(
+        allTabs(before).filter((tab) => tab.role === "viewer" && !viewers.has(tab.key)).map((tab) => tab.key),
+        paneStorage,
+      );
       setTree(next);
     },
-    [persist],
+    [paneStorage, persist],
   );
 
   /** Ratio writes skip React entirely — a divider drag must not re-render panes (§V16). */
@@ -692,7 +703,7 @@ export function AppShell({
           remount. Two tabs of one role are two instances, each with its own key.
         */}
         {tabs.map((tab) => (
-          <PaneContent key={tab.key} paneId={tab.key}>
+          <PaneContent key={tab.key} paneId={tab.key} storage={paneStorage}>
             {contents[tab.role]}
           </PaneContent>
         ))}

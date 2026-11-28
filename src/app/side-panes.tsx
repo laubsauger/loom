@@ -45,6 +45,8 @@ import type { OrbitCameraBasis, PixelProbe } from "@runtime/previews/index.ts";
 import { Button } from "@ui/primitives/button.tsx";
 import { Tooltip } from "@ui/primitives/tooltip.tsx";
 import { useAppRuntime } from "./app-context.ts";
+import { usePaneSlot } from "./pane-host-registry.ts";
+import { readViewerPin, viewerPinProject, writeViewerPin } from "./viewer-pins.ts";
 import { useFullscreenSurface } from "./fullscreen-commands.ts";
 import { registerViewerCommands } from "./viewer-commands.ts";
 import { useOutputPresentation } from "./use-output-presentation.ts";
@@ -632,7 +634,7 @@ export function ViewerPane({
 }: ViewerPaneProps) {
   // T726: `documentIdentity` — WHICH document the pin below was made in. Taken from the
   // runtime because the runtime IS the loaded document (`adoptDocument`, `app.tsx`).
-  const { bus, documentIdentity, invocation, registry } = useAppRuntime();
+  const { bus, documentIdentity, invocation, project, registry } = useAppRuntime();
   const outputs = useMemo(() => compiled?.outputs ?? [], [compiled]);
   // Selection is a demand, not evidence that a node is already being cooked.
   // Keep declared preview outputs selectable while visibility prunes their GPU work.
@@ -687,15 +689,35 @@ export function ViewerPane({
    * deciding whether something from one is valid in the other. Crossing the boundary
    * yields `null`, which is "no pin" — and no pin means the DECLARED SINK, which is what
    * opening a project is supposed to show.
+   *
+   * ## And it is REMEMBERED, per tab and per project (§T1865b)
+   *
+   * The identity above does not survive a reopen, which is its job, so on its own it also
+   * meant a reload returned every viewer to the sink. What this tab was last pointed at in
+   * this PROJECT is kept beside the layout (`viewer-pins.ts`) and read once per loaded
+   * document. A pick made in this document wins over it, including the pick of nothing.
+   * Only a pick WRITES: a remembered output the document no longer has falls back to the
+   * sink below and stays remembered, so undoing the delete, or reopening the version of
+   * the file that still has the node, shows it again.
    */
-  const [pin, setPin] = useState<{ documentIdentity: string; key: string } | null>(null);
-  const pinnedKey = pin !== null && pin.documentIdentity === documentIdentity ? pin.key : null;
+  const slot = usePaneSlot();
+  const slotKey = slot?.key ?? null;
+  const pinStorage = slot?.storage ?? null;
+  const remembered = useMemo(
+    () => (slotKey === null ? null : readViewerPin(viewerPinProject(project), slotKey, pinStorage)),
+    // `documentIdentity` is the key: a load is when the project, and so the answer, changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [documentIdentity, slotKey, pinStorage],
+  );
+  const [pin, setPin] = useState<{ documentIdentity: string; key: string | null } | null>(null);
+  const pinnedKey = pin !== null && pin.documentIdentity === documentIdentity ? pin.key : remembered;
   const requested = choices.find((output) => outputKey(output) === pinnedKey) ?? null;
   const setPinnedKey = useCallback(
     (key: string | null) => {
-      setPin(key === null ? null : { documentIdentity, key });
+      setPin({ documentIdentity, key });
+      if (slotKey !== null) writeViewerPin(viewerPinProject(project), slotKey, key, pinStorage);
     },
-    [documentIdentity],
+    [documentIdentity, pinStorage, project, slotKey],
   );
   const selected = useMemo(() => {
     if (pinnedKey !== null) {

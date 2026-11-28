@@ -58,6 +58,9 @@ describe("the Shaderloom → Loom rename holds (§T899)", () => {
       "shaderloom.shell.layouts.v4",
       "shaderloom.shell.layouts.v3",
       "shaderloom.shell.layout.v2",
+      // T1865b: which output each viewer tab shows, per project, beside the layout
+      // (`app/viewer-pins.ts`).
+      "shaderloom.shell.viewerPins.v1",
       "shaderloom.actor.id.v1",
       "shaderloom.project.id.v1",
       "shaderloom.keymap.overrides.v1",

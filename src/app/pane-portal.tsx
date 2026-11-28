@@ -2,8 +2,9 @@ import { useLayoutEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import type { ReactNode } from "react";
 import { adoptPaneHost, stashPaneState } from "./pane-adoption.ts";
-import { PaneHostContext, usePaneHosts } from "./pane-host-registry.ts";
-import type { PaneHostRegistry } from "./pane-host-registry.ts";
+import { PaneHostContext, PaneSlotContext, usePaneHosts } from "./pane-host-registry.ts";
+import type { PaneHostRegistry, PaneSlot } from "./pane-host-registry.ts";
+import type { LayoutStorage } from "./layout-storage.ts";
 import type { PaneKey } from "./pane-tree.ts";
 import styles from "./pane-portal.module.css";
 
@@ -77,9 +78,23 @@ export function PaneHostProvider({ children }: { children: ReactNode }) {
  * arrangement says — that is the whole trick. `AppShell` maps over `PANE_IDS`, which is a
  * constant, so the list never reorders and no pane's fiber ever moves.
  */
-export function PaneContent({ paneId, children }: { paneId: PaneKey; children: ReactNode }) {
+export function PaneContent({
+  paneId,
+  storage = null,
+  children,
+}: {
+  paneId: PaneKey;
+  /** §T1865b: where the shell keeps its layout, for content that remembers beside it. */
+  storage?: LayoutStorage | null;
+  children: ReactNode;
+}) {
   const registry = usePaneHosts();
-  return createPortal(children, registry.container(paneId), paneId);
+  const slot = useMemo<PaneSlot>(() => ({ key: paneId, storage }), [paneId, storage]);
+  return createPortal(
+    <PaneSlotContext.Provider value={slot}>{children}</PaneSlotContext.Provider>,
+    registry.container(paneId),
+    paneId,
+  );
 }
 
 /** Where a pane is currently shown. Mounting one moves the pane's DOM into it. */

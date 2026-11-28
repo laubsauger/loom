@@ -8,6 +8,10 @@ import type { GraphPatchOperation } from "@domain/types/patch.ts";
 import type { ReadbackImage } from "@runtime/previews/index.ts";
 import type { LoomBackend } from "@runtime/backend/index.ts";
 import { App } from "../../app/app.tsx";
+import type { LayoutStorage } from "../../app/layout-storage.ts";
+import { addTab, allTabs, leavesOf } from "../../app/pane-tree.ts";
+import { readPaneTreeStore, writePaneTreeStore } from "../../app/pane-tree-storage.ts";
+import { VIEWER_PINS_STORAGE_KEY } from "../../app/viewer-pins.ts";
 import { createAppRuntime } from "../../app/app-runtime.ts";
 import type { AppRuntime } from "../../app/app-runtime.ts";
 import type { GpuStatus } from "../../app/gpu-status.ts";
@@ -83,7 +87,7 @@ const CAPABILITIES: BackendCapabilities = {
  * is the thing a user pins when they want to watch an intermediate, and the thing whose
  * name collides with the next project's.
  */
-function documentText(name: string, color: readonly number[]): string {
+function documentText(name: string, color: readonly number[], withExtra = true): string {
   return JSON.stringify({
     schemaVersion: 3,
     projectId: `t726-${name}`,
@@ -115,14 +119,18 @@ function documentText(name: string, color: readonly number[]): string {
           position: { x: 0, y: 0 },
           parameters: { color },
         },
-        extra: {
-          id: "extra",
-          type: "noise",
-          definitionVersion: 1,
-          label: "noise1",
-          position: { x: 0, y: 200 },
-          parameters: {},
-        },
+        ...(withExtra
+          ? {
+              extra: {
+                id: "extra",
+                type: "noise",
+                definitionVersion: 1,
+                label: "noise1",
+                position: { x: 0, y: 200 },
+                parameters: {},
+              },
+            }
+          : {}),
         out: {
           id: "out",
           type: "output",
@@ -212,7 +220,7 @@ async function settle(): Promise<void> {
   });
 }
 
-async function mount(): Promise<Session> {
+async function mount(storage: LayoutStorage = createMemoryStorage()): Promise<Session> {
   const first = createAppRuntime({
     identityStorage: null,
     actor: { kind: "human", id: "tester", label: "Tester" },
@@ -228,7 +236,7 @@ async function mount(): Promise<Session> {
   render(
     <App
       runtime={first}
-      storage={createMemoryStorage()}
+      storage={storage}
       gpuProbe={() => Promise.resolve(status)}
       onRuntimeChange={(next) => {
         current = next;
@@ -382,4 +390,134 @@ describe("T726 — a load resets the viewer's pin (B106)", () => {
 
     expect(session.select().value).toBe(PINNED);
   }, 30_000);
+});
+
+/**
+ * §T1865b — the other direction: a viewer REMEMBERS which output it shows.
+ *
+ * The owner: "our layouts are not saving the node outputs pulled into the different
+ * viewers; it reopens with all of them pointing to output1:$target". T726 above made the
+ * pin die with the loaded document, which is right for the NEXT project and wrong for the
+ * same one coming back. Every test here crosses a full remount on the same stored state,
+ * because that is what a reload is; the T726 gates above stay the proof that remembering
+ * did not reopen B106.
+ */
+describe("T1865b — a viewer tab remembers its output per project", () => {
+  /** Tear the app down and bring it up on what the last one left in storage. */
+  async function reload(storage: LayoutStorage, text: string): Promise<Session> {
+    cleanup();
+    const session = await mount(storage);
+    await session.open(text, "reopened.loom.json");
+    await waitFor(() => {
+      expect(listing(session.select())).toContain(SINK);
+    });
+    return session;
+  }
+
+  it("shows the pinned output again after a reload of the same project", async () => {
+    const storage = createMemoryStorage();
+    const first = await mount(storage);
+    await first.open(DOCUMENT_A, "A.loom.json");
+    await waitFor(() => {
+      expect(listing(first.select())).toContain(PINNED);
+    });
+    // NON-VACUITY: without a pick the reload below would show the sink for either reason.
+    expect(first.select().value).toBe(SINK);
+    await first.pin(PINNED);
+
+    const second = await reload(storage, DOCUMENT_A);
+    await waitFor(() => {
+      expect(second.select().value).toBe(PINNED);
+    });
+  }, 30_000);
+
+  it("shows a DIFFERENT project its own sink, though it has a node of that name", async () => {
+    const storage = createMemoryStorage();
+    const first = await mount(storage);
+    await first.open(DOCUMENT_A, "A.loom.json");
+    await waitFor(() => {
+      expect(listing(first.select())).toContain(PINNED);
+    });
+    await first.pin(PINNED);
+
+    const second = await reload(storage, DOCUMENT_B);
+    // ADVERSARIAL (§V461): B could honour the key.
+    expect(listing(second.select())).toContain(PINNED);
+    expect(second.select().value).toBe(SINK);
+  }, 30_000);
+
+  it("falls back to the sink when the pinned node is gone, and keeps the pin for when it is back", async () => {
+    const storage = createMemoryStorage();
+    const first = await mount(storage);
+    await first.open(DOCUMENT_A, "A.loom.json");
+    await waitFor(() => {
+      expect(listing(first.select())).toContain(PINNED);
+    });
+    await first.pin(PINNED);
+
+    // The same project (id and name), saved without the node.
+    const without = await reload(storage, documentText("T726 A", [1, 0, 0, 1], false));
+    expect(listing(without.select())).not.toContain(PINNED);
+    expect(without.select().value).toBe(SINK);
+
+    // The fallback was shown, not chosen: the version that has the node shows it again.
+    const back = await reload(storage, DOCUMENT_A);
+    await waitFor(() => {
+      expect(back.select().value).toBe(PINNED);
+    });
+  }, 45_000);
+
+  it("keeps a different output in each of two viewer tabs, and forgets a closed tab", async () => {
+    const storage = createMemoryStorage();
+    // A second viewer in another area, so both are on screen at once.
+    const stored = readPaneTreeStore(storage);
+    const elsewhere = leavesOf(stored.current.root).find((leaf) => !leaf.tabs.some((tab) => tab.role === "viewer"));
+    if (elsewhere === undefined) throw new Error("the default layout has no second area");
+    writePaneTreeStore({ ...stored, current: addTab(stored.current, elsewhere.id, "viewer") }, storage);
+    const viewerKeys = allTabs(readPaneTreeStore(storage).current)
+      .filter((tab) => tab.role === "viewer")
+      .map((tab) => tab.key);
+    expect(viewerKeys.length).toBe(2);
+    const [stock, added] = viewerKeys as [string, string];
+    const selectOf = (key: string): HTMLSelectElement => {
+      const found = document.querySelector(`[data-pane-host="${key}"] [data-testid="viewer-output-select"]`);
+      if (found === null) throw new Error(`viewer ${key} has no output select on screen`);
+      return found as HTMLSelectElement;
+    };
+    const pinIn = async (key: string, value: string): Promise<void> => {
+      await act(async () => {
+        fireEvent.change(selectOf(key), { target: { value } });
+      });
+      await settle();
+    };
+
+    const first = await mount(storage);
+    await first.open(DOCUMENT_A, "A.loom.json");
+    await waitFor(() => {
+      expect(listing(selectOf(added))).toContain(PINNED);
+    });
+    await pinIn(stock, "field:out");
+    await pinIn(added, PINNED);
+
+    cleanup();
+    const second = await mount(storage);
+    await second.open(DOCUMENT_A, "A.loom.json");
+    await waitFor(() => {
+      expect(selectOf(stock).value).toBe("field:out");
+    });
+    expect(selectOf(added).value).toBe(PINNED);
+
+    // Closing the added tab forgets ITS entry and leaves the other's.
+    const close = document.querySelector<HTMLButtonElement>(`[data-pane-tab="${added}"] + button`);
+    if (close === null) throw new Error("the added viewer tab has no close button");
+    expect(close.getAttribute("aria-label")).toBe("Close viewer");
+    await act(async () => {
+      fireEvent.click(close);
+    });
+    await settle();
+    expect(allTabs(readPaneTreeStore(storage).current).map((tab) => tab.key)).not.toContain(added);
+    const remembered = storage.getItem(VIEWER_PINS_STORAGE_KEY) ?? "";
+    expect(remembered).toContain(stock);
+    expect(remembered).not.toContain(added);
+  }, 45_000);
 });

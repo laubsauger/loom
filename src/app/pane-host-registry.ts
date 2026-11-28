@@ -1,4 +1,5 @@
 import { createContext, useContext } from "react";
+import type { LayoutStorage } from "./layout-storage.ts";
 import type { PaneKey } from "./pane-tree.ts";
 
 /**
@@ -24,4 +25,22 @@ export function usePaneHosts(): PaneHostRegistry {
     throw new Error("Pane content and outlets must be rendered inside <PaneHostProvider>.");
   }
   return registry;
+}
+
+/**
+ * WHICH tab a pane's content is mounted for, and the storage the shell keeps its layout in
+ * (§T1865b). Two tabs of one role are handed the same element (`contents[tab.role]`), so
+ * nothing inside it can tell them apart without this; a viewer needs to, to remember its
+ * own output beside the layout.
+ */
+export interface PaneSlot {
+  readonly key: PaneKey;
+  readonly storage: LayoutStorage | null;
+}
+
+export const PaneSlotContext = createContext<PaneSlot | null>(null);
+
+/** Null outside a shell: a pane rendered on its own has no tab and remembers nothing. */
+export function usePaneSlot(): PaneSlot | null {
+  return useContext(PaneSlotContext);
 }
