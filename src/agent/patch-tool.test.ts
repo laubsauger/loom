@@ -486,3 +486,176 @@ describe("an agent's edits land in a revertible transaction without anyone openi
     expect(transactions[0]?.label).toBe("Building the chain");
   });
 });
+
+/**
+ * T1863b — AN AGENT CAN SEE AND SET INPUT ORDER. Every assertion is on what the agent
+ * READS BACK (`get_node`, `get_graph`, a patch result's `inputOrders`), because the bug
+ * was never that the document held the wrong order: it held exactly what was asked for,
+ * and nothing an agent could read said which input was which.
+ *
+ * The edge ids are minted so that id order DISAGREES with input order wherever it
+ * matters (the new wire always has the highest id), since a read sorted by id is the
+ * defect and a test where the two agree could not tell.
+ */
+describe("T1863b: input order is readable, and a rewire reports what it left", () => {
+  interface Layers {
+    readonly comp: string;
+    readonly sources: Record<string, string>;
+    readonly edges: Record<string, string>;
+  }
+
+  /** Solids a, b, c into one Composite's `layers`, in that order, and a spare solid d. */
+  async function layers(): Promise<Layers> {
+    const solid = (ref: string, label: string) => ({ op: "addNode", ref, type: "test.solid", position: { x: 0, y: 0 }, label });
+    const wire = (ref: string, from: string) => ({ op: "connect", ref, source: { nodeId: from, portId: "out" }, target: { nodeId: "$comp", portId: "layers" } });
+    const built = await fixture.surface.callTool("apply_graph_patch", {
+      baseRevision: revision(),
+      operations: [
+        solid("$a", "solid_a"),
+        solid("$b", "solid_b"),
+        solid("$c", "solid_c"),
+        solid("$d", "solid_d"),
+        { op: "addNode", ref: "$comp", type: "test.composite", position: { x: 400, y: 0 }, label: "composite_stack" },
+        wire("$ea", "$a"),
+        wire("$eb", "$b"),
+        wire("$ec", "$c"),
+      ],
+    });
+    expect(built.status).toBe("ok");
+    const ids = patchData(built).createdIds;
+    const pick = (...refs: string[]): Record<string, string> => Object.fromEntries(refs.map((ref) => [ref.slice(1), ids[ref] ?? ""]));
+    return { comp: ids["$comp"] ?? "", sources: pick("$a", "$b", "$c", "$d"), edges: pick("$ea", "$eb", "$ec") };
+  }
+
+  /** What `get_node` says lands on `layers`: [source node id, order] per edge, as listed. */
+  async function readLayers(comp: string): Promise<Array<[string, number]>> {
+    const read = await fixture.surface.callTool("get_node", { nodeId: comp });
+    const incoming = (read.data as { incoming: Array<{ source: { nodeId: string }; target: { portId: string }; order: number }> }).incoming;
+    return incoming.filter((edge) => edge.target.portId === "layers").map((edge) => [edge.source.nodeId, edge.order]);
+  }
+
+  /** The same port as a patch result reports it: [source label, order] per edge. */
+  const reported = (outcome: ToolResult, comp: string): Array<[string | null, number]> | undefined =>
+    patchData(outcome)
+      .inputOrders?.find((port) => port.nodeId === comp && port.portId === "layers")
+      ?.edges.map((edge) => [edge.source.label, edge.order]);
+
+  it("get_node lists a port's edges in input order, each with its slot", async () => {
+    const { comp, sources } = await layers();
+    expect(await readLayers(comp)).toEqual([[sources["a"], 0], [sources["b"], 1], [sources["c"], 2]]);
+  });
+
+  it("connect {order: 1} INSERTS: the read shows the new source in slot 1 and b, c shifted, and so does the result", async () => {
+    const { comp, sources } = await layers();
+    const patched = await fixture.surface.callTool("apply_graph_patch", {
+      baseRevision: revision(),
+      operations: [{ op: "connect", source: { nodeId: sources["d"], portId: "out" }, target: { nodeId: comp, portId: "layers" }, order: 1 }],
+    });
+    expect(patched.status).toBe("ok");
+    expect(reported(patched, comp)).toEqual([["solid_a", 0], ["solid_d", 1], ["solid_b", 2], ["solid_c", 3]]);
+    // The new edge has the highest id of the four: a list sorted by id would put it last.
+    expect(await readLayers(comp)).toEqual([[sources["a"], 0], [sources["d"], 1], [sources["b"], 2], [sources["c"], 3]]);
+
+    // get_graph tells the same story, in the same order, on the document's whole edge list.
+    const graph = await fixture.surface.callTool("get_graph", {});
+    const edges = (graph.data as { edges: Array<{ source: { nodeId: string }; target: { nodeId: string }; order: number }> }).edges;
+    expect(edges.filter((edge) => edge.target.nodeId === comp).map((edge) => [edge.source.nodeId, edge.order])).toEqual([
+      [sources["a"], 0],
+      [sources["d"], 1],
+      [sources["b"], 2],
+      [sources["c"], 3],
+    ]);
+  });
+
+  it("a new wire is connected and placed FIRST in one patch, by the ref its connect carried", async () => {
+    const { comp, sources, edges } = await layers();
+    const patched = await fixture.surface.callTool("apply_graph_patch", {
+      baseRevision: revision(),
+      operations: [
+        { op: "connect", ref: "$ed", source: { nodeId: sources["d"], portId: "out" }, target: { nodeId: comp, portId: "layers" } },
+        { op: "reorderEdges", nodeId: comp, portId: "layers", edgeIds: ["$ed", edges["ec"], edges["eb"], edges["ea"]] },
+      ],
+    });
+    expect(patched.status).toBe("ok");
+    expect(reported(patched, comp)).toEqual([["solid_d", 0], ["solid_c", 1], ["solid_b", 2], ["solid_a", 3]]);
+    expect(await readLayers(comp)).toEqual([[sources["d"], 0], [sources["c"], 1], [sources["b"], 2], [sources["a"], 3]]);
+  });
+
+  it("replaceInput puts another source in the THIRD slot and leaves the first two where they were", async () => {
+    // The literal mistake: "replace the third input" done as disconnect + connect {order}
+    // by arithmetic landed the new node in a neighbour's slot. Naming the edge cannot.
+    const { comp, sources, edges } = await layers();
+    const patched = await fixture.surface.callTool("apply_graph_patch", {
+      baseRevision: revision(),
+      operations: [{ op: "replaceInput", ref: "$new", edgeId: edges["ec"], source: { nodeId: sources["d"], portId: "out" } }],
+    });
+    expect(patched.status).toBe("ok");
+    expect(patchData(patched).createdIds["$new"]).toBeTruthy();
+    expect(reported(patched, comp)).toEqual([["solid_a", 0], ["solid_b", 1], ["solid_d", 2]]);
+    expect(await readLayers(comp)).toEqual([[sources["a"], 0], [sources["b"], 1], [sources["d"], 2]]);
+
+    // And the middle one, so the slot is the edge's and not "the end".
+    const middle = await fixture.surface.callTool("apply_graph_patch", {
+      baseRevision: revision(),
+      operations: [{ op: "replaceInput", edgeId: edges["eb"], source: { nodeId: sources["c"], portId: "out" } }],
+    });
+    expect(reported(middle, comp)).toEqual([["solid_a", 0], ["solid_c", 1], ["solid_d", 2]]);
+    expect(await readLayers(comp)).toEqual([[sources["a"], 0], [sources["c"], 1], [sources["d"], 2]]);
+  });
+
+  it("the single-edit tools report it too: a connect appends, a disconnect closes the gap", async () => {
+    const { comp, sources, edges } = await layers();
+    const connected = await fixture.surface.callTool("connect_ports", {
+      source: { nodeId: sources["d"], portId: "out" },
+      target: { nodeId: comp, portId: "layers" },
+    });
+    expect(reported(connected, comp)).toEqual([["solid_a", 0], ["solid_b", 1], ["solid_c", 2], ["solid_d", 3]]);
+    const disconnected = await fixture.surface.callTool("disconnect_ports", { edgeIds: [edges["ea"]] });
+    expect(reported(disconnected, comp)).toEqual([["solid_b", 0], ["solid_c", 1], ["solid_d", 2]]);
+  });
+
+  it("reports nothing it did not do: a dry run, a refusal, and a port that takes one wire carry no inputOrders", async () => {
+    const { comp, sources } = await layers();
+    const wire = { op: "connect", source: { nodeId: sources["d"], portId: "out" }, target: { nodeId: comp, portId: "layers" }, order: 0 };
+    const dry = await fixture.surface.callTool("apply_graph_patch", { baseRevision: revision(), dryRun: true, operations: [wire] });
+    expect(dry.status).toBe("validated");
+    expect(patchData(dry).inputOrders).toBeUndefined();
+
+    const refused = await fixture.surface.callTool("apply_graph_patch", {
+      baseRevision: revision(),
+      operations: [wire, { op: "disconnect", edgeIds: ["no-such-edge"] }],
+    });
+    expect(refused.status).toBe("rejected");
+    expect(patchData(refused).inputOrders).toBeUndefined();
+    expect(await readLayers(comp)).toEqual([[sources["a"], 0], [sources["b"], 1], [sources["c"], 2]]);
+
+    const mask = await fixture.surface.callTool("connect_ports", {
+      source: { nodeId: sources["d"], portId: "out" },
+      target: { nodeId: comp, portId: "mask" },
+    });
+    expect(mask.status).toBe("ok");
+    expect(patchData(mask).inputOrders).toBeUndefined();
+  });
+
+  it("get_graph {nodeIds} returns the edges that touch those nodes and no others (§T1860b (2))", async () => {
+    const { comp, sources, edges } = await layers();
+    const blur = await fixture.surface.callTool("add_node", { type: "test.blur" });
+    const blurId = patchData(blur).createdIds["$node"] ?? "";
+    const tail = await fixture.surface.callTool("connect_ports", { source: { nodeId: comp, portId: "out" }, target: { nodeId: blurId, portId: "source" } });
+    const tailEdge = patchData(tail).createdIds["$edge"] ?? "";
+    const edgeIdsOf = async (input: Record<string, unknown>): Promise<string[]> =>
+      ((await fixture.surface.callTool("get_graph", input)).data as { edges: Array<{ id: string }> }).edges.map((edge) => edge.id);
+
+    // The whole document: four edges.
+    expect((await edgeIdsOf({})).sort()).toEqual([edges["ea"], edges["eb"], edges["ec"], tailEdge].sort());
+    // One source: only its own wire, which still says it is input 1 of the three.
+    const subset = await fixture.surface.callTool("get_graph", { nodeIds: [sources["b"]] });
+    expect((subset.data as { edges: unknown[] }).edges).toEqual([
+      { id: edges["eb"], source: { nodeId: sources["b"], portId: "out" }, target: { nodeId: comp, portId: "layers" }, order: 1 },
+    ]);
+    // The tail node: the one wire into it, none of the Composite's own inputs.
+    expect(await edgeIdsOf({ nodeIds: [blurId] })).toEqual([tailEdge]);
+    // A node nothing is wired to: no edges at all.
+    expect(await edgeIdsOf({ nodeIds: [sources["d"]] })).toEqual([]);
+  });
+});

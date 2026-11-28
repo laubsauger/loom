@@ -8,6 +8,10 @@ import {
   parseHandleId,
   variadicHandleId,
 } from "../graph/edge-order.ts";
+import { createGraphStore } from "../graph/store.ts";
+import { createSequentialIdFactory } from "../graph/ids.ts";
+import { createTestRegistry } from "../../nodes/registry/test-nodes.ts";
+import { createDomainBus } from "./index.ts";
 import { operationClass, patchTouchedEntities } from "./patch-scope.ts";
 import { alice, contextFor, createHarness, patch, type Harness } from "./test-support.ts";
 
@@ -306,5 +310,119 @@ describe("reorder in the conflict model (§V33)", () => {
     const touched = patchTouchedEntities([operation], graph());
     for (const edgeId of edges) expect(touched).toContain(`edge:${edgeId}`);
     expect(touched).toContain(`node:${comp}`);
+  });
+});
+
+describe("T1863b: a wire connected and placed in ONE patch", () => {
+  it("reorderEdges names the new edge by the $ref its connect carried", async () => {
+    // The refusal this replaces: `edge.orderMismatch`, because "$ed" is not an edge id, so
+    // a new wire could only be placed by a second patch written against a second read.
+    const { comp, edges } = await threeLayers();
+    const [a, b, c] = edges as [string, string, string];
+    const result = await apply([
+      solid("$d", 300),
+      { op: "connect", ref: "$ed", source: { nodeId: "$d", portId: "out" }, target: { nodeId: comp, portId: "layers" } },
+      { op: "reorderEdges", nodeId: comp, portId: "layers", edgeIds: [a, "$ed", b, c] },
+    ]);
+    expect(result.status).toBe("applied");
+    const d = result.output?.createdIds["$ed"] as string;
+    const after = incomingEdgesInOrder(graph(), comp, "layers");
+    expect(after.map((edge) => edge.id)).toEqual([a, d, b, c]);
+    expect(after.map((edge) => edge.order)).toEqual([0, 1, 2, 3]);
+  });
+
+  it("still refuses a ref no earlier operation made, and a list that is not the port's edges", async () => {
+    const { comp, edges } = await threeLayers();
+    const unmade = await apply([{ op: "reorderEdges", nodeId: comp, portId: "layers", edgeIds: [...edges, "$nope"] }]);
+    expect(unmade.status).toBe("rejected");
+    expect(unmade.diagnostics.map((each) => each.code)).toEqual(["patch.unresolvedRef"]);
+    expect(incomingEdgesInOrder(graph(), comp, "layers").map((edge) => edge.id)).toEqual(edges);
+  });
+});
+
+describe("T1863b: replaceInput is the same slot from another source", () => {
+  it.each([0, 1, 2])("slot %i takes the new source; the other two keep their slots and their ids", async (slot) => {
+    const { comp, edges } = await threeLayers();
+    const result = await apply([
+      solid("$d", 300),
+      { op: "replaceInput", ref: "$ed", edgeId: edges[slot] as string, source: { nodeId: "$d", portId: "out" } },
+    ]);
+    expect(result.status).toBe("applied");
+    const d = result.output?.createdIds["$ed"] as string;
+    const sourceOfD = result.output?.createdIds["$d"] as string;
+    const expected = [...edges];
+    expected[slot] = d;
+
+    const after = incomingEdgesInOrder(graph(), comp, "layers");
+    expect(after.map((edge) => edge.id)).toEqual(expected);
+    expect(after.map((edge) => edge.order)).toEqual([0, 1, 2]);
+    // What the node consumes in that slot is the new source, and the old wire is gone.
+    expect(after[slot]?.source).toEqual({ nodeId: sourceOfD, portId: "out" });
+    expect(graph().edges[edges[slot] as string]).toBeUndefined();
+  });
+
+  it("on a port that takes one wire it swaps the source, and no order appears", async () => {
+    const built = await apply([
+      solid("$a"),
+      solid("$b", 100),
+      { op: "addNode", ref: "$blur", type: "test.blur", position: { x: 300, y: 0 } },
+      { op: "connect", ref: "$e", source: { nodeId: "$a", portId: "out" }, target: { nodeId: "$blur", portId: "source" } },
+    ]);
+    const ids = built.output?.createdIds ?? {};
+    const result = await apply([{ op: "replaceInput", ref: "$n", edgeId: ids["$e"] as string, source: { nodeId: ids["$b"] as string, portId: "out" } }]);
+    expect(result.status).toBe("applied");
+    const landed = incomingEdgesInOrder(graph(), ids["$blur"] as string, "source");
+    expect(landed.map((edge) => [edge.source.nodeId, edge.order])).toEqual([[ids["$b"], undefined]]);
+  });
+
+  it("is refused whole when the new source cannot feed that input: the old wire stays (§V32)", async () => {
+    const { comp, edges } = await threeLayers();
+    // A source already on the port is `connect`'s own duplicate refusal, reached through it.
+    const sourceOfA = graph().edges[edges[0] as string]?.source.nodeId as string;
+    const result = await apply([{ op: "replaceInput", edgeId: edges[1] as string, source: { nodeId: sourceOfA, portId: "out" } }]);
+    expect(result.status).toBe("rejected");
+    expect(result.diagnostics.map((each) => each.code)).toEqual(["edge.duplicate"]);
+    expect(incomingEdgesInOrder(graph(), comp, "layers").map((edge) => edge.id)).toEqual(edges);
+
+    const missing = await apply([{ op: "replaceInput", edgeId: "no-such-edge", source: { nodeId: sourceOfA, portId: "out" } }]);
+    expect(missing.diagnostics.map((each) => each.code)).toEqual(["edge.missing"]);
+  });
+
+  it("keeps the slot on a port whose edges carry no order yet (a document from before §V131)", async () => {
+    // Unstamped edges sort by id. Inserting at a slot among them, unstamped, would put the
+    // new edge FIRST whatever slot was named: every other edge still sorts last.
+    const node = (id: string, type: string) => ({ id, type, definitionVersion: 1, position: { x: 0, y: 0 }, parameters: {} });
+    const wire = (id: string, from: string) => ({ id, source: { nodeId: from, portId: "out" }, target: { nodeId: "comp", portId: "layers" } });
+    const store = createGraphStore({
+      ids: createSequentialIdFactory("t"),
+      now: () => "2026-08-29T00:00:00.000Z",
+      initialGraph: {
+        revision: 1,
+        groups: {},
+        nodes: { a: node("a", "test.solid"), b: node("b", "test.solid"), c: node("c", "test.solid"), d: node("d", "test.solid"), comp: node("comp", "test.composite") },
+        edges: { e1: wire("e1", "a"), e2: wire("e2", "b"), e3: wire("e3", "c") },
+      } as unknown as GraphDocument,
+    });
+    const { bus } = createDomainBus({ store, registry: createTestRegistry().view() });
+    const result = await bus.execute(
+      "graph.applyPatch",
+      patch(store.view.getRevision(), [{ op: "replaceInput", edgeId: "e3", source: { nodeId: "d", portId: "out" } }]),
+      contextFor(alice),
+    );
+    expect(result.status).toBe("applied");
+    const after = incomingEdgesInOrder(store.view.getGraph(), "comp", "layers");
+    expect(after.map((edge) => edge.source.nodeId)).toEqual(["a", "b", "d"]);
+    expect(after.map((edge) => edge.order)).toEqual([0, 1, 2]);
+  });
+
+  it("is structural, and contends with the edge, its port's other edges and both nodes (§V33)", async () => {
+    const { comp, edges } = await threeLayers();
+    const sourceOfA = graph().edges[edges[0] as string]?.source.nodeId as string;
+    const operation: GraphPatchOperation = { op: "replaceInput", edgeId: edges[1] as string, source: { nodeId: sourceOfA, portId: "out" } };
+    expect(operationClass(operation)).toBe("structural");
+    const touched = patchTouchedEntities([operation], graph());
+    for (const edgeId of edges) expect(touched).toContain(`edge:${edgeId}`);
+    expect(touched).toContain(`node:${comp}`);
+    expect(touched).toContain(`node:${sourceOfA}`);
   });
 });

@@ -63,6 +63,13 @@ export function describeOperation(operation: GraphPatchOperation): OperationRow 
       return { kind: operation.op, targets: operation.tieIds, detail: null };
     case "moveTies":
       return { kind: operation.op, targets: Object.keys(operation.positions).sort(), detail: null };
+    // T1863b: the edge whose slot is taken over, and where the new wire comes from.
+    case "replaceInput":
+      return {
+        kind: operation.op,
+        targets: [operation.edgeId],
+        detail: `from ${operation.source.nodeId}:${operation.source.portId}`,
+      };
     case "setEdgeVia":
       return {
         kind: operation.op,

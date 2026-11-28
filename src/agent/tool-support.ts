@@ -84,6 +84,25 @@ export interface PatchToolData {
   /** Patch-local temp id -> stable id (§V35). Empty on a dry run: nothing was created. */
   readonly createdIds: Record<string, string>;
   readonly undoGroupId: string | null;
+  /**
+   * T1863b: every input port that takes several wires and that this patch connected to,
+   * disconnected from, reordered or replaced an input of, with its edges IN INPUT ORDER
+   * as the document holds them now. Present only when the patch applied and touched one.
+   * Source node names are document text, which is why this is data (§V37).
+   */
+  readonly inputOrders?: readonly InputOrderView[];
+}
+
+/** One input port's wires in the order the node consumes them (T1863b). */
+export interface InputOrderView {
+  readonly nodeId: string;
+  readonly portId: string;
+  readonly edges: ReadonlyArray<{
+    readonly edgeId: string;
+    /** The 0-based slot: what `get_node` reports as the edge's `order`. */
+    readonly order: number;
+    readonly source: { readonly nodeId: string; readonly portId: string; readonly label: string | null };
+  }>;
 }
 
 const PATCH_STATUS: Record<DispatchResult<unknown>["status"], ToolStatus> = {

@@ -66,6 +66,9 @@ export function operationClass(operation: GraphPatchOperation): PatchOperationCl
     // let a reorder computed against three layers land on four.
     case "reorderEdges":
       return "structural";
+    // T1863b: a disconnect and a connect in one.
+    case "replaceInput":
+      return "structural";
     // T1821b: making, removing and re-routing through a tie are structural like a group's
     // making — they change which entities exist and which wire names which tie. Moving one
     // is layout, `moveNodes`' class.
@@ -178,7 +181,8 @@ export function touchedEntities(
       // port's full contents are, so an edge someone else just added or removed there is
       // an overlap even though this patch never mentions it (the same reason `connect`
       // reaches for the port's occupants).
-      for (const edgeId of operation.edgeIds) into.add(`${EDGE_ENTITY_PREFIX}${edgeId}`);
+      // T1863b: an edge this patch made (a `$temp` ref) is nobody else's to have changed.
+      for (const edgeId of operation.edgeIds) if (!isTemp(edgeId)) into.add(`${EDGE_ENTITY_PREFIX}${edgeId}`);
       if (!isTemp(operation.nodeId)) {
         for (const edge of Object.values(graph.edges)) {
           if (edge.target.nodeId === operation.nodeId && edge.target.portId === operation.portId) {
@@ -243,6 +247,24 @@ export function touchedEntities(
 
     case "moveTies": {
       for (const tieId of Object.keys(operation.positions)) into.add(`${TIE_ENTITY_PREFIX}${tieId}`);
+      return into;
+    }
+
+    case "replaceInput": {
+      // T1863b: `disconnect`'s edge and `connect`'s reach, for the port the edge lands on:
+      // the slot is a position among that port's occupants, so one added or removed there
+      // by someone else is an overlap.
+      node(operation.source.nodeId);
+      if (isTemp(operation.edgeId)) return into;
+      into.add(`${EDGE_ENTITY_PREFIX}${operation.edgeId}`);
+      const replaced = graph.edges[operation.edgeId];
+      if (replaced === undefined) return into;
+      node(replaced.target.nodeId);
+      for (const edge of Object.values(graph.edges)) {
+        if (edge.target.nodeId === replaced.target.nodeId && edge.target.portId === replaced.target.portId) {
+          into.add(`${EDGE_ENTITY_PREFIX}${edge.id}`);
+        }
+      }
       return into;
     }
 

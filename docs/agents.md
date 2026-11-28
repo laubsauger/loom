@@ -89,6 +89,42 @@ components and names the reason. Open such a file in a linked tab.
 output (the active Output node's picture). Both are refused while the transport is
 playing, and the refusal says to pause.
 
+## Input order
+
+An input that takes several wires (a Switch, Over, a Custom WGSL · Multi, a Panel) consumes
+them in an order, and the order is part of the picture: slot 2 of a shader may be its mask.
+
+- `get_node` lists `incoming` port by port and in input order. Each edge carries `order`,
+  its 0-based slot on that port. `get_graph` lists every edge the same way (by target node,
+  then port, then slot); with `nodeIds` it returns those nodes and only the edges that
+  start or end on one of them.
+- In `apply_graph_patch`, `connect { order: N }` inserts at slot N and shifts the edges at
+  and after it up one; without `order` it appends. `connect_ports` always appends.
+- `replaceInput { edgeId, source }` puts another source in the slot that edge holds. The
+  other edges keep their slots. Use it to swap one input; it needs no slot number.
+- `reorderEdges { nodeId, portId, edgeIds }` states the port's complete new order. An entry
+  may be the `$ref` a `connect` earlier in the same patch carried, so a new wire is
+  connected and placed in one patch.
+- The result of a patch that connects, disconnects, reorders or replaces on such a port
+  carries `inputOrders`: the port's edges in their resulting order, each with its source
+  node's id and name. A dry run and a refused patch carry none.
+
+## Preset morphs and choices
+
+A preset recalled with a morph fades numbers, vectors and colours. A value with no
+in-between cuts at the start of the morph: a structural setting, an enum, a toggle, and a
+number declared a choice. A Custom WGSL or Point Kernel field is a choice when its type is
+`i32` or `u32`, or when an `f32` field says so beside its default:
+
+```wgsl
+struct Params {
+  kind: f32, // @default 0 @choice  Which scene is drawn.
+  gain: f32, // @default 1  How bright.
+};
+```
+
+A Switch's `index` is a choice while its Crossfade is off. Timed cues follow the same rule.
+
 [Claude MCP configuration](https://code.claude.com/docs/en/mcp)
 
 ## Browser WebMCP

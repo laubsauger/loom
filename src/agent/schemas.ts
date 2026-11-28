@@ -81,6 +81,9 @@ export const NETWORK_AUTHORING =
   "registrations or engine changes unless the user explicitly requests Loom development. " +
   "If a tool or capability is missing, report the blocker and ask before changing Loom's implementation. " +
   "Validate, compile, inspect diagnostics, preview when available, save and reopen the network. " +
+  "An input that takes several wires has an ORDER: `get_node` lists its edges in input order, each with its " +
+  "0-based `order`; swap one input with the `replaceInput` patch operation and read `inputOrders` in the " +
+  "result of a patch that rewires. " +
   "`set_project_settings` sets the output size and frame rate; `serialize_project` returns the " +
   "`.loom.json` text for you to write to the destination, and `open_project` loads a file's text back. " +
   "A code diff (`.patch`) is a separate artefact from a Loom network (`.loom.json`).";

@@ -3,6 +3,7 @@ import type { StoredParameter } from "@domain/types/parameters.ts";
 import type { Revision } from "@domain/types/ids.ts";
 import type { GraphDocument } from "@domain/types/graph.ts";
 import { effectiveParameterSchema } from "@domain/parameters/resolve.ts";
+import { incomingEdgesInOrder } from "@domain/graph/edge-order.ts";
 import { placeFree, placeRelative } from "@domain/graph/layout.ts";
 import { previewAspectOf } from "@domain/graph/node-box.ts";
 import { presetCatalogueHolderFor } from "@domain/presets/bank-view.ts";
@@ -38,8 +39,8 @@ import type {
   RenameNodeInput,
 } from "../schemas.ts";
 import { conformingFormOf, conventionalName, type KindSource } from "@domain/graph/node-kinds.ts";
-import { diagnostic, dispatchOperations, dispatchPatchCommand, failed, result, type PatchToolData } from "../tool-support.ts";
-import type { AgentTool, ToolRuntime, ToolStatus } from "../types.ts";
+import { diagnostic, dispatchOperations, dispatchPatchCommand, failed, result, type InputOrderView, type PatchToolData } from "../tool-support.ts";
+import type { AgentTool, ToolResult, ToolRuntime, ToolStatus } from "../types.ts";
 
 /**
  * Mutation tools (T55, T56 — §V29, §V30, §V32, §V33, §V34, §V35).
@@ -139,11 +140,71 @@ function unconformingLabels(
   return found;
 }
 
+/**
+ * T1863b — A PATCH THAT REWIRES SAYS WHAT ORDER IT LEFT. Run around the dispatch of any
+ * patch that connects, disconnects, reorders or replaces an input.
+ *
+ * `connect {order: N}` INSERTS at N and shifts the rest, a disconnect closes the gap, and
+ * neither says where anything ended up: an agent that replaced "the third input" by
+ * arithmetic put its node in the mask slot and read back `applied`. So the result of such
+ * a patch lists each input port it touched that takes several wires, with its edges in
+ * the order the node now consumes them and the name of each source. A port that takes one
+ * wire has no order to report and is left out.
+ *
+ * The ports a `disconnect` or a `replaceInput` touches are only knowable BEFORE the patch
+ * (the edge is gone after), so they are read first; a `connect` on a node the patch
+ * itself adds is resolved through `createdIds` after. A patch that did not apply reports
+ * nothing: the document is as it was.
+ */
+async function withInputOrders<D extends PatchToolData>(
+  operations: readonly GraphPatchOperation[],
+  runtime: ToolRuntime,
+  dispatch: () => Promise<ToolResult<D>>,
+): Promise<ToolResult<D>> {
+  const before = runtime.bus.store.getGraph();
+  const touched: Array<{ nodeId: string; portId: string }> = [];
+  for (const operation of operations) {
+    if (operation.op === "connect") touched.push(operation.target);
+    else if (operation.op === "reorderEdges") touched.push({ nodeId: operation.nodeId, portId: operation.portId });
+    else if (operation.op === "replaceInput" || operation.op === "disconnect") {
+      for (const edgeId of operation.op === "disconnect" ? operation.edgeIds : [operation.edgeId]) {
+        const edge = before.edges[edgeId];
+        if (edge !== undefined) touched.push(edge.target);
+      }
+    }
+  }
+  const patched = await dispatch();
+  if (touched.length === 0 || patched.data === null || patched.data.status !== "applied") return patched;
+
+  const after = runtime.bus.store.getGraph();
+  const createdIds = patched.data.createdIds;
+  const seen = new Set<string>();
+  const inputOrders: InputOrderView[] = [];
+  for (const port of touched) {
+    const nodeId = createdIds[port.nodeId] ?? port.nodeId;
+    const node = after.nodes[nodeId];
+    const key = `${nodeId}\u0000${port.portId}`;
+    if (node === undefined || seen.has(key)) continue;
+    seen.add(key);
+    if (runtime.bus.registry.port(node.type, port.portId, "input")?.variadic !== true) continue;
+    inputOrders.push({
+      nodeId,
+      portId: port.portId,
+      edges: incomingEdgesInOrder(after, nodeId, port.portId).map((edge, order) => ({
+        edgeId: edge.id,
+        order,
+        source: { nodeId: edge.source.nodeId, portId: edge.source.portId, label: after.nodes[edge.source.nodeId]?.label ?? null },
+      })),
+    });
+  }
+  return inputOrders.length === 0 ? patched : { ...patched, data: { ...patched.data, inputOrders } };
+}
+
 export const applyGraphPatch: AgentTool<ApplyGraphPatchInput, GraphPatchToolData> = {
   name: "apply_graph_patch",
   title: "Apply graph patch",
   description:
-    "Apply an ordered batch of graph operations atomically: all of them apply or none do. Refer to nodes created in the same patch by a $temp ref and read the stable ids back from createdIds. A baseRevision older than the document is reported as a conflict and never rebased. A node label in a patch (addNode.label, setNodeLabel) is stored exactly as written and never prefixed, so write names in full as kind_role (slider_lamp, blur_diffuse); list_node_definitions gives each type's kind. A label without its kind is still stored, with a warning: data.unconformingLabels lists each one beside its conforming form.",
+    "Apply an ordered batch of graph operations atomically: all of them apply or none do. Refer to nodes created in the same patch by a $temp ref and read the stable ids back from createdIds. WIRING AN INPUT THAT TAKES SEVERAL WIRES (a Switch, Over, a Custom WGSL · Multi): get_node lists its edges in input order, each with its 0-based order. connect {order: N} INSERTS at N and shifts the edges at and after it up one; without order it appends. To put another source in an existing slot use replaceInput {edgeId, source}: that edge is removed and the new one takes its slot, the others keep theirs. reorderEdges {nodeId, portId, edgeIds} states the port's complete new order, and may name an edge connected earlier in this patch by the $ref its connect carried. The result's inputOrders lists every such port the patch touched, in its resulting order with each source's name: read it instead of assuming. A baseRevision older than the document is reported as a conflict and never rebased. A node label in a patch (addNode.label, setNodeLabel) is stored exactly as written and never prefixed, so write names in full as kind_role (slider_lamp, blur_diffuse); list_node_definitions gives each type's kind. A label without its kind is still stored, with a warning: data.unconformingLabels lists each one beside its conforming form.",
   kind: "mutate",
   inputSchema: applyGraphPatchInput,
   requires: { commands: ["graph.applyPatch"] },
@@ -157,11 +218,13 @@ export const applyGraphPatch: AgentTool<ApplyGraphPatchInput, GraphPatchToolData
   async run(input, runtime) {
     // Read BEFORE the patch applies: a `setNodeLabel` names a node by the type it has now.
     const unconforming = unconformingLabels(input.operations as unknown as readonly GraphPatchOperation[], runtime);
-    const patched = await dispatchPatchCommand("apply_graph_patch", "graph.applyPatch", {
-      baseRevision: input.baseRevision,
-      operations: input.operations,
-      ...(input.label === undefined ? {} : { label: input.label }),
-    }, runtime);
+    const patched = await withInputOrders(input.operations as unknown as readonly GraphPatchOperation[], runtime, () =>
+      dispatchPatchCommand("apply_graph_patch", "graph.applyPatch", {
+        baseRevision: input.baseRevision,
+        operations: input.operations,
+        ...(input.label === undefined ? {} : { label: input.label }),
+      }, runtime),
+    );
     // A refused patch stored nothing, so there is no stored label to warn about.
     if (unconforming.length === 0 || patched.data === null || (patched.status !== "ok" && patched.status !== "validated")) {
       return patched;
@@ -393,37 +456,37 @@ export const connectPorts: AgentTool<ConnectPortsInput, PatchToolData> = {
   name: "connect_ports",
   title: "Connect ports",
   description:
-    "Connect an output port to an input port. Port types must match exactly; a conversion is a node, never an implicit cast. A value wire carries the source's whole bag; pick channels with a Select node (valueSelect).",
+    "Connect an output port to an input port. Port types must match exactly; a conversion is a node, never an implicit cast. A value wire carries the source's whole bag; pick channels with a Select node (valueSelect). On an input that takes several wires the new edge is APPENDED as the last input, and the result's inputOrders lists that port's edges in their resulting order; to place or replace an input use apply_graph_patch (connect {order}, replaceInput, reorderEdges).",
   kind: "mutate",
   inputSchema: connectPortsInput,
   requires: { commands: ["graph.applyPatch"] },
   capabilities: [],
   mutates: true,
   preview: (input) => [{ op: "connect", source: input.source, target: input.target }],
-  run: (input, runtime) =>
-    dispatchOperations(
-      "connect_ports",
-      runtime,
-      [{ op: "connect", ref: tempRef("edge"), source: input.source, target: input.target }],
-      { label: "Connect", baseRevision: input.baseRevision },
-    ),
+  run: (input, runtime) => {
+    const operations: GraphPatchOperation[] = [{ op: "connect", ref: tempRef("edge"), source: input.source, target: input.target }];
+    return withInputOrders(operations, runtime, () =>
+      dispatchOperations("connect_ports", runtime, operations, { label: "Connect", baseRevision: input.baseRevision }),
+    );
+  },
 };
 
 export const disconnectPorts: AgentTool<DisconnectPortsInput, PatchToolData> = {
   name: "disconnect_ports",
   title: "Disconnect ports",
-  description: "Remove edges by id. Read the ids from get_graph.",
+  description: "Remove edges by id. Read the ids from get_graph. On an input that takes several wires the remaining edges close up; the result's inputOrders lists their resulting order.",
   kind: "mutate",
   inputSchema: disconnectPortsInput,
   requires: { commands: ["graph.applyPatch"] },
   capabilities: [],
   mutates: true,
   preview: (input) => [{ op: "disconnect", edgeIds: [...input.edgeIds] }],
-  run: (input, runtime) =>
-    dispatchOperations("disconnect_ports", runtime, [{ op: "disconnect", edgeIds: input.edgeIds }], {
-      label: "Disconnect",
-      baseRevision: input.baseRevision,
-    }),
+  run: (input, runtime) => {
+    const operations: GraphPatchOperation[] = [{ op: "disconnect", edgeIds: [...input.edgeIds] }];
+    return withInputOrders(operations, runtime, () =>
+      dispatchOperations("disconnect_ports", runtime, operations, { label: "Disconnect", baseRevision: input.baseRevision }),
+    );
+  },
 };
 
 export const setParameters: AgentTool<SetParametersInput, PatchToolData> = {

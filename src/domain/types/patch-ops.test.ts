@@ -37,6 +37,7 @@ const OPERATIONS: Record<GraphPatchOperation["op"], true> = {
   moveTies: true,
   setEdgeVia: true,
   reorderEdges: true,
+  replaceInput: true,
   setParameters: true,
   removeParameters: true,
   setShaderSource: true,

@@ -2,11 +2,12 @@ import type { ProjectDirtySnapshot, ProjectSnapshot } from "@domain/commands/sta
 import type { CapabilityClass } from "@domain/types/commands.ts";
 import type { RuntimeDiagnostic } from "@domain/types/diagnostics.ts";
 import type { EdgeId, NodeId, PortId, Revision } from "@domain/types/ids.ts";
-import type { GraphDocument, GraphNode, NodeFormatOverride, NodeResolutionOverride } from "@domain/types/graph.ts";
+import type { GraphDocument, GraphEdge, GraphNode, NodeFormatOverride, NodeResolutionOverride } from "@domain/types/graph.ts";
 import type { StoredParameter } from "@domain/types/parameters.ts";
 import type { PortDefinition, PortType } from "@domain/types/ports.ts";
 import type { NodeDefinition } from "@domain/types/node-definition.ts";
 import { effectiveParameterSchema } from "@domain/parameters/resolve.ts";
+import { compareEdgeOrder } from "@domain/graph/edge-order.ts";
 import { kindOf } from "@domain/graph/node-kinds.ts";
 
 import {
@@ -81,6 +82,13 @@ export interface AgentEdgeView {
   readonly id: EdgeId;
   readonly source: { readonly nodeId: NodeId; readonly portId: PortId };
   readonly target: { readonly nodeId: NodeId; readonly portId: PortId };
+  /**
+   * T1863b: WHICH INPUT THIS IS, 0-based: the edge's place among the edges landing on its
+   * target port, as the node consumes them (`incomingEdgesInOrder`, §V131 with §V428's id
+   * fallback). 0 on a port that takes one wire. It is the number `connect {order}` inserts
+   * at and the index a `reorderEdges` list is written in.
+   */
+  readonly order: number;
   /** T1821b: the ties the wire is routed through, in order. Present only on a routed wire. */
   readonly via?: readonly string[];
 }
@@ -194,22 +202,43 @@ export function nodeView(node: GraphNode, includeParameters: boolean): AgentNode
   return includeParameters ? { ...view, parameters: { ...node.parameters } } : view;
 }
 
-/** T1211: exported for the same reason as `nodeView`. */
-export function edgeViews(graph: GraphDocument): AgentEdgeView[] {
-  return Object.keys(graph.edges)
-    .sort()
-    .flatMap((edgeId) => {
-      const edge = graph.edges[edgeId];
-      if (edge === undefined) return [];
-      return [
-        {
-          id: edge.id,
-          source: { nodeId: edge.source.nodeId, portId: edge.source.portId },
-          target: { nodeId: edge.target.nodeId, portId: edge.target.portId },
-          ...(edge.via === undefined || edge.via.length === 0 ? {} : { via: [...edge.via] }),
-        },
-      ];
+/**
+ * The document's edges as an agent reads them. T1211: exported for the same reason as
+ * `nodeView`.
+ *
+ * T1863b — LISTED BY WHERE THEY LAND, IN INPUT ORDER: target node id, then target port id,
+ * then the edge's place on that port, which each edge also carries as `order`. The list
+ * used to be sorted by edge id and carried no order, so an agent could not see which
+ * picture a Switch, a Custom WGSL · Multi or a Panel takes in which slot, and an edge id
+ * says nothing about it (ids are minted in connection order; the order is edited after).
+ * The place is `compareEdgeOrder`'s, the one comparator the patch layer and the compiler
+ * share, so what is read here is what the node consumes.
+ *
+ * With `incidentTo`, only the edges that start or end on one of those nodes (§T1860b (2)).
+ * An edge's `order` is still its place among ALL the edges on its port.
+ */
+export function edgeViews(graph: GraphDocument, incidentTo?: ReadonlySet<NodeId>): AgentEdgeView[] {
+  const byPort = new Map<string, GraphEdge[]>();
+  for (const edge of Object.values(graph.edges)) {
+    const port = `${edge.target.nodeId}\u0000${edge.target.portId}`;
+    const landing = byPort.get(port);
+    if (landing === undefined) byPort.set(port, [edge]);
+    else landing.push(edge);
+  }
+  const views: AgentEdgeView[] = [];
+  for (const port of [...byPort.keys()].sort()) {
+    (byPort.get(port) ?? []).sort(compareEdgeOrder).forEach((edge, order) => {
+      if (incidentTo !== undefined && !incidentTo.has(edge.source.nodeId) && !incidentTo.has(edge.target.nodeId)) return;
+      views.push({
+        id: edge.id,
+        source: { nodeId: edge.source.nodeId, portId: edge.source.portId },
+        target: { nodeId: edge.target.nodeId, portId: edge.target.portId },
+        order,
+        ...(edge.via === undefined || edge.via.length === 0 ? {} : { via: [...edge.via] }),
+      });
     });
+  }
+  return views;
 }
 
 /**
@@ -318,7 +347,7 @@ export const getGraph: AgentTool<GetGraphInput, GraphView> = {
   name: "get_graph",
   title: "Get graph",
   description:
-    "The graph document as data: nodes, edges and the current revision. Parameters are omitted unless asked for. Use the revision as the baseRevision of the next patch.",
+    "The graph document as data: nodes, edges and the current revision. Parameters are omitted unless asked for. Use the revision as the baseRevision of the next patch. Edges are listed by where they land (target node, then port) and, on a port that takes several wires, IN INPUT ORDER: each edge's order is its 0-based slot on that port, the number connect {order} inserts at. With nodeIds, only those nodes and the edges that start or end on one of them are returned.",
   kind: "read",
   inputSchema: getGraphInput,
   requires: { queries: ["graph.get"] },
@@ -340,7 +369,8 @@ export const getGraph: AgentTool<GetGraphInput, GraphView> = {
     const view: GraphView = {
       revision: graph.revision,
       nodes,
-      edges: edgeViews(graph),
+      // §T1860b (2): a subset read returns the subset's wires, not every edge of the document.
+      edges: wanted === null ? edgeViews(graph) : edgeViews(graph, wanted),
       groupIds: Object.keys(graph.groups).sort(),
       ...(graph.ties === undefined || Object.keys(graph.ties).length === 0
         ? {}
@@ -369,7 +399,8 @@ export const getGraph: AgentTool<GetGraphInput, GraphView> = {
 export const getNode: AgentTool<GetNodeInput, NodeDetail> = {
   name: "get_node",
   title: "Get node",
-  description: "One node instance with its definition summary and its incident edges.",
+  description:
+    "One node instance with its definition summary and its incident edges. incoming is listed port by port and, on a port that takes several wires, in input order: each edge's order is its 0-based slot there. To put another source in one slot, use the replaceInput patch operation with that edge's id.",
   kind: "read",
   inputSchema: getNodeInput,
   requires: { queries: ["graph.get"] },
@@ -385,7 +416,7 @@ export const getNode: AgentTool<GetNodeInput, NodeDetail> = {
         suggestion: "Call get_graph for the current node ids.",
       });
     }
-    const edges = edgeViews(graph);
+    const edges = edgeViews(graph, new Set([node.id]));
     const definition = runtime.bus.registry.get(node.type);
     const detail: NodeDetail = {
       node: nodeView(node, input.includeParameters !== false),

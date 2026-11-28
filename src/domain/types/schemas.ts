@@ -382,7 +382,17 @@ export const graphPatchOperationSchema = z.discriminatedUnion("op", [
       portId: z.string().min(1),
       // The complete resulting order (§V131). Emptiness is legal at the schema layer and
       // refused at apply time, where the port's actual edge set is known.
+      // T1863b: an entry may be the `$temp` ref of an edge connected earlier in the patch.
       edgeIds: z.array(z.string().min(1)),
+    })
+    .strict(),
+  // T1863b: the same input slot, from another source (a disconnect and a connect in place).
+  z
+    .object({
+      op: z.literal("replaceInput"),
+      ref: z.string().regex(/^\$/, "A patch-local ref must start with `$`.").optional(),
+      edgeId: refString,
+      source: patchPortRef,
     })
     .strict(),
   z.object({ op: z.literal("setParameters"), nodeId: refString, parameters: patchParameters,

@@ -66,8 +66,26 @@ export type GraphPatchOperation =
    * REJECTED rather than reconciled — a caller holding a stale list is describing a graph
    * that no longer exists, and quietly filling in the edges it forgot would produce an
    * order nobody asked for.
+   *
+   * T1863b: an entry may be the `$temp` ref of an edge a `connect` earlier in this patch
+   * made (§V35), so a new wire is connected and placed in one patch.
    */
-  | { op: "reorderEdges"; nodeId: NodeRef; portId: PortId; edgeIds: EdgeId[] }
+  | { op: "reorderEdges"; nodeId: NodeRef; portId: PortId; edgeIds: EdgeRef[] }
+  /**
+   * T1863b — THE SAME INPUT, FROM ANOTHER SOURCE. The edge `edgeId` names is removed and a
+   * new one from `source` takes its place on the same input port, in the SAME SLOT of a
+   * variadic port: every other edge there keeps its position.
+   *
+   * It is exactly a `disconnect` of that edge and a `connect` at the slot it held, in one
+   * operation, and runs as those two (one rule for port types, duplicates and the dense
+   * order). It exists because writing the pair by hand needs the slot's number, and a
+   * caller that has it wrong puts the new source in a neighbour's slot: the third input
+   * of a shader became its mask. Naming the edge leaves no number to get wrong.
+   *
+   * The new edge is a NEW edge (its id is minted; `ref` names it for later operations and
+   * `createdIds`). It is not born routed: the old wire's ties belonged to the old path.
+   */
+  | { op: "replaceInput"; ref?: TempId; edgeId: EdgeRef; source: { nodeId: NodeRef; portId: PortId } }
   /** internalNodeId addresses an existing descendant of a component instance; its overrides are plain values. */
   | { op: "setParameters"; nodeId: NodeRef; parameters: Record<string, StoredParameter>; internalNodeId?: NodeId }
   /**

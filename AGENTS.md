@@ -23,6 +23,12 @@ is a separate artefact; do not confuse it with a Loom network.
   tool writes a file for an agent), `open_project {text}` to load a file's text back, and
   `new_project` for an empty document. Open and New never discard unsaved edits on the
   caller's word: a tab asks the person, the headless helper refuses until the text is out.
+- An input that takes several wires has an order, and `get_node` shows it: `incoming` is
+  listed in input order and each edge carries its 0-based `order`. Swap one input with the
+  `replaceInput {edgeId, source}` patch operation; `connect {order: N}` inserts and shifts.
+  After a patch that rewires, read `inputOrders` in its result. A shader field that picks
+  one of N (a scene, a mode) is a choice: declare it `i32`/`u32`, or mark an `f32` with
+  `// @default 0 @choice`, and a preset morph cuts it instead of fading through the rest.
 - Keep ordinary user networks at the user's requested destination, or under `projects/`
   when they request an in-repo deliverable. Change only the network and required assets;
   do not add project builders, render scripts, tests, dependencies, launch configuration,

@@ -356,6 +356,7 @@ const UNROUTING_OPERATIONS: ReadonlySet<GraphPatchOperation["op"]> = new Set([
   "removeTies",
   "setEdgeVia",
   "disconnect",
+  "replaceInput",
   "removeNodes",
 ]);
 
@@ -838,7 +839,9 @@ function executeOperation(
       // refused rather than reconciled, because filling in the edges it forgot would
       // produce an order nobody asked for.
       const present = incomingEdges(draft, node.id, operation.portId).map((edge) => edge.id);
-      const requested = operation.edgeIds;
+      // T1863b: an edge this patch connected is named by its `$temp` ref (§V35), so a new
+      // wire can be connected and placed in one patch.
+      const requested = operation.edgeIds.map((edgeRef) => resolveNodeId(edgeRef));
       const sameSet =
         requested.length === present.length &&
         new Set(requested).size === requested.length &&
@@ -860,6 +863,40 @@ function executeOperation(
         const edge = draft.edges[edgeId];
         if (edge !== undefined) edge.order = position;
       });
+      return;
+    }
+
+    case "replaceInput": {
+      const replacedId = resolveNodeId(operation.edgeId);
+      const replaced = draft.edges[replacedId];
+      if (replaced === undefined) {
+        fail("edge.missing", `edge "${replacedId}" does not exist.`);
+        return;
+      }
+      const target = { nodeId: replaced.target.nodeId, portId: replaced.target.portId };
+      const targetNode = draft.nodes[target.nodeId];
+      const variadic = targetNode !== undefined && registry.port(targetNode.type, target.portId, "input")?.variadic === true;
+      // A port whose edges predate §V131 carries no orders: made explicit first, so the
+      // slot below is a position among stamped edges and the insert cannot jump the queue.
+      if (variadic) compactPortOrder(draft, target.nodeId, target.portId);
+      const slot = incomingEdges(draft, target.nodeId, target.portId).findIndex((edge) => edge.id === replacedId);
+      // The two operations it is, run as themselves: one rule for port types, duplicates,
+      // the source-reference refusal and the dense order (their diagnostics name them).
+      executeOperation({ op: "disconnect", edgeIds: [replacedId] }, index, draft, registry, ids, run);
+      executeOperation(
+        {
+          op: "connect",
+          ...(operation.ref === undefined ? {} : { ref: operation.ref }),
+          source: operation.source,
+          target,
+          ...(variadic ? { order: slot } : {}),
+        },
+        index,
+        draft,
+        registry,
+        ids,
+        run,
+      );
       return;
     }
 
