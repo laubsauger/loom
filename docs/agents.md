@@ -56,13 +56,26 @@ pnpm helper --grant-export
 ```
 
 Use `--all` if you also need terminal panes. Agents can compile and validate without
-pixel access, but cannot inspect rendered frames. A paired tab exposes preview-size
-images; full-resolution readbacks and point data come from the helper's headless
-runtime.
+pixel access, but cannot inspect rendered frames. With `--grant-export` a paired tab
+gives pictures up to the output's own size (at most 2048 pixels); point data and exports
+still come from the helper's headless runtime only.
 
 `--grant-preview` is the narrower flag: preview-size images and an output's numbers
 (`render_preview`, `describe_output`, `measure_output`), and no full-resolution readback
 or point data.
+
+A picture that depends on a live capture (a Webcam, Screen In, Syphon In, NDI In or Spout
+In node anywhere upstream) is at most 128 pixels, whatever else was granted. To let an
+agent see those larger, add `--grant-live-sources`:
+
+```bash
+pnpm helper --grant-export --grant-live-sources
+```
+
+No other flag includes it. While it is active, **agent → Connections** in the tab says
+that an attached agent can see camera and screen-capture pictures. A bounded result
+carries `liveSourceBounded: true` and a warning that names the flag. `measure_output` and
+`describe_output` return numbers and are not affected.
 
 Keep the helper running to reuse the pairing code across chats. Additional clients
 attach to that process. If it stops, those connections report an error.
@@ -99,7 +112,8 @@ for the project's output (the active Output node's picture).
 - `quality: "thumb"` (the default) is at most 128 pixels on its long side; `"view"` is 512.
   Both work while the transport plays. `"full"` (the output's own size, at most 2048,
   needs `--grant-export`) is read when paused; while playing it is refused and the
-  refusal says to pause. Without the export grant a picture is at most 384 pixels.
+  refusal says to pause. Without the export grant a picture is at most 384 pixels; with
+  it, a paired tab gives `full` too.
 - `region: { x, y, w, h }` (0..1 from the top-left) is cropped before scaling, so a detail
   comes back sharp at thumb cost.
 - `frames: 6` (at most 12, with `every`) returns one contact sheet of successive rendered

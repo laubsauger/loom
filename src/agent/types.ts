@@ -217,6 +217,14 @@ export interface PreviewExport {
    */
   master?(): OutputRef | null;
   /**
+   * §T1871b part c: whether this output's picture depends on a LIVE CAPTURE source (a
+   * camera, a screen, another program's video), read off the graph the plan was built
+   * from. The provider answers, by the catalogue's own classification, so no tool keeps a
+   * list of node types; `render_preview` bounds such a picture to a thumb unless the actor
+   * holds `liveSources`. A provider without it has no capture to give (a test double).
+   */
+  liveSource?(ref: OutputRef): boolean;
+  /**
    * T1869b: an output sampled on successive rendered frames, as numbers. Optional like
    * `describeOutput`; the tool reports unavailable-as-data when the provider has none.
    */

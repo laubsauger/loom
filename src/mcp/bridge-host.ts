@@ -312,6 +312,10 @@ export interface BridgeHostOptions {
    * the flag it mirrors — a helper started without it hands a tab nothing.
    */
   readonly operatorGrantedSnapshots?: boolean;
+  /** §T1871b part b: this helper's invocation carried `--grant-export`. Reported like the above. */
+  readonly operatorGrantedFullPreviews?: boolean;
+  /** §T1871b part c: this helper's invocation carried `--grant-live-sources`. Reported like the above. */
+  readonly operatorGrantedLiveSources?: boolean;
 }
 
 /**
@@ -1223,6 +1227,9 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
               // T1220: present only when the operator typed the flag. The page needs BOTH
               // this and the code the human typed into it before anything is granted.
               ...(options.operatorGrantedSnapshots === true ? { snapshots: true } : {}),
+              // §T1871b: one fact per flag, each present only when its own flag was typed.
+              ...(options.operatorGrantedFullPreviews === true ? { fullPreviews: true } : {}),
+              ...(options.operatorGrantedLiveSources === true ? { liveSources: true } : {}),
             });
             notice({
               severity: "info",

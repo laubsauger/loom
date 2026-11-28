@@ -574,6 +574,7 @@ export function AgentPane({ surface, transports, onOpenSetup }: AgentPaneProps) 
           transports={transports.transports}
           describeTool={transports.describeTool}
           onOpenSetup={onOpenSetup}
+          liveSources={transports.liveSources}
         />
       )}
       <AgentPresencePanel

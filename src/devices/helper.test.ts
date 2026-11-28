@@ -26,7 +26,7 @@ import {
 import * as helperModule from "./helper.ts";
 import { createDeviceDoors } from "./doors.ts";
 import { createDeviceHelper, resolveHelperInvocation } from "../mcp/serve.ts";
-import { MCP_GRANT_PREVIEW_FLAG, MCP_HELPER_GRANT_PREVIEW_COMMAND } from "../mcp/client-config.ts";
+import { MCP_GRANT_LIVE_SOURCES_FLAG, MCP_GRANT_PREVIEW_FLAG, MCP_HELPER_GRANT_PREVIEW_COMMAND } from "../mcp/client-config.ts";
 
 /**
  * ONE SPELLING OF THE COMMAND, AND A GATE THAT SAYS SO (T1110, §V39).
@@ -246,6 +246,26 @@ describe("`--grant-preview` asks for previews without export (T1857b)", () => {
 
   it("is composed into its command from the two constants, like the export one", () => {
     expect(MCP_HELPER_GRANT_PREVIEW_COMMAND).toBe(`${DEVICE_HELPER_COMMAND} ${MCP_GRANT_PREVIEW_FLAG}`);
+  });
+});
+
+/**
+ * §T1871b part c: camera pictures above thumb size are a decision of their own. A person
+ * who types `--all` for a terminal, or `--grant-export` to read a point buffer, has not
+ * said an agent may be handed their camera at full size.
+ */
+describe("`--grant-live-sources` is asked for by name and implied by nothing (T1871b)", () => {
+  it("is set by its own flag alone, and issues no other grant", () => {
+    const live = resolveHelperInvocation([MCP_GRANT_LIVE_SOURCES_FLAG]);
+    expect(live.kind === "stdio" && live.grantLiveSources).toBe(true);
+    expect(live.kind === "stdio" && (live.grantExport || live.grantPreview)).toBe(false);
+  });
+
+  it("is NOT implied by --all, --grant-export or --grant-preview", () => {
+    for (const args of [[HELPER_ALL_FLAG], ["--grant-export"], [MCP_GRANT_PREVIEW_FLAG], []]) {
+      const invocation = resolveHelperInvocation(args);
+      expect(invocation.kind === "stdio" && invocation.grantLiveSources, args.join(" ")).toBe(false);
+    }
   });
 });
 

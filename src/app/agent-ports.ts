@@ -44,6 +44,8 @@ export function useAgentPorts(inputs: {
   latestFrame?: () => FrameInputs | null;
   /** T1860b: the plan for the document as it is now — see `createAgentPorts`. */
   compileNow?: () => CompiledGraph | null;
+  /** §T1871b part c: the flattened graph, so a capture inside a component is seen. */
+  flattened?: () => Pick<GraphDocument, "nodes" | "edges">;
 }): AgentPorts & { probe?: PixelProbe | undefined; exports?: ExportInterface | undefined } {
   const compiledRef = useRef(inputs.compiled);
   compiledRef.current = inputs.compiled;
@@ -55,6 +57,8 @@ export function useAgentPorts(inputs: {
   latestFrameRef.current = inputs.latestFrame;
   const compileNowRef = useRef(inputs.compileNow);
   compileNowRef.current = inputs.compileNow;
+  const flattenedRef = useRef(inputs.flattened);
+  flattenedRef.current = inputs.flattened;
 
   const backend = inputs.backend;
   const registry = inputs.registry;
@@ -68,6 +72,7 @@ export function useAgentPorts(inputs: {
         compiled: () => compiledRef.current,
         playing: () => playingRef.current,
         graph: () => graphRef.current(),
+        flattened: () => (flattenedRef.current ?? graphRef.current)(),
         ...(registry === undefined ? {} : { registry }),
         compileNow: () => (compileNowRef.current === undefined ? compiledRef.current : compileNowRef.current()),
         now: Date.now,

@@ -110,6 +110,8 @@ export const DIAGNOSTIC_CLASSES: Readonly<Record<string, DiagnosticClassRow>> = 
   "bridge/timeout": { class: "act" },
   "capability.denied": { class: "act" },
   "capability.unobtainable": { class: "act" },
+  // §T1871b: the picture was bounded to a thumb; the person at the keyboard holds the remedy.
+  "capability.liveSources": { class: "act" },
   "channel.reference.unnamed": { class: "act" },
   "clipboard.empty": { class: "act" },
   "clipboard.foreign": { class: "act" },
@@ -323,6 +325,7 @@ export const DIAGNOSTIC_CLASSES: Readonly<Record<string, DiagnosticClassRow>> = 
   "export.saveDestinationRequired": { class: "act" },
   "export.saveDestinationUnavailable": { class: "act" },
   "export.snapshotOversize": { class: "act" },
+  "export.liveSourceOversize": { class: "act" },
   "export.writeFailed": { class: "act" },
   "export/encoder-unavailable": { class: "act" },
   "export/live-read-too-large": { class: "act" },

@@ -1,6 +1,6 @@
 import type { GraphDocument } from "@domain/types/graph.ts";
 
-import { SNAPSHOT_MAX_SIZE } from "../capabilities.ts";
+import { LIVE_SOURCES_GRANT_FLAG, LIVE_SOURCE_MAX_SIZE, SNAPSHOT_MAX_SIZE } from "../capabilities.ts";
 import {
   MEASURE_OUTPUT_MAX_FRAMES,
   describeOutputInput,
@@ -88,6 +88,12 @@ export interface PreviewImageData {
    * and §V338's rule is that a detection is shown, not merely branched on.
    */
   readonly snapshotBounded?: true;
+  /**
+   * §T1871b part c: the picture depends on a live capture source (a camera, a screen,
+   * another program's video) and the actor does not hold `liveSources`, so it was bounded
+   * to a thumb. The result's warning names the flag that lifts it.
+   */
+  readonly liveSourceBounded?: true;
 }
 
 /**
@@ -256,13 +262,25 @@ export const renderPreview: AgentTool<RenderPreviewInput, PreviewImageData> = {
      * `bus.grants` is the bus-owned store §V38 makes the sole authority; the invocation's
      * advisory `capabilities` array is not consulted, here or anywhere.
      */
-    const fullFidelity = runtime.bus.grants.has(runtime.invocation().actor, "export");
+    const actor = runtime.invocation().actor;
+    // §T1871b part b: `previewFull` is what a linked tab holds in `export`'s place, for a
+    // picture and nothing else (`@agent/capabilities.ts`).
+    const fullFidelity = runtime.bus.grants.has(actor, "export") || runtime.bus.grants.has(actor, "previewFull");
+    /*
+     * §T1871b part c — A PICTURE THAT DEPENDS ON A LIVE CAPTURE IS A THUMB, unless the actor
+     * holds `liveSources`. Asked of the provider for every output in the call (one camera
+     * cell bounds the sheet), and it overrides `export`: the flag that allows a point
+     * buffer to be read does not also hand over the camera at full size.
+     */
+    const liveBounded =
+      !runtime.bus.grants.has(actor, "liveSources") && refs.some((entry) => exporter.liveSource?.(entry) === true);
     const quality = input.quality ?? "thumb";
     const asked = input.maxSize ?? QUALITY_EDGE[quality];
-    const bounded = fullFidelity ? asked : Math.min(asked, SNAPSHOT_MAX_SIZE);
+    const granted = fullFidelity ? asked : Math.min(asked, SNAPSHOT_MAX_SIZE);
+    const bounded = liveBounded ? Math.min(granted, LIVE_SOURCE_MAX_SIZE) : granted;
     const maxSize = sheet ? Math.min(bounded, SHEET_CELL_EDGE) : bounded;
     // The whole read, exact and scaled on the CPU, is `full`'s alone and the export grant's.
-    const full = quality === "full" && fullFidelity;
+    const full = quality === "full" && fullFidelity && !liveBounded;
     let image;
     try {
       image = await exporter.renderPreview({
@@ -312,7 +330,27 @@ export const renderPreview: AgentTool<RenderPreviewInput, PreviewImageData> = {
       );
     }
 
+    // The same second half, for the live-capture bound.
+    if (liveBounded && (cell.width > LIVE_SOURCE_MAX_SIZE || cell.height > LIVE_SOURCE_MAX_SIZE)) {
+      return refuse(
+        "export.liveSourceOversize",
+        `A picture that depends on a live capture source is bounded to ${LIVE_SOURCE_MAX_SIZE}px on each edge, and the render came back ${cell.width}x${cell.height}; the pixels were discarded rather than returned.`,
+        "This is a bug in the attached preview provider, which ignored the requested maxSize (T1871b, §V38).",
+      );
+    }
+
     const cells = image.cells ?? [{ ref: image.ref, frame: null, time: null }];
+    const liveNotice: RuntimeDiagnostic[] =
+      liveBounded && bounded < granted
+        ? [
+            {
+              severity: "warning",
+              code: "capability.liveSources",
+              message: `This picture depends on a live capture source (a camera, a screen capture or another program's video), so it was bounded to ${LIVE_SOURCE_MAX_SIZE}px. A larger one needs the liveSources grant, which this actor does not hold.`,
+              suggestion: `The person at the keyboard grants it by starting the Loom helper with ${LIVE_SOURCES_GRANT_FLAG} on its own command line; no other flag implies it and nothing on the wire can grant it. measure_output and describe_output return numbers and are not bounded by this.`,
+            },
+          ]
+        : [];
     return ok<PreviewImageData>(
       "render_preview",
       {
@@ -322,7 +360,8 @@ export const renderPreview: AgentTool<RenderPreviewInput, PreviewImageData> = {
         height: image.height,
         byteLength: image.bytes.length,
         base64: encodeBase64(image.bytes),
-        quality: full ? "full" : quality === "full" ? "view" : quality,
+        // A picture bounded to a thumb is one, whatever was asked for.
+        quality: liveNotice.length > 0 ? "thumb" : full ? "full" : quality === "full" ? "view" : quality,
         playing: image.playing ?? false,
         frame: cells[0]?.frame ?? null,
         time: cells[0]?.time ?? null,
@@ -331,9 +370,10 @@ export const renderPreview: AgentTool<RenderPreviewInput, PreviewImageData> = {
         cells: cells.map((entry) => ({ ...entry, name: graph.nodes[entry.ref.nodeId]?.label ?? null })),
         ...(image.sheet === undefined ? {} : { sheet: image.sheet }),
         ...(image.amplification === undefined ? {} : { amplification: image.amplification }),
-        ...(bounded < asked || (quality === "full" && !fullFidelity) ? { snapshotBounded: true as const } : {}),
+        ...(granted < asked || (quality === "full" && !fullFidelity) ? { snapshotBounded: true as const } : {}),
+        ...(liveNotice.length > 0 || (liveBounded && quality === "full") ? { liveSourceBounded: true as const } : {}),
       },
-      { revision: graph.revision },
+      { revision: graph.revision, ...(liveNotice.length > 0 ? { diagnostics: liveNotice } : {}) },
     );
   },
 };

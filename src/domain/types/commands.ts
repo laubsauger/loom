@@ -68,8 +68,31 @@ export type CapabilityClass =
    * tile the user has on screen anyway, while the honest full-fidelity case it is imagined
    * to stop — `read_points`, an unbounded readback, a full-res `maxSize` — is what
    * `export` still refuses. See `@agent/capabilities.ts` for the whole argument.
+   *
+   * §T1871b part c (2026-11-28) narrowed that residual: a picture that depends on a live
+   * capture source is a THUMB (`LIVE_SOURCE_MAX_SIZE`) under this class and under `export`
+   * alike; anything larger needs `liveSources`, below.
    */
-  | "previewSnapshot";
+  | "previewSnapshot"
+  /**
+   * A PICTURE OF A NAMED OUTPUT AT ITS OWN SIZE, FROM A TAB (§T1871b part b, §V38).
+   *
+   * `render_preview quality: "full"` on a linked tab: up to 2048 px instead of the 384 px
+   * tile. It is not `export`: `read_points`, an export and a recording stay refused in a
+   * tab that holds this. It exists because a linked tab never holds `export` (§T1220: a
+   * page must not grant itself), so the size the operator allowed by typing
+   * `--grant-export` on the helper had no way to reach the document they were looking at.
+   * Issued in a tab only by `applyBridgeOperatorConsent`, from that flag plus the pairing.
+   */
+  | "previewFull"
+  /**
+   * PICTURES THAT DEPEND ON A LIVE CAPTURE, ABOVE THUMB SIZE (§T1871b part c, §V38).
+   *
+   * A camera, a screen capture, another program's video. Without this class such a picture
+   * is bounded to a thumb whatever else the actor holds, `export` included. Issued only for
+   * `--grant-live-sources` on the helper's own invocation, which no other flag implies.
+   */
+  | "liveSources";
 
 export interface CapabilityGrant {
   capability: CapabilityClass;

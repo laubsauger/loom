@@ -108,6 +108,27 @@ export function capabilitiesForTool(tool: string): readonly CapabilityClass[] {
 export const SNAPSHOT_MAX_SIZE = 384;
 
 /**
+ * THE LIVE-CAPTURE BOUND (§T1871b part c) — how large a picture that depends on a camera,
+ * a screen or another program's video may be for an actor that does not hold `liveSources`.
+ *
+ * 128 px, `render_preview`'s thumb: enough to answer "is the camera on, is the mask where
+ * the body is", and not a frame of anyone. Until this bound such a picture left at up to
+ * `SNAPSHOT_MAX_SIZE` under `previewSnapshot` and at the output's own size under `export`
+ * (§T1220 allowed and named it); the owner's ruling of 2026-11-28 accepts camera pictures
+ * for an agent, and the shape that ruling takes here is a grant of its own, so that typing
+ * `--grant-export` to read a point buffer never also hands over the camera at full size.
+ * Enforced like the tile bound: against the actor's grants, twice (the request is clamped
+ * and an oversized answer is refused).
+ */
+export const LIVE_SOURCE_MAX_SIZE = 128;
+
+/**
+ * The helper flag that issues `liveSources`. Spelled here because the tool's own warning
+ * names it and this directory imports no transport; `src/mcp/client-config.ts` re-exports it.
+ */
+export const LIVE_SOURCES_GRANT_FLAG = "--grant-live-sources";
+
+/**
  * The one place a browser tab issues `previewSnapshot`, and the whole authority argument
  * for it (T1220, §V38, §V67).
  *
@@ -152,16 +173,42 @@ export const SNAPSHOT_MAX_SIZE = 384;
  * capability with it. Scoping it per-transport means a second actor per transport, which
  * is a larger change than the one T1220 asked for and is not smuggled in here.
  */
+/**
+ * What a helper reports about ITS OWN command line in the bridge's `attached` frame, one
+ * fact per flag (§T1220, §T1871b parts b and c). Each is an assertion worth exactly what
+ * the pairing is worth, for the reason written above; none is a grant on the wire.
+ */
+export interface BridgeOperatorConsent {
+  /** `--grant-export` or `--grant-preview`: tile-bounded pictures and numbers. */
+  readonly snapshots: boolean;
+  /** `--grant-export`: `render_preview quality: "full"` at the output's size. Never `export` itself. */
+  readonly fullPreviews?: boolean;
+  /** `--grant-live-sources`: pictures that depend on a live capture, above thumb size. */
+  readonly liveSources?: boolean;
+}
+
+/**
+ * ## §T1871b parts b and c — two more classes by the same two consents (owner, 2026-11-28)
+ *
+ * The same composition issues `previewFull` and `liveSources`, each for its own flag on the
+ * helper's invocation and never for another's. `export` is still not issued here: a tab
+ * that holds `previewFull` gets a larger PICTURE of a named output and nothing else that
+ * `export` gates. All three end with the attachment.
+ */
 export function applyBridgeOperatorConsent(
   grants: {
     grant(actor: Actor, capability: CapabilityClass): void;
     revoke(actor: Actor, capability: CapabilityClass): void;
   },
   actor: Actor,
-  consent: { readonly snapshots: boolean } | null,
+  consent: BridgeOperatorConsent | null,
 ): void {
   if (consent?.snapshots === true) grants.grant(actor, "previewSnapshot");
   else grants.revoke(actor, "previewSnapshot");
+  if (consent?.fullPreviews === true) grants.grant(actor, "previewFull");
+  else grants.revoke(actor, "previewFull");
+  if (consent?.liveSources === true) grants.grant(actor, "liveSources");
+  else grants.revoke(actor, "liveSources");
   // T1510b: the operator's Allow on a `componentInstall` card lasts for the session, and a
   // detach ends it. An attach never grants it — only the person's click does.
   if (consent === null) grants.revoke(actor, "componentInstall");

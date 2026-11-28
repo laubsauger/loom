@@ -1657,7 +1657,7 @@ export function App({
    */
   // T291: the pixel ports — export interface over the live backend and the CURRENT
   // plan, so render_preview and describe_output work in the product, not only in tests.
-  const agentPorts = useAgentPorts({ backend, compiled: compile.compiled, playing: frameLoop.playing, graph: runtime.bus.store.getGraph, registry: runtime.registry, latestFrame: frameLoop.latestFrame, compileNow: () => compileHolderFor(runtime.bus).current?.compileNow().compiled ?? compile.compiled });
+  const agentPorts = useAgentPorts({ backend, compiled: compile.compiled, playing: frameLoop.playing, graph: runtime.bus.store.getGraph, registry: runtime.registry, flattened: () => runtime.flattened.current().graph, latestFrame: frameLoop.latestFrame, compileNow: () => compileHolderFor(runtime.bus).current?.compileNow().compiled ?? compile.compiled });
   useRuntimeCommands({ bus: runtime.bus, backend, compiled: compile.compiled });
   /**
    * T433/§V220 — the seam that makes "render the timeline out" real.

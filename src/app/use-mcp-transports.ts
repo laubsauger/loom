@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { AgentToolSurface } from "@agent/index.ts";
 import { applyBridgeOperatorConsent } from "@agent/index.ts";
+import type { BridgeOperatorConsent } from "@agent/index.ts";
 import { toolInputSchema } from "@agent/surface.ts";
 import type { LoomBus } from "@domain/commands/index.ts";
 import type { McpToolDetail } from "@editor/agent/index.ts";
@@ -52,6 +53,12 @@ export interface McpTransportsView {
    * static build), no helper, or consent already given.
    */
   readonly allowHelper: (() => void) | null;
+  /**
+   * §T1871b part c: the attached helper was started with the live-sources flag, so the
+   * agent behind it may be handed camera pictures above thumb size. The Connections
+   * section says so in words for as long as it holds (§V338: shown, not merely branched on).
+   */
+  readonly liveSources: boolean;
 }
 
 /**
@@ -100,6 +107,19 @@ export function useMcpTransports(surface: AgentToolSurface, bus: LoomBus): McpTr
    */
   const busRef = useRef(bus);
   busRef.current = bus;
+  /**
+   * §T1871b: what the attached helper's operator consented to, kept for as long as the
+   * attachment lasts. A new project is a new bus with an empty grant store, and the two
+   * consents (the flag on the helper, the pairing) are still true: without re-applying
+   * them an agent that opened a project, or a page that reopened its document after a
+   * reload (§T1872b), could no longer look at what it was driving. Only what the bridge
+   * reported is re-applied; a session grant a person clicked (`componentInstall`) is not.
+   */
+  const consentRef = useRef<BridgeOperatorConsent | null>(null);
+  const [liveSources, setLiveSources] = useState(false);
+  useEffect(() => {
+    if (consentRef.current !== null) applyBridgeOperatorConsent(bus.grants, AGENT_ACTOR, consentRef.current);
+  }, [bus]);
 
   // Publication is a side effect with a report, not a render value — registered ONCE per
   // registry, against the ref. B93 measured what keying this on `surface` did: the first
@@ -163,6 +183,8 @@ export function useMcpTransports(surface: AgentToolSurface, bus: LoomBus): McpTr
        * writes a grant (§V38), and a tool still cannot grant itself anything.
        */
       onOperatorConsent: (consent) => {
+        consentRef.current = consent;
+        setLiveSources(consent?.liveSources === true);
         applyBridgeOperatorConsent(busRef.current.grants, AGENT_ACTOR, consent);
         // The roster's `ungranted`/`unobtainable` fields just moved, and `tools/list` is
         // what an attached model reads them from (§V338, T1097).
@@ -222,5 +244,8 @@ export function useMcpTransports(surface: AgentToolSurface, bus: LoomBus): McpTr
     [autoLink, link],
   );
 
-  return useMemo(() => ({ transports, describeTool, allowHelper }), [transports, describeTool, allowHelper]);
+  return useMemo(
+    () => ({ transports, describeTool, allowHelper, liveSources }),
+    [transports, describeTool, allowHelper, liveSources],
+  );
 }

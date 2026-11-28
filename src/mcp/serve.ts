@@ -51,7 +51,7 @@ import {
 } from "@devices/helper.ts";
 import { BRIDGE_PORT } from "@devices/transport/bridge-wire.ts";
 import { defaultHandoffDir } from "./bridge-handoff.ts";
-import { MCP_GRANT_PREVIEW_FLAG } from "./client-config.ts";
+import { MCP_GRANT_LIVE_SOURCES_FLAG, MCP_GRANT_PREVIEW_FLAG } from "./client-config.ts";
 import { findBridgeHolder, takeOverBridge } from "./bridge-takeover.ts";
 
 /**
@@ -152,6 +152,12 @@ export interface HeadlessMcpServerOptions {
    * never `export`: tile-bounded previews and output numbers, no full-resolution readback.
    */
   grantPreview?: boolean;
+  /**
+   * §T1871b part c: `--grant-live-sources`. Issues `liveSources`: a picture that depends on
+   * a camera, a screen capture or another program's video may be larger than a thumb. No
+   * other flag implies it, `--all` included, and it issues no picture by itself.
+   */
+  grantLiveSources?: boolean;
   /**
    * Open the loopback bridge so a Loom tab can attach and take over execution (T451).
    *
@@ -572,6 +578,8 @@ export function createHeadlessMcpServer(options: HeadlessMcpServerOptions): Head
     // implication above read the other way round, and it stays one-way: nothing here turns
     // a preview grant into `export`.
     if (options.grantExport === true || options.grantPreview === true) bus.grants.grant(mcpActor, "previewSnapshot");
+    // §T1871b part c: a grant of its own, for the helper's own document as for a linked tab.
+    if (options.grantLiveSources === true) bus.grants.grant(mcpActor, "liveSources");
 
     store.view.subscribe((state) => {
       // A replaced session's store can still tick once (the open command's own audit).
@@ -653,6 +661,9 @@ export function createHeadlessMcpServer(options: HeadlessMcpServerOptions): Head
           // T1220: the operator's out-of-band consent, carried to whichever tab the
           // operator then pairs. The bridge only reports it; the page composes it.
           operatorGrantedSnapshots: options.grantExport === true || options.grantPreview === true,
+          // §T1871b parts b and c: one fact per flag; the page composes each with the pairing.
+          operatorGrantedFullPreviews: options.grantExport === true,
+          operatorGrantedLiveSources: options.grantLiveSources === true,
           ...(doors === null
             ? {}
             : { devices: doors.devices, laser: doors.laser, vision: doors.vision, models: doors.models }),
@@ -907,6 +918,7 @@ export function serveStdio(
     readonly terminal?: boolean;
     readonly grantExport?: boolean;
     readonly grantPreview?: boolean;
+    readonly grantLiveSources?: boolean;
     readonly phone?: boolean;
   } & HelperBinding = {},
 ): void {
@@ -919,6 +931,7 @@ export function serveStdio(
     // function answers "which doors does this command line open" and a test can ask it.
     grantExport: options.grantExport === true,
     grantPreview: options.grantPreview === true,
+    grantLiveSources: options.grantLiveSources === true,
     // The listener is ON here and nowhere else: this is the one caller that owns a process
     // (T451). stdout is the JSON-RPC channel, so everything a HUMAN reads goes to stderr.
     bridge: {
@@ -933,12 +946,14 @@ export function serveStdio(
       heldRemedy: heldRemedyFor(options),
       identity: {
         commit: helperCommit(),
-        grants:
-          options.grantExport === true
+        grants: [
+          ...(options.grantExport === true
             ? ["export", "previewSnapshot"]
             : options.grantPreview === true
               ? ["previewSnapshot"]
-              : [],
+              : []),
+          ...(options.grantLiveSources === true ? ["liveSources"] : []),
+        ],
       },
     },
   });
@@ -1162,6 +1177,8 @@ export type HelperInvocation =
       readonly grantExport: boolean;
       /** T1857b part 4 — `previewSnapshot` without `export`. Implied by `--all` only through `grantExport`. */
       readonly grantPreview: boolean;
+      /** §T1871b part c — `liveSources`. Its own flag: `--all` and the other grants do NOT imply it. */
+      readonly grantLiveSources: boolean;
       /** The `--all` startup line, or null when this invocation opened nothing extra. */
       readonly banner: string | null;
     };
@@ -1184,6 +1201,7 @@ export function resolveHelperInvocation(args: readonly string[]): HelperInvocati
     force,
     grantExport: all || args.includes("--grant-export"),
     grantPreview: args.includes(MCP_GRANT_PREVIEW_FLAG),
+    grantLiveSources: args.includes(MCP_GRANT_LIVE_SOURCES_FLAG),
     banner: all ? HELPER_ALL_BANNER : null,
   };
 }
@@ -1233,10 +1251,17 @@ if (process.argv[1]?.endsWith("serve.ts") === true) {
       // Before the doors open, not after: the reader of the one-command form learns what is
       // reachable from the line that scrolls past first (T1343b).
       if (invocation.banner !== null) process.stderr.write(`[loom helper] ${invocation.banner}\n`);
+      // §T1871b part c: said where the person who typed the flag reads the pairing code.
+      if (invocation.grantLiveSources) {
+        process.stderr.write(
+          `[loom helper] Started with \`${MCP_GRANT_LIVE_SOURCES_FLAG}\`: an attached agent may be handed camera and screen-capture pictures larger than a thumbnail.\n`,
+        );
+      }
       serveStdio({
         terminal: invocation.terminal,
         grantExport: invocation.grantExport,
         grantPreview: invocation.grantPreview,
+        grantLiveSources: invocation.grantLiveSources,
         phone: invocation.phone,
         ...binding,
       });

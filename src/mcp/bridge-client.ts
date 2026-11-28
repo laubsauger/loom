@@ -1,3 +1,4 @@
+import type { BridgeOperatorConsent } from "../agent/capabilities.ts";
 import type { AgentToolSurface } from "../agent/surface.ts";
 import {
   bridgeUrl,
@@ -129,7 +130,7 @@ export interface BridgeClientOptions {
    * paired helper is attached, so it goes when the attachment does — a closed helper takes
    * it with it, and a page that never attached never had it.
    */
-  readonly onOperatorConsent?: (consent: { readonly snapshots: boolean } | null) => void;
+  readonly onOperatorConsent?: (consent: BridgeOperatorConsent | null) => void;
   /**
    * T1851b: a HUMAN pressed Disconnect. The composition root withdraws the per-origin
    * broker consent with it, or the next poll would re-attach what was just revoked.
@@ -238,7 +239,7 @@ export function createBridgeClient(options: BridgeClientOptions): BridgeClient {
    * and a missed revoke is a capability outliving the consent that produced it. Cheap in
    * one direction, wrong in the other.
    */
-  const reportConsent = (consent: { readonly snapshots: boolean } | null): void => {
+  const reportConsent = (consent: BridgeOperatorConsent | null): void => {
     options.onOperatorConsent?.(consent);
   };
 
@@ -289,7 +290,12 @@ export function createBridgeClient(options: BridgeClientOptions): BridgeClient {
          * no confirmed pairing, this case never runs. What the composition root does with
          * the pair is `applyBridgeOperatorConsent`'s business, not this transport's.
          */
-        reportConsent({ snapshots: message["snapshots"] === true });
+        reportConsent({
+          snapshots: message["snapshots"] === true,
+          // §T1871b parts b and c: the same kind of fact, one per flag on the helper's command line.
+          fullPreviews: message["fullPreviews"] === true,
+          liveSources: message["liveSources"] === true,
+        });
         publish(
           "connected",
           "Attached. An agent on your MCP client is driving THIS document — every tool call it makes lands on the graph you are looking at.",

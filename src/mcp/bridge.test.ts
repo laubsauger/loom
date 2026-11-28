@@ -12,7 +12,8 @@ import { createDomainBus } from "../domain/commands/index.ts";
 import { createNodeRegistry } from "../nodes/registry/registry.ts";
 import { allNodeDefinitions } from "../nodes/definitions/index.ts";
 import { createAgentToolSurface } from "../agent/surface.ts";
-import { applyBridgeOperatorConsent, SNAPSHOT_MAX_SIZE } from "../agent/capabilities.ts";
+import { applyBridgeOperatorConsent, LIVE_SOURCE_MAX_SIZE, SNAPSHOT_MAX_SIZE } from "../agent/capabilities.ts";
+import { MCP_GRANT_LIVE_SOURCES_FLAG } from "./client-config.ts";
 import { createBridgeAutoLink } from "./bridge-auto-link.ts";
 import { readBrokerCredential } from "./bridge-broker.ts";
 import { createBridgeClient } from "./bridge-client.ts";
@@ -165,6 +166,8 @@ interface BridgedServerOptions {
   readonly grantExport?: boolean;
   /** T1857b part 4: `--grant-preview`, the snapshot consent without export. */
   readonly grantPreview?: boolean;
+  /** §T1871b part c: `--grant-live-sources`, camera pictures above thumb size. */
+  readonly grantLiveSources?: boolean;
   /** T1870b: the build and grants the entry point would state for this helper. */
   readonly identity?: HelperBuildIdentity;
 }
@@ -175,6 +178,7 @@ async function bridgedServer(options: BridgedServerOptions = {}): Promise<Harnes
     send: (message) => sent.push(message),
     ...(options.grantExport === undefined ? {} : { grantExport: options.grantExport }),
     ...(options.grantPreview === undefined ? {} : { grantPreview: options.grantPreview }),
+    ...(options.grantLiveSources === undefined ? {} : { grantLiveSources: options.grantLiveSources }),
     bridge: {
       // Port 0: the OS picks, so parallel suites never collide on the shared constant.
       port: options.port ?? 0,
@@ -554,16 +558,91 @@ describe("preview snapshots from an attached tab (T1220, §V38, §V382)", () => 
     },
   } as never;
 
-  it("hands a cold tab the snapshot capability — and nothing else — when the operator typed the flag", async () => {
+  it("hands a cold tab the two PICTURE capabilities — and never export — when the operator typed the flag", async () => {
     const harness = await bridgedServer({ grantExport: true });
     const page = await attachPage(harness, { grantsFromAttach: true, ports: tabPorts });
     await untilPageAttached(page.registry, "the page to attach");
 
-    // The grant is in the BUS-OWNED store, which is the only authority §V38 recognises —
-    // and it is the small class alone. `export` was never in the tab and is not now.
-    expect(page.bus.grants.list(PAGE_ACTOR).map((grant) => grant.capability)).toEqual([
+    // The grants are in the BUS-OWNED store, which is the only authority §V38 recognises.
+    // §T1871b part b: `--grant-export` now also reaches the tab as `previewFull`, a larger
+    // picture of a named output. `export` was never in the tab and is not now, and the
+    // camera class needs its own flag.
+    expect(page.bus.grants.list(PAGE_ACTOR).map((grant) => grant.capability).sort()).toEqual([
+      "previewFull",
       "previewSnapshot",
     ]);
+  });
+
+  /**
+   * §T1871b part b (owner 2026-11-28: the tool gets different qualities). A linked tab
+   * never holds `export`, so `--grant-export` used to stop at the 384 px tile there. The
+   * size now follows the flag; what `export` guards besides pictures does not.
+   */
+  it("--grant-export: a stdio agent gets the attached tab's picture at the size it asked for, and read_points is still refused", async () => {
+    const harness = await bridgedServer({ grantExport: true });
+    const page = await attachPage(harness, { grantsFromAttach: true, ports: tabPorts });
+    await untilPageAttached(page.registry, "the page to attach");
+    await harness.request("tools/call", { name: "add_node", arguments: { type: "solid" } }, 60);
+    const nodeId = Object.keys(page.store.view.getGraph().nodes)[0] ?? "";
+
+    const seen = await callPayload(harness, "render_preview", { nodeId, quality: "full" }, 61);
+    expect(seen.status).toBe("ok");
+    expect(seen.bridge?.["attached"]).toBe(true);
+    expect(seen.data?.["width"]).toBe(2048);
+    expect(seen.data?.["quality"]).toBe("full");
+    expect(seen.data?.["snapshotBounded"]).toBeUndefined();
+
+    const readOut = await callPayload(harness, "read_points", { nodeId }, 62);
+    expect(readOut.status).toBe("denied");
+    expect(readOut.bridge?.["attached"]).toBe(true);
+    expect(page.bus.grants.has(PAGE_ACTOR, "export")).toBe(false);
+  });
+
+  /**
+   * §T1871b part c. A picture that depends on a live capture is a camera frame. Above
+   * thumb size it needs the helper's own flag, which the export flag does not imply:
+   * typing `--grant-export` to read a point buffer must not hand over the camera.
+   */
+  describe("a picture that depends on a live capture source", () => {
+    const cameraPorts = {
+      preview: { ...(tabPorts as { preview: object }).preview, liveSource: () => true },
+      points: (tabPorts as { points: object }).points,
+    } as never;
+
+    async function fullPictureOfTheCamera(flags: BridgedServerOptions) {
+      const harness = await bridgedServer(flags);
+      const page = await attachPage(harness, { grantsFromAttach: true, ports: cameraPorts });
+      await untilPageAttached(page.registry, "the page to attach");
+      await harness.request("tools/call", { name: "add_node", arguments: { type: "solid" } }, 70);
+      const nodeId = Object.keys(page.store.view.getGraph().nodes)[0] ?? "";
+      return { page, seen: await callPayload(harness, "render_preview", { nodeId, quality: "full" }, 71) };
+    }
+
+    it("is a thumb without the live-sources flag, even with --grant-export, and the result says which flag", async () => {
+      const { page, seen } = await fullPictureOfTheCamera({ grantExport: true });
+      expect(page.bus.grants.has(PAGE_ACTOR, "liveSources")).toBe(false);
+      expect(seen.status).toBe("ok");
+      expect(seen.data?.["width"]).toBe(LIVE_SOURCE_MAX_SIZE);
+      expect(seen.data?.["liveSourceBounded"]).toBe(true);
+      expect(seen.data?.["quality"]).not.toBe("full");
+      const warning = seen.diagnostics.find((entry) => entry.code === "capability.liveSources");
+      expect(JSON.stringify(warning)).toContain(MCP_GRANT_LIVE_SOURCES_FLAG);
+    });
+
+    it("is the size asked for when the helper was started with --grant-live-sources as well", async () => {
+      const { page, seen } = await fullPictureOfTheCamera({ grantExport: true, grantLiveSources: true });
+      expect(page.bus.grants.has(PAGE_ACTOR, "liveSources")).toBe(true);
+      expect(seen.status).toBe("ok");
+      expect(seen.data?.["width"]).toBe(2048);
+      expect(seen.data?.["liveSourceBounded"]).toBeUndefined();
+      expect(seen.diagnostics.some((entry) => entry.code === "capability.liveSources")).toBe(false);
+    });
+
+    it("the live-sources flag alone grants no picture at all: it widens a grant, it is not one", async () => {
+      const { page, seen } = await fullPictureOfTheCamera({ grantLiveSources: true });
+      expect(page.bus.grants.list(PAGE_ACTOR).map((grant) => grant.capability)).toEqual(["liveSources"]);
+      expect(seen.status).toBe("denied");
+    });
   });
 
   it("`--grant-preview` hands a linked tab the same snapshot capability, with no export anywhere (T1857b)", async () => {
@@ -580,7 +659,9 @@ describe("preview snapshots from an attached tab (T1220, §V38, §V382)", () => 
   });
 
   it("a stdio agent SEES the attached tab, bounded to the tile size, and still cannot read it out", async () => {
-    const harness = await bridgedServer({ grantExport: true });
+    // `--grant-preview`: the tile-bounded class alone (§T1871b part b moved the size the
+    // export flag reaches; the bound itself is unchanged for an actor without it).
+    const harness = await bridgedServer({ grantPreview: true });
     const page = await attachPage(harness, { grantsFromAttach: true, ports: tabPorts });
     await untilPageAttached(page.registry, "the page to attach");
 
@@ -674,16 +755,19 @@ describe("preview snapshots from an attached tab (T1220, §V38, §V382)", () => 
   });
 
   it("takes the capability back when the attachment ends", async () => {
-    const harness = await bridgedServer({ grantExport: true });
+    const harness = await bridgedServer({ grantExport: true, grantLiveSources: true });
     const page = await attachPage(harness, { grantsFromAttach: true, ports: tabPorts });
     await untilPageAttached(page.registry, "the page to attach");
     expect(page.bus.grants.has(PAGE_ACTOR, "previewSnapshot")).toBe(true);
+    expect(page.bus.grants.list(PAGE_ACTOR)).toHaveLength(3);
 
     // The human presses Disconnect. A capability that outlived the consent that produced it
     // would be a page holding pixels rights with nothing on the other end of them.
     page.client.disconnect({ forget: true });
 
     expect(page.bus.grants.has(PAGE_ACTOR, "previewSnapshot")).toBe(false);
+    // §T1871b: every class the attach issued goes with it, the camera's first of all.
+    expect(page.bus.grants.list(PAGE_ACTOR)).toEqual([]);
   });
 });
 

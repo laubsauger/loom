@@ -63,9 +63,15 @@ export interface McpConnectionPanelProps {
   readonly describeTool: (name: string) => McpToolDetail | null;
   /** Opens the setup documentation (help → Agents). Omitted → the button is not offered. */
   readonly onOpenSetup?: (() => void) | undefined;
+  /**
+   * §T1871b part c: the attached helper was started with the live-sources grant. Said in
+   * its own line, in plain words, because it is the one thing here about what LEAVES the
+   * machine rather than what an agent may change: camera and screen pictures.
+   */
+  readonly liveSources?: boolean | undefined;
 }
 
-export function McpConnectionPanel({ transports, describeTool, onOpenSetup }: McpConnectionPanelProps) {
+export function McpConnectionPanel({ transports, describeTool, onOpenSetup, liveSources }: McpConnectionPanelProps) {
   const [expanded, setExpanded] = useState<McpTransportKind | null>(null);
   const [openTool, setOpenTool] = useState<string | null>(null);
   const anyConnected = transports.some((transport) => transport.state === "connected");
@@ -92,6 +98,11 @@ export function McpConnectionPanel({ transports, describeTool, onOpenSetup }: Mc
       <p className={styles.consent} data-testid="mcp-consent">
         {anyConnected ? "Attached agents can edit this document." : "Nothing attached."}
       </p>
+      {liveSources === true ? (
+        <p className={styles.consent} role="status" data-testid="mcp-live-sources">
+          An attached agent can see camera and screen-capture pictures.
+        </p>
+      ) : null}
 
       <ul className={styles.rows}>
         {transports.map((transport) => {

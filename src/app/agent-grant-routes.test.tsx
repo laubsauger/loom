@@ -185,4 +185,29 @@ describe("the tab's agent surface tells the truth about grants it can never hold
     const after = await surface.callTool("render_preview", { nodeId: "n1" });
     expect(after.status).toBe("denied");
   });
+
+  /**
+   * §T1871b parts b and c: the attach may now report two more facts, one per flag on the
+   * helper's command line. Each becomes its own class and no more: all three together are
+   * still not `export`, the camera class does not come with the export flag's fact, and a
+   * detach takes every one of them back.
+   */
+  it("issues one class per reported fact, never export, and takes all of them back on detach", () => {
+    const { runtime, surface } = pageSurface();
+    const held = () => runtime.bus.grants.list(surface.actor).map((grant) => grant.capability).sort();
+
+    applyBridgeOperatorConsent(runtime.bus.grants, surface.actor, { snapshots: true, fullPreviews: true });
+    expect(held()).toEqual(["previewFull", "previewSnapshot"]);
+
+    applyBridgeOperatorConsent(runtime.bus.grants, surface.actor, { snapshots: true, fullPreviews: true, liveSources: true });
+    expect(held()).toEqual(["liveSources", "previewFull", "previewSnapshot"]);
+
+    // A later attach that reports less leaves less: a fact that is gone is a class revoked.
+    applyBridgeOperatorConsent(runtime.bus.grants, surface.actor, { snapshots: true });
+    expect(held()).toEqual(["previewSnapshot"]);
+
+    applyBridgeOperatorConsent(runtime.bus.grants, surface.actor, { snapshots: true, fullPreviews: true, liveSources: true });
+    applyBridgeOperatorConsent(runtime.bus.grants, surface.actor, null);
+    expect(held()).toEqual([]);
+  });
 });

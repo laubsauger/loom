@@ -18,6 +18,7 @@ import {
 import { pointSetInfoFor } from "../../nodes/definitions/index.ts";
 import type { NodeRegistryView } from "../../nodes/registry/registry.ts";
 import { presentsPicture } from "../../compiler/prune.ts";
+import { dependsOnLiveCapture } from "../../domain/render/live-capture.ts";
 
 /**
  * The agent's pixel ports as a PURE factory (T294 splitting T291's hook): the same
@@ -50,6 +51,12 @@ export function createAgentPorts(inputs: {
    * short wait. Given where a loop runs (the tab); absent, a measurement is one sample.
    */
   frames?: MeasureClock;
+  /**
+   * §T1871b part c: the FLATTENED graph the plan is built from, so a capture source inside
+   * a component is seen when a picture is checked for one. Absent, the document graph
+   * answers and every component instance counts as one that may hold a capture.
+   */
+  flattened?: () => Pick<GraphDocument, "nodes" | "edges">;
   /**
    * T1860b: the plan for the document AS IT IS NOW (the root's `project.compile` path), so
    * a shader check after an edit is about that edit. Absent, `compiled()` answers, which a
@@ -102,6 +109,8 @@ export function createAgentPorts(inputs: {
     ...(registry === undefined
       ? {}
       : {
+          // §T1871b part c: derived from the catalogue's own ledger, never a list kept here.
+          liveSource: (ref) => dependsOnLiveCapture((inputs.flattened ?? inputs.graph)(), registry, ref.nodeId),
           /*
            * T1857b: the rule the viewer and render-out apply (`side-panes.tsx`,
            * `use-render-range.ts`), over the same plan this interface reads from: the first

@@ -29,9 +29,13 @@ export type {
 export {
   TOOL_CAPABILITIES,
   SNAPSHOT_MAX_SIZE,
+  LIVE_SOURCE_MAX_SIZE,
+  LIVE_SOURCES_GRANT_FLAG,
   applyBridgeOperatorConsent,
   capabilitiesForTool,
 } from "./capabilities.ts";
+
+export type { BridgeOperatorConsent } from "./capabilities.ts";
 
 export { DEFAULT_OUTPUT_PORT, outputKey } from "./types.ts";
 export type {

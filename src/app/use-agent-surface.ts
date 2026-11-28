@@ -12,7 +12,7 @@ import type { ValueChannelsSnapshot } from "@domain/commands/index.ts";
 import type { Actor, CapabilityClass } from "@domain/types/commands.ts";
 import type { RuntimeDiagnostic } from "@domain/types/diagnostics.ts";
 import type { NodeId, Revision } from "@domain/types/ids.ts";
-import { MCP_HELPER_GRANT_EXPORT_COMMAND } from "../mcp/client-config.ts";
+import { MCP_GRANT_LIVE_SOURCES_FLAG, MCP_HELPER_GRANT_EXPORT_COMMAND } from "../mcp/client-config.ts";
 import type { AppRuntime } from "./app-runtime.ts";
 
 /**
@@ -105,7 +105,9 @@ export const PAGE_GRANT_ROUTES = {
     guidance:
       "A snapshot is a tile of a named output at the size this tab already draws it, and this tab CAN hold that capability — but only while it is attached to a local Loom helper whose own invocation carried the export flag, and whose pairing code the person at the keyboard typed into the agent panel's Connections section. Both are that person's to do and neither can be done from here: ask them to run " +
       `\`${MCP_HELPER_GRANT_EXPORT_COMMAND}\`` +
-      " in the project and enter the code it prints. Note that a snapshot of a node fed by a camera is a camera frame, downscaled — bounded by the tile size, not zero.",
+      " in the project and enter the code it prints. Note that a picture of a node fed by a camera or a screen capture is a camera frame, downscaled: it is bounded to a thumb (128 px) unless that helper was also started with " +
+      `\`${MCP_GRANT_LIVE_SOURCES_FLAG}\`` +
+      ", which no other flag implies.",
   },
   localFile: {
     obtainable: false,

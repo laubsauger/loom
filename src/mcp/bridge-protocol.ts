@@ -70,8 +70,19 @@ export type BridgeHostMessage =
    * helper's pairing code into that tab; see `applyBridgeOperatorConsent` in
    * `@agent/capabilities.ts` for the whole argument. Absent means the operator did not type
    * the flag, and the tab holds nothing.
+   *
+   * §T1871b parts b and c: two more facts of the same kind, each about its own flag.
+   * `fullPreviews` = the invocation carried `--grant-export` (a picture at the output's
+   * size; never `export` itself in the tab). `liveSources` = it carried
+   * `--grant-live-sources` (pictures that depend on a camera, above thumb size).
    */
-  | { readonly type: "attached"; readonly serverInfo: string; readonly snapshots?: true }
+  | {
+      readonly type: "attached";
+      readonly serverInfo: string;
+      readonly snapshots?: true;
+      readonly fullPreviews?: true;
+      readonly liveSources?: true;
+    }
   /**
    * `devicesOnly` marks the ONE refusal that is not a rejection of the credential (T1111).
    *

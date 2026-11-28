@@ -1,3 +1,4 @@
+import { LIVE_SOURCES_GRANT_FLAG } from "@agent/capabilities.ts";
 import { DEVICE_HELPER_COMMAND, HELPER_SCRIPT } from "@devices/helper.ts";
 
 /**
@@ -80,6 +81,14 @@ export const MCP_GRANT_EXPORT_FLAG = "--grant-export";
  * full-resolution readbacks and point buffers stay refused.
  */
 export const MCP_GRANT_PREVIEW_FLAG = "--grant-preview";
+
+/**
+ * §T1871b part c: pictures that depend on a LIVE CAPTURE (a camera, a screen capture,
+ * another program's video) above thumb size. A grant of its own: `--grant-export`,
+ * `--grant-preview` and `--all` do not imply it, and it implies none of them (a picture
+ * still needs one of those to exist at all).
+ */
+export const MCP_GRANT_LIVE_SOURCES_FLAG = LIVE_SOURCES_GRANT_FLAG;
 
 /** "Start the helper so an agent may look, and no more" (T1857b part 4). Composed, like the one below. */
 export const MCP_HELPER_GRANT_PREVIEW_COMMAND = `${DEVICE_HELPER_COMMAND} ${MCP_GRANT_PREVIEW_FLAG}`;
