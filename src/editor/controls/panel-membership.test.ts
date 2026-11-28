@@ -206,7 +206,7 @@ describe("T1501b — a bank, a layer and a cue list join a Panel by name", () =>
     serializePresetBank({ version: 1, presets: Array.from({ length: count }, (_unused, index) => ({ name: `p${String(index + 1)}`, values: {} })) });
   const stored = (graph: GraphDocument, panel: NodeId): string[] =>
     parsePanelBoard(graph.nodes[panel]!.parameters["board"]).items.map(
-      (item) => `${"member" in item ? item.member : `"${item.label}"`}@${String(item.rect.x)},${String(item.rect.y)},${String(item.rect.w)},${String(item.rect.h)}`,
+      (item) => `${"member" in item ? item.member : `"${"label" in item ? item.label : item.group}"`}@${String(item.rect.x)},${String(item.rect.y)},${String(item.rect.w)},${String(item.rect.h)}`,
     );
 
   it("each lands at its own size in the first free spot: bank 4×1, layer 2×1, cue list 4×2 — and a bank of six takes two rows", async () => {

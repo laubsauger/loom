@@ -487,7 +487,7 @@ export const controlPanelNode: NodeDefinition = {
       group: "Advanced",
       default: "",
       description:
-        "Where each control sits on the Panel, in square grid cells — written by the pencil on the Panel or in the Controls tab. Empty: every control flows into the first free spot.",
+        "Where each control sits on the Panel, in square grid cells — written by the pencil on the Panel or in the Controls tab. Empty: every control flows into the first free spot. A {\"group\": title, \"rect\"} item makes a titled group of the controls inside its rect; in the Controls tab groups sit side by side while the pane has room and wrap below when it does not.",
     },
   },
   compile: noPasses,
@@ -743,7 +743,14 @@ export interface BoardRect {
  */
 export type StoredBoardItem =
   | { readonly member: string; readonly rect: BoardRect }
-  | { readonly label: string; readonly rect: BoardRect };
+  | { readonly label: string; readonly rect: BoardRect }
+  /**
+   * T1866b — a GROUP: a titled area of the board. Its rect is the whole area; the title
+   * takes the area's top row and every item whose rect lies inside the area belongs to it.
+   * Nothing else changes: its members keep board coordinates, so a surface that knows no
+   * groups draws the same board with the title as a label.
+   */
+  | { readonly group: string; readonly rect: BoardRect };
 
 /** What the Panel's `board` parameter holds, parsed. */
 export interface StoredBoard {
@@ -842,6 +849,7 @@ export function parsePanelBoard(stored: StoredParameter | undefined): StoredBoar
     if (rect === null) continue;
     if (typeof item["member"] === "string") items.push({ member: item["member"], rect });
     else if (typeof item["label"] === "string") items.push({ label: item["label"], rect });
+    else if (typeof item["group"] === "string") items.push({ group: item["group"], rect });
   }
   return { columns, items };
 }
@@ -855,7 +863,18 @@ export function serializePanelBoard(board: StoredBoard): string {
 /** One thing on a derived board. `key` names it for an edit gesture: `member:<name>` or `label:<n>`. */
 export type PanelBoardItem =
   | { readonly kind: "widget"; readonly key: string; readonly node: GraphNode; readonly rect: BoardRect }
-  | { readonly kind: "label"; readonly key: string; readonly text: string; readonly rect: BoardRect };
+  /**
+   * T1866b: a group's TITLE is a label with an `area` (key `group:<n>`): `rect` is the
+   * title's row, `area` the whole group. A surface that draws labels draws it unchanged.
+   */
+  | { readonly kind: "label"; readonly key: string; readonly text: string; readonly rect: BoardRect; readonly area?: BoardRect };
+
+/** The smallest a group's area may be: its title row and one row of controls. */
+export const BOARD_GROUP_MINIMUM: CellSize = { w: 1, h: 2 };
+
+/** Does `outer` hold all of `inner`? */
+export const boardRectContains = (outer: BoardRect, inner: BoardRect): boolean =>
+  inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.w <= outer.x + outer.w && inner.y + inner.h <= outer.y + outer.h;
 
 export interface PanelBoard {
   readonly columns: number;
@@ -927,7 +946,14 @@ export function panelBoard(graph: Pick<GraphDocument, "nodes" | "edges">, panel:
   const items: PanelBoardItem[] = [];
   const placed = new Set<string>();
   let labels = 0;
+  let groups = 0;
   for (const item of stored.items) {
+    if ("group" in item) {
+      const area = clampRect(item.rect, columns, BOARD_GROUP_MINIMUM);
+      items.push({ kind: "label", key: `group:${String(groups)}`, text: item.group, rect: { x: area.x, y: area.y, w: area.w, h: 1 }, area });
+      groups += 1;
+      continue;
+    }
     if ("label" in item) {
       items.push({ kind: "label", key: `label:${String(labels)}`, text: item.label, rect: clampRect(item.rect, columns, boardMinimumSize(null)) });
       labels += 1;
@@ -938,12 +964,18 @@ export function panelBoard(graph: Pick<GraphDocument, "nodes" | "edges">, panel:
     placed.add(item.member);
     items.push({ kind: "widget", key: `member:${item.member}`, node, rect: clampRect(item.rect, columns, boardMinimumSize(node.type)) });
   }
+  // T1866b: a member with no stored place flows OUTSIDE every group, never across one's edge.
+  const areas = items.flatMap((item) => (item.kind === "label" && item.area !== undefined ? [item.area] : []));
   for (const [name, node] of members) {
     if (placed.has(name)) continue;
-    const rect = firstFreeRect(items.map((item) => item.rect), columns, boardDefaultSize(node.type));
+    const rect = firstFreeRect([...items.map((item) => item.rect), ...areas], columns, boardDefaultSize(node.type));
     items.push({ kind: "widget", key: `member:${name}`, node, rect });
   }
-  return { columns, rows: items.reduce((bottom, item) => Math.max(bottom, item.rect.y + item.rect.h), 0), items };
+  const bottomOf = (item: PanelBoardItem): number => {
+    const rect = item.kind === "label" && item.area !== undefined ? item.area : item.rect;
+    return rect.y + rect.h;
+  };
+  return { columns, rows: items.reduce((bottom, item) => Math.max(bottom, bottomOf(item)), 0), items };
 }
 
 /** A derived board as storage: every item at the rect it is drawn at now. */
@@ -951,7 +983,11 @@ export function storedBoardOf(board: PanelBoard): StoredBoard {
   return {
     columns: board.columns,
     items: board.items.map((item): StoredBoardItem =>
-      item.kind === "label" ? { label: item.text, rect: item.rect } : { member: controlNameOf(item.node), rect: item.rect },
+      item.kind === "label"
+        ? item.area !== undefined
+          ? { group: item.text, rect: item.area }
+          : { label: item.text, rect: item.rect }
+        : { member: controlNameOf(item.node), rect: item.rect },
     ),
   };
 }

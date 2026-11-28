@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import type { LoomBus } from "@domain/commands/bus.ts";
 import type { InvocationContext } from "@domain/types/commands.ts";
@@ -25,13 +25,16 @@ import {
   type StoredBoard,
 } from "@nodes/definitions/controls.ts";
 import { boardBaseFontPx, boardFit, boardValueEm, controlCaption, formatControlValue, type BoardCells, type BoardFit } from "./board-fit.ts";
+import { boardGroups, flowBoard, FLOW_CELL_PX, FLOW_GAP_PX, FLOW_ROW_PX, FLOW_TITLE_PX } from "./board-flow.ts";
 import { BoardMember } from "./board-members.tsx";
 import { ControlTargets } from "./control-targets.tsx";
 import { ControlWidget, type ControlWrite } from "./control-widget.tsx";
 import {
+  boardEditRect,
   boardOperations,
   boardRectFits,
   boardWithColumns,
+  boardWithGroup,
   boardWithLabel,
   boardWithLabelText,
   boardWithRect,
@@ -47,8 +50,11 @@ import styles from "./panel-board.module.css";
  * T1516b — A PANEL BOARD, DRAWN: every control at the rect `panelBoard` gives it, and free
  * text labels between them. One component for both places a board shows on the desk:
  *
- * - the Controls tab (`variant="tab"`) draws it at a FIXED, compact cell size — the board
- *   does not stretch to the pane; a big board scrolls — and offers EDIT mode;
+ * - the Controls tab (`variant="tab"`) draws it in the width the pane has (T1866b,
+ *   `board-flow.ts`): its groups side by side while they fit and wrapped below when they do
+ *   not, cells between a minimum and a maximum width, fewer columns under the minimum. A
+ *   board that declares no group, in a pane wide enough for it, is the fixed grid it always
+ *   was. It offers EDIT mode, which is that fixed grid at every width;
  * - the Panel node's canvas body (`variant="canvas"`) scales the same grid to the node's
  *   width, square cells, play only — its header's pencil opens the SAME editor in a
  *   popover (T1518b, `panel-edit.tsx`).
@@ -89,9 +95,11 @@ export function Pencil() {
 }
 
 /** The tab's cell, in px: compact (owner: "hard to overview"), still a thumb's width. */
-export const BOARD_CELL_PX = 52;
+export const BOARD_CELL_PX = FLOW_CELL_PX;
 /** The tab's gap between cells, in px. A move steps by cell + gap. */
-export const BOARD_GAP_PX = 4;
+export const BOARD_GAP_PX = FLOW_GAP_PX;
+/** T1866b: the narrowest a bank's button is drawn in the tab before its strip takes another row. */
+export const BANK_BUTTON_MIN_PX = 32;
 const PITCH = BOARD_CELL_PX + BOARD_GAP_PX;
 /** Empty rows an edit-mode board offers below its last item, so a control can move down. */
 const EDIT_SPARE_ROWS = 2;
@@ -106,7 +114,10 @@ const CANVAS_ITEM_PADDING_PX = 2;
 
 type CellMetrics = BoardCells;
 
-const TAB_CELLS: CellMetrics = { cellPx: BOARD_CELL_PX, widthOf: (w) => w * BOARD_CELL_PX + (w - 1) * BOARD_GAP_PX };
+/** The tab's cells at one width: the flow hands each group its own (T1866b). */
+const tabCells = (cellPx: number): CellMetrics => ({ cellPx, widthOf: (w) => w * cellPx + (w - 1) * BOARD_GAP_PX, minButtonPx: BANK_BUTTON_MIN_PX });
+
+const TAB_CELLS: CellMetrics = tabCells(BOARD_CELL_PX);
 
 /** The canvas body: `columns` square cells across `widthPx`, no gap, a hairline of padding. */
 const canvasCells = (widthPx: number, columns: number): CellMetrics => {
@@ -160,10 +171,21 @@ function Item({ item, fit, cells, write, bus, invocation }: BoardPlay & { readon
   );
 }
 
-/** One place on the board: its box on the grid, and what `fit` says its rect has room for. */
-function Cell({ item, fit, children }: { readonly item: PanelBoardItem; readonly fit: BoardFit; readonly children: ReactNode }) {
+/**
+ * One place on the board: its box on the grid, and what `fit` says its rect has room for.
+ * `stored` is the rect the document holds when the flow drew the item somewhere else
+ * (T1866b): `data-rect` stays the board's, `data-flow-rect` is where it is in its group.
+ */
+function Cell({ item, fit, stored, children }: { readonly item: PanelBoardItem; readonly fit: BoardFit; readonly stored?: BoardRect | undefined; readonly children: ReactNode }) {
   return (
-    <div className={styles.item} style={itemStyle(item, fit)} data-board-item={item.key} data-rect={rectAttr(item.rect)} data-caption-fit={fit.caption}>
+    <div
+      className={styles.item}
+      style={itemStyle(item, fit)}
+      data-board-item={item.key}
+      data-rect={rectAttr(stored ?? item.rect)}
+      data-flow-rect={stored === undefined ? undefined : rectAttr(item.rect)}
+      data-caption-fit={fit.caption}
+    >
       {children}
     </div>
   );
@@ -175,11 +197,11 @@ function Cell({ item, fit, children }: { readonly item: PanelBoardItem; readonly
  * document's. So a value written to it renders this cell, on each surface that shows the
  * board, and no other.
  */
-function ControlCell({ item, cells, write, bus, invocation }: BoardPlay & { readonly item: WidgetItem; readonly cells: CellMetrics }) {
+function ControlCell({ item, cells, stored, write, bus, invocation }: BoardPlay & { readonly item: WidgetItem; readonly cells: CellMetrics; readonly stored?: BoardRect | undefined }) {
   const node = useLiveNode(bus, item.node);
   const fit = fitOf({ ...item, node }, cells);
   return (
-    <Cell item={item} fit={fit}>
+    <Cell item={item} fit={fit} stored={stored}>
       <Item item={{ ...item, node }} fit={fit} cells={cells} write={write} bus={bus} invocation={invocation} />
     </Cell>
   );
@@ -192,23 +214,98 @@ export interface PanelBoardGridProps extends BoardPlay {
   readonly widthPx?: number;
 }
 
+/**
+ * T1866b — the width a board has, read from the element that holds it and again whenever
+ * that changes. `null` until something is measured (and in jsdom, which measures nothing):
+ * the flow then lays the board out unbounded, at its natural cells.
+ */
+function useBoardWidth(): { readonly host: (element: HTMLDivElement | null) => void; readonly width: number | null } {
+  const [element, host] = useState<HTMLDivElement | null>(null);
+  const [width, setWidth] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    if (element === null) return;
+    const read = (px: number): void => setWidth(px > 0 ? Math.floor(px) : null);
+    read(element.getBoundingClientRect().width);
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries.at(-1);
+      if (entry !== undefined) read(entry.contentRect.width);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [element]);
+  return { host, width };
+}
+
+/**
+ * T1866b — the Controls tab's board, in the width it has: `flowBoard` says where each group
+ * sits and how wide its cells are, and each group is its own small grid. Rendered only on a
+ * resize or a structural change, never per value: every control still reads its own node.
+ */
+function FlowingBoard({ board, write, bus, invocation }: BoardPlay & { readonly board: PanelBoard }) {
+  const { host, width } = useBoardWidth();
+  const flow = useMemo(() => flowBoard(boardGroups(board), width ?? Number.NaN), [board, width]);
+  const items = useMemo(() => new Map(board.items.map((item) => [item.key, item])), [board]);
+  return (
+    <div ref={host} className={styles.flow} style={{ height: `${String(flow.height)}px` }} data-board-flow data-flow-width={width ?? undefined}>
+      {flow.groups.map((group) => {
+        const cells = tabCells(group.cellPx);
+        return (
+          <section
+            key={group.key}
+            className={styles.group}
+            style={{ left: `${String(group.x)}px`, top: `${String(group.y)}px`, width: `${String(group.width)}px` }}
+            aria-label={group.title ?? undefined}
+            data-board-group={group.key}
+            data-group-rect={`${String(group.x)},${String(group.y)},${String(group.width)},${String(group.height)}`}
+          >
+            {group.title === null ? null : (
+              <h3 className={styles.groupTitle} style={{ height: `${String(FLOW_TITLE_PX)}px` }}>
+                {group.title}
+              </h3>
+            )}
+            <div
+              className={styles.tab}
+              style={{
+                gridTemplateColumns: `repeat(${String(group.columns)}, ${String(group.cellPx)}px)`,
+                gridAutoRows: `${String(FLOW_ROW_PX)}px`,
+                gap: `${String(BOARD_GAP_PX)}px`,
+              }}
+              data-panel-board="tab"
+              data-columns={group.columns}
+              data-rows={group.rows}
+            >
+              {group.items.map((place) => {
+                const item = items.get(place.key);
+                if (item === undefined) return null;
+                const drawn = { ...item, rect: place.rect };
+                return drawn.kind === "label" ? (
+                  <Cell key={drawn.key} item={drawn} fit={fitOf(drawn, cells)} stored={item.rect}>
+                    <div className={styles.label}>{drawn.text}</div>
+                  </Cell>
+                ) : (
+                  <ControlCell key={drawn.key} item={drawn} cells={cells} stored={item.rect} write={write} bus={bus} invocation={invocation} />
+                );
+              })}
+            </div>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
 /** PLAY mode: the board, operable, nothing else. */
 export function PanelBoardGrid({ board, write, bus, invocation, variant, widthPx }: PanelBoardGridProps) {
-  const cells = variant === "canvas" && widthPx !== undefined ? canvasCells(widthPx, board.columns) : TAB_CELLS;
-  const grid: CSSProperties =
-    variant === "canvas"
-      ? {
-          gridTemplateColumns: `repeat(${String(board.columns)}, minmax(0, 1fr))`,
-          gridTemplateRows: `repeat(${String(board.rows)}, minmax(0, 1fr))`,
-          aspectRatio: `${String(board.columns)} / ${String(board.rows)}`,
-        }
-      : {
-          gridTemplateColumns: `repeat(${String(board.columns)}, ${String(BOARD_CELL_PX)}px)`,
-          gridAutoRows: `${String(BOARD_CELL_PX)}px`,
-          gap: `${String(BOARD_GAP_PX)}px`,
-        };
+  if (variant === "tab") return <FlowingBoard board={board} write={write} bus={bus} invocation={invocation} />;
+  const cells = widthPx !== undefined ? canvasCells(widthPx, board.columns) : TAB_CELLS;
+  const grid: CSSProperties = {
+    gridTemplateColumns: `repeat(${String(board.columns)}, minmax(0, 1fr))`,
+    gridTemplateRows: `repeat(${String(board.rows)}, minmax(0, 1fr))`,
+    aspectRatio: `${String(board.columns)} / ${String(board.rows)}`,
+  };
   return (
-    <div className={variant === "canvas" ? styles.canvas : styles.tab} style={grid} data-panel-board={variant} data-columns={board.columns} data-rows={board.rows}>
+    <div className={styles.canvas} style={grid} data-panel-board={variant} data-columns={board.columns} data-rows={board.rows}>
       {board.items.map((item) =>
         item.kind === "label" ? (
           <Cell key={item.key} item={item} fit={fitOf(item, cells)}>
@@ -283,7 +380,8 @@ export function PanelBoardEditor({ graph, panelId, board, write, bus, invocation
   const begin = (item: PanelBoardItem, mode: Drag["mode"]) => (event: ReactPointerEvent<HTMLElement>) => {
     event.stopPropagation();
     capture(event);
-    drag.current = { key: item.key, mode, start: at(event), from: item.rect, moved: false };
+    // T1866b: a group is moved and sized by its AREA, and what is inside goes with it.
+    drag.current = { key: item.key, mode, start: at(event), from: boardEditRect(item), moved: false };
   };
   const move = (event: ReactPointerEvent<HTMLElement>) => {
     const current = drag.current;
@@ -313,7 +411,8 @@ export function PanelBoardEditor({ graph, panelId, board, write, bus, invocation
     if (step === undefined) return;
     event.preventDefault();
     const [dx, dy] = step;
-    const rect = event.shiftKey ? { ...item.rect, w: item.rect.w + dx, h: item.rect.h + dy } : { ...item.rect, x: item.rect.x + dx, y: item.rect.y + dy };
+    const from = boardEditRect(item);
+    const rect = event.shiftKey ? { ...from, w: from.w + dx, h: from.h + dy } : { ...from, x: from.x + dx, y: from.y + dy };
     commit(boardWithRect(board, item.key, rect), event.shiftKey ? "Resize on panel" : "Move on panel");
   };
 
@@ -365,6 +464,19 @@ export function PanelBoardEditor({ graph, panelId, board, write, bus, invocation
           }}
         >
           + Label
+        </button>
+        {/* T1866b: a titled area; what is dragged inside it is in the group. */}
+        <button
+          type="button"
+          className={styles.tool}
+          title="A titled group: controls placed inside it flow together in the Controls tab"
+          onClick={() => {
+            const added = boardWithGroup(board, "Group");
+            commit(added.stored, "Add group");
+            setSelected(added.key);
+          }}
+        >
+          + Group
         </button>
         {/* T1527b: what can still join THIS Panel — the one way in with several Panels besides the drop. */}
         <select
@@ -422,9 +534,26 @@ export function PanelBoardEditor({ graph, panelId, board, write, bus, invocation
           {slots.map((slot) => (
             <div key={`slot-${rectAttr(slot)}`} className={styles.slot} style={placement(slot)} aria-hidden="true" />
           ))}
+          {/* T1866b: each group's area, under the items; its corner sizes the group. */}
+          {board.items.map((item) =>
+            item.kind !== "label" || item.area === undefined ? null : (
+              <div key={`area-${item.key}`} className={styles.groupArea} style={placement(item.area)} data-board-group-area={item.key} data-rect={rectAttr(item.area)}>
+                <div
+                  className={styles.handle}
+                  role="button"
+                  aria-label={`Resize ${boardItemName(item, catalogue)}`}
+                  title="Drag to resize the group"
+                  onPointerDown={begin(item, "resize")}
+                  onPointerMove={move}
+                  onPointerUp={end}
+                />
+              </div>
+            ),
+          )}
           {board.items.map((item) => {
             const name = boardItemName(item, catalogue);
             const fit = fitOf(item, TAB_CELLS);
+            const group = item.kind === "label" && item.area !== undefined;
             return (
               <div
                 key={item.key}
@@ -444,21 +573,23 @@ export function PanelBoardEditor({ graph, panelId, board, write, bus, invocation
                   tabIndex={0}
                   aria-label={`Move ${name}`}
                   aria-pressed={selected === item.key}
-                  title="Drag to move · arrows move · Shift+arrows resize"
+                  title={group ? "Drag to move the group and what is in it · arrows move · Shift+arrows resize" : "Drag to move · arrows move · Shift+arrows resize"}
                   onPointerDown={begin(item, "move")}
                   onPointerMove={move}
                   onPointerUp={end}
                   onKeyDown={key(item)}
                 />
-                <div
-                  className={styles.handle}
-                  role="button"
-                  aria-label={`Resize ${name}`}
-                  title="Drag to resize"
-                  onPointerDown={begin(item, "resize")}
-                  onPointerMove={move}
-                  onPointerUp={end}
-                />
+                {group ? null : (
+                  <div
+                    className={styles.handle}
+                    role="button"
+                    aria-label={`Resize ${name}`}
+                    title="Drag to resize"
+                    onPointerDown={begin(item, "resize")}
+                    onPointerMove={move}
+                    onPointerUp={end}
+                  />
+                )}
               </div>
             );
           })}
@@ -506,10 +637,12 @@ export function PanelBoardEditor({ graph, panelId, board, write, bus, invocation
           ) : (
             <LabelInspector
               key={chosen.key}
+              noun={chosen.area === undefined ? "label" : "group"}
               text={chosen.text}
-              onText={(text) => commit(boardWithLabelText(board, chosen.key, text), "Edit label")}
+              onText={(text) => commit(boardWithLabelText(board, chosen.key, text), chosen.area === undefined ? "Edit label" : "Rename group")}
               onRemove={() => {
-                commit(boardWithout(board, chosen.key), "Remove label");
+                // T1866b: removing a group takes its title and area; its controls stay where they are.
+                commit(boardWithout(board, chosen.key), chosen.area === undefined ? "Remove label" : "Remove group");
                 setSelected(null);
               }}
             />
@@ -600,18 +733,18 @@ function CaptionInspector({ node, onCaption }: { readonly node: GraphDocument["n
   );
 }
 
-/** A label's text, written on Enter or when the field is left — one patch, not one per key. */
-function LabelInspector({ text, onText, onRemove }: { readonly text: string; readonly onText: (text: string) => void; readonly onRemove: () => void }) {
+/** A label's text (or a group's title), written on Enter or when the field is left — one patch, not one per key. */
+function LabelInspector({ noun, text, onText, onRemove }: { readonly noun: "label" | "group"; readonly text: string; readonly onText: (text: string) => void; readonly onRemove: () => void }) {
   const [draft, setDraft] = useState(text);
   return (
     <>
       <label className={styles.field}>
-        Text
+        {noun === "group" ? "Title" : "Text"}
         <input
           type="text"
           value={draft}
           className={styles.text}
-          aria-label="Label text"
+          aria-label={noun === "group" ? "Group title" : "Label text"}
           onChange={(event) => setDraft(event.target.value)}
           onBlur={() => onText(draft)}
           onKeyDown={(event) => {
@@ -620,7 +753,7 @@ function LabelInspector({ text, onText, onRemove }: { readonly text: string; rea
         />
       </label>
       <button type="button" className={styles.tool} onClick={onRemove}>
-        Remove label
+        {noun === "group" ? "Remove group" : "Remove label"}
       </button>
     </>
   );

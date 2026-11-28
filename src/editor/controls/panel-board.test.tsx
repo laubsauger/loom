@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { useSyncExternalStore } from "react";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { NodeId } from "@domain/types/ids.ts";
 import type { GraphPatchOperation } from "@domain/types/patch.ts";
 import { serializePanelBoard } from "@nodes/definitions/controls.ts";
@@ -258,6 +258,45 @@ describe("T1516b — EDIT mode arranges, through the bus", () => {
  * widget node's `caption` parameter through the bus, one undo step, and the same panel reads
  * the whole caption and the value a small cell may cut (VNB9).
  */
+describe("T1866b — a group is made, filled and moved on the board, like everything on it", () => {
+  const areaOf = (key: string) => document.querySelector(`[data-controls-pane] [data-board-group-area="${key}"]`)?.getAttribute("data-rect");
+
+  it("+ Group adds a titled area; a control dragged into it goes where the group is dragged", async () => {
+    const { runtime } = await desk();
+    render(<Pane runtime={runtime} />);
+    await edit();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "+ Group" }));
+      await settle();
+    });
+    // The first four-by-three spot clear of heat, invert and warp.
+    expect(areaOf("group:0")).toBe("3,1,4,3");
+    // Selected as it lands, so its title is there to type.
+    expect((screen.getByRole("textbox", { name: "Group title" }) as HTMLInputElement).value).toBe("Group");
+
+    // Invert goes in: under the title, inside the area.
+    await dragBy(screen.getByRole("button", { name: "Move Invert" }), { x: 0, y: 2 });
+    expect(rectOf("member:invert")).toBe("4,2,2,1");
+    // Across the group's edge is refused: it stays where it was.
+    await dragBy(screen.getByRole("button", { name: "Move Invert" }), { x: 2, y: 0 });
+    expect(rectOf("member:invert")).toBe("4,2,2,1");
+
+    // The group is dragged a column right: one undo step, and invert went with it. Heat did not.
+    const before = undoDepth(runtime);
+    await dragBy(screen.getByRole("button", { name: "Move Group" }), { x: 1, y: 0 });
+    expect(areaOf("group:0")).toBe("4,1,4,3");
+    expect(rectOf("member:invert")).toBe("5,2,2,1");
+    expect(rectOf("member:heat")).toBe("0,0,4,1");
+    expect(undoDepth(runtime)).toBe(before + 1);
+
+    // Playing it: the group is drawn under its title with invert in it, and the rest apart.
+    await edit();
+    expect(screen.getByRole("heading", { name: "Group" })).toBeTruthy();
+    expect(document.querySelector('[data-board-group="group:0"] [data-board-item="member:invert"]')).not.toBeNull();
+    expect(document.querySelector('[data-board-group="loose"] [data-board-item="member:heat"]')).not.toBeNull();
+  });
+});
+
 describe("VN74 — a selected widget's caption, renamed in the board editor", () => {
   it("writes the new caption to the document as one undo step, and the board and the readout follow", async () => {
     const { runtime, ids } = await desk();
@@ -350,5 +389,131 @@ describe("review — undo cannot be reversed by leaving the caption field", () =
     await act(async () => { fireEvent.blur(field); await settle(); });
     expect(runtime.bus.store.getGraph().nodes[ids["$heat"]!]!.parameters["caption"]).toBe("Heat");
     runtime.dispose();
+  });
+});
+
+/**
+ * T1866b — THE BOARD FITS THE PANE. The owner: "could we make controls responsive so columns
+ * and groups etc would adjust to available space". The arithmetic is `board-flow.test.ts`;
+ * this is the Controls tab doing it: the board is measured, and laid out again when the pane
+ * is resized. jsdom measures nothing, so the width arrives the way a browser delivers it, by
+ * the `ResizeObserver` the board itself registered.
+ */
+describe("T1866b — the Controls tab's board follows the width of its pane", () => {
+  type Observed = { readonly element: Element; readonly notify: (width: number) => void };
+  let observed: Observed[] = [];
+  const globals = globalThis as unknown as { ResizeObserver: unknown };
+  let before: unknown;
+  beforeEach(() => {
+    observed = [];
+    before = globals.ResizeObserver;
+    globals.ResizeObserver = class {
+      readonly #callback: ResizeObserverCallback;
+      constructor(callback: ResizeObserverCallback) {
+        this.#callback = callback;
+      }
+      observe(element: Element): void {
+        observed.push({ element, notify: (width) => this.#callback([{ contentRect: { width } } as ResizeObserverEntry], this as unknown as ResizeObserver) });
+      }
+      unobserve(): void {}
+      disconnect(): void {}
+    };
+  });
+  afterEach(() => {
+    globals.ResizeObserver = before;
+  });
+
+  /** The pane is now `width` px wide. */
+  async function resize(width: number): Promise<void> {
+    const flow = document.querySelector("[data-controls-pane] [data-board-flow]");
+    const watch = observed.find((each) => each.element === flow);
+    if (watch === undefined) throw new Error("the board is not watching its own width");
+    await act(async () => {
+      watch.notify(width);
+      await settle();
+    });
+  }
+  /** Where a group is drawn: x, y, width, height in px from the board's corner. */
+  const groupAt = (key: string): number[] =>
+    (document.querySelector(`[data-controls-pane] [data-board-group="${key}"]`)?.getAttribute("data-group-rect") ?? "").split(",").map(Number);
+  const flowRectOf = (key: string) => document.querySelector(`[data-controls-pane] [data-board-item="${key}"]`)?.getAttribute("data-flow-rect");
+
+  /** `desk()`'s three controls in two groups: LIGHT holds heat and invert, PAD holds warp. Sixteen columns. */
+  async function groupedDesk(): Promise<AppRuntime> {
+    const { runtime, ids } = await desk();
+    const result = await runtime.bus.execute(
+      "graph.applyPatch",
+      {
+        baseRevision: runtime.bus.store.getRevision(),
+        label: "group",
+        operations: [
+          {
+            op: "setParameters",
+            nodeId: ids["$panel"]!,
+            parameters: {
+              board: serializePanelBoard({
+                columns: 16,
+                items: [
+                  { group: "Light", rect: { x: 0, y: 0, w: 8, h: 2 } },
+                  { member: "heat", rect: { x: 0, y: 1, w: 4, h: 1 } },
+                  { member: "invert", rect: { x: 4, y: 1, w: 2, h: 1 } },
+                  { group: "Pad", rect: { x: 8, y: 0, w: 4, h: 4 } },
+                  { member: "warp", rect: { x: 8, y: 1, w: 3, h: 3 } },
+                ],
+              }),
+            },
+          },
+        ],
+      },
+      runtime.invocation,
+    );
+    expect(result.output.status).toBe("applied");
+    return runtime;
+  }
+
+  it("groups sit side by side in a wide pane, wrap in a narrow one, and come back when it widens", async () => {
+    render(<Pane runtime={await groupedDesk()} />);
+    // Each group is drawn under its title, with its own controls.
+    expect(screen.getByRole("heading", { name: "Light" })).toBeTruthy();
+    expect(within(document.querySelector('[data-board-group="group:0"]') as HTMLElement).getByRole("slider", { name: "Heat" })).toBeTruthy();
+    expect(document.querySelector('[data-board-group="group:1"] [data-board-item="member:warp"]')).not.toBeNull();
+    expect(document.querySelector('[data-board-group="group:0"] [data-board-item="member:warp"]')).toBeNull();
+
+    await resize(1200);
+    expect(groupAt("group:0").slice(0, 2)).toEqual([0, 0]);
+    const beside = groupAt("group:1");
+    expect(beside[1]).toBe(0);
+    expect(beside[0]).toBeGreaterThanOrEqual(groupAt("group:0")[2]!);
+
+    // LIGHT alone is 444 px at its natural cells, so PAD cannot sit beside it in 500.
+    await resize(500);
+    const below = groupAt("group:1");
+    expect(below[0]).toBe(0);
+    expect(below[1]).toBeGreaterThanOrEqual(groupAt("group:0")[3]!);
+
+    await resize(1200);
+    expect(groupAt("group:1")[1]).toBe(0);
+  });
+
+  it("a board with no groups keeps its cells in a wide pane, and loses columns, not controls, in a narrow one", async () => {
+    const { runtime } = await desk();
+    render(<Pane runtime={runtime} />);
+    const board = () => document.querySelector("[data-controls-pane] [data-panel-board='tab']") as HTMLElement;
+
+    await resize(1200);
+    expect(board().style.gridTemplateColumns).toBe(`repeat(8, ${String(BOARD_CELL_PX)}px)`);
+    expect(flowRectOf("member:heat")).toBe("0,0,4,1");
+    expect(flowRectOf("member:invert")).toBe("4,0,2,1");
+
+    // 180 px holds four cells at the minimum width: invert goes under heat, the pad under that.
+    await resize(180);
+    expect(board().style.gridTemplateColumns).toBe("repeat(4, 42px)");
+    expect(flowRectOf("member:heat")).toBe("0,0,4,1");
+    expect(flowRectOf("member:invert")).toBe("0,1,2,1");
+    expect(flowRectOf("member:warp")).toBe("0,2,3,3");
+    // The document's board is not rewritten by a resize: these are still the stored cells.
+    expect(rectOf("member:invert")).toBe("4,0,2,1");
+    expect(screen.getByRole("slider", { name: "Heat" })).toBeTruthy();
+    expect(document.querySelectorAll("[data-controls-pane] [data-board-item]").length).toBe(3);
   });
 });

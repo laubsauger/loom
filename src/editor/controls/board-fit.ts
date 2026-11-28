@@ -177,6 +177,8 @@ export interface BoardCells {
   readonly cellPx: number;
   /** The content width, in px, of an item `w` cells wide. */
   readonly widthOf: (w: number) => number;
+  /** T1866b: the narrowest a bank's button is drawn before its strip takes another row. Absent on the canvas body, whose cells are scaled. */
+  readonly minButtonPx?: number;
 }
 
 /** A board rect's size, in whole cells. */
@@ -189,9 +191,14 @@ interface Cells {
  * T1501b — A BANK'S STRIP: one button per preset, spread over the rows its rect has. A 4×1
  * strip of six presets is six narrow buttons; give it a second row and it is 3 + 3. Never
  * more rows than presets, so two presets in a 4×2 rect are two tall buttons, not a gap.
+ *
+ * T1866b: `mostPerRow` is how many buttons the strip's WIDTH has room for at the minimum
+ * button width. More than that on a row and the strip takes more rows than its rect has
+ * (shorter buttons) before it draws a button too narrow to read or hit.
  */
-export function presetStripGrid(count: number, rows: number): { readonly rows: number; readonly perRow: number } {
-  const used = Math.max(1, Math.min(rows, count));
+export function presetStripGrid(count: number, rows: number, mostPerRow = Number.POSITIVE_INFINITY): { readonly rows: number; readonly perRow: number } {
+  const wanted = Math.max(1, Math.min(rows, count));
+  const used = Math.max(wanted, Math.min(Math.max(1, count), Math.ceil(count / Math.max(1, mostPerRow))));
   return { rows: used, perRow: Math.max(1, Math.ceil(count / used)) };
 }
 

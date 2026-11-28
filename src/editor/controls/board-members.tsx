@@ -181,7 +181,10 @@ function PresetStrip({ node, rect, cells, bus, invocation, view, name }: BoardMe
   }
   // T1527b: Store sits after the presets — its own cell, the strip's last.
   const storeAs = nextPresetName(presets.map((preset) => preset.name));
-  const grid = presetStripGrid(presets.length + (storable ? 1 : 0), rect.h);
+  // T1866b: no more buttons on a row than the strip is wide enough to draw at the minimum width.
+  const mostPerRow =
+    cells.minButtonPx === undefined ? undefined : Math.max(1, Math.floor((cells.widthOf(rect.w) + PART_GAP_PX) / (cells.minButtonPx + PART_GAP_PX)));
+  const grid = presetStripGrid(presets.length + (storable ? 1 : 0), rect.h, mostPerRow);
   const buttonPx = (cells.widthOf(rect.w) - (grid.perRow - 1) * PART_GAP_PX) / grid.perRow;
   const longest = presets.reduce((widest, preset) => (preset.name.length > widest.length ? preset.name : widest), STORE_CAPTION);
   const fit = boardFit({ kind: "button", caption: longest, valueEm: 0, widthPx: buttonPx, cellPx: cells.cellPx });

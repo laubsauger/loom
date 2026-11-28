@@ -7,11 +7,13 @@ import type { GraphDocument, GraphNode } from "@domain/types/graph.ts";
 import type { NodeId } from "@domain/types/ids.ts";
 import type { GraphPatchOperation } from "@domain/types/patch.ts";
 import { allNodeDefinitions } from "@nodes/definitions/index.ts";
-import { panelBoard, serializePanelBoard, type PanelBoard } from "@nodes/definitions/controls.ts";
+import { panelBoard, parsePanelBoard, serializePanelBoard, storedBoardOf, type PanelBoard, type StoredBoard } from "@nodes/definitions/controls.ts";
 import { createNodeRegistry } from "@nodes/registry/registry.ts";
 import {
   boardOperations,
+  boardRectFits,
   boardWithColumns,
+  boardWithGroup,
   boardWithLabel,
   boardWithLabelText,
   boardWithRect,
@@ -104,6 +106,98 @@ describe("T1516b — the no-overlap rule refuses, and moves nothing else", () =>
     const desk = await deskWith();
     expect(boardWithColumns(desk.current(), 5)).toBeNull();
     expect(boardWithColumns(desk.current(), 12)?.columns).toBe(12);
+  });
+});
+
+/**
+ * T1866b — A GROUP ON A BOARD: a titled area, and what is inside it. It is arranged like
+ * everything else on the board, with one more rule, because a control half in a group has no
+ * place to be drawn when the groups flow: a control is wholly inside a group or wholly out.
+ */
+describe("T1866b — a group is a titled area, and its controls go where it goes", () => {
+  // Twelve columns. LIGHT covers (0,0) 8×3: its title on row 0, heat and invert on row 1. warp is outside, below.
+  const GROUPED: StoredBoard = {
+    columns: 12,
+    items: [
+      { group: "Light", rect: { x: 0, y: 0, w: 8, h: 3 } },
+      { member: "heat", rect: { x: 0, y: 1, w: 4, h: 1 } },
+      { member: "invert", rect: { x: 4, y: 1, w: 2, h: 1 } },
+      { member: "warp", rect: { x: 0, y: 3, w: 3, h: 3 } },
+    ],
+  };
+
+  it("is stored as one item, read back as it was written, and drawn as a label on its top row", async () => {
+    const desk = await deskWith(serializePanelBoard(GROUPED));
+    // What the document holds is what an author wrote.
+    expect(parsePanelBoard(desk.panel().parameters["board"])).toEqual(GROUPED);
+    expect(storedBoardOf(desk.current())).toEqual(GROUPED);
+    // A surface that knows no groups (the Panel's body on the canvas, the phone) draws the title as a label.
+    expect(desk.current().items[0]).toEqual({ kind: "label", key: "group:0", text: "Light", rect: { x: 0, y: 0, w: 8, h: 1 }, area: { x: 0, y: 0, w: 8, h: 3 } });
+    expect(desk.current().rows).toBe(6);
+  });
+
+  it("moving the group moves what is inside it, and nothing outside it", async () => {
+    const desk = await deskWith(serializePanelBoard(GROUPED));
+    const moved = boardWithRect(desk.current(), "group:0", { x: 4, y: 0, w: 8, h: 3 });
+    expect(moved?.items).toEqual([
+      { group: "Light", rect: { x: 4, y: 0, w: 8, h: 3 } },
+      { member: "heat", rect: { x: 4, y: 1, w: 4, h: 1 } },
+      { member: "invert", rect: { x: 8, y: 1, w: 2, h: 1 } },
+      { member: "warp", rect: { x: 0, y: 3, w: 3, h: 3 } },
+    ]);
+  });
+
+  it("refuses a group dropped on a control outside it, or shrunk under a control inside it", async () => {
+    const desk = await deskWith(serializePanelBoard(GROUPED));
+    // Two rows down, its area would cover warp's top.
+    expect(boardWithRect(desk.current(), "group:0", { x: 0, y: 2, w: 8, h: 3 })).toBeNull();
+    // Five columns would cut invert (columns 4 and 5) in half; three would leave it outside.
+    expect(boardWithRect(desk.current(), "group:0", { x: 0, y: 0, w: 5, h: 3 })).toBeNull();
+    expect(boardWithRect(desk.current(), "group:0", { x: 0, y: 0, w: 4, h: 3 })).toBeNull();
+    // Six still holds both: accepted, and the controls stay where they are.
+    expect(boardWithRect(desk.current(), "group:0", { x: 0, y: 0, w: 6, h: 3 })?.items.slice(1)).toEqual(GROUPED.items.slice(1));
+    // A group is its title and at least one row.
+    expect(boardWithRect(desk.current(), "group:0", { x: 0, y: 0, w: 8, h: 1 })).toBeNull();
+  });
+
+  it("a control moves between inside and outside by where it is dropped, never across the edge", async () => {
+    const desk = await deskWith(serializePanelBoard(GROUPED));
+    // Out of the group, whole: accepted.
+    expect(boardRectFits(desk.current(), "member:heat", { x: 8, y: 1, w: 4, h: 1 })).toBe(true);
+    // Half in, half out: refused.
+    expect(boardRectFits(desk.current(), "member:heat", { x: 6, y: 2, w: 4, h: 1 })).toBe(false);
+    // Onto the title's row: refused, it is the title's.
+    expect(boardRectFits(desk.current(), "member:heat", { x: 0, y: 0, w: 4, h: 1 })).toBe(false);
+    // warp is three rows tall and the group has two under its title: it cannot go in.
+    expect(boardRectFits(desk.current(), "member:warp", { x: 0, y: 1, w: 3, h: 3 })).toBe(false);
+    // A free cell inside the group, whole: accepted.
+    expect(boardRectFits(desk.current(), "member:invert", { x: 6, y: 2, w: 2, h: 1 })).toBe(true);
+  });
+
+  it("a control with no stored place flows OUTSIDE the group, and a new group lands clear of everything", async () => {
+    const desk = await deskWith(serializePanelBoard({ columns: 12, items: [{ group: "Light", rect: { x: 0, y: 0, w: 8, h: 3 } }] }));
+    expect(rects(desk.current())).toMatchObject({
+      "member:heat": { x: 8, y: 0, w: 4, h: 1 },
+      "member:invert": { x: 8, y: 1, w: 2, h: 1 },
+      "member:warp": { x: 8, y: 2, w: 3, h: 3 },
+    });
+    const added = boardWithGroup(desk.current(), "Colour");
+    expect(added.key).toBe("group:1");
+    await desk.apply(boardOperations(desk.ids["$panel"]!, added.stored));
+    // Row 3 is the first with four clear columns: under LIGHT, left of warp.
+    expect(desk.current().items.find((item) => item.key === "group:1")).toMatchObject({ text: "Colour", area: { x: 0, y: 3, w: 4, h: 3 } });
+    // Renamed and removed like a label; removing it leaves the controls.
+    await desk.apply(boardOperations(desk.ids["$panel"]!, boardWithLabelText(desk.current(), "group:1", "Hue")!));
+    expect(desk.current().items.find((item) => item.key === "group:1")).toMatchObject({ text: "Hue", area: { x: 0, y: 3, w: 4, h: 3 } });
+    await desk.apply(boardOperations(desk.ids["$panel"]!, boardWithout(desk.current(), "group:0")));
+    expect(desk.current().items.map((item) => item.key).sort()).toEqual(["group:0", "member:heat", "member:invert", "member:warp"]);
+    expect(desk.current().items.find((item) => item.key === "group:0")).toMatchObject({ text: "Hue" });
+  });
+
+  it("narrowing the columns under a group is refused", async () => {
+    const desk = await deskWith(serializePanelBoard(GROUPED));
+    expect(boardWithColumns(desk.current(), 7)).toBeNull();
+    expect(boardWithColumns(desk.current(), 8)?.columns).toBe(8);
   });
 });
 

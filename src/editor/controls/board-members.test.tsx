@@ -671,12 +671,12 @@ describe("T1501b — joining and leaving a Panel", () => {
 
     await click(within(inspect).getByRole("button", { name: "Remove from panel" }));
 
-    expect(boardOf(runtime, ids["$panel"]!).map((item) => ("member" in item ? item.member : item.label))).toEqual(["fx", "set"]);
+    expect(boardOf(runtime, ids["$panel"]!).map((item) => ("member" in item ? item.member : "label" in item ? item.label : item.group))).toEqual(["fx", "set"]);
     expect(undoDepth(runtime)).toBe(before + 1);
     // The bank itself is untouched — it left the Panel, not the project.
     expect(nodeOf(runtime, ids["$looks"]!)).toBeDefined();
     await undo(runtime);
-    expect(boardOf(runtime, ids["$panel"]!).map((item) => ("member" in item ? item.member : item.label))).toEqual(["looks", "fx", "set"]);
+    expect(boardOf(runtime, ids["$panel"]!).map((item) => ("member" in item ? item.member : "label" in item ? item.label : item.group))).toEqual(["looks", "fx", "set"]);
   });
 });
 

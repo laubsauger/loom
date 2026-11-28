@@ -120,6 +120,16 @@ describe("T1501b — what a bank, a layer and a cue list have room for", () => {
     expect(presetStripGrid(2, 3)).toEqual({ rows: 2, perRow: 1 });
   });
 
+  it("T1866b — a strip too narrow for its buttons takes another row instead of drawing slivers", () => {
+    // Eight presets, a one-row rect with room for five readable buttons: 4 + 4.
+    expect(presetStripGrid(8, 1, 5)).toEqual({ rows: 2, perRow: 4 });
+    // Room for one: a column of them, never more rows than presets.
+    expect(presetStripGrid(3, 1, 1)).toEqual({ rows: 3, perRow: 1 });
+    // Wide enough already: the rows the rect has, as before.
+    expect(presetStripGrid(6, 1, 6)).toEqual({ rows: 1, perRow: 6 });
+    expect(presetStripGrid(6, 2, 4)).toEqual({ rows: 2, perRow: 3 });
+  });
+
   it("a layer is its switch at 2×1, with the fader under it from two rows and beside it from four cells", () => {
     expect(layerBoardLayout({ w: 2, h: 1 })).toBe("switch");
     expect(layerBoardLayout({ w: 3, h: 1 })).toBe("switch");

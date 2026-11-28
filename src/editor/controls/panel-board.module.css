@@ -8,6 +8,44 @@
   font-size: var(--fs-ui);
 }
 /*
+ * T1866b — the tab's board in the width it has: groups placed by `board-flow.ts` (left, top
+ * and width are theirs), each one its own `.tab` grid under its title.
+ */
+.flow {
+  position: relative;
+  flex: 0 0 auto;
+  width: 100%;
+  min-width: 0;
+}
+.group {
+  position: absolute;
+  margin: 0;
+}
+.groupTitle {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-micro);
+  font-weight: var(--weight-header);
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+/* Edit mode: a group's whole area, under its controls. Only its corner takes the pointer. */
+.groupArea {
+  position: relative;
+  border: var(--border-hairline);
+  border-radius: var(--radius-sm);
+  background: var(--bg-sunken);
+  pointer-events: none;
+}
+.groupArea .handle {
+  pointer-events: auto;
+}
+/*
  * The Panel node's body: the same grid scaled to the node's width, square cells — the
  * aspect ratio is columns / rows (`node-box.ts` models exactly this). Hidden overflow lets
  * the ratio, not the content, decide the height.
