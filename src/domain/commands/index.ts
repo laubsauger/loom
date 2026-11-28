@@ -14,6 +14,7 @@ import { registerSettingsCommands } from "./settings-commands.ts";
 import { registerPresetCommands } from "../presets/commands.ts";
 import { registerCueCommands } from "../presets/cue-commands.ts";
 import { registerPresetDeleteCommand } from "../presets/delete-command.ts";
+import { registerPresetEditCommands } from "../presets/edit-commands.ts";
 import { registerPresetMoveCommand } from "../presets/move-command.ts";
 import { registerGridWarpCommands } from "./grid-warp-commands.ts";
 import { registerControlDefaultCommands } from "./control-default-commands.ts";
@@ -163,6 +164,8 @@ export function createDomainBus(options: DomainBusOptions = {}): { bus: LoomBus;
   registerCueCommands(bus);
   // T1502b: Delete, the third of a bank's three edits, in its own file (`delete-command.ts`).
   registerPresetDeleteCommand(bus);
+  // T1868b: a bank edited by its parts (update, rename, reorder, copy, targets), each one undo step.
+  registerPresetEditCommands(bus);
   // T1505b: a bank beside a look moved into its component — explicit, never automatic.
   registerPresetMoveCommand(bus);
   // T1534b: a Grid Warp's row/column insert and delete — document edits, so every bus has them.

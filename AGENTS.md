@@ -32,6 +32,9 @@ is a separate artefact; do not confuse it with a Loom network.
 - Reads are small by default: `get_node` and `get_graph` withhold long values (shader source,
   preset banks, boards) and list them under `withheld`; ask with `include: ["source"]` or
   `parameters: [keys]`. `get_bindings` lists what every non-static parameter reads.
+- Edit a preset bank with `update_preset`, `rename_preset`, `reorder_presets`, `copy_preset`
+  and `set_preset_targets`; never rewrite the bank's `presets` parameter through
+  `set_parameters`.
 - Edit a shader by its parts: `set_shader_source {nodeId, edits: [{old, new}]}` (each `old`
   must occur exactly once) and read part of one with `get_shader_source {nodeId, range}` or
   `{grep}`. The edit's result says whether that node compiles now (`data.compile`), so read

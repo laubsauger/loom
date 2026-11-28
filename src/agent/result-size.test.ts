@@ -182,5 +182,11 @@ describe("T1867b — the size of the common results", () => {
     // Before: 877.
     expect(await size("recall_preset", { nodeId: "bank", name: "scene5" })).toBeLessThan(270);
     expect(await size("get_bindings", {})).toBeLessThan(140);
+    // T1868b. Before: 13 887 (every key of every preset). Now a count per preset.
+    expect(await size("list_presets", {})).toBeLessThan(2_300);
+    // Changing one value of one scene. Before: the 10 KB bank resent through set_parameters.
+    const edit = { nodeId: "bank", name: "scene5", values: { "wgsl_body.p7": 1 } };
+    expect(JSON.stringify(edit).length).toBeLessThan(80);
+    expect(await size("update_preset", edit)).toBeLessThan(520);
   });
 });

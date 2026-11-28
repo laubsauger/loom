@@ -12,14 +12,20 @@ import {
 import { bankSettings, presetMorph, type PresetRecallOutput, type PresetStoreOutput } from "@domain/presets/commands.ts";
 import type { CueFireOutput, CueListQueryOutput, CueSetStandbyOutput } from "@domain/presets/cue-commands.ts";
 import type { PresetDeleteOutput } from "@domain/presets/delete-command.ts";
+import type { PresetEditOutput, PresetSetTargetsOutput } from "@domain/presets/edit-commands.ts";
 import { morphProgress, morphRunning, type MorphRecord } from "@domain/presets/morph.ts";
 import { PAGE_TARGET, bankViewOf, heldMorphRecords, presetCatalogueHolderFor, type BankView } from "@domain/presets/bank-view.ts";
 
 import {
   cueNamedInput,
   cueStepInput,
+  copyPresetInput,
   deletePresetInput,
   listCuesInput,
+  renamePresetInput,
+  reorderPresetsInput,
+  setPresetTargetsInput,
+  updatePresetInput,
   listPresetsInput,
   recallPresetInput,
   storePresetInput,
@@ -27,8 +33,13 @@ import {
 import type {
   CueNamedInput,
   CueStepInput,
+  CopyPresetInput,
   DeletePresetInput,
   ListCuesInput,
+  RenamePresetInput,
+  ReorderPresetsInput,
+  SetPresetTargetsInput,
+  UpdatePresetInput,
   ListPresetsInput,
   RecallPresetInput,
   StorePresetInput,
@@ -93,8 +104,13 @@ export interface MorphView {
 
 export interface PresetView {
   readonly name: string;
-  /** `node.key` for every value the preset holds. The values are the bank's `presets` parameter. */
-  readonly keys: readonly string[];
+  /** How many `node.key` values the preset holds (T1868b: a count; the keys came to 14 KB for one bank). */
+  readonly keyCount: number;
+  /**
+   * T1868b: the stored values, `node` → `key` → the stored form, for the ONE preset the call
+   * named with `preset`. Absent on every other preset. Document content (§V37).
+   */
+  readonly values?: PresetValues;
   /** Node name → on/off (a Layer, or any node or component instance: off is its bypass, T1770b), switched in the same step as the recall. */
   readonly on: Readonly<Record<string, boolean>>;
   /** Other banks' presets recalled in the same step (a shot), in the order laid. */
@@ -231,7 +247,7 @@ async function fadeReport(
 /** The component catalogue the bus's preset commands read (T1505b), or none (the headless server). */
 const catalogueOf = (runtime: ToolRuntime) => presetCatalogueHolderFor(runtime.bus).current?.components;
 
-function bankView(view: BankView, runtime: ToolRuntime, clock: FrameClock | undefined, graph: GraphDocument): PresetBankView {
+function bankView(view: BankView, runtime: ToolRuntime, clock: FrameClock | undefined, graph: GraphDocument, withValues?: string): PresetBankView {
   const node = view.holder;
   // The bank's own settings as the commands read them (`bankSettings`: at this moment, through
   // the bus's read scope; for a look's instance, its component's page bank's). §T1557b: this
@@ -254,7 +270,10 @@ function bankView(view: BankView, runtime: ToolRuntime, clock: FrameClock | unde
     malformed: parsed.ok ? null : parsed.reason,
     presets: (parsed.ok ? parsed.bank.presets : []).map((preset) => ({
       name: preset.name,
-      keys: keysOf(Object.fromEntries(Object.entries(preset.values).map(([name, keys]) => [spelled(name), keys]))),
+      keyCount: keysOf(preset.values).length,
+      ...(preset.name === withValues
+        ? { values: Object.fromEntries(Object.entries(preset.values).map(([name, keys]) => [spelled(name), keys])) }
+        : {}),
       on: { ...preset.on },
       recalls: [...(preset.recalls ?? [])],
       morph: presetMorph(undefined, preset, settings),
@@ -272,7 +291,7 @@ export const listPresets: AgentTool<ListPresetsInput, PresetListing> = {
   name: "list_presets",
   title: "List presets",
   description:
-    "Every Presets bank: its targets, the preset recalled last (current), and each preset with the keys it holds, the nodes it switches on or off (on: a Layer, or any node or component instance; off is its bypass, so a source goes silent and an instance's interior stops costing anything), the other banks' presets it recalls and the morph a plain recall of it uses. morphs lists the fades running right now with their progress (0 to 1) on this surface's transport clock. clockSeconds null means this surface has no transport (the headless server): nothing fades there and morphs is always empty. The stored values themselves are the bank's presets parameter; read them with get_node {nodeId, parameters: [\"presets\"]}. A component instance whose component holds a preset bank targeting parent is a bank too (component names it): its presets live in the component, and store_preset on it writes the component for every instance; current and morphs are that instance's own.",
+    "Every Presets bank: its targets, the preset recalled last (current), and each preset with how many values it holds (keyCount), the nodes it switches on or off (on: a Layer, or any node or component instance; off is its bypass, so a source goes silent and an instance's interior stops costing anything), the other banks' presets it recalls and the morph a plain recall of it uses. morphs lists the fades running right now with their progress (0 to 1) on this surface's transport clock. clockSeconds null means this surface has no transport (the headless server): nothing fades there and morphs is always empty. For one preset's stored values pass nodeId and preset: that preset then carries values {node: {key: stored}}. Change them with update_preset, never by rewriting the bank's presets parameter. A component instance whose component holds a preset bank targeting parent is a bank too (component names it): its presets live in the component, and store_preset on it writes the component for every instance; current and morphs are that instance's own.",
   kind: "read",
   inputSchema: listPresetsInput,
   requires: { queries: ["graph.get"] },
@@ -287,6 +306,11 @@ export const listPresets: AgentTool<ListPresetsInput, PresetListing> = {
       .map((nodeId) => bankViewOf(graph.nodes[nodeId], catalogue))
       .filter((view): view is BankView => view !== undefined)
       .filter((view) => input.nodeId === undefined || view.holder.id === input.nodeId);
+    if (input.preset !== undefined && input.nodeId === undefined) {
+      return failed<PresetListing>("list_presets", "preset.list.bankNeeded", "preset names one preset of one bank: pass nodeId with it.", {
+        revision: graph.revision,
+      });
+    }
     if (input.nodeId !== undefined && banks.length === 0) {
       return failed<PresetListing>("list_presets", "preset.bank.unknown", `No Presets bank with id "${input.nodeId}".`, {
         revision: graph.revision,
@@ -294,11 +318,14 @@ export const listPresets: AgentTool<ListPresetsInput, PresetListing> = {
       });
     }
     const clock = runtime.bus.frameClock();
-    return ok(
-      "list_presets",
-      { banks: banks.map((view) => bankView(view, runtime, clock, graph)), clockSeconds: clock?.absTimeSeconds ?? null },
-      { revision: graph.revision },
-    );
+    const listing = { banks: banks.map((view) => bankView(view, runtime, clock, graph, input.preset)), clockSeconds: clock?.absTimeSeconds ?? null };
+    if (input.preset !== undefined && !listing.banks.some((bank) => bank.presets.some((preset) => preset.name === input.preset))) {
+      return failed<PresetListing>("list_presets", "preset.list.unknown", `Bank "${input.nodeId ?? ""}" has no preset of that name.`, {
+        revision: graph.revision,
+        suggestion: "Call list_presets with nodeId alone for the bank's preset names.",
+      });
+    }
+    return ok("list_presets", listing, { revision: graph.revision });
   },
 };
 
@@ -356,6 +383,81 @@ export const deletePreset: AgentTool<DeletePresetInput, PresetDeleteOutput> = {
     return commandResult("delete_preset", dispatched, dispatched.output);
   },
 };
+
+/**
+ * T1868b — a bank edited by its parts. Five adapters, each forwarding its input to the one
+ * command that owns the edit (`domain/presets/edit-commands.ts`) and projecting its output.
+ */
+function bankEditTool<TInput extends { nodeId: string }, TOutput>(
+  tool: Pick<AgentTool<TInput, TOutput>, "name" | "title" | "description" | "inputSchema">,
+  command: string,
+): AgentTool<TInput, TOutput> {
+  return {
+    ...tool,
+    kind: "mutate",
+    requires: { commands: [command] },
+    capabilities: [],
+    mutates: true,
+    async run(input, runtime) {
+      // `dryRun` is the surface's (it reaches the bus through `runtime`); the command takes the rest.
+      const { dryRun: _dryRun, ...forwarded } = input as TInput & { dryRun?: boolean };
+      const dispatched = await runtime.execute<TOutput>(command, forwarded);
+      return commandResult(tool.name, dispatched, dispatched.output);
+    },
+  };
+}
+
+const ONE_STEP = "One undo step. A component instance's bank is refused (its presets live in the component).";
+
+export const updatePreset = bankEditTool<UpdatePresetInput, PresetEditOutput>(
+  {
+    name: "update_preset",
+    title: "Update preset",
+    description: `Change ONE preset of a bank without resending the bank. values {"node.key": value} is MERGED over what the preset holds: each value is a stored form (a bare value, or a mode envelope such as an expression), and keys not named keep their values. morph {seconds, curve} sets the preset's own morph; morph null removes it, so the bank's applies. on {node: true | false} merges on/off rows; on {node: null} removes that row. Values are checked for shape here and against the graph when the preset is recalled, like a Store. The result reports the preset's keyCount, never its values. A preset the bank does not hold is refused, naming the ones it does. ${ONE_STEP}`,
+    inputSchema: updatePresetInput,
+  },
+  "preset.update",
+);
+
+export const renamePreset = bankEditTool<RenamePresetInput, PresetEditOutput>(
+  {
+    name: "rename_preset",
+    title: "Rename preset",
+    description: `Rename one preset of a bank (name → to). Every cue of a Cue List and every shot (another bank's recalls) that names it is pointed at the new name in the same step, and rewritten lists those nodes; the bank's own Select and Current follow. The new name must be an identifier the bank does not already hold. ${ONE_STEP}`,
+    inputSchema: renamePresetInput,
+  },
+  "preset.rename",
+);
+
+export const reorderPresets = bankEditTool<ReorderPresetsInput, PresetEditOutput>(
+  {
+    name: "reorder_presets",
+    title: "Reorder presets",
+    description: `State a bank's preset order whole: names lists every preset of the bank exactly once, in the new order (the button order on a Panel and the phone). A list that leaves one out, repeats one or names one the bank does not hold is refused, saying which. ${ONE_STEP}`,
+    inputSchema: reorderPresetsInput,
+  },
+  "preset.reorder",
+);
+
+export const copyPreset = bankEditTool<CopyPresetInput, PresetEditOutput>(
+  {
+    name: "copy_preset",
+    title: "Copy preset",
+    description: `Copy one preset of a bank under a new name (from → to), with its values, on/off rows, recalls and morph, placed right after the original. Follow it with update_preset to make a variation. The new name must be an identifier the bank does not already hold. ${ONE_STEP}`,
+    inputSchema: copyPresetInput,
+  },
+  "preset.copy",
+);
+
+export const setPresetTargets = bankEditTool<SetPresetTargetsInput, PresetSetTargetsOutput>(
+  {
+    name: "set_preset_targets",
+    title: "Set preset targets",
+    description: `Add or remove targets of a bank and keep every preset in step. add and remove take targets as the bank's Targets writes them: a node name (every parameter of it), node.key, or node.@on (whether the node is on). An ADDED target's CURRENT value is captured as Store captures it and written into every existing preset that does not hold it, so no preset is left without the new target; a REMOVED target's values are dropped from every preset (a key another remaining target still names is kept). filled and dropped list what moved. Refused when an added target is already one, a removed one is not, or an added target names nothing that exists now. ${ONE_STEP}`,
+    inputSchema: setPresetTargetsInput,
+  },
+  "preset.setTargets",
+);
 
 export const listCues: AgentTool<ListCuesInput, CueListQueryOutput> = {
   name: "list_cues",
@@ -463,6 +565,11 @@ export const presetTools: readonly AgentTool[] = [
   storePreset,
   recallPreset,
   deletePreset,
+  updatePreset,
+  renamePreset,
+  reorderPresets,
+  copyPreset,
+  setPresetTargets,
   listCues,
   cueGo,
   cueBack,

@@ -128,7 +128,7 @@ describe("store, recall and delete round-trip through the bus as the agent (T150
       ["looks", "looks", ["blur1"], "", ["a", "b"]],
     ]);
     // What a plain recall of each would do, by §5.1's ladder: the preset's own morph, else the bank's cut.
-    expect(banks[0]?.presets[0]).toEqual({ name: "dirty", keys: ["solid1.amount"], on: {}, recalls: [], morph: PRESET_MORPH });
+    expect(banks[0]?.presets[0]).toEqual({ name: "dirty", keyCount: 1, on: {}, recalls: [], morph: PRESET_MORPH });
     expect(banks[1]?.presets[0]?.morph).toEqual({ seconds: 0, curve: "smooth" });
   });
 
@@ -142,7 +142,12 @@ describe("store, recall and delete round-trip through the bus as the agent (T150
     // The bank lists it with the key it captured: the blur's radius, as the document had it.
     const listed = (await banksOf(surface)).banks.find((bank) => bank.nodeId === "looks");
     expect(listed?.presets.map((preset) => preset.name)).toEqual(["a", "b", "base"]);
-    expect(listed?.presets[2]?.keys).toContain("blur1.radius");
+    // T1868b: a listing counts a preset's values; the values come back for one named preset.
+    expect(listed?.presets[2]?.keyCount).toBeGreaterThanOrEqual(1);
+    expect(listed?.presets[2]?.values).toBeUndefined();
+    const one = (await surface.callTool("list_presets", { nodeId: "looks", preset: "base" })).data as PresetListing;
+    expect(one.banks[0]?.presets.find((preset) => preset.name === "base")?.values?.["blur1"]?.["radius"]).toBe(4);
+    expect(one.banks[0]?.presets.find((preset) => preset.name === "a")?.values).toBeUndefined();
 
     const recalled = await surface.callTool("recall_preset", { nodeId: "looks", name: "b" });
     expect(recalled.status, said(recalled).join("; ")).toBe("ok");
@@ -391,7 +396,7 @@ describe("a refusal comes back as a tool result carrying the command's sentence 
   });
 });
 
-describe("the nine tools on the surface (T1502b, §V38, §V39)", () => {
+describe("the preset and cue tools on the surface (T1502b, §V38, §V39)", () => {
   it("are all available on a plain domain bus, ungated, and say which of them mutate", () => {
     const { surface } = session();
     const tools = surface
@@ -403,6 +408,12 @@ describe("the nine tools on the surface (T1502b, §V38, §V39)", () => {
       ["store_preset", "mutate", true, true, []],
       ["recall_preset", "mutate", true, true, []],
       ["delete_preset", "mutate", true, true, []],
+      // T1868b: a bank edited by its parts.
+      ["update_preset", "mutate", true, true, []],
+      ["rename_preset", "mutate", true, true, []],
+      ["reorder_presets", "mutate", true, true, []],
+      ["copy_preset", "mutate", true, true, []],
+      ["set_preset_targets", "mutate", true, true, []],
       ["list_cues", "read", false, true, []],
       ["cue_go", "mutate", true, true, []],
       ["cue_back", "mutate", true, true, []],

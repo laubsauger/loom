@@ -160,6 +160,26 @@ A shader is edited by its parts, and neither the edit nor its result carries the
   `grep` returns only the lines containing that exact string, with `context` lines around
   each. Copy an edit's `old` from these lines.
 
+## Preset banks
+
+A bank is edited by its parts. Each tool is one undo step and none resends the bank.
+
+- `update_preset { nodeId, name, values: { "blur_soft.radius": 12 } }` merges values into
+  one preset. A value is a stored form: a bare value or a mode envelope. `morph` sets the
+  preset's own morph and `morph: null` removes it; `on: { node: true }` merges on/off rows
+  and `on: { node: null }` removes one.
+- `rename_preset { nodeId, name, to }` also points every cue and shot that names the
+  preset at the new name, and reports those nodes in `rewritten`.
+- `reorder_presets { nodeId, names }` states the whole order. `copy_preset { nodeId, from,
+  to }` places the copy after the original.
+- `set_preset_targets { nodeId, add, remove }` changes the bank's targets and keeps the
+  presets in step. An added target's current value is written into every preset that does
+  not hold it. A removed target's values are dropped from every preset.
+- `list_presets` reports each preset's `keyCount` and morph. `{ nodeId, preset }` returns
+  that one preset's stored `values`.
+
+A component instance's bank is refused by these five: its presets live in the component.
+
 ## Preset morphs and choices
 
 A preset recalled with a morph fades numbers, vectors and colours. A value with no

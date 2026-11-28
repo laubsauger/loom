@@ -9,6 +9,13 @@ import { channelExpression } from "@domain/parameters/slots.ts";
 import { componentExportInputSchema, componentImportInputSchema } from "@domain/components/component-file.ts";
 import { presetRecallInputSchema, presetStoreInputSchema } from "@domain/presets/commands.ts";
 import { presetDeleteInputSchema } from "@domain/presets/delete-command.ts";
+import {
+  presetCopyInputSchema,
+  presetRenameInputSchema,
+  presetReorderInputSchema,
+  presetSetTargetsInputSchema,
+  presetUpdateInputSchema,
+} from "@domain/presets/edit-commands.ts";
 import { cueNamedInputSchema, cueStepInputSchema } from "@domain/presets/cue-commands.ts";
 import { setSettingsInputSchema } from "@domain/commands/settings-commands.ts";
 
@@ -509,6 +516,8 @@ export const listPresetsInput = z
   .object({
     /** One bank. Omitted: every Presets bank in the document. */
     nodeId: z.string().min(1).optional(),
+    /** T1868b: with `nodeId`, the one preset whose stored values are returned. */
+    preset: z.string().min(1).optional(),
   })
   .strict();
 
@@ -524,6 +533,13 @@ const verbose = z.boolean().optional();
 export const recallPresetInput = presetRecallInputSchema.extend({ dryRun, verbose }).strict();
 
 export const deletePresetInput = presetDeleteInputSchema.extend({ dryRun }).strict();
+
+// T1868b: a bank edited by its parts. Each schema IS its command's, plus `dryRun`.
+export const updatePresetInput = presetUpdateInputSchema.extend({ dryRun }).strict();
+export const renamePresetInput = presetRenameInputSchema.extend({ dryRun }).strict();
+export const reorderPresetsInput = presetReorderInputSchema.extend({ dryRun }).strict();
+export const copyPresetInput = presetCopyInputSchema.extend({ dryRun }).strict();
+export const setPresetTargetsInput = presetSetTargetsInputSchema.extend({ dryRun }).strict();
 
 export const listCuesInput = z
   .object({
@@ -591,6 +607,11 @@ export type ListPresetsInput = z.infer<typeof listPresetsInput>;
 export type StorePresetInput = z.infer<typeof storePresetInput>;
 export type RecallPresetInput = z.infer<typeof recallPresetInput>;
 export type DeletePresetInput = z.infer<typeof deletePresetInput>;
+export type UpdatePresetInput = z.infer<typeof updatePresetInput>;
+export type RenamePresetInput = z.infer<typeof renamePresetInput>;
+export type ReorderPresetsInput = z.infer<typeof reorderPresetsInput>;
+export type CopyPresetInput = z.infer<typeof copyPresetInput>;
+export type SetPresetTargetsInput = z.infer<typeof setPresetTargetsInput>;
 export type ListCuesInput = z.infer<typeof listCuesInput>;
 export type CueStepInput = z.infer<typeof cueStepInput>;
 export type CueNamedInput = z.infer<typeof cueNamedInput>;
