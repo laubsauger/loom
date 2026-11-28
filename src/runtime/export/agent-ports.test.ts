@@ -77,11 +77,11 @@ async function fixture(options: { playing: boolean }) {
 describe("T1857b — a pixel tool on a playing document returns the export interface's own refusal", () => {
   /**
    * T1871b changed this on purpose (owner, 2026-11-28: an agent checks a live session by
-   * eye too): a THUMB is a tile, so a playing document is no longer refused it. What stays
-   * refused while playing is everything larger, each with the export interface's own
-   * sentence: `view` is a tile over the live bound, `full` is the whole frame.
+   * eye too): a THUMB is a tile, so a playing document is no longer refused it, and since
+   * the live bound was measured and raised to 512 px, neither is a VIEW. What stays refused
+   * while playing is `full`, the whole frame, with the export interface's own sentence.
    */
-  it("render_preview while playing: a thumb reads a 128-px tile; view and full are refused with their own sentence, not 'compile and retry'", async () => {
+  it("render_preview while playing: thumb and view read a tile; full is refused with its own sentence, not 'compile and retry'", async () => {
     const { surface, solidId, ports, plan, asked, reads, bus } = await fixture({ playing: true });
     const thumb = await surface.callTool("render_preview", { nodeId: solidId });
     const solid = plan.outputs.find((output) => output.nodeId === solidId);
@@ -92,10 +92,11 @@ describe("T1857b — a pixel tool on a playing document returns the export inter
     // The GPU is absent, and that is the only reason there is no picture.
     expect(thumb.diagnostics[0]?.code).toBe("export.failed");
 
+    // `view` is a tile too: 512 asked, and this actor holds no export, so §T1220's 384.
     const view = await surface.callTool("render_preview", { nodeId: solidId, quality: "view" });
-    expect(view.status).toBe("error");
-    expect(view.diagnostics[0]?.code).toBe("export/live-read-too-large");
-    expect(view.diagnostics[0]?.suggestion).toContain("pause");
+    expect(asked[1]?.[2]).toEqual({ maxEdge: 384, linearize: false });
+    expect(view.diagnostics[0]?.code).toBe("export.failed");
+    expect(ports.exports.stats.refused).toBe(0);
 
     // `full` is the whole frame, and it is the export grant's.
     bus.grants.grant(agent, "export");
@@ -107,9 +108,9 @@ describe("T1857b — a pixel tool on a playing document returns the export inter
     );
     expect(diagnostic?.suggestion).toContain("Pause");
     expect(JSON.stringify(refusedFull.diagnostics)).not.toContain("Compile the project");
-    // Refused, not attempted: §V7 keeps both out of the running loop. One read was made: the thumb's.
-    expect(ports.exports.stats.refused).toBe(2);
-    expect(reads()).toBe(1);
+    // Refused, not attempted: §V7 keeps the frame out of the running loop. Two reads were made: the tiles.
+    expect(ports.exports.stats.refused).toBe(1);
+    expect(reads()).toBe(2);
   });
 
   /**

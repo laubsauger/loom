@@ -1,5 +1,4 @@
 import type { OutputRef } from "../../domain/types/ids.ts";
-import { MAX_LIVE_TILE_EDGE } from "./export-interface.ts";
 import { decodeToLinear } from "./image.ts";
 import type { OutputStats } from "./inspect.ts";
 import type { ExportInterface, ReadbackImage, ReadbackRegion } from "./types.ts";
@@ -27,7 +26,7 @@ import { ExportDiagnosticCode, ExportError, exportDiagnostic, outputRefKey } fro
  */
 
 /** Longest edge of the tile a sample is taken from. The bound §V7 allows while playing. */
-export const MEASURE_TILE_EDGE = MAX_LIVE_TILE_EDGE;
+export const MEASURE_TILE_EDGE = 128;
 
 /** Most samples one call may take. 120 is two seconds at 60 fps, and about 26 KB of result. */
 export const MEASURE_MAX_FRAMES = 120;

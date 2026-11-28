@@ -96,9 +96,9 @@ for the project's output (the active Output node's picture).
 
 `render_preview` returns a PNG, small by default.
 
-- `quality: "thumb"` (the default) is at most 128 pixels on its long side and works while
-  the transport plays. `"view"` (512) and `"full"` (the output's own size, at most 2048,
-  needs `--grant-export`) are read when paused; while playing they are refused and the
+- `quality: "thumb"` (the default) is at most 128 pixels on its long side; `"view"` is 512.
+  Both work while the transport plays. `"full"` (the output's own size, at most 2048,
+  needs `--grant-export`) is read when paused; while playing it is refused and the
   refusal says to pause. Without the export grant a picture is at most 384 pixels.
 - `region: { x, y, w, h }` (0..1 from the top-left) is cropped before scaling, so a detail
   comes back sharp at thumb cost.

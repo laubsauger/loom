@@ -28,19 +28,35 @@ import {
 export const MAX_LIVE_INSPECT_PIXELS = 64 * 64;
 
 /**
- * Longest edge of a tile that may be read while the graph is playing, in pixels (T1869b).
+ * Longest edge of a tile that may be read while the graph is playing, in pixels (T1869b,
+ * raised from 128 by T1871b on measurement).
  *
- * 128, so a 16:9 output reads as 128×72: 9 216 half-float texels, 74 KiB across the bus,
- * where the full 1080p frame is 16 MiB. The tile is averaged on the GPU and only the tile
- * is copied out, so the copy that stalls a playing loop (§V7) never happens. Above this a
+ * The tile is averaged on the GPU and only the tile is copied out, so the copy that stalls
+ * a playing loop (§V7), 16 MiB for a 1080p half-float frame, never happens. Above this a
  * tile is refused while playing.
  *
- * T1871b: the same tile also leaves as a PICTURE (`render_preview`'s thumb), at this bound
- * and not above it. The bound was not raised for pictures: what a larger live tile costs a
- * playing loop has not been measured on this path, and a bound moved without a number is a
- * guess. `view` (512 px) is therefore a paused read.
+ * MEASURED (Dawn on Metal, M3 Max, 2026-11-28, `scratchpad/live-tile-bench/bench.ts`: 60
+ * frames a block, one read issued after every frame and not awaited, each block between
+ * two reference blocks with no read, seven rounds, the first size repeated last; reference
+ * 0.46–0.50 ms a frame). What one read adds to a frame, median, at a 1080×1920 and a
+ * 1920×1080 `rgba16float` source:
+ *
+ *   128 px  1.74 / 1.67 ms   (repeat 1.63 / 1.73)
+ *   256 px  0.92 / 0.94 ms
+ *   512 px  0.30 / 0.22 ms
+ *
+ * The pass reads every source texel once at any size, so a LARGER tile is not more GPU
+ * work; it is less, because each fragment averages fewer texels. What grows is the copy
+ * (512 × 288 half-float texels are 1.2 MiB) and the main thread: issuing the read holds it
+ * 0.2 ms at every size, and turning a 512 tile into a picture held it 12.7 ms through the
+ * general decode, which is a dropped frame. `halfTileToRgba8` does it in 0.5 ms; the PNG
+ * row filter is 1.1 ms more, in its own turn. So 512 is the bound: no step of it holds a
+ * frame's thread for more than about a millisecond. Not measured above 512, so not allowed.
+ *
+ * `measure_output` and `describe_output` keep their own 128 (`MEASURE_TILE_EDGE`): their
+ * numbers were specified on that tile, and 120 samples of it are 26 KB of result already.
  */
-export const MAX_LIVE_TILE_EDGE = 128;
+export const MAX_LIVE_TILE_EDGE = 512;
 
 /**
  * The sole readback surface (T68, §V48).

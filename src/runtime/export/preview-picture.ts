@@ -1,6 +1,6 @@
 import type { OutputRef } from "../../domain/types/ids.ts";
 import { MAX_LIVE_TILE_EDGE } from "./export-interface.ts";
-import { decodeToLinear, encodePlaneToRgba8, toRgba8, type Rgba8Image } from "./image.ts";
+import { halfTileToRgba8, toRgba8, type Rgba8Image } from "./image.ts";
 import { regionInPixels, type MeasureClock, type MeasureFrame, type MeasureRegion } from "./measure.ts";
 import { encodePngCompressed } from "./png.ts";
 import type { ExportInterface } from "./types.ts";
@@ -104,8 +104,9 @@ async function readCell(api: ExportInterface, ref: OutputRef, request: PreviewPi
     return toRgba8(image, { space: output.space, maxWidth: request.maxEdge, maxHeight: request.maxEdge });
   }
   const image = await api.read(ref, { tile: { maxEdge: request.maxEdge }, ...(region === undefined ? {} : { region }) });
-  // A tile is linear light whatever the output stores; a picture is display-encoded.
-  return encodePlaneToRgba8(decodeToLinear(image, "linear"), "srgb");
+  // A tile is linear light whatever the output stores; a picture is display-encoded. By
+  // table: this runs between the frames of a playing loop (§V7, `MAX_LIVE_TILE_EDGE`).
+  return halfTileToRgba8(image);
 }
 
 /** `|a - b|` per colour channel, times the largest factor that keeps the brightest pixel in range. */

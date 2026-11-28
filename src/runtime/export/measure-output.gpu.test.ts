@@ -476,11 +476,19 @@ describe("render_preview is a picture of the tile, while frames render (T1871b, 
     }
   }, 120_000);
 
-  it("a picture over the live bound is refused while playing and read when paused; full is the output's own pixels", async () => {
+  it("a view (512 px) is read while playing; a picture over the live bound is refused until paused; full is the output's own pixels", async () => {
     const live = await stage({ wait: (render) => Promise.resolve(void render()) });
     try {
       const frame = live.renderNext();
-      const refused = await live.ports.preview?.renderPreview({ ref: BLINK_REF, maxSize: 512 }).then(
+      // §T1871b: 512 is the measured live bound, so `view` is the frame that is playing.
+      const playing = await picture(live, { maxSize: 512 });
+      // The output is 256 x 144: a tile is never larger than its source.
+      expect([playing.pixels.width, playing.pixels.height]).toEqual([256, 144]);
+      expect(playing.image.playing).toBe(true);
+      expect(playing.pixels.at(20, 20)).toEqual(frame % 2 === 1 ? B8 : A8);
+      expect(playing.pixels.at(200, 20)).toEqual([0, 0, 0, 255]);
+
+      const refused = await live.ports.preview?.renderPreview({ ref: BLINK_REF, maxSize: 1024 }).then(
         () => null,
         (thrown: unknown) => thrown,
       );
@@ -489,7 +497,6 @@ describe("render_preview is a picture of the tile, while frames render (T1871b, 
 
       live.setPlaying(false);
       const view = await picture(live, { maxSize: 512 });
-      // The output is 256 x 144: a tile is never larger than its source.
       expect([view.pixels.width, view.pixels.height]).toEqual([256, 144]);
       expect(view.image.playing).toBe(false);
       const full = await picture(live, { maxSize: 2048, full: true });

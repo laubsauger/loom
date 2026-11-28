@@ -191,14 +191,24 @@ describe("§V7 (amended, T1869b): a tile is read while playing, and only a tile"
 
   it("refuses a tile above the bound while playing, and reads it when paused", async () => {
     let playing = true;
-    const { asked, source } = tileSource(384, 216);
+    const { asked, source } = tileSource(1024, 576);
     const api = createExportInterface({ source, outputs: () => [WIDE], isPlaying: () => playing });
-    await expect(api.read(COLOR, { tile: { maxEdge: 384 } })).rejects.toThrow(/at most 128 px/);
+    await expect(api.read(COLOR, { tile: { maxEdge: 1024 } })).rejects.toThrow(/at most 512 px/);
     expect(asked).toEqual([]);
     expect(api.stats.refused).toBe(1);
     playing = false;
-    expect((await api.read(COLOR, { tile: { maxEdge: 384 } })).width).toBe(384);
+    expect((await api.read(COLOR, { tile: { maxEdge: 1024 } })).width).toBe(1024);
     expect(api.stats.duringPlayback).toBe(0);
+  });
+
+  // §T1871b: 512 was measured (the bound's docblock holds the numbers), so `view` is a live read.
+  it("reads a tile AT the bound while playing: 512 px is the measured limit, not 128", async () => {
+    const { asked, source } = tileSource(512, 288);
+    const api = createExportInterface({ source, outputs: () => [WIDE], isPlaying: () => true });
+    expect((await api.read(COLOR, { tile: { maxEdge: 512 } })).width).toBe(512);
+    expect(asked).toEqual([{ region: { x: 0, y: 0, width: 1920, height: 1080 }, tile: { maxEdge: 512, linearize: false } }]);
+    expect(api.stats.duringPlayback).toBe(1);
+    expect(api.stats.refused).toBe(0);
   });
 
   it("still refuses the full frame of the output a tile was just read from", async () => {
