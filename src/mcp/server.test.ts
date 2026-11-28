@@ -524,7 +524,7 @@ describe("T597/§V39 — the headless server offers the full catalogue", () => {
 
       const recalled = await call("recall_preset", { nodeId: bank, name: "soft", morph: { seconds: 2, curve: "linear" } });
       expect(recalled.status).toBe("ok");
-      expect(recalled.data).toMatchObject({ preset: "soft", applied: ["blur1.size"], transition: "cut", morphUnavailable: true, record: null });
+      expect(recalled.data).toMatchObject({ preset: "soft", applied: 1, transition: "cut", morphUnavailable: true, record: null });
       expect(recalled.diagnostics.map((each) => each.code)).toContain("preset.recall.morphUnavailable");
 
       // The values landed: the cut is real, only the fade is not.

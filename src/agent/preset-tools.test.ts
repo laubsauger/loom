@@ -147,7 +147,10 @@ describe("store, recall and delete round-trip through the bus as the agent (T150
     const recalled = await surface.callTool("recall_preset", { nodeId: "looks", name: "b" });
     expect(recalled.status, said(recalled).join("; ")).toBe("ok");
     expect(value(store, "blur", "radius")).toBe(20);
-    expect((recalled.data as RecallPresetData).applied).toEqual(["blur1.radius"]);
+    // T1867b: a count by default, the keys when the call asks for them.
+    expect((recalled.data as RecallPresetData).applied).toBe(1);
+    const listedKeys = await surface.callTool("recall_preset", { nodeId: "looks", name: "b", verbose: true });
+    expect((listedKeys.data as RecallPresetData).applied).toEqual(["blur1.radius"]);
     expect((await banksOf(surface)).banks.find((bank) => bank.nodeId === "looks")?.current).toBe("b");
 
     // The stored preset holds the value from BEFORE that recall, so recalling it is the way back.
@@ -190,7 +193,7 @@ describe("recall_preset says what the SCREEN did (T1502b, the design doc §5.5)"
     at({ epoch: "show", absTimeSeconds: 5 });
 
     // The call's own morph beats the preset's 9 s smooth (§5.1).
-    const recalled = await surface.callTool("recall_preset", { nodeId: "fx", name: "dirty", morph: { seconds: 2, curve: "linear" } });
+    const recalled = await surface.callTool("recall_preset", { nodeId: "fx", name: "dirty", morph: { seconds: 2, curve: "linear" }, verbose: true });
     expect(recalled.status, said(recalled).join("; ")).toBe("ok");
     const data = recalled.data as RecallPresetData;
     expect(data.transition).toBe("morph");
@@ -286,7 +289,9 @@ describe("the cue list runs through the bus as the agent (T1502b)", () => {
     // read back from the bank the cue NAMES.
     const second = (await surface.callTool("cue_go", { nodeId: "list" })).data as CueFireData;
     expect(second).toMatchObject({ cue: "2", current: "2", standby: "3", transition: "morph", morphUnavailable: false });
-    expect(second.record).toEqual({ preset: "dirty", start: 10, seconds: 2, curve: "linear", progress: 0, keys: ["solid1.amount"] });
+    // T1867b: without `verbose` the record counts its keys.
+    expect(second.record).toEqual({ preset: "dirty", start: 10, seconds: 2, curve: "linear", progress: 0, keys: 1 });
+    expect(second.applied).toBe(1);
     expect(value(store, "solid", "amount")).toBe(0.9);
     // …and the list reports that fade as running.
     at({ epoch: "show", absTimeSeconds: 11 });

@@ -3,7 +3,8 @@ import type { CapabilityClass } from "@domain/types/commands.ts";
 import type { RuntimeDiagnostic } from "@domain/types/diagnostics.ts";
 import type { EdgeId, NodeId, PortId, Revision } from "@domain/types/ids.ts";
 import type { GraphDocument, GraphEdge, GraphNode, NodeFormatOverride, NodeResolutionOverride } from "@domain/types/graph.ts";
-import type { StoredParameter } from "@domain/types/parameters.ts";
+import type { ParameterSlot, StoredParameter } from "@domain/types/parameters.ts";
+import { isParameterSlot } from "@domain/parameters/slots.ts";
 import type { PortDefinition, PortType } from "@domain/types/ports.ts";
 import type { NodeDefinition } from "@domain/types/node-definition.ts";
 import { effectiveParameterSchema } from "@domain/parameters/resolve.ts";
@@ -19,6 +20,8 @@ import {
   getGraphInput,
   getNodeDefinitionInput,
   getNodeInput,
+  getBindingsInput,
+  getProjectSummaryInput,
   getShaderSourceInput,
   listNodeDefinitionsInput,
   NETWORK_AUTHORING,
@@ -30,6 +33,8 @@ import type {
   GetGraphInput,
   GetNodeDefinitionInput,
   GetNodeInput,
+  GetBindingsInput,
+  GetProjectSummaryInput,
   GetShaderSourceInput,
   ListNodeDefinitionsInput,
 } from "../schemas.ts";
@@ -80,7 +85,28 @@ export interface AgentNodeView {
   readonly format: NodeFormatOverride | null;
   /** Stored form: a slot (T202) is returned as authored, envelope and all. */
   readonly parameters?: Record<string, StoredParameter>;
+  /**
+   * T1867b: the parameters whose values were NOT returned because they are long (a
+   * shader's source, a preset bank, a Panel board), each named by its length and hash.
+   * Present only when something was withheld. Ask for one with `parameters: [key]`.
+   */
+  readonly withheld?: Record<string, TextIdentity>;
 }
+
+/**
+ * How a read returns parameter values (T1867b). Absent: every value whole, which is what
+ * `get_example` returns, because a shipped graph is read to learn how it is written.
+ */
+export interface ParameterRead {
+  readonly registry: Pick<ToolRuntime["bus"]["registry"], "get">;
+  /** Return WGSL code parameters whole. */
+  readonly source: boolean;
+  /** Return exactly these parameters, whole, and no other. */
+  readonly keys?: readonly string[] | undefined;
+}
+
+/** A value longer than this, as JSON, is withheld from a default read (T1867b). */
+export const LONG_PARAMETER_VALUE = 256;
 
 export interface AgentEdgeView {
   readonly id: EdgeId;
@@ -115,8 +141,13 @@ export interface ProjectSummary {
   readonly groupCount: number;
   /** Node type -> instance count. Type strings are third-party data (§V37). */
   readonly nodeTypeCounts: Record<string, number>;
-  /** Port-scoped outputs a preview can name (§V59). Never bare node ids. */
-  readonly textureOutputs: readonly OutputRef[];
+  /**
+   * Port-scoped outputs a preview can name (§V59). Never bare node ids. T1867b: listed
+   * only with `include: ["outputs"]` (65 rows on a working project); `textureOutputCount`
+   * is always there.
+   */
+  readonly textureOutputs?: readonly OutputRef[];
+  readonly textureOutputCount: number;
   /** Capability classes this actor currently holds, read from the bus-owned store. */
   readonly grantedCapabilities: readonly CapabilityClass[];
   /**
@@ -192,7 +223,7 @@ function portSummary(port: PortDefinition): AgentPortSummary {
  * to read the other, and a second projection of a node would be a second vocabulary for
  * the same thing.
  */
-export function nodeView(node: GraphNode, includeParameters: boolean): AgentNodeView {
+export function nodeView(node: GraphNode, includeParameters: boolean, read?: ParameterRead): AgentNodeView {
   const view: AgentNodeView = {
     id: node.id,
     type: node.type,
@@ -203,7 +234,35 @@ export function nodeView(node: GraphNode, includeParameters: boolean): AgentNode
     resolution: node.resolution ?? null,
     format: node.format ?? null,
   };
-  return includeParameters ? { ...view, parameters: { ...node.parameters } } : view;
+  if (!includeParameters) return view;
+  if (read === undefined) return { ...view, parameters: { ...node.parameters } };
+  if (read.keys !== undefined) {
+    // Asked for by key: whole, whatever its length.
+    const picked: Record<string, StoredParameter> = {};
+    for (const key of read.keys) {
+      const value = node.parameters[key];
+      if (value !== undefined) picked[key] = value;
+    }
+    return { ...view, parameters: picked };
+  }
+  /*
+   * T1867b — A LONG VALUE IS NAMED, NOT SENT. Reading one number off a shader node used to
+   * return its 8 to 16 KB of WGSL, and a Presets node its whole bank. The rule is by SIZE,
+   * so it needs no list of which parameters are long: any value over the bound is left out
+   * and listed in `withheld` with its length and hash. WGSL comes back with `source`; any
+   * one value comes back by key.
+   */
+  const schema = read.source ? effectiveParameterSchema(read.registry.get(node.type), node.parameters) : undefined;
+  const parameters: Record<string, StoredParameter> = {};
+  const withheld: Record<string, TextIdentity> = {};
+  for (const [key, value] of Object.entries(node.parameters)) {
+    const text = typeof value === "string" ? value : JSON.stringify(value);
+    const declared = schema?.[key];
+    const wgsl = declared?.type === "code" && declared.language === "wgsl";
+    if (text.length <= LONG_PARAMETER_VALUE || wgsl) parameters[key] = value;
+    else withheld[key] = textIdentity(text);
+  }
+  return { ...view, parameters, ...(Object.keys(withheld).length === 0 ? {} : { withheld }) };
 }
 
 /**
@@ -273,17 +332,26 @@ function definitionSummary(
 
 const graphOf = (runtime: ToolRuntime): Promise<GraphDocument> => runtime.query("graph.get", {});
 
-export const getProjectSummary: AgentTool<EmptyInput, ProjectSummary> = {
+const parameterReadOf = (
+  input: { readonly include?: readonly "source"[] | undefined; readonly parameters?: readonly string[] | undefined },
+  runtime: ToolRuntime,
+): ParameterRead => ({
+  registry: runtime.bus.registry,
+  source: input.include?.includes("source") === true,
+  keys: input.parameters,
+});
+
+export const getProjectSummary: AgentTool<GetProjectSummaryInput, ProjectSummary> = {
   name: "get_project_summary",
   title: "Project summary",
   description:
-    "Project name, settings (output resolution, fps, frame range, working format), assets and whether there are unsaved edits; node and edge counts, revision, port-scoped texture outputs and the capabilities this actor holds. Read this before planning an edit.",
+    "Project name, settings (output resolution, fps, frame range, working format), assets and whether there are unsaved edits; node and edge counts, revision, how many texture outputs there are and the capabilities this actor holds. include: [\"outputs\"] lists every port-scoped texture output a preview can name. Read this before planning an edit.",
   kind: "read",
-  inputSchema: emptyInput,
+  inputSchema: getProjectSummaryInput,
   requires: { queries: ["graph.get"] },
   capabilities: [],
   mutates: false,
-  async run(_input, runtime) {
+  async run(input, runtime) {
     const graph = await graphOf(runtime);
     const invocation = runtime.invocation();
 
@@ -312,7 +380,8 @@ export const getProjectSummary: AgentTool<EmptyInput, ProjectSummary> = {
       edgeCount: Object.keys(graph.edges).length,
       groupCount: Object.keys(graph.groups).length,
       nodeTypeCounts,
-      textureOutputs,
+      ...(input.include?.includes("outputs") === true ? { textureOutputs } : {}),
+      textureOutputCount: textureOutputs.length,
       grantedCapabilities: runtime.bus.grants.list(invocation.actor).map((grant) => grant.capability),
       project:
         snapshot === null
@@ -351,7 +420,7 @@ export const getGraph: AgentTool<GetGraphInput, GraphView> = {
   name: "get_graph",
   title: "Get graph",
   description:
-    "The graph document as data: nodes, edges and the current revision. Parameters are omitted unless asked for. Use the revision as the baseRevision of the next patch. Edges are listed by where they land (target node, then port) and, on a port that takes several wires, IN INPUT ORDER: each edge's order is its 0-based slot on that port, the number connect {order} inserts at. With nodeIds, only those nodes and the edges that start or end on one of them are returned.",
+    "The graph document as data: nodes, edges and the current revision. Parameters are omitted unless asked for (includeParameters); a long value (a shader's WGSL, a preset bank, a Panel board) is then withheld and listed under the node's withheld with its length and hash. include: [\"source\"] returns WGSL whole, and parameters: [keys] returns exactly the named parameters, whole. Use the revision as the baseRevision of the next patch. Edges are listed by where they land (target node, then port) and, on a port that takes several wires, IN INPUT ORDER: each edge's order is its 0-based slot on that port, the number connect {order} inserts at. With nodeIds, only those nodes and the edges that start or end on one of them are returned.",
   kind: "read",
   inputSchema: getGraphInput,
   requires: { queries: ["graph.get"] },
@@ -360,14 +429,16 @@ export const getGraph: AgentTool<GetGraphInput, GraphView> = {
   async run(input, runtime) {
     const graph = await graphOf(runtime);
     const wanted = input.nodeIds === undefined ? null : new Set(input.nodeIds);
-    const includeParameters = input.includeParameters === true;
+    // Naming parameters, or asking for source, is asking for parameters.
+    const includeParameters = input.includeParameters === true || input.parameters !== undefined || input.include !== undefined;
+    const read = parameterReadOf(input, runtime);
 
     const allIds = Object.keys(graph.nodes).sort();
     const selectedIds = wanted === null ? allIds : allIds.filter((id) => wanted.has(id));
     const truncated = selectedIds.length > MAX_NODES;
     const nodes = selectedIds.slice(0, MAX_NODES).flatMap((nodeId) => {
       const node = graph.nodes[nodeId];
-      return node === undefined ? [] : [nodeView(node, includeParameters)];
+      return node === undefined ? [] : [nodeView(node, includeParameters, read)];
     });
 
     const view: GraphView = {
@@ -400,11 +471,37 @@ export const getGraph: AgentTool<GetGraphInput, GraphView> = {
   },
 };
 
+/**
+ * The instance's schema as `get_node` returns it (T1867b). With `keys`, only those entries.
+ * A long string inside an entry (the `source` parameter's default shader, its paragraph of
+ * description) is cut to its start and says how long it was: the whole text is the type's,
+ * and `get_node_definition` returns it. Reflected controls are short and pass untouched.
+ */
+function schemaView(schema: Readonly<Record<string, unknown>>, keys: readonly string[] | undefined): Record<string, unknown> {
+  const view: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(schema)) {
+    if (keys !== undefined && !keys.includes(key)) continue;
+    if (typeof entry !== "object" || entry === null) {
+      view[key] = entry;
+      continue;
+    }
+    const cut: Record<string, unknown> = {};
+    for (const [field, value] of Object.entries(entry)) {
+      cut[field] =
+        typeof value === "string" && value.length > LONG_PARAMETER_VALUE
+          ? `${value.slice(0, 96)}… (${value.length} characters; get_node_definition returns it whole)`
+          : value;
+    }
+    view[key] = cut;
+  }
+  return view;
+}
+
 export const getNode: AgentTool<GetNodeInput, NodeDetail> = {
   name: "get_node",
   title: "Get node",
   description:
-    "One node instance with its definition summary and its incident edges. incoming is listed port by port and, on a port that takes several wires, in input order: each edge's order is its 0-based slot there. To put another source in one slot, use the replaceInput patch operation with that edge's id.",
+    "One node instance with its definition summary and its incident edges. A long parameter value (a shader's WGSL, a preset bank, a Panel board) is withheld and listed under node.withheld with its length and hash: include: [\"source\"] returns WGSL whole, parameters: [keys] returns exactly the named parameters, whole, and get_shader_source reads part of a shader. parameterSchema is this instance's own schema (a shader's reflected controls included), restricted to the same keys when parameters is given; a long text inside it is cut and says so. incoming is listed port by port and, on a port that takes several wires, in input order: each edge's order is its 0-based slot there. To put another source in one slot, use the replaceInput patch operation with that edge's id.",
   kind: "read",
   inputSchema: getNodeInput,
   requires: { queries: ["graph.get"] },
@@ -423,14 +520,89 @@ export const getNode: AgentTool<GetNodeInput, NodeDetail> = {
     const edges = edgeViews(graph, new Set([node.id]));
     const definition = runtime.bus.registry.get(node.type);
     const detail: NodeDetail = {
-      node: nodeView(node, input.includeParameters !== false),
+      node: nodeView(node, input.includeParameters !== false, parameterReadOf(input, runtime)),
       definition: definition === undefined ? null : definitionSummary(definition, node.parameters),
       parameterSchema:
-        definition === undefined ? null : { ...effectiveParameterSchema(definition, node.parameters) },
+        definition === undefined ? null : schemaView(effectiveParameterSchema(definition, node.parameters), input.parameters),
       incoming: edges.filter((edge) => edge.target.nodeId === node.id),
       outgoing: edges.filter((edge) => edge.source.nodeId === node.id),
     };
     return ok("get_node", detail, { revision: graph.revision });
+  },
+};
+
+/** One parameter that is not in static mode: the mode in effect and what it reads. No value. */
+export type BindingView =
+  | { readonly mode: "expression"; readonly source: string }
+  | { readonly mode: "bind"; readonly ref: string }
+  | { readonly mode: "driven"; readonly channel: string }
+  | { readonly mode: "map"; readonly attribute: string; readonly channel?: string; readonly port?: string };
+
+export interface NodeBindings {
+  readonly nodeId: NodeId;
+  readonly name: string | null;
+  readonly type: string;
+  /** By parameter key, or `key.component` for one component of a compound (§V113). */
+  readonly parameters: Record<string, BindingView>;
+}
+
+function bindingView(slot: ParameterSlot): BindingView | undefined {
+  const binding = slot.bindings[slot.mode];
+  if (binding === undefined || binding.kind === "static") return undefined;
+  switch (binding.kind) {
+    case "expression":
+      return { mode: "expression", source: binding.source };
+    case "bind":
+      return { mode: "bind", ref: binding.ref };
+    case "driven":
+      return { mode: "driven", channel: binding.channel };
+    case "map":
+      return {
+        mode: "map",
+        attribute: binding.attribute,
+        ...(binding.channel === undefined ? {} : { channel: binding.channel }),
+        ...(binding.port === undefined ? {} : { port: binding.port }),
+      };
+  }
+}
+
+/**
+ * `get_bindings` (T1867b): WHAT DRIVES WHAT, in one read. Every parameter that is not in
+ * static mode, with the mode in effect and what it reads (an expression's source, a
+ * bind's ref), and no values. It is the question asked of a desk of controls: which
+ * slider reaches which parameter. Answering it from `get_graph {includeParameters}` cost
+ * every static value of every node.
+ */
+export const getBindings: AgentTool<GetBindingsInput, { readonly nodes: readonly NodeBindings[]; readonly count: number }> = {
+  name: "get_bindings",
+  title: "Get bindings",
+  description:
+    "What drives what: every parameter that is not static, by node, with its mode and what it reads (an expression's source such as op('slider_gain').chan.value, a bind's ref, a map's attribute). No values and no static parameters. nodeIds restricts it to those nodes; omitted, every node that has one. count is the number of driven parameters listed.",
+  kind: "read",
+  inputSchema: getBindingsInput,
+  requires: { queries: ["graph.get"] },
+  capabilities: [],
+  mutates: false,
+  async run(input, runtime) {
+    const graph = await graphOf(runtime);
+    const wanted = input.nodeIds === undefined ? null : new Set(input.nodeIds);
+    const nodes: NodeBindings[] = [];
+    let count = 0;
+    for (const nodeId of Object.keys(graph.nodes).sort()) {
+      const node = graph.nodes[nodeId];
+      if (node === undefined || (wanted !== null && !wanted.has(nodeId))) continue;
+      const parameters: Record<string, BindingView> = {};
+      for (const key of Object.keys(node.parameters).sort()) {
+        const stored = node.parameters[key];
+        const view = isParameterSlot(stored) ? bindingView(stored) : undefined;
+        if (view !== undefined) parameters[key] = view;
+      }
+      const found = Object.keys(parameters).length;
+      if (found === 0) continue;
+      count += found;
+      nodes.push({ nodeId: node.id, name: node.label ?? null, type: node.type, parameters });
+    }
+    return ok("get_bindings", { nodes, count }, { revision: graph.revision });
   },
 };
 
@@ -717,6 +889,7 @@ export const readTools: readonly AgentTool[] = [
   getProjectSummary,
   getGraph,
   getNode,
+  getBindings,
   getShaderSource,
   listNodeDefinitions,
   getNodeDefinition,

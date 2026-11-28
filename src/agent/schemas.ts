@@ -221,17 +221,35 @@ const dryRun = z.boolean().optional();
 
 export const emptyInput = z.object({}).strict();
 
+/**
+ * T1867b: what a read of parameters returns. By default a LONG value (a shader's WGSL, a
+ * preset bank's JSON, a Panel board) is withheld and named by its length and hash.
+ * `include: ["source"]` returns WGSL code parameters whole; `parameters: [keys]` returns
+ * exactly the named parameters, whole, and nothing else.
+ */
+const parameterRead = {
+  include: z.array(z.enum(["source"])).optional(),
+  parameters: z.array(z.string().min(1)).optional(),
+};
+
 export const getGraphInput = z
   .object({
     /** Compact by default (doc §30.4): parameters only when asked for. */
     includeParameters: z.boolean().optional(),
     nodeIds: z.array(z.string().min(1)).optional(),
+    ...parameterRead,
   })
   .strict();
 
 export const getNodeInput = z
-  .object({ nodeId: z.string().min(1), includeParameters: z.boolean().optional() })
+  .object({ nodeId: z.string().min(1), includeParameters: z.boolean().optional(), ...parameterRead })
   .strict();
+
+/** T1867b: `include: ["outputs"]` lists every texture output; without it only their count. */
+export const getProjectSummaryInput = z.object({ include: z.array(z.enum(["outputs"])).optional() }).strict();
+
+/** T1867b: what drives what. Omitted `nodeIds`: every node that has a parameter not in static mode. */
+export const getBindingsInput = z.object({ nodeIds: z.array(z.string().min(1)).optional() }).strict();
 
 /** T1299: a node by id or by name — the name is what `op()` and the canvas show. */
 export const getChannelsInput = z.object({ node: z.string().min(1) }).strict();
@@ -496,7 +514,14 @@ export const listPresetsInput = z
 
 export const storePresetInput = presetStoreInputSchema.extend({ dryRun }).strict();
 
-export const recallPresetInput = presetRecallInputSchema.extend({ dryRun }).strict();
+/**
+ * T1867b: `verbose` is the one field here that is the tool's and not the command's. It
+ * changes what the RESULT lists (every applied key instead of their count) and nothing
+ * about what the command does.
+ */
+const verbose = z.boolean().optional();
+
+export const recallPresetInput = presetRecallInputSchema.extend({ dryRun, verbose }).strict();
 
 export const deletePresetInput = presetDeleteInputSchema.extend({ dryRun }).strict();
 
@@ -508,9 +533,9 @@ export const listCuesInput = z
   .strict();
 
 /** Omitted `nodeId`: the one cue list whose Keys switch is on — refused, naming them, when none or several are. */
-export const cueStepInput = cueStepInputSchema.extend({ dryRun }).strict();
+export const cueStepInput = cueStepInputSchema.extend({ dryRun, verbose }).strict();
 
-export const cueNamedInput = cueNamedInputSchema.extend({ dryRun }).strict();
+export const cueNamedInput = cueNamedInputSchema.extend({ dryRun, verbose }).strict();
 
 /**
  * Tool input types are INFERRED from the schemas above, never hand-written beside them.
@@ -535,6 +560,8 @@ export type ReadPointsInput = z.infer<typeof readPointsInput>;
 export type EmptyInput = z.infer<typeof emptyInput>;
 export type GetGraphInput = z.infer<typeof getGraphInput>;
 export type GetNodeInput = z.infer<typeof getNodeInput>;
+export type GetProjectSummaryInput = z.infer<typeof getProjectSummaryInput>;
+export type GetBindingsInput = z.infer<typeof getBindingsInput>;
 export type GetChannelsInput = z.infer<typeof getChannelsInput>;
 export type ListNodeDefinitionsInput = z.infer<typeof listNodeDefinitionsInput>;
 export type GetNodeDefinitionInput = z.infer<typeof getNodeDefinitionInput>;

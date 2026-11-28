@@ -144,8 +144,29 @@ export interface FadeReport {
   readonly record: MorphView | null;
 }
 
-export type RecallPresetData = PresetRecallOutput & FadeReport;
-export type CueFireData = CueFireOutput & FadeReport;
+/**
+ * T1867b — A RECALL SAYS HOW MANY, AND WHICH ONLY WHEN ASKED. A scene recall writes forty
+ * keys and an agent recalls scenes all day; the list of them was most of every result.
+ * So `applied`, and a fade record's `keys`, are COUNTS unless the call says `verbose`.
+ * `skipped` is always the list: it is what went wrong, and it is short when all is well.
+ */
+type Terse<T extends { applied: readonly string[] }> = Omit<T, "applied"> & { applied: number | readonly string[] };
+type TerseFade = Omit<FadeReport, "record"> & {
+  readonly record: (Omit<MorphView, "keys"> & { readonly keys: number | readonly string[] }) | null;
+};
+
+export type RecallPresetData = Terse<PresetRecallOutput> & TerseFade;
+export type CueFireData = Terse<CueFireOutput> & TerseFade;
+
+function recallData<T extends { applied: readonly string[] }>(output: T, fade: FadeReport, verbose: boolean | undefined): Terse<T> & TerseFade {
+  if (verbose === true) return { ...output, ...fade };
+  return {
+    ...output,
+    ...fade,
+    applied: output.applied.length,
+    record: fade.record === null ? null : { ...fade.record, keys: fade.record.keys.length },
+  };
+}
 
 /** The diagnostic `planPresetRecall` adds when a morph is asked for with no frame clock attached. */
 const MORPH_UNAVAILABLE_CODE = "preset.recall.morphUnavailable";
@@ -251,7 +272,7 @@ export const listPresets: AgentTool<ListPresetsInput, PresetListing> = {
   name: "list_presets",
   title: "List presets",
   description:
-    "Every Presets bank: its targets, the preset recalled last (current), and each preset with the keys it holds, the nodes it switches on or off (on: a Layer, or any node or component instance; off is its bypass, so a source goes silent and an instance's interior stops costing anything), the other banks' presets it recalls and the morph a plain recall of it uses. morphs lists the fades running right now with their progress (0 to 1) on this surface's transport clock. clockSeconds null means this surface has no transport (the headless server): nothing fades there and morphs is always empty. The stored values themselves are the bank's presets parameter; read them with get_node. A component instance whose component holds a preset bank targeting parent is a bank too (component names it): its presets live in the component, and store_preset on it writes the component for every instance; current and morphs are that instance's own.",
+    "Every Presets bank: its targets, the preset recalled last (current), and each preset with the keys it holds, the nodes it switches on or off (on: a Layer, or any node or component instance; off is its bypass, so a source goes silent and an instance's interior stops costing anything), the other banks' presets it recalls and the morph a plain recall of it uses. morphs lists the fades running right now with their progress (0 to 1) on this surface's transport clock. clockSeconds null means this surface has no transport (the headless server): nothing fades there and morphs is always empty. The stored values themselves are the bank's presets parameter; read them with get_node {nodeId, parameters: [\"presets\"]}. A component instance whose component holds a preset bank targeting parent is a bank too (component names it): its presets live in the component, and store_preset on it writes the component for every instance; current and morphs are that instance's own.",
   kind: "read",
   inputSchema: listPresetsInput,
   requires: { queries: ["graph.get"] },
@@ -298,7 +319,7 @@ export const storePreset: AgentTool<StorePresetInput, PresetStoreOutput> = {
 };
 
 const HOW_IT_LANDED =
-  "The document takes the END values at once either way; transition says what the SCREEN did. morph, with record, means a fade is running on the transport (list_presets reports its progress). cut means it changed at once, and morphUnavailable true means a morph was asked for but this surface has no transport to fade on (the headless server): do not report a fade. Inside a morph a value with no in-between still cuts at the start: a structural setting, an enum or a toggle, and a number that is a CHOICE (an i32 or u32 shader field, an f32 field marked `@choice`, a Switch's index while its crossfade is off).";
+  "applied is how many values were written; verbose: true lists them (and a fade record's keys) by node.key. The document takes the END values at once either way; transition says what the SCREEN did. morph, with record, means a fade is running on the transport (list_presets reports its progress). cut means it changed at once, and morphUnavailable true means a morph was asked for but this surface has no transport to fade on (the headless server): do not report a fade. Inside a morph a value with no in-between still cuts at the start: a structural setting, an enum or a toggle, and a number that is a CHOICE (an i32 or u32 shader field, an f32 field marked `@choice`, a Switch's index while its crossfade is off).";
 
 export const recallPreset: AgentTool<RecallPresetInput, RecallPresetData> = {
   name: "recall_preset",
@@ -316,7 +337,7 @@ export const recallPreset: AgentTool<RecallPresetInput, RecallPresetData> = {
       ...(input.morph === undefined ? {} : { morph: input.morph }),
     });
     const fade = await fadeReport(dispatched, runtime, (graph) => graph.nodes[input.nodeId]);
-    return commandResult<RecallPresetData>("recall_preset", dispatched, { ...dispatched.output, ...fade });
+    return commandResult<RecallPresetData>("recall_preset", dispatched, recallData(dispatched.output, fade, input.verbose));
   },
 };
 
@@ -360,6 +381,8 @@ export const listCues: AgentTool<ListCuesInput, CueListQueryOutput> = {
 };
 
 /** GO, BACK and fire differ in the command and in what they send it; the projection is one. */
+const verboseOf = (input: unknown): boolean => (input as { verbose?: boolean }).verbose === true;
+
 function cueFireTool<TInput>(
   tool: Pick<AgentTool<TInput, CueFireData>, "name" | "title" | "description" | "inputSchema">,
   command: string,
@@ -379,7 +402,7 @@ function cueFireTool<TInput>(
         const bankId = bank === null ? undefined : nodeByName(graph, bank);
         return bankId === undefined ? undefined : graph.nodes[bankId];
       });
-      return commandResult<CueFireData>(tool.name, dispatched, { ...dispatched.output, ...fade });
+      return commandResult<CueFireData>(tool.name, dispatched, recallData(dispatched.output, fade, verboseOf(input)));
     },
   };
 }

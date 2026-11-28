@@ -350,6 +350,16 @@ describe("bridge, attached to a live page (T451, §V382)", () => {
     expect(nodes).toHaveLength(1);
     expect(nodes[0]?.type).toBe("solid");
 
+    // T1867b: the sentence about the live tab is said on the session's FIRST call, and not
+    // again while the target stays the same. Which document was touched rides every result.
+    expect(String(payload.bridge["note"])).toContain("LIVE");
+    const again = await harness.request("tools/call", { name: "add_node", arguments: { type: "solid" } }, 11);
+    const second = JSON.parse((again.result?.["content"] as Array<{ text: string }>)[0]?.text ?? "{}") as {
+      bridge: Record<string, unknown>;
+    };
+    expect(second.bridge).toEqual({ attached: true, target: "vitest-page" });
+    expect(Object.values(page.store.view.getGraph().nodes)).toHaveLength(2);
+
     // And the panel's row says so, with the tools it published.
     const row = page.row();
     expect(row?.toolNames).toContain("add_node");

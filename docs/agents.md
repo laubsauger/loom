@@ -122,6 +122,25 @@ them in an order, and the order is part of the picture: slot 2 of a shader may b
   carries `inputOrders`: the port's edges in their resulting order, each with its source
   node's id and name. A dry run and a refused patch carry none.
 
+## Reading without paying for it
+
+Results are small by default and say what they left out.
+
+- `get_node` and `get_graph { includeParameters: true }` withhold a long parameter value
+  (a shader's WGSL, a preset bank, a Panel board: anything over 256 characters). The node
+  lists it under `withheld` with its `length` and `hash`. `include: ["source"]` returns
+  WGSL whole. `parameters: ["gain", "presets"]` returns exactly the named parameters,
+  whole, and restricts `get_node`'s `parameterSchema` to them.
+- `get_bindings { nodeIds? }` lists every parameter that is not static, by node, with its
+  mode and what it reads (an expression's source, a bind's ref) and no values. Use it to
+  see what the controls on a desk drive.
+- `get_project_summary` reports `textureOutputCount`; `include: ["outputs"]` lists them.
+- `recall_preset`, `cue_go`, `cue_back` and `cue_fire` report `applied` as a count;
+  `verbose: true` lists the keys. `skipped` is always a list.
+- Every result carries `bridge.attached` and, when a tab is attached, `bridge.target`. The
+  sentence saying the live tab was edited is sent on the first call and when the target
+  changes. A headless result always carries its warning.
+
 ## Shader edits
 
 A shader is edited by its parts, and neither the edit nor its result carries the text.

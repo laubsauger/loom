@@ -460,19 +460,35 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
    * carries the INCUMBENT's annotation, verbatim, because the incumbent is the process that
    * knows which document it ran against.
    */
-  const annotate = (result: unknown, attached: boolean): unknown => {
+  const annotate = (result: unknown, attached: boolean, session: object): unknown => {
     if (typeof result !== "object" || result === null) return result;
+    /*
+     * T1867b — THE SENTENCE IS SAID WHEN IT IS NEWS. `attached` and `target` ride every
+     * result; the note about the live tab is sent on a session's first call and again when
+     * the target changed since that session's previous call, and not otherwise: over a day
+     * of live authoring it was a hundred bytes on every one of several thousand results.
+     * The HEADLESS note stays on every result. That one is the warning (the user cannot
+     * see this document), and a caller that missed it once reports edits nobody can find.
+     */
+    const target = attached ? `page:${pageClient ?? ""}` : "headless";
+    const changed = lastTarget.get(session) !== target;
+    lastTarget.set(session, target);
     return {
       ...(result as Record<string, unknown>),
       bridge: attached
         ? {
             attached: true,
             target: pageClient ?? "the attached Loom tab",
-            note: "Executed against the LIVE document in the attached Loom tab; the user can see this change.",
+            ...(changed
+              ? { note: "Executed against the LIVE document in the attached Loom tab; the user can see this change." }
+              : {}),
           }
         : { attached: false, pairingCode, note: headlessNote(pairingCode) },
     };
   };
+  /** T1867b: what each session (this process's own client, each proxying sibling) was last told it reached. */
+  const lastTarget = new WeakMap<object, string>();
+  const OWN_CLIENT = {};
 
   /** What THIS process would execute — the page's roster, or the headless one, marked. */
   const localList = (): readonly McpToolListing[] => {
@@ -492,7 +508,7 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
   };
 
   /** What THIS process would run a call against — the page, or the headless surface. */
-  const localCall = async (name: string, input: unknown): Promise<unknown> => {
+  const localCall = async (name: string, input: unknown, session: object = OWN_CLIENT): Promise<unknown> => {
     if (headless === null) {
       return bridgeFailureResult(
         name,
@@ -502,7 +518,7 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
     }
     const socket = page;
     if (socket === null || pageTools === null) {
-      return annotate(await headless.callTool(name, input), false);
+      return annotate(await headless.callTool(name, input), false, session);
     }
     const id = nextId++;
     const answered = new Promise<unknown>((resolve) => {
@@ -521,7 +537,7 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
     // The arguments are forwarded VERBATIM and validated on the far side by the tool's own
     // zod schema. Nothing here inspects or reshapes them (§V66/§V37).
     send(socket, { type: "callTool", id, tool: name, arguments: input ?? {} });
-    return annotate(await answered, true);
+    return annotate(await answered, true, session);
   };
 
   /**
@@ -543,7 +559,7 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
         const id = message["id"];
         const tool = message["tool"];
         if (typeof id !== "number" || typeof tool !== "string") return;
-        void localCall(tool, message["arguments"] ?? {}).then(
+        void localCall(tool, message["arguments"] ?? {}, socket).then(
           (result) => {
             send(socket, { type: "callToolResult", id, result });
           },
