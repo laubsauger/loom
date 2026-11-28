@@ -7,6 +7,8 @@ import { incomingEdgesInOrder } from "@domain/graph/edge-order.ts";
 import { placeFree, placeRelative } from "@domain/graph/layout.ts";
 import { previewAspectOf } from "@domain/graph/node-box.ts";
 import { presetCatalogueHolderFor } from "@domain/presets/bank-view.ts";
+import { SHADER_SOURCE_PARAMETER } from "@domain/commands/apply-patch.ts";
+import { applyTextEdits, textIdentity, type TextIdentity } from "@domain/graph/text-edits.ts";
 
 import {
   addNodeInput,
@@ -40,7 +42,7 @@ import type {
 } from "../schemas.ts";
 import { conformingFormOf, conventionalName, type KindSource } from "@domain/graph/node-kinds.ts";
 import { diagnostic, dispatchOperations, dispatchPatchCommand, failed, result, type InputOrderView, type PatchToolData } from "../tool-support.ts";
-import type { AgentTool, ToolResult, ToolRuntime, ToolStatus } from "../types.ts";
+import type { AgentTool, ShaderCheckData, ToolResult, ToolRuntime, ToolStatus } from "../types.ts";
 
 /**
  * Mutation tools (T55, T56 — §V29, §V30, §V32, §V33, §V34, §V35).
@@ -583,23 +585,116 @@ export const attachAsset: AgentTool<AttachAssetInput, PatchToolData> = {
   },
 };
 
-export const setShaderSource: AgentTool<SetShaderSourceInput, PatchToolData> = {
+/** What `set_shader_source` returns (T1860b): the patch result, the stored text's identity, and whether it compiles. */
+export interface ShaderSourceToolData extends PatchToolData {
+  /** The code parameter that was written. */
+  readonly parameter: string;
+  /** The stored text's length and short hash, never the text. Null when nothing was stored. */
+  readonly source: TextIdentity | null;
+  /**
+   * Whether THIS node's shaders compile at the new revision, asked of the device's compiler
+   * after the edit applied (T1859b). Null when the edit did not apply, or on a surface with
+   * no device to ask.
+   */
+  readonly compile: ShaderCheckData | null;
+}
+
+/**
+ * `set_shader_source` (T1860b): the whole text, or exact replacements in the text the
+ * node holds.
+ *
+ * The replacements are resolved HERE against the document this call reads, by the domain's
+ * one rule (`applyTextEdits`), and the patch is pinned to that document's revision: a text
+ * that moved in between is a conflict, never an edit applied to a different text (§V33).
+ * What is dispatched is the same one `setShaderSource` operation the whole-text form sends,
+ * so there is one mutation route, one undo step and one audit entry either way.
+ *
+ * THE RESULT NEVER CARRIES THE TEXT. It carries its length and hash, and the answer an
+ * agent would otherwise go and read `get_diagnostics` for: whether this node compiles now.
+ * That verdict is a fresh compile of the document at the new revision (the `shaders` port),
+ * so an error that was just fixed is not in it, whatever the Problems list still retains.
+ */
+export const setShaderSource: AgentTool<SetShaderSourceInput, ShaderSourceToolData> = {
   name: "set_shader_source",
   title: "Set shader source",
-  description: "Replace the WGSL source of a shader-authorable node.",
+  description:
+    "Change the WGSL of a shader-authorable node. Give EITHER source (the whole text) OR edits: [{old, new}], exact replacements applied in order to the text the node holds, all or nothing. Each old must occur exactly once in the text when its edit is reached; one that is missing or occurs more than once refuses the whole call and names the edit by index, so include enough surrounding text to make old unique. parameter names another code parameter (a point kernel's kernel, group or spawn); omitted, it is source. The result never returns the text: data.source is its length and hash, and data.compile says whether THIS node's shaders compile at the new revision (ok, or errors with the parameter, line and column in your text), so there is no need to read get_diagnostics after an edit. compile.checked false means no compiler was asked, and reason says why (notInPlan: the node reaches no output).",
   kind: "mutate",
   inputSchema: setShaderSourceInput,
   requires: { commands: ["graph.applyPatch"] },
   capabilities: [],
   mutates: true,
-  preview: (input) => [{ op: "setShaderSource", nodeId: input.nodeId, source: input.source }],
-  run: (input, runtime) =>
-    dispatchOperations(
+  // The review row shows a node and a size, never text (`describe-operation.ts`). For
+  // `edits` the size is the replacement text's: the resulting text needs the document.
+  preview: (input) => [
+    {
+      op: "setShaderSource",
+      nodeId: input.nodeId,
+      source: input.source ?? (input.edits ?? []).map((edit) => edit.new).join(""),
+    },
+  ],
+  async run(input, runtime) {
+    const refuse = (code: string, message: string, suggestion?: string) =>
+      failed<ShaderSourceToolData>("set_shader_source", code, message, {
+        revision: runtime.bus.store.getGraph().revision,
+        ...(suggestion === undefined ? {} : { suggestion }),
+      });
+    if ((input.source === undefined) === (input.edits === undefined)) {
+      return refuse("shader.input", "Give exactly one of source (the whole text) or edits (replacements).");
+    }
+    const graph = runtime.bus.store.getGraph();
+    const parameter = input.parameter ?? SHADER_SOURCE_PARAMETER;
+    let text = input.source;
+    if (input.edits !== undefined) {
+      const node = graph.nodes[input.nodeId];
+      if (node === undefined) return refuse("node.unknown", `No node with id "${input.nodeId}".`);
+      const held = node.parameters[parameter];
+      if (typeof held !== "string") {
+        return refuse(
+          "shader.noText",
+          `Node "${input.nodeId}" holds no text in "${parameter}" to edit.`,
+          "Send the whole text as source, or name the code parameter with parameter.",
+        );
+      }
+      const edited = applyTextEdits(held, input.edits);
+      if (!edited.ok) {
+        return refuse(
+          edited.reason === "ambiguous" ? "shader.edit.ambiguous" : "shader.edit.missing",
+          edited.reason === "ambiguous"
+            ? `edits[${edited.edit}]: its old text occurs ${edited.occurrences} times in "${parameter}". Nothing was changed.`
+            : `edits[${edited.edit}]: its old text does not occur in "${parameter}"${edited.edit > 0 ? ` after edits 0..${edited.edit - 1} were applied` : ""}. Nothing was changed.`,
+          edited.reason === "ambiguous"
+            ? "Add surrounding text to old until it names one place."
+            : "Read the place with get_shader_source {nodeId, grep} and copy old exactly, whitespace included.",
+        );
+      }
+      text = edited.text;
+    }
+    const stored = text as string;
+    const patched = await dispatchOperations(
       "set_shader_source",
       runtime,
-      [{ op: "setShaderSource", nodeId: input.nodeId, source: input.source }],
-      { label: "Set shader source", baseRevision: input.baseRevision },
-    ),
+      [
+        parameter === SHADER_SOURCE_PARAMETER
+          ? { op: "setShaderSource", nodeId: input.nodeId, source: stored }
+          : { op: "setParameters", nodeId: input.nodeId, parameters: { [parameter]: stored } },
+      ],
+      // Edits were resolved against `graph`: pin the patch to it unless the caller pinned one.
+      { label: "Set shader source", baseRevision: input.baseRevision ?? (input.edits === undefined ? undefined : graph.revision) },
+    );
+    if (patched.data === null) return { ...patched, data: null };
+    const applied = patched.status === "ok";
+    const landed = applied || patched.status === "validated";
+    return {
+      ...patched,
+      data: {
+        ...patched.data,
+        parameter,
+        source: landed ? textIdentity(stored) : null,
+        compile: applied && runtime.ports.shaders !== undefined ? await runtime.ports.shaders.check(input.nodeId) : null,
+      },
+    };
+  },
 };
 
 /**

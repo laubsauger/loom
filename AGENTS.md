@@ -29,6 +29,10 @@ is a separate artefact; do not confuse it with a Loom network.
   After a patch that rewires, read `inputOrders` in its result. A shader field that picks
   one of N (a scene, a mode) is a choice: declare it `i32`/`u32`, or mark an `f32` with
   `// @default 0 @choice`, and a preset morph cuts it instead of fading through the rest.
+- Edit a shader by its parts: `set_shader_source {nodeId, edits: [{old, new}]}` (each `old`
+  must occur exactly once) and read part of one with `get_shader_source {nodeId, range}` or
+  `{grep}`. The edit's result says whether that node compiles now (`data.compile`), so read
+  it instead of `get_diagnostics`, which can still list an error that was fixed.
 - Keep ordinary user networks at the user's requested destination, or under `projects/`
   when they request an in-repo deliverable. Change only the network and required assets;
   do not add project builders, render scripts, tests, dependencies, launch configuration,

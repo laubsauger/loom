@@ -1,10 +1,11 @@
-import type { AgentPorts, PointsExport, PreviewExport } from "../../agent/index.ts";
+import type { AgentPorts, PointsExport, PreviewExport, ShaderCheck } from "../../agent/index.ts";
 import type { CompiledGraph } from "../../compiler/types.ts";
 import type { LoomBackend } from "../backend/index.ts";
 import type { GraphDocument } from "../../domain/types/graph.ts";
 import type { PixelProbe } from "../previews/index.ts";
 import type { ExportInterface } from "./types.ts";
 import { describeOutputTile, measureOutput, type MeasureClock } from "./measure.ts";
+import { checkNodeShaders } from "./shader-check.ts";
 import {
   createExportInterface,
   createPixelProbe,
@@ -49,6 +50,12 @@ export function createAgentPorts(inputs: {
    * short wait. Given where a loop runs (the tab); absent, a measurement is one sample.
    */
   frames?: MeasureClock;
+  /**
+   * T1860b: the plan for the document AS IT IS NOW (the root's `project.compile` path), so
+   * a shader check after an edit is about that edit. Absent, `compiled()` answers, which a
+   * root may not have refreshed yet.
+   */
+  compileNow?: () => CompiledGraph | null;
 }): AgentPorts & { readonly probe: PixelProbe; readonly exports: ExportInterface } {
   const { backend, registry } = inputs;
   const exports = createExportInterface({
@@ -102,5 +109,9 @@ export function createAgentPorts(inputs: {
   // (readbacks, refusals, bytes, the once-only playback warning) live on the instance, so
   // a second one would split the accounting in half and warn twice about one thing — the
   // same reason the probe is returned from here rather than built beside it.
-  return { preview, points, probe: createPixelProbe(exports), exports };
+  // T1860b: one node's shaders against the device's compiler; no pipeline, no readback.
+  const shaders: ShaderCheck = {
+    check: (nodeId) => checkNodeShaders(backend, (inputs.compileNow ?? inputs.compiled)(), nodeId),
+  };
+  return { preview, points, shaders, probe: createPixelProbe(exports), exports };
 }

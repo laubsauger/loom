@@ -9,6 +9,8 @@ import type { NodeDefinition } from "@domain/types/node-definition.ts";
 import { effectiveParameterSchema } from "@domain/parameters/resolve.ts";
 import { compareEdgeOrder } from "@domain/graph/edge-order.ts";
 import { kindOf } from "@domain/graph/node-kinds.ts";
+import { SHADER_SOURCE_PARAMETER } from "@domain/commands/apply-patch.ts";
+import { textIdentity, type TextIdentity } from "@domain/graph/text-edits.ts";
 
 import {
   emptyInput,
@@ -17,6 +19,7 @@ import {
   getGraphInput,
   getNodeDefinitionInput,
   getNodeInput,
+  getShaderSourceInput,
   listNodeDefinitionsInput,
   NETWORK_AUTHORING,
 } from "../schemas.ts";
@@ -27,6 +30,7 @@ import type {
   GetGraphInput,
   GetNodeDefinitionInput,
   GetNodeInput,
+  GetShaderSourceInput,
   ListNodeDefinitionsInput,
 } from "../schemas.ts";
 import { diagnostic, failed, ok } from "../tool-support.ts";
@@ -430,6 +434,89 @@ export const getNode: AgentTool<GetNodeInput, NodeDetail> = {
   },
 };
 
+/** One line of a node's code, with its 1-based number in the whole text. */
+export interface SourceLine {
+  readonly line: number;
+  readonly text: string;
+}
+
+export interface ShaderSourceView {
+  readonly nodeId: NodeId;
+  readonly parameter: string;
+  /** The whole text's length and short hash: what `set_shader_source` reports after an edit. */
+  readonly source: TextIdentity;
+  readonly lineCount: number;
+  /** The lines asked for, in order. Document text (§V37). */
+  readonly lines: readonly SourceLine[];
+  /** With `grep`: how many lines matched (the context lines around them are not counted). */
+  readonly matches?: number;
+}
+
+/**
+ * `get_shader_source` (T1860b): PART of a node's code, by line range or by the lines that
+ * contain a string. Reading one function of a 14 KB shader should not cost 14 KB; and the
+ * lines come back numbered, which is what a compile error and the next `range` both speak.
+ */
+export const getShaderSource: AgentTool<GetShaderSourceInput, ShaderSourceView> = {
+  name: "get_shader_source",
+  title: "Get shader source",
+  description:
+    "Read a node's WGSL, or part of it, as numbered lines. range {from, to} returns those lines (1-based, inclusive). grep returns only the lines that contain that exact string (no pattern syntax), each with context lines around it (default 0, at most 20); both together search inside the range. With neither, the whole text. parameter names another code parameter (a point kernel's kernel, group or spawn); omitted, it is source. data.source is the whole text's length and hash, the same pair set_shader_source reports. Copy the old text of an edit from these lines exactly.",
+  kind: "read",
+  inputSchema: getShaderSourceInput,
+  requires: { queries: ["graph.get"] },
+  capabilities: [],
+  mutates: false,
+  async run(input, runtime) {
+    const graph = await graphOf(runtime);
+    const node = graph.nodes[input.nodeId];
+    if (node === undefined) {
+      return failed<ShaderSourceView>("get_shader_source", "node.unknown", `No node with id "${input.nodeId}".`, {
+        revision: graph.revision,
+        suggestion: "Call get_graph for the current node ids.",
+      });
+    }
+    const parameter = input.parameter ?? SHADER_SOURCE_PARAMETER;
+    const text = node.parameters[parameter];
+    if (typeof text !== "string") {
+      return failed<ShaderSourceView>(
+        "get_shader_source",
+        "shader.noText",
+        `Node "${input.nodeId}" holds no text in "${parameter}".`,
+        { revision: graph.revision, suggestion: "get_node lists the node's parameter keys; name a code parameter with parameter." },
+      );
+    }
+    const all = text.split("\n");
+    const from = Math.min(input.range?.from ?? 1, all.length + 1);
+    const to = Math.min(input.range?.to ?? all.length, all.length);
+    const wanted = new Set<number>();
+    let matches: number | undefined;
+    if (input.grep === undefined) {
+      for (let line = from; line <= to; line += 1) wanted.add(line);
+    } else {
+      matches = 0;
+      const context = input.context ?? 0;
+      for (let line = from; line <= to; line += 1) {
+        if (all[line - 1]?.includes(input.grep) !== true) continue;
+        matches += 1;
+        for (let near = Math.max(1, line - context); near <= Math.min(all.length, line + context); near += 1) wanted.add(near);
+      }
+    }
+    return ok(
+      "get_shader_source",
+      {
+        nodeId: node.id,
+        parameter,
+        source: textIdentity(text),
+        lineCount: all.length,
+        lines: [...wanted].sort((a, b) => a - b).map((line) => ({ line, text: all[line - 1] ?? "" })),
+        ...(matches === undefined ? {} : { matches }),
+      },
+      { revision: graph.revision },
+    );
+  },
+};
+
 export const listNodeDefinitions: AgentTool<
   ListNodeDefinitionsInput,
   { readonly definitions: readonly NodeDefinitionSummary[]; readonly categories: readonly string[] }
@@ -630,6 +717,7 @@ export const readTools: readonly AgentTool[] = [
   getProjectSummary,
   getGraph,
   getNode,
+  getShaderSource,
   listNodeDefinitions,
   getNodeDefinition,
   getSelection,

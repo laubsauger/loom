@@ -90,3 +90,75 @@ describe("T1555b — headless get_diagnostics holds what the backend reported", 
     server.dispose();
   }, 60_000);
 });
+
+/**
+ * T1860b / T1859b — `set_shader_source` SAYS WHETHER THE NODE COMPILES NOW.
+ *
+ * The literal case: a shader that fails only on the device is fixed by one edit. The
+ * retained list above still names the node after the fix (the backend source accumulates
+ * until it is cleared, T465), which is why an agent could not trust it. The edit's own
+ * result is a fresh compile of this node at the new revision: broken, with the author's
+ * line; then ok.
+ */
+describe("T1860b — an edit's result carries this node's compile verdict", () => {
+  it("names the author's line while broken and reads ok after the fixing edit, with no clear in between", async () => {
+    const probe = await probeDawn();
+    if (!probe.available) throw new Error(`Dawn unavailable: ${probe.error}`);
+
+    const sent: Array<Record<string, unknown>> = [];
+    const server = createHeadlessMcpServer({ send: (message) => sent.push(message) });
+    await server.ready;
+    let nextId = 1;
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const id = nextId++;
+      await server.receive({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } });
+      const reply = sent.findLast((message) => message["id"] === id) as { result?: { content?: Array<{ text?: string }> } };
+      return JSON.parse(reply.result?.content?.[0]?.text ?? "{}") as { status?: string; data?: Record<string, unknown> };
+    };
+    interface Verdict {
+      checked: boolean;
+      ok: boolean | null;
+      passes: number;
+      errors: Array<{ parameter: string | null; line: number | null; message: string }>;
+    }
+
+    const working = BROKEN_BODY.replace("notAFunction(uv) * ", "");
+    const built = await call("apply_graph_patch", {
+      baseRevision: 0,
+      operations: [
+        { op: "addNode", ref: "$solid", type: "solid", position: { x: 0, y: 0 } },
+        { op: "addNode", ref: "$fx", type: "customWgsl", position: { x: 200, y: 0 }, parameters: { source: working } },
+        { op: "addNode", ref: "$out", type: "output", position: { x: 400, y: 0 } },
+        { op: "connect", source: { nodeId: "$solid", portId: "out" }, target: { nodeId: "$fx", portId: "input" } },
+        { op: "connect", source: { nodeId: "$fx", portId: "out" }, target: { nodeId: "$out", portId: "input" } },
+      ],
+    });
+    const fxId = (built.data?.["createdIds"] as Record<string, string>)["$fx"];
+
+    const broke = await call("set_shader_source", {
+      nodeId: fxId,
+      edits: [{ old: "return textureSample", new: "return notAFunction(uv) * textureSample" }],
+    });
+    expect(broke.status).toBe("ok");
+    const broken = broke.data?.["compile"] as Verdict;
+    expect(broken.checked).toBe(true);
+    expect(broken.ok).toBe(false);
+    // Line 6 of the text the author wrote, whatever the node put in front of it in the module.
+    expect(broken.errors.map((error) => [error.parameter, error.line])).toEqual([["source", 6]]);
+    expect(broken.errors[0]?.message).toContain("notAFunction");
+    expect(broke.data?.["source"]).toEqual({ length: BROKEN_BODY.length, hash: expect.stringMatching(/^[0-9a-f]{8}$/) });
+
+    const fixed = await call("set_shader_source", {
+      nodeId: fxId,
+      edits: [{ old: "notAFunction(uv) * ", new: "" }],
+    });
+    expect(fixed.data?.["compile"]).toEqual({ checked: true, ok: true, passes: 1, errors: [] });
+
+    // A node that reaches no output is in no pass: said as not checked, never as ok.
+    const loose = await call("add_node", { type: "customWgsl", parameters: { source: BROKEN_BODY } });
+    const looseId = (loose.data?.["createdIds"] as Record<string, string>)["$node"];
+    const unplanned = await call("set_shader_source", { nodeId: looseId, edits: [{ old: "notAFunction(uv) * ", new: "" }] });
+    expect(unplanned.data?.["compile"]).toEqual({ checked: false, ok: null, reason: "notInPlan", passes: 0, errors: [] });
+    server.dispose();
+  }, 60_000);
+});

@@ -42,6 +42,8 @@ export function useAgentPorts(inputs: {
    * one rendered frame from the next while the document plays.
    */
   latestFrame?: () => FrameInputs | null;
+  /** T1860b: the plan for the document as it is now — see `createAgentPorts`. */
+  compileNow?: () => CompiledGraph | null;
 }): AgentPorts & { probe?: PixelProbe | undefined; exports?: ExportInterface | undefined } {
   const compiledRef = useRef(inputs.compiled);
   compiledRef.current = inputs.compiled;
@@ -51,6 +53,8 @@ export function useAgentPorts(inputs: {
   graphRef.current = inputs.graph;
   const latestFrameRef = useRef(inputs.latestFrame);
   latestFrameRef.current = inputs.latestFrame;
+  const compileNowRef = useRef(inputs.compileNow);
+  compileNowRef.current = inputs.compileNow;
 
   const backend = inputs.backend;
   const registry = inputs.registry;
@@ -65,6 +69,7 @@ export function useAgentPorts(inputs: {
         playing: () => playingRef.current,
         graph: () => graphRef.current(),
         ...(registry === undefined ? {} : { registry }),
+        compileNow: () => (compileNowRef.current === undefined ? compiledRef.current : compileNowRef.current()),
         now: Date.now,
         // The timer lives here, at a composition root, like the wall clock above (§V44).
         frames: {

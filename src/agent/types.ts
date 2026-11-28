@@ -304,10 +304,50 @@ export interface LibraryCatalogue {
   read(fileName: string): string | undefined;
 }
 
+/** One thing the device's compiler, or the plan compile, said about a node's code (T1860b). */
+export interface ShaderCheckError {
+  /** The code parameter the position is in (`source`, `kernel`, …). Null: not in text the author wrote. */
+  readonly parameter: string | null;
+  /** 1-based, in that parameter's text. Null when the position is in generated code or unknown. */
+  readonly line: number | null;
+  readonly column: number | null;
+  /** The compiler's own words. Device text, returned as data (§V37). */
+  readonly message: string;
+}
+
+/**
+ * Whether ONE node's shaders compile at the document's current revision (T1860b, T1859b).
+ *
+ * `checked: false` means nothing was asked of a compiler, and `reason` says why: the node
+ * is in no pass of the current plan (`notInPlan`: pruned, bypassed or not wired to a
+ * sink), the device cannot report compilation info (`noValidator`: the mock device), or
+ * there is no plan at all (`noPlan`). It is never a pass and never a failure.
+ */
+export interface ShaderCheckData {
+  readonly checked: boolean;
+  /** True when every pass of the node compiled with no error. Null when not checked. */
+  readonly ok: boolean | null;
+  readonly reason?: "notInPlan" | "noValidator" | "noPlan";
+  /** How many passes were handed to the compiler. */
+  readonly passes: number;
+  readonly errors: readonly ShaderCheckError[];
+}
+
+/**
+ * The port `set_shader_source` reads its verdict from (T1860b). A PORT because the answer
+ * needs a device, which is not document state: both roots build it from the same factory
+ * (`runtime/export/agent-ports.ts`). It compiles the document as it is NOW, so the verdict
+ * is for the revision the edit just produced, never a retained entry from before it.
+ */
+export interface ShaderCheck {
+  check(nodeId: string): Promise<ShaderCheckData>;
+}
+
 export interface AgentPorts {
   readonly preview?: PreviewExport | undefined;
   readonly points?: PointsExport | undefined;
   readonly library?: LibraryCatalogue | undefined;
+  readonly shaders?: ShaderCheck | undefined;
 }
 
 export type AgentPortName = keyof AgentPorts;

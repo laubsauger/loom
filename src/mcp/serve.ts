@@ -773,6 +773,8 @@ export function createHeadlessMcpServer(options: HeadlessMcpServerOptions): Head
       createAgentPorts({
         backend: live,
         compiled: () => compiled,
+        // T1860b: the same body `project.compile` runs, so a shader check sees the edit.
+        compileNow: () => session.compileHolder.current?.compileNow().compiled ?? compiled,
         playing: () => false,
         graph: () => session.store.view.getGraph(),
         // T1857b: so `"master"` resolves to the active Output's target.

@@ -122,6 +122,25 @@ them in an order, and the order is part of the picture: slot 2 of a shader may b
   carries `inputOrders`: the port's edges in their resulting order, each with its source
   node's id and name. A dry run and a refused patch carry none.
 
+## Shader edits
+
+A shader is edited by its parts, and neither the edit nor its result carries the text.
+
+- `set_shader_source { nodeId, edits: [{ old, new }] }` replaces each `old` with its `new`,
+  in order, all or nothing. Each `old` must occur exactly once in the text when its edit is
+  reached; one that is missing or occurs more than once refuses the whole call and names
+  the edit (`edits[1]`). `source` sends the whole text instead. `parameter` names another
+  code parameter, for example a point kernel's `kernel`.
+- The result carries `source` (`length` and `hash` of the stored text) and `compile`:
+  whether this node's shaders compile at the new revision, asked of the device's compiler
+  after the edit. `compile.ok` is true, or `compile.errors` lists each message with the
+  `parameter`, `line` and `column` in your text. `compile.checked: false` means no compiler
+  was asked: `reason` is `notInPlan` when the node reaches no output. `get_diagnostics`
+  can still list an error that has since been fixed; this verdict cannot.
+- `get_shader_source { nodeId, range: { from, to } }` returns those lines, numbered.
+  `grep` returns only the lines containing that exact string, with `context` lines around
+  each. Copy an edit's `old` from these lines.
+
 ## Preset morphs and choices
 
 A preset recalled with a morph fades numbers, vectors and colours. A value with no

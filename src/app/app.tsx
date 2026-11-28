@@ -96,6 +96,7 @@ import { instanceValueChannels } from "./instance-value-channels.ts";
 import { useAnalyzeChannels } from "./use-analyze-channels.ts";
 import { useModelInference } from "./use-model-inference.ts";
 import { useGraphCompile } from "./use-graph-compile.ts";
+import { compileHolderFor } from "./compile-command.ts";
 import { LiveGraph } from "./live-graph.tsx";
 import { canvasShows, controlsShow, inspectorShows } from "./use-live-graph.ts";
 import type { ChannelResolver } from "@domain/parameters/resolve.ts";
@@ -1475,7 +1476,7 @@ export function App({
    */
   // T291: the pixel ports — export interface over the live backend and the CURRENT
   // plan, so render_preview and describe_output work in the product, not only in tests.
-  const agentPorts = useAgentPorts({ backend, compiled: compile.compiled, playing: frameLoop.playing, graph: runtime.bus.store.getGraph, registry: runtime.registry, latestFrame: frameLoop.latestFrame });
+  const agentPorts = useAgentPorts({ backend, compiled: compile.compiled, playing: frameLoop.playing, graph: runtime.bus.store.getGraph, registry: runtime.registry, latestFrame: frameLoop.latestFrame, compileNow: () => compileHolderFor(runtime.bus).current?.compileNow().compiled ?? compile.compiled });
   useRuntimeCommands({ bus: runtime.bus, backend, compiled: compile.compiled });
   /**
    * T433/§V220 — the seam that makes "render the timeline out" real.

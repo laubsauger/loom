@@ -381,8 +381,36 @@ export const setParametersInput = z
   .object({ nodeId: z.string().min(1), parameters, baseRevision, dryRun })
   .strict();
 
+/**
+ * T1860b: the whole text (`source`) or a list of exact replacements (`edits`), one of the
+ * two. An edit's `old` must occur exactly once in the text as it stands when that edit is
+ * reached (`applyTextEdits`). `parameter` names another code parameter of the node (a
+ * point kernel's `kernel`, `group`, `spawn`); omitted, it is the shader `source`.
+ */
 export const setShaderSourceInput = z
-  .object({ nodeId: z.string().min(1), source: z.string(), baseRevision, dryRun })
+  .object({
+    nodeId: z.string().min(1),
+    source: z.string().optional(),
+    edits: z.array(z.object({ old: z.string().min(1), new: z.string() }).strict()).min(1).max(64).optional(),
+    parameter: z.string().min(1).optional(),
+    baseRevision,
+    dryRun,
+  })
+  .strict();
+
+/**
+ * T1860b: part of a node's code. `range` is 1-based and inclusive; `grep` is a plain
+ * substring (no pattern syntax), matched per line, with `context` lines around each hit.
+ * With neither, the whole text. `parameter` as in `set_shader_source`.
+ */
+export const getShaderSourceInput = z
+  .object({
+    nodeId: z.string().min(1),
+    parameter: z.string().min(1).optional(),
+    range: z.object({ from: z.number().int().min(1), to: z.number().int().min(1) }).strict().optional(),
+    grep: z.string().min(1).optional(),
+    context: z.number().int().min(0).max(20).optional(),
+  })
   .strict();
 
 /**
@@ -522,6 +550,7 @@ export type ConnectPortsInput = z.infer<typeof connectPortsInput>;
 export type DisconnectPortsInput = z.infer<typeof disconnectPortsInput>;
 export type SetParametersInput = z.infer<typeof setParametersInput>;
 export type SetShaderSourceInput = z.infer<typeof setShaderSourceInput>;
+export type GetShaderSourceInput = z.infer<typeof getShaderSourceInput>;
 export type AttachAssetInput = z.infer<typeof attachAssetInput>;
 export type SetOutputInput = z.infer<typeof setOutputInput>;
 export type ResetFeedbackInput = z.infer<typeof resetFeedbackInput>;
