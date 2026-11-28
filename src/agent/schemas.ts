@@ -323,10 +323,42 @@ export const measureOutputInput = z
   .strict();
 
 /** T1871b: the transport's frame to jump to, and how many frames to render from where it stands. */
-export const seekInput = z.object({ frame: z.number().int().min(0) }).strict();
+export const seekInput = z
+  .object({
+    frame: z.number().int().min(0).optional(),
+    /** §T1871b part e: seconds on the timeline; the nearest frame at the project's rate. */
+    time: z.number().min(0).optional(),
+  })
+  .strict()
+  .refine((input) => (input.frame === undefined) !== (input.time === undefined), {
+    message: "Give exactly one of frame or time.",
+  });
 export const stepInput = z.object({ frames: z.number().int().min(1).max(600).optional() }).strict();
 /** T1871b (§T1857b part 5): the node whose picture the viewer is pointed at. */
 export const showInViewerInput = z.object({ nodeId: z.string().min(1) }).strict();
+/** §T1871b part d: one viewer, by the key `get_viewers` lists, and the output to show in it. */
+export const setViewerOutputInput = z
+  .object({ viewer: z.string().min(1), nodeId: z.string().min(1), portId: z.string().min(1).optional() })
+  .strict();
+/**
+ * §T1871b part d: the panes an agent may bring to the front. Not `terminal`: showing that
+ * tab starts a shell as the person at the keyboard, which is theirs to open.
+ */
+export const SHOW_PANE_ROLES = [
+  "graph",
+  "viewer",
+  "inspector",
+  "controls",
+  "timeline",
+  "problems",
+  "performance",
+  "shader",
+  "library",
+  "components",
+  "examples",
+  "agent",
+] as const;
+export const showPaneInput = z.object({ role: z.enum(SHOW_PANE_ROLES) }).strict();
 
 /** T1871b: most frames one contact sheet holds, and most outputs one sheet lays side by side. */
 export const PREVIEW_MAX_FRAMES = 12;
@@ -605,6 +637,8 @@ export type RenderPreviewInput = z.infer<typeof renderPreviewInput>;
 export type SeekInput = z.infer<typeof seekInput>;
 export type StepInput = z.infer<typeof stepInput>;
 export type ShowInViewerInput = z.infer<typeof showInViewerInput>;
+export type SetViewerOutputInput = z.infer<typeof setViewerOutputInput>;
+export type ShowPaneInput = z.infer<typeof showPaneInput>;
 export type MeasureOutputInput = z.infer<typeof measureOutputInput>;
 export type ReadPointsInput = z.infer<typeof readPointsInput>;
 export type EmptyInput = z.infer<typeof emptyInput>;

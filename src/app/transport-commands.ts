@@ -41,7 +41,11 @@ declare module "@domain/types/commands.ts" {
      * frame renders. A frame past the range cap (one day at the project rate) is refused, so a
      * typo reports rather than becoming a frame nobody meant.
      */
-    "transport.seek": { input: { frameIndex: number }; output: { frameIndex: number } };
+    /**
+     * §T1871b part e: `timeSeconds` names the same frame by its time on the timeline, at the
+     * project's frame rate (the nearest frame). Exactly one of the two is given.
+     */
+    "transport.seek": { input: { frameIndex?: number; timeSeconds?: number }; output: { frameIndex: number } };
     /**
      * Loop the timeline's range (T433).
      *
@@ -220,7 +224,7 @@ export function registerTransportCommands(bus: LoomBus): TransportHolder {
     bus.registerCommand({
       name: "transport.seek",
       inSession: "app",
-      inputSchema: z.object({ frameIndex: z.number() }).strict(),
+      inputSchema: z.object({ frameIndex: z.number().optional(), timeSeconds: z.number().optional() }).strict(),
       description:
         "Jump to a frame and render it. Temporal state (feedback, Cache, simulations) carries on from what it holds; runtime.resetFeedback clears it.",
       handler: (input, context) => {
@@ -233,7 +237,24 @@ export function registerTransportCommands(bus: LoomBus): TransportHolder {
             output: { frameIndex: -1 },
           };
         }
-        const target = Math.trunc(input.frameIndex);
+        const fps = projectFps(context.store.getSettings());
+        // §T1871b part e: a time is the nearest frame at the project's rate. One of the two, not both.
+        if ((input.frameIndex === undefined) === (input.timeSeconds === undefined)) {
+          return {
+            status: "rejected",
+            revision,
+            diagnostics: [
+              {
+                severity: "error" as const,
+                code: "transport.seekRange",
+                message: "A seek names one place: a frame index, or a time in seconds.",
+              },
+            ],
+            output: { frameIndex: -1 },
+          };
+        }
+        const target =
+          input.frameIndex !== undefined ? Math.trunc(input.frameIndex) : Math.round((input.timeSeconds ?? 0) * fps);
         if (!Number.isFinite(target) || target < 0) {
           return {
             status: "rejected",
@@ -242,13 +263,15 @@ export function registerTransportCommands(bus: LoomBus): TransportHolder {
               {
                 severity: "error" as const,
                 code: "transport.seekRange",
-                message: `Frame ${input.frameIndex} is not a frame.`,
+                message:
+                  input.frameIndex !== undefined
+                    ? `Frame ${input.frameIndex} is not a frame.`
+                    : `${input.timeSeconds} s is not a time on the timeline.`,
               },
             ],
             output: { frameIndex: -1 },
           };
         }
-        const fps = projectFps(context.store.getSettings());
         if (target > frameRangeLimit(fps)) {
           return {
             status: "rejected",

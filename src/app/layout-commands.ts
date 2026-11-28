@@ -1,6 +1,9 @@
 import type { LoomBus } from "@domain/commands/bus.ts";
 import { commandHolder } from "@domain/commands/command-holder.ts";
 import { NO_INPUT } from "@domain/commands/input-schema.ts";
+import { z } from "zod";
+import { PANE_IDS } from "./layout-storage.ts";
+import type { PaneId } from "./layout-storage.ts";
 
 /**
  * The shell layout's bus commands (T436, §V78, §V307).
@@ -44,12 +47,22 @@ declare module "@domain/types/commands.ts" {
       input: Record<string, never>;
       output: { shown: boolean };
     };
+    /**
+     * §T1871b part d: bring ANY pane's tab to the front by its role (`controls`,
+     * `problems`, `agent`, …), restoring it if it was closed. `ui.showProblems` is this
+     * with the role filled in; it stays because a node's chip and a keymap row name it.
+     */
+    "ui.showPane": {
+      input: { role: string };
+      output: { shown: boolean; role: string | null };
+    };
   }
 }
 
 export const OPEN_LAYOUTS_COMMAND = "ui.openLayouts";
 export const RESET_LAYOUT_COMMAND = "layout.reset";
 export const SHOW_PROBLEMS_COMMAND = "ui.showProblems";
+export const SHOW_PANE_COMMAND = "ui.showPane";
 
 export interface LayoutHandlers {
   /** Shows the layout menu. */
@@ -58,6 +71,8 @@ export interface LayoutHandlers {
   reset(): void;
   /** Brings the problems tab to the front (T599: the node's "+N more" door). */
   showProblems(): void;
+  /** §T1871b part d: brings the tab of this role to the front, restoring it if closed. */
+  showPane(role: PaneId): void;
 }
 
 export interface LayoutCommandHolder {
@@ -143,6 +158,39 @@ export function registerLayoutCommands(bus: LoomBus): LayoutCommandHolder {
       return { status: "applied" as const, revision, output: { shown: true } };
     },
     rejectionOutput: () => ({ shown: false }),
+  });
+
+  bus.registerCommand({
+    name: SHOW_PANE_COMMAND,
+    inSession: "app",
+    inputSchema: z.object({ role: z.string() }).strict(),
+    description: `Show a pane: bring its tab to the front, restoring it if closed. role is one of ${PANE_IDS.join(", ")}.`,
+    handler: (input, context) => {
+      const revision = context.store.getRevision();
+      const role = PANE_IDS.find((id) => id === input.role);
+      if (role === undefined) {
+        return {
+          status: "rejected" as const,
+          revision,
+          diagnostics: [
+            {
+              severity: "warning" as const,
+              code: "layout.unknownPane",
+              message: "That is not a pane this app has.",
+              suggestion: `Name one of ${PANE_IDS.join(", ")}.`,
+            },
+          ],
+          output: { shown: false, role: null },
+        };
+      }
+      if (holder.current === null) {
+        return { status: "rejected" as const, revision, diagnostics: [NO_SHELL], output: { shown: false, role } };
+      }
+      if (context.dryRun) return { status: "applied" as const, revision, output: { shown: false, role } };
+      holder.current.showPane(role);
+      return { status: "applied" as const, revision, output: { shown: true, role } };
+    },
+    rejectionOutput: () => ({ shown: false, role: null }),
   });
 
   return holder;

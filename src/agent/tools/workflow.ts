@@ -2,15 +2,20 @@ import {
   emptyInput,
   saveProjectInput,
   seekInput,
+  setViewerOutputInput,
   showInViewerInput,
+  showPaneInput,
   stepInput,
   type EmptyInput,
   type SaveProjectInput,
   type SeekInput,
+  type SetViewerOutputInput,
   type ShowInViewerInput,
+  type ShowPaneInput,
   type StepInput,
 } from "../schemas.ts";
-import { result } from "../tool-support.ts";
+import type { GraphDocument } from "@domain/types/graph.ts";
+import { ok, result } from "../tool-support.ts";
 import type { AgentTool, ToolStatus } from "../types.ts";
 
 /**
@@ -127,14 +132,17 @@ export const seek: AgentTool<SeekInput, { frameIndex: number }> = {
   name: "seek",
   title: "Seek",
   description:
-    "Jump the transport to a timeline frame and render it. A seek renders the TARGET FRAME AND NOTHING ELSE: feedback, caches and point simulations keep the state they hold, so a graph with temporal state does not show what playing to that frame would give. For that, call reset_feedback, seek to the start and step forward. Works paused or playing; with pause it gives a frame you can look at again. A frame past the range cap is refused.",
+    "Jump the transport to a timeline frame and render it: frame (an index) or time (seconds; the nearest frame at the project's frame rate), exactly one. The result's frameIndex is the frame it landed on. A seek renders the TARGET FRAME AND NOTHING ELSE: feedback, caches and point simulations keep the state they hold, so a graph with temporal state does not show what playing to that frame would give. For that, call reset_feedback, seek to the start and step forward. Works paused or playing; with pause it gives a frame you can look at again. A frame past the range cap is refused.",
   kind: "workflow",
   inputSchema: seekInput,
   requires: { commands: ["transport.seek"] },
   capabilities: [],
   mutates: false,
   async run(input, runtime) {
-    const dispatched = await runtime.execute<{ frameIndex: number }>("transport.seek", { frameIndex: input.frame });
+    const dispatched = await runtime.execute<{ frameIndex: number }>(
+      "transport.seek",
+      input.frame !== undefined ? { frameIndex: input.frame } : { timeSeconds: input.time },
+    );
     return result<{ frameIndex: number }>("seek", dispatched.status === "applied" ? "ok" : "rejected", dispatched.output ?? null, {
       diagnostics: dispatched.diagnostics,
       revision: dispatched.revision,
@@ -223,6 +231,88 @@ export const saveProject: AgentTool<SaveProjectInput, SaveProjectData> = {
   },
 };
 
+/** What `viewer.list` answers (§T1871b part d); the pane's own shape, mirrored (no app import here). */
+export interface ViewersData {
+  readonly viewers: ReadonlyArray<{
+    readonly viewer: string;
+    readonly nodeId: string | null;
+    readonly portId: string | null;
+    readonly pinned: boolean;
+    /** The shown node's name (document text, so it travels in data only: §V37). */
+    readonly name: string | null;
+  }>;
+}
+
+/**
+ * §T1871b part d (§T1857b part 5, the other half): WHICH VIEWER SHOWS WHAT. An agent
+ * judged the wrong viewer for hours because nothing could tell it which tab showed which
+ * output. The viewer panes publish a roster (`app/viewer-commands.ts`); this reads it.
+ */
+export const getViewers: AgentTool<Record<string, never>, ViewersData> = {
+  name: "get_viewers",
+  title: "Get viewers",
+  description:
+    "List the viewer tabs on screen: each one's key (viewer), the output it shows (nodeId, portId, and the node's name) and pinned (true when somebody pointed it there, false when it follows the project's output). Read this before judging what the person is looking at, and use the key with set_viewer_output. nodeId is null while a viewer has nothing to show.",
+  kind: "read",
+  inputSchema: emptyInput,
+  requires: { queries: ["graph.get", "viewer.list"] },
+  capabilities: [],
+  mutates: false,
+  async run(_input, runtime) {
+    const listing = await runtime.query<{ viewers: ReadonlyArray<Omit<ViewersData["viewers"][number], "name">> }>("viewer.list", {});
+    const graph = await runtime.query<GraphDocument>("graph.get", {});
+    return ok<ViewersData>(
+      "get_viewers",
+      { viewers: listing.viewers.map((row) => ({ ...row, name: row.nodeId === null ? null : (graph.nodes[row.nodeId]?.label ?? null) })) },
+      { revision: graph.revision },
+    );
+  },
+};
+
+type ViewerOutputData = { viewer: string | null; nodeId: string | null; portId: string | null };
+
+export const setViewerOutput: AgentTool<SetViewerOutputInput, ViewerOutputData> = {
+  name: "set_viewer_output",
+  title: "Set viewer output",
+  description:
+    "Point ONE viewer tab, named by its key from get_viewers, at a node's output. portId is optional: without it the node's picture port is shown, as pressing v on the node does. The pin is remembered for the project. Refused, with the keys that exist, when no viewer has that key, and when the current plan has no such output. It changes what is on screen, not the document.",
+  kind: "workflow",
+  inputSchema: setViewerOutputInput,
+  requires: { commands: ["viewer.setOutput"] },
+  capabilities: [],
+  mutates: false,
+  async run(input, runtime) {
+    const dispatched = await runtime.execute<ViewerOutputData>("viewer.setOutput", {
+      viewer: input.viewer,
+      nodeId: input.nodeId,
+      ...(input.portId === undefined ? {} : { portId: input.portId }),
+    });
+    return result("set_viewer_output", dispatched.status === "applied" ? "ok" : "rejected", dispatched.output ?? null, {
+      diagnostics: dispatched.diagnostics,
+      revision: dispatched.revision,
+    });
+  },
+};
+
+export const showPane: AgentTool<ShowPaneInput, { shown: boolean; role: string | null }> = {
+  name: "show_pane",
+  title: "Show pane",
+  description:
+    "Bring one of the app's panes to the front for the person watching: its tab is selected, and restored first if it was closed. role is one of graph, viewer, inspector, controls, timeline, problems, performance, shader, library, components, examples, agent. It changes the window layout, not the document.",
+  kind: "workflow",
+  inputSchema: showPaneInput,
+  requires: { commands: ["ui.showPane"] },
+  capabilities: [],
+  mutates: false,
+  async run(input, runtime) {
+    const dispatched = await runtime.execute<{ shown: boolean; role: string | null }>("ui.showPane", { role: input.role });
+    return result("show_pane", dispatched.status === "applied" ? "ok" : "rejected", dispatched.output ?? null, {
+      diagnostics: dispatched.diagnostics,
+      revision: dispatched.revision,
+    });
+  },
+};
+
 export const workflowTools: readonly AgentTool[] = [
   validateProject,
   compileProject,
@@ -231,5 +321,8 @@ export const workflowTools: readonly AgentTool[] = [
   seek,
   step,
   showInViewer,
+  getViewers,
+  setViewerOutput,
+  showPane,
   saveProject,
 ] as readonly AgentTool[];

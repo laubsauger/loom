@@ -125,10 +125,18 @@ for the project's output (the active Output node's picture).
 - The result states `width`, `height`, `byteLength`, `playing`, `frame`, `time` and `cells`
   (what each picture is: node id, name, frame, time).
 
-For a look you can repeat, `pause`, then `seek { frame }` or `step { frames }`. A seek
-renders the target frame and nothing else: feedback, caches and point simulations keep the
-state they hold. To see what playback gives at a frame, call `reset_feedback`, seek to the
-start and step forward. `show_in_viewer { nodeId }` points the app's viewer at a node.
+For a look you can repeat, `pause`, then `seek { frame }`, `seek { time }` (seconds, the
+nearest frame at the project's rate) or `step { frames }`. A seek renders the target frame
+and nothing else: feedback, caches and point simulations keep the state they hold. To see
+what playback gives at a frame, call `reset_feedback`, seek to the start and step forward.
+
+`get_viewers` lists the viewer tabs on screen: each one's key, the output it shows and
+whether somebody pinned it there. `set_viewer_output { viewer, nodeId, portId }` points
+the viewer with that key at an output (`portId` is optional). `show_in_viewer { nodeId }`
+does the same for whichever viewer opened last. `show_pane { role }` brings a pane's tab
+to the front: `controls`, `problems`, `timeline`, `inspector`, `viewer`, `graph`,
+`performance`, `shader`, `library`, `components`, `examples` or `agent`. These change what
+is on screen, not the document, and exist only in a paired tab.
 
 To switch a node off or on in a patch, use `setNodeUi { nodeId, ui: { bypassed: true } }`.
 

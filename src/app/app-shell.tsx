@@ -448,6 +448,8 @@ export function AppShell({
       // T599: the node's "+N more" chip lands here — front the problems tab, restoring
       // it first if the user closed it.
       showProblems: () => applyLayout((layout) => revealRole(layout, "problems")),
+      // §T1871b part d: the same reveal, for any role.
+      showPane: (role: PaneId) => applyLayout((layout) => revealRole(layout, role)),
     }),
     [applyLayout, onMenuOpenChange, restoreLayout],
   );

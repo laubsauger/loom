@@ -20,7 +20,7 @@ import {
 } from "./layout-storage.ts";
 import { readPaneTreeStore } from "./pane-tree-storage.ts";
 import { DEFAULT_PANE_TREE, leavesOf } from "./pane-tree.ts";
-import { OPEN_LAYOUTS_COMMAND, RESET_LAYOUT_COMMAND } from "./layout-commands.ts";
+import { OPEN_LAYOUTS_COMMAND, RESET_LAYOUT_COMMAND, SHOW_PANE_COMMAND } from "./layout-commands.ts";
 
 /**
  * T436 / §V307 — the layout menu is opened by a COMMAND.
@@ -116,6 +116,47 @@ describe("T436 — the layout menu's bus commands", () => {
     expect(
       leavesOf(after.current.root).find((leaf) => leaf.tabs.some((tab) => tab.role === "shader"))?.id,
     ).toBe("leaf-bottom");
+  });
+});
+
+/**
+ * §T1871b part d — `ui.showPane`: ANY PANE TO THE FRONT, BY ROLE.
+ *
+ * An agent that has just changed a Panel, or found errors, wants the person watching to
+ * see the controls or the problems, and those sit behind other tabs. `ui.showProblems`
+ * did this for one role; the assertion is the layout itself: which tab its leaf shows.
+ */
+describe("T1871b — ui.showPane brings a pane's tab to the front", () => {
+  const activeRoleBeside = (storage: LayoutStorage, role: string): string | undefined => {
+    const leaf = leavesOf(readPaneTreeStore(storage).current.root).find((entry) => entry.tabs.some((tab) => tab.role === role));
+    return leaf?.tabs.find((tab) => tab.key === leaf.active)?.role;
+  };
+
+  it("selects a tab that sits behind another, and leaves the other areas alone", async () => {
+    const storage = createMemoryStorage();
+    const runtime = await mountApp(storage);
+    // NON-VACUITY: in the default arrangement the agent tab is not the one in front.
+    expect(activeRoleBeside(storage, "agent")).not.toBe("agent");
+    const graphBefore = activeRoleBeside(storage, "graph");
+
+    let outcome: Awaited<ReturnType<AppRuntime["bus"]["execute"]>> | null = null;
+    await act(async () => {
+      outcome = await runtime.bus.execute(SHOW_PANE_COMMAND, { role: "agent" }, runtime.invocation);
+    });
+    expect(outcome).toMatchObject({ status: "applied", output: { shown: true, role: "agent" } });
+    expect(activeRoleBeside(storage, "agent")).toBe("agent");
+    expect(activeRoleBeside(storage, "graph")).toBe(graphBefore);
+  });
+
+  it("refuses a role the app does not have, by naming the ones it has, and changes nothing", async () => {
+    const storage = createMemoryStorage();
+    const runtime = await mountApp(storage);
+    const before = JSON.stringify(readPaneTreeStore(storage).current);
+    const outcome = await runtime.bus.execute(SHOW_PANE_COMMAND, { role: "no-such-pane" }, runtime.invocation);
+    expect(outcome.status).toBe("rejected");
+    expect(outcome.diagnostics?.[0]?.code).toBe("layout.unknownPane");
+    expect(outcome.diagnostics?.[0]?.suggestion).toContain("controls");
+    expect(JSON.stringify(readPaneTreeStore(storage).current)).toBe(before);
   });
 });
 

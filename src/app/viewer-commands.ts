@@ -1,5 +1,5 @@
 import type { LoomBus } from "@domain/commands/bus.ts";
-import { commandHolder } from "@domain/commands/command-holder.ts";
+import { commandHolder, sharedForBus } from "@domain/commands/command-holder.ts";
 import { FLY_AXES, isFlyAxis } from "@editor/viewer/orbit-gestures.ts";
 import type { FlyAxis } from "@editor/viewer/orbit-gestures.ts";
 import { z } from "zod";
@@ -68,16 +68,65 @@ declare module "@domain/types/commands.ts" {
      * are all driven.
      */
     "viewer.flyCamera": { input: { on?: boolean }; output: { flying: boolean; camera: string | null } };
+    /**
+     * §T1871b part d: point ONE viewer, named by its tab key (`viewer.list`), at an output.
+     * `node.openViewer` answers for whichever viewer mounted last; with several open that
+     * is not a choice. `portId` absent = the node's picture port, as `v` picks it.
+     */
+    "viewer.setOutput": {
+      input: { viewer: string; nodeId: string; portId?: string };
+      output: { viewer: string | null; nodeId: string | null; portId: string | null };
+    };
   }
+  interface QueryMap {
+    /**
+     * §T1871b part d (§T1857b part 5): every viewer tab on screen and the output it shows.
+     * An agent judged the wrong viewer for hours because nothing could say which was which.
+     */
+    "viewer.list": { input: Record<string, never>; output: ViewerListing };
+  }
+}
+
+/** One viewer tab: its key in the pane tree and what it is showing right now. */
+export interface ViewerRow {
+  /** The tab's key (`viewer`, `viewer:2`, …): what `viewer.setOutput` and the pins name. */
+  readonly viewer: string;
+  /** The output on its surface; null while nothing is (no plan, or an output still compiling). */
+  readonly nodeId: string | null;
+  readonly portId: string | null;
+  /** True when somebody pointed it there; false when it follows the project's output. */
+  readonly pinned: boolean;
+}
+
+export interface ViewerListing {
+  readonly viewers: readonly ViewerRow[];
+}
+
+/** What a mounted viewer pane publishes about itself (§T1871b part d). */
+export interface ViewerRosterEntry {
+  /** What it shows now, read at the call. */
+  shown(): Omit<ViewerRow, "viewer">;
+  /** Pins it to an output. Returns the port pinned, or null when the plan has no such output. */
+  show(nodeId: string, portId?: string): string | null;
+}
+
+/**
+ * THE VIEWERS ON SCREEN, by tab key. The panes publish themselves here while mounted, as
+ * each fills the command holder above: which output a viewer shows is the pane's own state
+ * (and its remembered pin, `viewer-pins.ts`), so the pane is the only party that can answer.
+ */
+export function viewerRosterFor(bus: LoomBus): Map<string, ViewerRosterEntry> {
+  return sharedForBus(bus, "viewer.roster", () => new Map<string, ViewerRosterEntry>());
 }
 
 export interface ViewerHandlers {
   /**
    * Pins the viewer to a node's output. Returns the port it pinned, or null when this
    * node produces no output the current plan can show — an uncompiled graph, a node with
-   * no texture output, a node downstream of a compile error.
+   * no texture output, a node downstream of a compile error. `portId` (§T1871b) names one
+   * port; absent, the node's picture port.
    */
-  show(nodeId: string): string | null;
+  show(nodeId: string, portId?: string): string | null;
   /** T380: home the inspection camera. False = nothing orbitable is selected. */
   cameraHome(): boolean;
   /** T379: frame the camera on measured content. Resolves false when there is nothing
@@ -191,6 +240,71 @@ export function registerViewerCommands(bus: LoomBus): ViewerHolder {
       return { status: "applied", revision, output: { nodeId, portId } };
     },
     rejectionOutput: () => NO_OUTPUT,
+  });
+
+  /*
+   * §T1871b part d — WHICH VIEWER SHOWS WHAT, and pointing one of several. Both read the
+   * roster the panes publish; neither holds any viewer state of its own.
+   */
+  const roster = viewerRosterFor(bus);
+  if (!bus.hasQuery("viewer.list")) {
+    bus.registerQuery({
+      name: "viewer.list",
+      description: "Every viewer tab on screen, by its key, and the output each shows.",
+      handler: (): ViewerListing => ({
+        viewers: [...roster.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([viewer, entry]) => ({ viewer, ...entry.shown() })),
+      }),
+    });
+  }
+  const NO_VIEWER_OUTPUT = { viewer: null, nodeId: null, portId: null };
+  bus.registerCommand({
+    name: "viewer.setOutput",
+    inSession: "app",
+    inputSchema: z.object({ viewer: z.string(), nodeId: z.string(), portId: z.string().optional() }).strict(),
+    description: "Point one viewer, named by its tab key, at a node's output.",
+    handler: (input, context) => {
+      const revision = context.store.getRevision();
+      const entry = roster.get(input.viewer);
+      if (entry === undefined) {
+        const known = [...roster.keys()].sort();
+        return {
+          status: "rejected",
+          revision,
+          diagnostics: [
+            {
+              severity: "warning" as const,
+              code: "viewer.unknownViewer",
+              message:
+                known.length === 0
+                  ? "No viewer is on screen to show a node's output."
+                  : "No viewer on screen has that key.",
+              suggestion: known.length === 0 ? "Open the viewer pane, then try again." : `The viewers on screen are ${known.join(", ")}.`,
+            },
+          ],
+          output: NO_VIEWER_OUTPUT,
+        };
+      }
+      if (context.dryRun) return { status: "validated", revision, output: NO_VIEWER_OUTPUT };
+      const portId = entry.show(input.nodeId, input.portId);
+      if (portId === null) {
+        return {
+          status: "rejected",
+          revision,
+          diagnostics: [
+            {
+              severity: "warning" as const,
+              code: "viewer.noOutput",
+              message: `${input.nodeId} produces no such output in the current plan.`,
+              suggestion:
+                "Only a compiled texture output can be viewed. Check the graph compiles, that the node is not downstream of an error, and the port id.",
+            },
+          ],
+          output: NO_VIEWER_OUTPUT,
+        };
+      }
+      return { status: "applied", revision, output: { viewer: input.viewer, nodeId: input.nodeId, portId } };
+    },
+    rejectionOutput: () => NO_VIEWER_OUTPUT,
   });
 
   /* T380 — the camera binds go THROUGH the keymap (§V78/§V307: rebindable, visible in

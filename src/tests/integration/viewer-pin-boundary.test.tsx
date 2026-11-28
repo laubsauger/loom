@@ -15,6 +15,7 @@ import { VIEWER_PINS_STORAGE_KEY } from "../../app/viewer-pins.ts";
 import { createAppRuntime } from "../../app/app-runtime.ts";
 import type { AppRuntime } from "../../app/app-runtime.ts";
 import type { GpuStatus } from "../../app/gpu-status.ts";
+import type { AgentToolSurface } from "../../agent/surface.ts";
 
 /**
  * T726 / B106 — the viewer's PIN does not survive a load.
@@ -208,6 +209,8 @@ function stubBackend(): LoomBackend {
 
 interface Session {
   runtime(): AppRuntime;
+  /** The agent's tool surface the app built: what an MCP client calls. */
+  tools(): AgentToolSurface;
   open(text: string, fileName: string): Promise<void>;
   patch(operations: GraphPatchOperation[]): Promise<void>;
   select(): HTMLSelectElement;
@@ -226,6 +229,7 @@ async function mount(storage: LayoutStorage = createMemoryStorage()): Promise<Se
     actor: { kind: "human", id: "tester", label: "Tester" },
   });
   let current = first;
+  let surface: AgentToolSurface | null = null;
   const status: GpuStatus = {
     kind: "ready",
     capabilities: CAPABILITIES,
@@ -241,6 +245,9 @@ async function mount(storage: LayoutStorage = createMemoryStorage()): Promise<Se
       onRuntimeChange={(next) => {
         current = next;
       }}
+      onAgentSurface={(next) => {
+        surface = next;
+      }}
     />,
   );
   await act(async () => {});
@@ -249,6 +256,10 @@ async function mount(storage: LayoutStorage = createMemoryStorage()): Promise<Se
   const select = () => screen.getByTestId("viewer-output-select") as HTMLSelectElement;
   return {
     runtime: () => current,
+    tools: () => {
+      if (surface === null) throw new Error("the app published no agent surface");
+      return surface;
+    },
     select,
     async open(text, fileName) {
       // Through the BUS — the door the example library and the file picker both use
@@ -519,5 +530,86 @@ describe("T1865b — a viewer tab remembers its output per project", () => {
     const remembered = storage.getItem(VIEWER_PINS_STORAGE_KEY) ?? "";
     expect(remembered).toContain(stock);
     expect(remembered).not.toContain(added);
+  }, 45_000);
+});
+
+/**
+ * §T1871b part d — AN AGENT CAN TELL WHICH VIEWER SHOWS WHAT, AND POINT ONE OF THEM.
+ *
+ * The owner's agent judged the wrong viewer for hours: with two viewers open, nothing could
+ * say which showed which output, and `show_in_viewer` answered for whichever mounted last.
+ * So the assertions are made through the agent's own tools on the composed app, against
+ * what each viewer's own selector then shows: a roster that disagreed with the screen would
+ * be worse than none.
+ */
+describe("T1871b — the viewers on screen, by key, for an agent", () => {
+  async function twoViewers() {
+    const storage = createMemoryStorage();
+    const stored = readPaneTreeStore(storage);
+    const elsewhere = leavesOf(stored.current.root).find((leaf) => !leaf.tabs.some((tab) => tab.role === "viewer"));
+    if (elsewhere === undefined) throw new Error("the default layout has no second area");
+    writePaneTreeStore({ ...stored, current: addTab(stored.current, elsewhere.id, "viewer") }, storage);
+    const [stock, added] = allTabs(readPaneTreeStore(storage).current)
+      .filter((tab) => tab.role === "viewer")
+      .map((tab) => tab.key) as [string, string];
+    const selectOf = (key: string): HTMLSelectElement => {
+      const found = document.querySelector(`[data-pane-host="${key}"] [data-testid="viewer-output-select"]`);
+      if (found === null) throw new Error(`viewer ${key} has no output select on screen`);
+      return found as HTMLSelectElement;
+    };
+    const session = await mount(storage);
+    await session.open(DOCUMENT_A, "A.loom.json");
+    await waitFor(() => {
+      expect(listing(selectOf(added))).toContain(PINNED);
+    });
+    const call = async (tool: string, input: unknown) => {
+      let outcome: Awaited<ReturnType<AgentToolSurface["callTool"]>> | null = null;
+      await act(async () => {
+        outcome = await session.tools().callTool(tool, input);
+      });
+      await settle();
+      return outcome as unknown as Awaited<ReturnType<AgentToolSurface["callTool"]>>;
+    };
+    return { session, stock, added, selectOf, call };
+  }
+
+  it("get_viewers names each viewer and what it shows; set_viewer_output moves the one it names and no other", async () => {
+    const { stock, added, selectOf, call } = await twoViewers();
+
+    const before = await call("get_viewers", {});
+    expect(before.status).toBe("ok");
+    // Both follow the project's output until somebody points one elsewhere.
+    expect(before.data).toEqual({
+      viewers: [stock, added].sort().map((viewer) => ({ viewer, nodeId: "out", portId: "$target", pinned: false, name: "out1" })),
+    });
+
+    const moved = await call("set_viewer_output", { viewer: added, nodeId: "extra" });
+    expect(moved.status).toBe("ok");
+    expect(moved.data).toEqual({ viewer: added, nodeId: "extra", portId: "out" });
+    // The screen is the claim: the named viewer changed, the other did not.
+    expect(selectOf(added).value).toBe(PINNED);
+    expect(selectOf(stock).value).toBe(SINK);
+
+    const after = await call("get_viewers", {});
+    const rows = (after.data as { viewers: Array<Record<string, unknown>> }).viewers;
+    expect(rows.find((row) => row["viewer"] === added)).toEqual({ viewer: added, nodeId: "extra", portId: "out", pinned: true, name: "noise1" });
+    expect(rows.find((row) => row["viewer"] === stock)).toEqual({ viewer: stock, nodeId: "out", portId: "$target", pinned: false, name: "out1" });
+  }, 45_000);
+
+  it("refuses a viewer that is not on screen by naming the ones that are, and an output the plan does not have", async () => {
+    const { stock, added, selectOf, call } = await twoViewers();
+
+    const nobody = await call("set_viewer_output", { viewer: "viewer:99", nodeId: "extra" });
+    expect(nobody.status).toBe("rejected");
+    expect(nobody.diagnostics[0]?.code).toBe("viewer.unknownViewer");
+    expect(nobody.diagnostics[0]?.suggestion).toContain(stock);
+    expect(nobody.diagnostics[0]?.suggestion).toContain(added);
+
+    const nothing = await call("set_viewer_output", { viewer: stock, nodeId: "extra", portId: "no_such_port" });
+    expect(nothing.status).toBe("rejected");
+    expect(nothing.diagnostics[0]?.code).toBe("viewer.noOutput");
+    // A refusal moved nothing.
+    expect(selectOf(stock).value).toBe(SINK);
+    expect(selectOf(added).value).toBe(SINK);
   }, 45_000);
 });

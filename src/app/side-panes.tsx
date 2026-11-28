@@ -48,7 +48,7 @@ import { useAppRuntime } from "./app-context.ts";
 import { usePaneSlot } from "./pane-host-registry.ts";
 import { readViewerPin, viewerPinProject, writeViewerPin } from "./viewer-pins.ts";
 import { useFullscreenSurface } from "./fullscreen-commands.ts";
-import { registerViewerCommands } from "./viewer-commands.ts";
+import { registerViewerCommands, viewerRosterFor } from "./viewer-commands.ts";
 import { useOutputPresentation } from "./use-output-presentation.ts";
 import type { ScreenCaptureWiring } from "./use-screen-sources.ts";
 import { useViewerSynthesis } from "./use-viewer-synthesis.ts";
@@ -755,12 +755,15 @@ export function ViewerPane({
   graphNow.current = graph;
   const componentNow = useRef(component);
   componentNow.current = component;
+  /** §T1871b part d: what is on this viewer's surface now, for the roster. */
+  const shownRef = useRef({ output: selected, pinned: pinnedKey !== null });
+  shownRef.current = { output: selected, pinned: pinnedKey !== null };
   /** §T1536b: filled from `useViewerMapping` below, which needs the presentation's key. */
   const editMappingRef = useRef<(on: boolean | undefined) => boolean>(() => false);
   useEffect(() => {
     const holder = registerViewerCommands(bus);
     const handlers = {
-      show: (nodeId: string): string | null => {
+      show: (nodeId: string, portId?: string): string | null => {
         /* §T1659b(2): the node's PICTURE, which is the port its tile shows, and only then any
            row at all. The rows are sorted by key, so a Render with Depth Output on answered
            `v` with `depth` (it sorts before `out`): seen on the owner's `render_shot`. */
@@ -777,7 +780,11 @@ export function ViewerPane({
           { id: nodeId, doc: graphNow.current },
         ];
         for (const { id, doc } of spellings) {
-          const match = pictureOf(id, doc) ?? outputsRef.current.find((output) => output.nodeId === id);
+          // §T1871b part d: a named port is that port or nothing; no port is the picture.
+          const match =
+            portId !== undefined
+              ? outputsRef.current.find((output) => output.nodeId === id && output.portId === portId)
+              : (pictureOf(id, doc) ?? outputsRef.current.find((output) => output.nodeId === id));
           if (match === undefined) continue;
           setPinnedKey(outputKey(match));
           return match.portId;
@@ -827,13 +834,25 @@ export function ViewerPane({
       editMapping: (on: boolean | undefined) => editMappingRef.current(on),
     };
     holder.current = handlers;
+    // §T1871b part d: this tab, by its key, in the roster `viewer.list` reads.
+    const roster = viewerRosterFor(bus);
+    const rosterKey = slotKey ?? "viewer";
+    const entry = {
+      shown: () => {
+        const output = shownRef.current.output;
+        return { nodeId: output?.nodeId ?? null, portId: output?.portId ?? null, pinned: shownRef.current.pinned };
+      },
+      show: handlers.show,
+    };
+    roster.set(rosterKey, entry);
     return () => {
       if (holder.current === handlers) holder.current = null;
+      if (roster.get(rosterKey) === entry) roster.delete(rosterKey);
     };
     // `setPinnedKey` stamps the CURRENT document on the pin (T726), so the handler has to
     // be rebuilt when that changes — `bus` alone would leave `v` writing the closed
     // project's identity onto a pin made in the new one.
-  }, [bus, registry, setPinnedKey]);
+  }, [bus, registry, setPinnedKey, slotKey]);
 
   /*
    * §B220 — TWO PRESENTATION PATHS, and which one runs is decided by the row itself.

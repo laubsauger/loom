@@ -14,6 +14,7 @@ import { createMcpTransportRegistry } from "./connections.ts";
 import { zodToJsonSchema } from "./json-schema.ts";
 import { layoutGraphInput } from "../agent/schemas.ts";
 import { registerTransportCommands } from "../app/transport-commands.ts";
+import { projectFps } from "../domain/types/graph.ts";
 
 /**
  * T290 (§V39, §V192): the adapters are transport + schema over the ONE agent surface —
@@ -429,6 +430,8 @@ describe("T597/§V39 — the headless server offers the full catalogue", () => {
        *    change, so a transport verb would be a button that lies (§V123).
        *  - seek/step (T1871b): the same reason; an offline frame per change has no frame to jump to.
        *  - show_in_viewer (T1871b): there is no viewer pane in this process.
+       *  - get_viewers/set_viewer_output/show_pane (T1871b part d): there is no viewer
+       *    pane and no window layout in this process either.
        *  - get_channels (T1299): it reads the bags the app's per-frame value evaluation
        *    published, and this server runs no value graph — attaching a source here would
        *    mean a second evaluator, which §V275 forbids.
@@ -442,6 +445,9 @@ describe("T597/§V39 — the headless server offers the full catalogue", () => {
         "seek",
         "step",
         "show_in_viewer",
+        "get_viewers",
+        "set_viewer_output",
+        "show_pane",
         "get_channels",
         "import_component",
         "export_component",
@@ -678,5 +684,37 @@ describe("seek and step drive the mounted transport (T1871b)", () => {
     const unmounted = await surface.callTool("seek", { frame: 3 });
     expect(unmounted.status).toBe("rejected");
     expect(calls).toHaveLength(3);
+  });
+
+  /**
+   * §T1871b part e: an agent reasons about a piece in seconds ("the drop at 42.5 s") and
+   * the transport counts frames. The command does the arithmetic, at the project's own
+   * rate, so the tool and the timeline cannot disagree about which frame a time is.
+   */
+  it("seek { time } lands on the nearest frame at the project's rate, and frame and time together are refused", async () => {
+    const { surface, bus } = harness();
+    const holder = registerTransportCommands(bus);
+    const sought: number[] = [];
+    holder.current = {
+      isPlaying: () => false,
+      togglePlay: () => undefined,
+      stepFrame: () => 0,
+      stepOnce: () => null,
+      seek: (frameIndex: number) => (sought.push(frameIndex), frameIndex),
+      resetState: () => undefined,
+    } as never;
+    const fps = projectFps(bus.store.getSettings());
+
+    const byTime = await surface.callTool("seek", { time: 42.5 });
+    expect([byTime.status, byTime.data]).toEqual(["ok", { frameIndex: Math.round(42.5 * fps) }]);
+    // Between two frames: the nearer one, not the one before.
+    const between = await surface.callTool("seek", { time: 2.6 / fps });
+    expect(between.data).toEqual({ frameIndex: 3 });
+    expect(sought).toEqual([Math.round(42.5 * fps), 3]);
+
+    expect((await surface.callTool("seek", { frame: 3, time: 1 })).status).toBe("error");
+    expect((await surface.callTool("seek", {})).status).toBe("error");
+    expect((await surface.callTool("seek", { time: -1 })).status).toBe("error");
+    expect(sought).toHaveLength(2);
   });
 });
