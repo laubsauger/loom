@@ -1,8 +1,9 @@
 # Dancer mapping: where it stands and what is next
 
-Written 2026-11-28, end of the session. Open `dancer-mapping-15.loom.json` (latest state,
-written from the live app through `serialize_project`; `-14` is the owner's last own save,
-a few edits older). Media: `public/media/dancer-mapping/dancer-locked.mp4` (not in git, see
+Written 2026-11-28. Open `dancer-mapping-16.loom.json`: `-15` (the last live state, written
+through `serialize_project`) with the scene, body and fire selectors marked `@choice` and the
+scene and fire banks fading again (3 s and 2.5 s). `-16` has NOT been seen running yet.
+`-14` is the owner's last own save. Media: `public/media/dancer-mapping/dancer-locked.mp4` (not in git, see
 "Decisions").
 
 ## What exists
@@ -26,9 +27,12 @@ a few edits older). Media: `public/media/dancer-mapping/dancer-locked.mp4` (not 
 
 ## To fix next, most important first
 
-1. **Scene changes are hard cuts.** A preset morph fades the scene selector through every
-   scene in between, so scene and fire banks recall with morph 0. Needs engine: selectors
-   that cut inside a fade, and a real crossfade of two pictures (SPEC T1862b).
+1. **Scene changes: selector cut is built, crossfade is not.** Engine commit cc3d9f64: a
+   parameter declared a choice (`i32`/`u32` field, or `@choice` on an `f32`, Switch index
+   with crossfade off) cuts at the start of a morph while amounts fade. `-16` uses it. To
+   check first thing: recall scenes in `-16`; the picture must change at once with no other
+   scene flashing by, while body rim, speed and the like glide. Still open (SPEC T1862b
+   part 2): a real crossfade of two rendered pictures.
 2. **Every shader push and every structural change wipes all feedback memory** (tracker,
    jar, fire): the mask rebuilds for seconds. Blocks cook switching too: all branches cook.
    Engine (SPEC T1853b).
