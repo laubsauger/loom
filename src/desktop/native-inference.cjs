@@ -97,6 +97,10 @@ function installNativeInference({ ipcMain, BrowserWindow, sharedTexture, workers
       record.window = window;
       const contents = window.webContents;
       record.contents = contents;
+      // T1855b: a capture waits for this window's next animation frame and then its next
+      // paint. At the offscreen default of 60 Hz that is up to 33 ms per model run, a whole
+      // 30 fps frame; 240 Hz is Electron's ceiling. It paints only while a capture is pending.
+      contents.setFrameRate(240);
       contents.stopPainting();
       window.once('closed', leave);
       contents.on('render-process-gone', leave);

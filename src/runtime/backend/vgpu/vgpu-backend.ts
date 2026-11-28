@@ -2048,11 +2048,12 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
   }
 
   /** Source storage follows decoded pixels; Common controls only the shader's output. */
-  function reconcileExternalTextureExtents(): void {
+  function reconcileExternalTextureExtents(only?: string): void {
     if (!session || !program) return;
     guard.assertOutsideFrame("media source texture resize");
     const active = program;
     for (const [resourceId, entry] of active.resources.externalTextures) {
+      if (only !== undefined && entry.sourceId !== only) continue;
       const mediaFrame = mediaSources.get(entry.sourceId)?.source.currentFrame();
       if (mediaFrame === undefined) continue;
       // Bytes have an authored extent, unlike a browser image's intrinsic pixel size.
@@ -2106,7 +2107,7 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
    * frame samples what was just written. No source registered, or no frame yet, or the
    * source ended: the texture keeps its contents (black until the first frame).
    */
-  function uploadExternalTextures(active: Program): Set<string> {
+  function uploadExternalTextures(active: Program, only?: string): Set<string> {
     // T253 (§V136): the CHANGED set is the return value, not a discard — the cook gate
     // (T254) reads it, so a 30fps source in a 60fps graph dirties its downstream 30
     // times, not 60. Computed here because this is the one place that knows whether an
@@ -2115,6 +2116,7 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
     if (!session || active.resources.externalTextures.size === 0) return changed;
     const queue = session.gpu.device.queue.gpu;
     for (const [resourceId, entry] of active.resources.externalTextures) {
+      if (only !== undefined && entry.sourceId !== only) continue;
       const registered = mediaSources.get(entry.sourceId);
       if (registered === undefined) continue;
       const mediaFrame = registered.source.currentFrame();
@@ -3943,6 +3945,17 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
       return () => {
         if (mediaSources.get(sourceId)?.source === source) mediaSources.delete(sourceId);
       };
+    },
+
+    ingestMediaSource(sourceId) {
+      // T1855b: the frame prelude's media step for ONE source, between frames. The source
+      // is asked only when a texture of the installed plan takes it, so a frame nobody
+      // can upload stays with its producer for the next render.
+      if (disposed || halted || !session || !program || currentFrame !== undefined || guard.encoding) return false;
+      // No dirty mark is owed: a pass that reads an external texture already runs every
+      // frame (`planRequiresEveryFrame`), so the idle skip never asks the media-dirty set.
+      reconcileExternalTextureExtents(sourceId);
+      return uploadExternalTextures(program, sourceId).size > 0;
     },
 
     registerPassGate(passId, gate) {

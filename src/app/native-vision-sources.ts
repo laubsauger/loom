@@ -105,15 +105,34 @@ export function createNativeVisionSources(config: NativeSourcesConfig = PERSON_M
     if (!entry.source) return Promise.reject(new Error(config.unavailable));
     const seconds = absTimeSecondsOf(frame);
     entry.issued = seconds;
-    const pending = entry.source.run().then(result => {
+    // T1855b: the input leaves when the capture channel is free, which can be after a
+    // later frame rendered. The lag is counted from the frame the model actually saw.
+    let captured = frame, landed = false;
+    const pending = entry.source.run(() => { captured = latest ?? frame; }).then(result => {
       if (entry.closed) return;
       const at = latest ? absTimeSecondsOf(latest) : seconds;
       entry.interval = entry.resultAt === undefined ? 0 : Math.max(0, at - entry.resultAt);
-      entry.resultAt = at; entry.coverage = result.coverage; entry.frame = frame.frameIndex;
+      entry.resultAt = at; entry.coverage = result.coverage; entry.frame = captured.frameIndex;
+      if (latest?.mode !== "realtime") return;
+      // T1855b: live, the result goes into its texture as it lands. Its lease, and with it
+      // the one capture channel, comes back now instead of after the next render. The
+      // next render is still the first to sample it (and to publish its Picture, T1831b).
+      backend?.ingestMediaSource?.(inferenceSourceIdFor(entry.target.nodeId));
+      landed = true;
     }).catch(error => {
       if (!entry.closed) entry.error = String(error);
       throw error;
-    }).finally(() => { if (entry.pending === pending) delete entry.pending; });
+    }).finally(() => {
+      if (entry.pending !== pending) return;
+      delete entry.pending;
+      // T1855b: and the next run starts here, not at the next frame's observer, when a
+      // frame newer than the one just answered has rendered. A microtask later, so the
+      // source has dropped the result the upload took. NOT with a Picture wired: its held
+      // copy is made at encode, so that run can only start on the frame its gate armed.
+      if (landed) queueMicrotask(() => {
+        if (!entry.closed && entry.gates === undefined && latest?.mode === "realtime" && latest.frameIndex !== entry.frame) issue(entry, latest);
+      });
+    });
     entry.pending = pending;
     return pending;
   };
@@ -122,6 +141,10 @@ export function createNativeVisionSources(config: NativeSourcesConfig = PERSON_M
     if (entry.error || entry.pending || !entry.initialized || !idle) return false;
     const seconds = absTimeSecondsOf(frame);
     return !(entry.issued !== undefined && seconds >= entry.issued && seconds - entry.issued < entry.target.minIntervalSeconds);
+  };
+  /** T1855b: a live run with no Picture wired. `run` waits for the capture channel itself. */
+  const issue = (entry: Entry, frame: FrameEvaluationInput) => {
+    if (due(entry, frame, true) && entry.source?.free) void run(entry, frame).catch(() => undefined);
   };
   /*
    * T1831b — the Picture output's gates. The run decision moves to the capture gate, at
@@ -202,8 +225,10 @@ export function createNativeVisionSources(config: NativeSourcesConfig = PERSON_M
       if (frame.mode !== "realtime") return;
       queueMicrotask(() => {
         for (const entry of entries.values()) {
-          // T1831b: with a Picture wired, only the frame the capture gate armed (and copied).
-          if (entry.gates !== undefined ? entry.armed !== frame : !due(entry, frame, true)) continue;
+          if (entry.gates === undefined) { issue(entry, frame); continue; }
+          // T1831b: with a Picture wired, only the frame the capture gate armed (and copied),
+          // and only while the capture channel is free NOW: this picture is the held one.
+          if (entry.armed !== frame) continue;
           try { if (entry.source?.available) void run(entry, frame).catch(() => undefined); }
           catch (error) { entry.error = String(error); }
         }

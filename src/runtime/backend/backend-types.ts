@@ -403,6 +403,16 @@ export interface LoomBackend extends RenderBackend {
   registerMediaSource(sourceId: string, source: MediaSource): () => void;
 
   /**
+   * T1855b — uploads `sourceId`'s newest frame NOW, between frames, instead of at the next
+   * render: the same upload and the same frameId cursor, so the next render does not
+   * repeat it. For a producer whose frame is a lease it cannot reuse until the upload took
+   * it (a native model result). False when nothing was uploaded: a frame is open, no
+   * texture of the installed plan takes this source, or the source has no new frame. The
+   * pixels are first SAMPLED by the next render either way.
+   */
+  ingestMediaSource?(sourceId: string): boolean;
+
+  /**
    * Registers a gate on one dispatch or effect pass. Evaluated before each matching pass,
    * with the exact frame passed to render(), before either timing span starts. A dispatch
    * gate is demand for a CPU-consumed compute input: the consumer reserves that frame here

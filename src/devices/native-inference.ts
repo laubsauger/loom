@@ -113,7 +113,14 @@ export function createNativeVisionSource(backend: LoomBackend, bridge: DesktopVi
      * the image uploaded this frame is still held until a microtask releases it.
      */
     get idle() { return !closed && !running && sender.available; },
-    async run(): Promise<NativeVisionMetadata> {
+    /**
+     * T1855b: nothing in flight and the last result taken, whether or not the capture
+     * channel is back. It comes back a few ms after the graph uploaded the result, and
+     * `run` waits for it; asking for both here lost a whole frame per result.
+     */
+    get free() { return !closed && !running && !image; },
+    /** `onCapture` fires as the input leaves: the picture is the last frame rendered by then. */
+    async run(onCapture?: () => void): Promise<NativeVisionMetadata> {
       if (closed || running) throw new Error("Native Vision source is closed or busy");
       running = true;
       try {
@@ -121,6 +128,7 @@ export function createNativeVisionSource(backend: LoomBackend, bridge: DesktopVi
         if (closed) throw new Error("Native Vision source closed before capture");
         if (!presentation.describe?.().presentedFrames) throw new Error("Native Vision input has not been rendered");
         const bitmap = canvas.transferToImageBitmap();
+        onCapture?.();
         const result = new Promise<NativeVisionMetadata>((resolve, reject) => { request = { resolve, reject }; });
         try { sender.send(bitmap); }
         catch (error) { bitmap.close(); request = undefined; throw error; }

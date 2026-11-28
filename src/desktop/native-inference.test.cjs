@@ -44,7 +44,7 @@ function harness() {
   class Window extends EventEmitter {
     constructor() {
       super(); this.dead = false; this.contents = new EventEmitter();
-      Object.assign(this.webContents, { mainFrame: {}, stopPainting() {}, startPainting() {},
+      Object.assign(this.webContents, { mainFrame: {}, stopPainting() {}, startPainting() {}, setFrameRate(rate) { this.frameRate = rate; },
         invalidate() { throw new Error('GPU capture must not invalidate a CPU backing bitmap'); } });
       windows.push(this);
     }

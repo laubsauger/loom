@@ -11,7 +11,7 @@ const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve()
 function harness() {
   const media = new Map<string, MediaSource>();
   const backend = { registerMediaSource: (id: string, source: MediaSource) => { media.set(id, source); return () => media.delete(id); } } as unknown as LoomBackend;
-  const source = { source: { currentFrame: vi.fn(() => undefined) }, ready: Promise.resolve(), available: true, idle: true,
+  const source = { source: { currentFrame: vi.fn(() => undefined) }, ready: Promise.resolve(), available: true, idle: true, free: true,
     run: vi.fn(async () => ({ session: "test", sequence: 0, width: 4, height: 2, coverage: 0.2 })), close: vi.fn(async () => {}) };
   vi.mocked(createNativeVisionSource).mockReturnValue(source);
   vi.mocked(desktopVisionBridge).mockReturnValue({} as ReturnType<typeof desktopVisionBridge>);
@@ -134,5 +134,138 @@ it("T1831b: with a Picture wired, a run starts only on the frame the capture gat
   expect(gates.size).toBe(0);
   h.sources.observe(frame(5)); await flush();
   expect(h.source.run).toHaveBeenCalledTimes(2);
+  h.sources.dispose(); await flush();
+});
+
+/**
+ * T1855b — THE LIVE CADENCE. One result used to cost the model's time plus the frames the
+ * loop spent waiting on itself: the result's lease (and the one capture channel behind it)
+ * came back only after the NEXT render uploaded it, and the next run was asked for only by
+ * the frame AFTER that. A fake source with the real one's rules: a result is held until the
+ * backend takes it, the capture channel is busy until then, and nothing runs while one is held.
+ */
+function live(minIntervalSeconds = 0) {
+  const h = harness();
+  let held = false, busy = false, sequence = 0;
+  const runs: Array<{ capture(): void; land(): void }> = [];
+  h.source.source.currentFrame.mockImplementation((() => {
+    if (!held) return undefined;
+    queueMicrotask(() => { held = false; });
+    return { frameId: sequence, image: {} };
+  }) as never);
+  // `free` does not ask the channel; `idle` and `available` do, and it is the lease's.
+  Object.defineProperty(h.source, "free", { get: () => !held && !busy });
+  Object.defineProperty(h.source, "idle", { get: () => !held && !busy });
+  Object.defineProperty(h.source, "available", { get: () => !held && !busy });
+  h.source.run.mockImplementation(((onCapture?: () => void) => {
+    busy = true;
+    return new Promise(resolve => runs.push({ capture: () => onCapture?.(), land: () => {
+      busy = false; held = true; sequence += 1; resolve({ session: "test", sequence, width: 4, height: 2, coverage: 0.2 });
+    } }));
+  }) as never);
+  const ingested: string[] = [];
+  const gates = new Map<string, (frame: FrameEvaluationInput) => boolean>();
+  const backend = Object.assign(h.backend, {
+    ingestMediaSource: (id: string): boolean => {
+      ingested.push(id);
+      return h.media.get(id)?.currentFrame()?.image !== undefined;
+    },
+    registerPassGate: (id: string, gate: (frame: FrameEvaluationInput) => boolean) => { gates.set(id, gate); return () => gates.delete(id); },
+  });
+  const target = { ...h.target, minIntervalSeconds };
+  const lag = (index: number) => h.sources.resolver("mask1:lagFrames", { frame: frame(index) } as never);
+  return { ...h, backend, target, runs, ingested, gates, lag };
+}
+
+it("live: a landed result is uploaded at once and the next run starts then, on the newest rendered frame", async () => {
+  const h = live(); h.sources.track([h.target], h.backend); await flush();
+  h.sources.observe(frame(0)); await flush();
+  expect(h.runs).toHaveLength(1); h.runs[0]!.capture();
+  // The model takes two frames. Neither observer may start a second run beside it.
+  h.sources.observe(frame(1)); await flush(); h.sources.observe(frame(2)); await flush();
+  expect(h.runs).toHaveLength(1);
+  h.runs[0]!.land(); await flush();
+  expect(h.ingested).toEqual(["infer:mask"]);
+  // No frame 3 yet: the second run is already out, and it reads frame 2's picture.
+  expect(h.runs).toHaveLength(2); h.runs[1]!.capture();
+  expect(h.lag(3)).toBe(3);
+  h.runs[1]!.land(); await flush();
+  expect(h.lag(3)).toBe(1);
+  h.sources.dispose(); await flush();
+});
+
+it("live: no second run for a picture the model has already answered, and none inside Min interval", async () => {
+  const h = live(); h.sources.track([h.target], h.backend); await flush();
+  h.sources.observe(frame(0)); await flush(); h.runs[0]!.capture(); h.runs[0]!.land(); await flush();
+  // Frame 0 is still the newest frame rendered: a stopped transport must not spin the model.
+  expect(h.runs).toHaveLength(1);
+  h.sources.observe(frame(1)); await flush(); expect(h.runs).toHaveLength(2);
+  h.sources.dispose(); await flush();
+
+  const limited = live(1); limited.sources.track([limited.target], limited.backend); await flush();
+  limited.sources.observe(frame(0)); await flush(); limited.runs[0]!.capture();
+  limited.sources.observe(frame(1)); await flush(); limited.runs[0]!.land(); await flush();
+  expect(limited.runs).toHaveLength(1);
+  limited.sources.observe(frame(60)); await flush(); expect(limited.runs).toHaveLength(2);
+  limited.sources.dispose(); await flush();
+});
+
+it("live: a result the backend could not take waits for the render, and the frame that shows it asks again", async () => {
+  const h = live(); h.sources.track([h.target], h.backend); await flush();
+  h.backend.ingestMediaSource = () => false;
+  h.sources.observe(frame(0)); await flush(); h.runs[0]!.capture();
+  h.sources.observe(frame(1)); await flush(); h.runs[0]!.land(); await flush();
+  expect(h.runs).toHaveLength(1);
+  // Frame 2 renders: the backend takes the result, then the observer runs.
+  expect(h.media.get("infer:mask")?.currentFrame()?.image).toBeDefined();
+  h.sources.observe(frame(2)); await flush();
+  expect(h.runs).toHaveLength(2);
+  h.sources.dispose(); await flush();
+});
+
+it("live: the lag counts from the frame whose picture left, when the capture waited past a render", async () => {
+  const h = live(); h.sources.track([h.target], h.backend); await flush();
+  h.sources.observe(frame(0)); await flush();
+  // The capture channel was still busy: the input leaves after frame 1 rendered.
+  h.sources.observe(frame(1)); await flush(); h.runs[0]!.capture();
+  h.sources.observe(frame(2)); await flush(); h.runs[0]!.land(); await flush();
+  expect(h.lag(3)).toBe(2);
+  h.sources.dispose(); await flush();
+});
+
+it("live, Picture wired: the early upload frees the frame that shows the result to be the next one captured, and no run starts between frames", async () => {
+  const h = live();
+  h.sources.track([{ ...h.target, picture: { publish: "p", follow: "f", capture: "c" } }], h.backend); await flush();
+  const frames = [frame(0), frame(1), frame(2)] as const;
+  expect(h.gates.get("c")!(frames[0])).toBe(true);
+  h.sources.observe(frames[0]); await flush(); h.runs[0]!.capture();
+  expect(h.gates.get("c")!(frames[1])).toBe(false);
+  h.sources.observe(frames[1]); await flush();
+  h.runs[0]!.land(); await flush();
+  expect(h.ingested).toEqual(["infer:mask"]);
+  // Frame 1 is newer than the answered frame 0, but its picture was never held: a run
+  // started here would pair frame 1's depth with a Picture of some other frame.
+  expect(h.runs).toHaveLength(1);
+  // Frame 2 shows the result AND its Picture, and is itself captured: the channel is back.
+  expect(h.gates.get("p")!(frames[2])).toBe(true);
+  expect(h.gates.get("c")!(frames[2])).toBe(true);
+  h.sources.observe(frames[2]); await flush();
+  expect(h.runs).toHaveLength(2); h.runs[1]!.capture(); h.runs[1]!.land(); await flush();
+  // The depth shown next came from frame 2, the frame the held Picture is.
+  expect(h.lag(3)).toBe(1);
+  h.sources.dispose(); await flush();
+});
+
+it("offline: a result is never uploaded early and never chains a run; each frame's settle asks once", async () => {
+  const h = live(); h.sources.track([h.target], h.backend); await flush();
+  for (const index of [0, 1]) {
+    h.sources.observe(frame(index, "offline"));
+    const settled = h.sources.settle(index); await flush();
+    expect(h.runs).toHaveLength(index + 1);
+    h.runs[index]!.capture(); h.runs[index]!.land(); await settled; await flush();
+    expect(h.runs).toHaveLength(index + 1);
+    h.media.get("infer:mask")?.currentFrame(); await flush();
+  }
+  expect(h.ingested).toEqual([]);
   h.sources.dispose(); await flush();
 });

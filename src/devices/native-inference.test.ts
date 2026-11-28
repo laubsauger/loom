@@ -49,6 +49,29 @@ it("resolves on result delivery; holds a clone until the backend uploads, not un
   expect(h.bridge.close).toHaveBeenCalledOnce(); expect(h.dispose).toHaveBeenCalledOnce();
 });
 
+it("T1855b: is free once the graph took the result, and a run asked for then waits for the capture channel itself", async () => {
+  const h = harness(); await h.source.ready;
+  const first = h.source.run(); await h.flush();
+  expect(h.source.free).toBe(false);
+  h.sender.available = false; // the capture channel is busy until its ACK
+  await h.deliver(); await first;
+  // Landed, not yet uploaded: a second result would have nowhere to go.
+  expect(h.source.free).toBe(false);
+  h.source.source.currentFrame(); await h.flush();
+  // Uploaded. The lease's ACK is still on its way back, and that is not a reason to wait a frame.
+  expect(h.source.free).toBe(true);
+  // The second capture's own ACK is a different one, and it has not come.
+  const later = deferred<void>();
+  h.sender.waitAvailable = () => h.sender.send.mock.calls.length < 2 ? h.ack.promise : later.promise;
+  const captured = vi.fn();
+  const second = h.source.run(captured); await h.flush();
+  expect(h.sender.send).toHaveBeenCalledOnce(); expect(captured).not.toHaveBeenCalled();
+  h.ack.resolve(); await h.flush();
+  expect(h.sender.send).toHaveBeenCalledTimes(2); expect(captured).toHaveBeenCalledOnce();
+  await h.deliver({ sequence: 1 }); expect((await second).sequence).toBe(1);
+  await h.source.close();
+});
+
 it("close discards an unuploaded clone and cannot leak or deliver it after document retirement", async () => {
   const h = harness(); await h.source.ready;
   const run = h.source.run(); await h.flush(); await h.deliver(); await run;

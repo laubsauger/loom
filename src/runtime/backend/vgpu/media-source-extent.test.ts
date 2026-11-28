@@ -210,3 +210,51 @@ describe("decoded source extent is separate from media output extent", () => {
     } finally { f.backend.dispose(); }
   });
 });
+
+/**
+ * T1855b — a native model result is a LEASE: the service cannot start its next run until
+ * the graph took the last one. Taking it at the next render costs up to a frame per result,
+ * so its owner hands it over between frames. What that must not change: the frame is
+ * uploaded once, at its own extent, and a frame nothing can upload is never asked for
+ * (asking is what makes the producer drop it).
+ */
+describe("a media frame can be taken between frames (T1855b)", () => {
+  it("uploads it once at its own extent; the next render does not upload it again", async () => {
+    const f = await setup();
+    try {
+      const compiled = await f.backend.compile(plan());
+      f.backend.render(compiled, input);
+      const image = { videoWidth: 512, videoHeight: 288 };
+      f.set({ frameId: 1, image });
+      expect(f.backend.ingestMediaSource?.("video")).toBe(true);
+      expect(f.copy).toHaveBeenCalledOnce();
+      expect(f.copy.mock.calls[0]?.[0]).toEqual({ source: image, flipY: false });
+      expect(f.copy.mock.calls[0]?.[2]).toEqual({ width: 512, height: 288 });
+      const taken = f.copy.mock.calls[0]?.[1].texture;
+      // Nothing new since: asking again uploads nothing, and neither does the render.
+      expect(f.backend.ingestMediaSource?.("video")).toBe(false);
+      f.backend.render(compiled, input);
+      expect(f.copy).toHaveBeenCalledOnce();
+      // The texture the passes sample is the one that took it.
+      f.set({ frameId: 2, image });
+      f.backend.render(compiled, input);
+      expect(f.copy.mock.calls[1]?.[1].texture).toBe(taken);
+    } finally { f.backend.dispose(); }
+  });
+
+  it("never asks a source that no texture of the installed plan takes, or before any plan", async () => {
+    const f = await setup();
+    try {
+      const unread = { currentFrame: vi.fn(() => ({ frameId: 1, image: { videoWidth: 64, videoHeight: 64 } })) };
+      f.backend.registerMediaSource("unread", unread);
+      f.set({ frameId: 1, image: { videoWidth: 64, videoHeight: 64 } });
+      const asked = vi.spyOn(f.source, "currentFrame");
+      expect(f.backend.ingestMediaSource?.("video")).toBe(false);
+      expect(asked).not.toHaveBeenCalled();
+      await f.backend.compile(plan());
+      expect(f.backend.ingestMediaSource?.("unread")).toBe(false);
+      expect(unread.currentFrame).not.toHaveBeenCalled();
+      expect(f.copy).not.toHaveBeenCalled();
+    } finally { f.backend.dispose(); }
+  });
+});
