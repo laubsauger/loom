@@ -1,6 +1,6 @@
 # Dancer mapping: where it stands and what is next
 
-Written 2026-11-28. Open `dancer-mapping-16.loom.json`: `-15` (the last live state, written
+Written 2026-11-28. Open `dancer-mapping-17.loom.json` (= `-16` with a softer `tide`; seen live). About `-16`: `-15` (the last live state, written
 through `serialize_project`) with the scene, body and fire selectors marked `@choice` and the
 scene and fire banks fading again (3 s and 2.5 s). `-16` has NOT been seen running yet.
 `-14` is the owner's last own save. Media: `public/media/dancer-mapping/dancer-locked.mp4` (not in git, see
@@ -33,9 +33,14 @@ scene and fire banks fading again (3 s and 2.5 s). `-16` has NOT been seen runni
    check first thing: recall scenes in `-16`; the picture must change at once with no other
    scene flashing by, while body rim, speed and the like glide. Still open (SPEC T1862b
    part 2): a real crossfade of two rendered pictures.
-2. **Every shader push and every structural change wipes all feedback memory** (tracker,
-   jar, fire): the mask rebuilds for seconds. Blocks cook switching too: all branches cook.
-   Engine (SPEC T1853b).
+2. **Her mask drops for about 2 s after scene switches and after shader pushes; cause
+   open.** An earlier version of this note blamed "all feedback memory is wiped on any
+   structural change". That was wrong: Loom carries feedback textures across rebuilds
+   (pinned by 16 GPU tests, commit 7f865cad; `-16` itself kept all 15 pairs byte-identical
+   across a shader edit and a bypass). Only a loop in a switched-off, pruned branch restarts
+   when it returns. Suspects, unproven: depth result or movie restarting on a rebuild, or the
+   stage-scale references re-settling. Test: mask view, push an unchanged shader to an
+   unrelated node, watch. Until known, all branches cook (114 passes).
 3. **Fan-shaped ghost trails behind fast moves in the mask.** Steps between depth results,
    blended in value, not in space. Needs motion-compensated prediction of the mask, or more
    depth results (second output surface, SPEC row proposed as T1856b by the cadence work;
