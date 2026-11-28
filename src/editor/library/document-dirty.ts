@@ -47,6 +47,12 @@ export interface DocumentDirty {
   /** Record the current revision as written. */
   markSaved: () => void;
   /**
+   * §T1872b: this document holds unsaved work it was OPENED with. A reload of the page
+   * session reopens what was open from the autosave, and a document that was dirty before
+   * the reload is dirty after it; nothing else may call this (an open is clean, above).
+   */
+  markUnsaved: () => void;
+  /**
    * T1856b: the same answer as `dirty`, read at the moment of the call rather than at the
    * last render — what the `project.dirty` query reports, so a tool that edits and then asks
    * in the same turn is not told the document is still clean.
@@ -106,6 +112,12 @@ export function useDocumentDirty(bus: LoomBus, catalogue?: CatalogueChanges): Do
     bump((count) => count + 1);
   }, [bus]);
 
+  const markUnsaved = useCallback(() => {
+    // Below every revision a store can report, so the document stays ahead until a save.
+    baseline.current = { ...baseline.current, bus, revision: -1 };
+    bump((count) => count + 1);
+  }, [bus]);
+
   const isDirty = useCallback(
     () =>
       bus.store.getRevision() > baseline.current.revision ||
@@ -116,6 +128,7 @@ export function useDocumentDirty(bus: LoomBus, catalogue?: CatalogueChanges): Do
   return {
     dirty: ahead || catalogueWrites > baseline.current.catalogueWrites,
     markSaved,
+    markUnsaved,
     isDirty,
   };
 }

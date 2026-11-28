@@ -13,6 +13,7 @@ import type { CommandResult, CommandStatus } from "@domain/types/commands.ts";
 import type { RuntimeDiagnostic } from "@domain/types/diagnostics.ts";
 import type { NodeId } from "@domain/types/ids.ts";
 import { publishesValueChannels } from "@domain/types/node-definition.ts";
+import { buildProjectFile, createIndexedDbSnapshotStore } from "@domain/project/index.ts";
 import type { LoadProjectSuccess, SnapshotStore } from "@domain/project/index.ts";
 import { HelpHost, OPEN_HELP_COMMAND } from "@editor/help/index.ts";
 import { NodeInfoHost } from "@editor/inspect/index.ts";
@@ -81,6 +82,8 @@ import { useStarterProject } from "./use-starter-project.ts";
 import type { ExampleLinkOutcome, UnrunnableRestore } from "./use-starter-project.ts";
 import { consumeExampleLink, currentExampleLink } from "./example-link-boot.ts";
 import { lastOpenedStore } from "./last-opened.ts";
+import { defaultSessionArea, findSessionRestore, readSessionPointer, writeSessionPointer, writeSessionSnapshot } from "./session-restore.ts";
+import type { SessionArea, SessionPointer } from "./session-restore.ts";
 import type { LastOpened } from "./last-opened.ts";
 import { useGpuStatus } from "./use-gpu-status.ts";
 import { useGpuRecovery } from "./use-gpu-recovery.ts";
@@ -176,6 +179,14 @@ export interface AppProps {
    */
   createSnapshotStore?: () => SnapshotStore | undefined;
   /**
+   * §T1872b — where this page session remembers what it has open (`session-restore.ts`),
+   * so a reload reopens it. Defaults to `sessionStorage`; `null` switches it off. A caller
+   * that overrides `storage` gets none unless it passes one here: it has taken where this
+   * app persists into its own hands, and a document reopened from the real `sessionStorage`
+   * behind an injected store would be state from outside what it set up.
+   */
+  sessionArea?: SessionArea | null;
+  /**
    * Notified when opening a project REPLACES the runtime. See `project-commands.ts` for
    * why opening rebuilds rather than mutating a store in place.
    */
@@ -205,6 +216,7 @@ export function App({
   storage,
   gpuProbe,
   createSnapshotStore,
+  sessionArea: providedSessionArea,
   onRuntimeChange,
   onAgentSurface,
   openPaneWindow,
@@ -1256,6 +1268,46 @@ export function App({
   // hook result objects would churn `adoptDocument`'s identity every render.
   const { clearDiagnostics: clearBackendDiagnostics } = recovery;
   const { clearDiagnostics: clearFrameLoopDiagnostics } = frameLoop;
+
+  /**
+   * §T1872b — THIS PAGE SESSION'S MEMORY OF WHAT IT HAS OPEN (`session-restore.ts`).
+   *
+   * A pointer in `sessionStorage` plus, for a document opened on purpose, its at-open bytes
+   * in the autosave's own store. Only a runtime the app built for itself takes part: a
+   * caller that handed one in has chosen the document.
+   */
+  const [sessionArea] = useState<SessionArea | null>(() =>
+    !selfBooted.current ? null
+    : providedSessionArea !== undefined ? providedSessionArea
+    : storage !== undefined ? null
+    : defaultSessionArea(),
+  );
+  const [sessionStore] = useState<SnapshotStore | undefined>(() =>
+    sessionArea === null ? undefined : (createSnapshotStore ?? createIndexedDbSnapshotStore)(),
+  );
+  /** What this session had open before the page loaded. Frozen: the boot's question. */
+  const [bootSessionPointer] = useState<SessionPointer | null>(() => readSessionPointer(sessionArea));
+  const [sessionId] = useState(
+    () => bootSessionPointer?.session ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
+  );
+  /** The lookup has answered: reopened, or nothing to reopen. Gates the boot decision. */
+  const [sessionChecked, setSessionChecked] = useState(bootSessionPointer === null || sessionStore === undefined);
+  const [sessionRestored, setSessionRestored] = useState(false);
+  /** When each runtime's document was opened, and whether its at-open bytes were written. */
+  const sessionOpened = useRef(new WeakMap<AppRuntime, { openedAt: number; snapshot: boolean }>());
+  /**
+   * Who asked for the open that is in flight: the boot ladder (`"boot"`: the same boot
+   * reproduces it, and a document the boot chose must put nothing in a store, §T1123), the
+   * session lookup (the pointer it is reopening), or null for a person or an agent.
+   */
+  const adoptAs = useRef<"boot" | { pointer: SessionPointer; autosaveKey: string | null } | null>(null);
+  /** The reopened runtime still owes its dirty flag; applied once it is on screen. */
+  const sessionReopened = useRef<{ runtime: AppRuntime; dirty: boolean; autosaveKey: string | null } | null>(null);
+  /** …and its pause, once its frame loop runs. */
+  const sessionPause = useRef<{ runtime: AppRuntime; frameIndex: number } | null>(null);
+  /** The autosave a reopened document was read from: it is what is open, not an offer. */
+  const [reopenedAutosave, setReopenedAutosave] = useState<{ projectId: string; key: string } | null>(null);
+
   const adoptDocument = useCallback(
     (result: LoadProjectSuccess) => {
       // Built outside the state updater on purpose: an updater must be pure, and React
@@ -1270,6 +1322,25 @@ export function App({
         unknownParameters: result.unknownParameters,
         actor: runtimeRef.current.invocation.actor,
       });
+      // §T1872b: an open somebody asked for leaves its bytes for a reload of this session.
+      const origin = adoptAs.current;
+      adoptAs.current = null;
+      const openedAt = Date.now();
+      const deliberate = origin !== "boot" && sessionStore !== undefined;
+      sessionOpened.current.set(next, { openedAt, snapshot: deliberate });
+      sessionPause.current = null;
+      if (deliberate) {
+        const document = next.projectDocument();
+        const body = buildProjectFile({ document, components: next.components.all(), now: () => document.updatedAt }).text;
+        // A failed write costs the reload its bytes (it then boots cold), never the open.
+        void writeSessionSnapshot(sessionStore, { session: sessionId, openedAt, revision: document.graph.revision, body }).catch(() => undefined);
+      }
+      if (origin !== null && origin !== "boot") {
+        sessionReopened.current = { runtime: next, dirty: origin.pointer.dirty, autosaveKey: origin.autosaveKey };
+        if (origin.pointer.pausedAt !== null) sessionPause.current = { runtime: next, frameIndex: origin.pointer.pausedAt };
+        // The reopened document is what this boot came up on (the link rule asks about it).
+        bootDocumentIdentity.current = next.documentIdentity;
+      }
       owned.current = true;
       setRuntime(next);
       writeSelection([]);
@@ -1290,7 +1361,7 @@ export function App({
       clearFrameLoopDiagnostics();
       onRuntimeChange?.(next);
     },
-    [clearBackendDiagnostics, clearFrameLoopDiagnostics, onRuntimeChange, storage, writeSelection],
+    [clearBackendDiagnostics, clearFrameLoopDiagnostics, onRuntimeChange, sessionId, sessionStore, storage, writeSelection],
   );
 
   /**
@@ -1372,6 +1443,9 @@ export function App({
       ...(storage === undefined ? {} : { identityStorage: storage }),
       actor: runtimeRef.current.invocation.actor,
     });
+    // §T1872b: an empty project has no bytes to keep; a reload finds only edits made since.
+    sessionOpened.current.set(next, { openedAt: Date.now(), snapshot: false });
+    sessionPause.current = null;
     owned.current = true;
     setRuntime(next);
     writeSelection([]);
@@ -1424,7 +1498,16 @@ export function App({
    * `useProject` owns), and neither may reach into the other. `openText` without a file
    * name on purpose: nobody opened a file, so the top bar must not claim one.
    */
-  const { openText: openProjectText } = project;
+  // §T1872b: the boot ladder's own opens, marked so `adoptDocument` leaves no bytes for them.
+  const openByBoot = useCallback(
+    (text: string) => {
+      adoptAs.current = "boot";
+      void runtime.bus.execute("project.open", { text }, runtime.invocation).finally(() => {
+        if (adoptAs.current === "boot") adoptAs.current = null;
+      });
+    },
+    [runtime],
+  );
   // The one per-person store (see `starter-preference.ts`) — the same object the settings
   // dialog reads, so the switch and the boot cannot disagree.
   const starterPreference = starterPreferenceStore();
@@ -1446,6 +1529,8 @@ export function App({
     openInFlight: project.busy,
     enabled: startOnStarter,
     restoreChecked: autosave.restoreChecked,
+    sessionChecked,
+    sessionRestored,
     hasRestore: autosave.restore !== null,
     isDirty,
     // T1164: where the user WAS, frozen at mount — asked after the autosave and before
@@ -1461,8 +1546,104 @@ export function App({
     host: hostFacts,
     onUnrunnableRestore: setUnrunnableRestore,
     projectId: runtime.invocation.projectId,
-    openText: openProjectText,
+    openText: openByBoot,
   });
+
+  /**
+   * §T1872b — A RELOAD OF THIS PAGE SESSION REOPENS WHAT WAS OPEN. Asked once, at mount,
+   * before the boot ladder above decides anything (`sessionChecked` holds it back).
+   *
+   * The bytes come from the autosave's store and go in through `project.open`, the one
+   * door a document has; the file name rides along so the top bar and the next save offer
+   * it again. No notice asks: the user did not leave, the page did.
+   */
+  const sessionLookup = useRef(false);
+  useEffect(() => {
+    if (sessionLookup.current || bootSessionPointer === null || sessionStore === undefined) return;
+    sessionLookup.current = true;
+    void findSessionRestore(sessionStore, bootSessionPointer)
+      .then(async (found) => {
+        const current = runtimeRef.current;
+        // Nothing to reopen, or somebody opened a document while the lookup was in flight.
+        if (found === undefined || current.documentIdentity !== bootDocumentIdentity.current) return;
+        const pointer = bootSessionPointer;
+        adoptAs.current = { pointer, autosaveKey: found.source === "autosave" ? found.record.key : null };
+        await current.bus.execute(
+          "project.open",
+          pointer.fileName === null ? { text: found.record.body } : { text: found.record.body, fileName: pointer.fileName },
+          current.invocation,
+        );
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        // Still set = the open never adopted (a snapshot this build cannot read): boot cold.
+        if (adoptAs.current !== null && adoptAs.current !== "boot") adoptAs.current = null;
+        if (sessionReopened.current === null) setSessionChecked(true);
+      });
+  }, [bootSessionPointer, sessionStore]);
+
+  // The reopened document is on screen: give it back its dirty flag, then let the boot go on.
+  const { markUnsaved } = dirty;
+  useEffect(() => {
+    const reopened = sessionReopened.current;
+    if (reopened === null || reopened.runtime !== runtime) return;
+    sessionReopened.current = null;
+    if (reopened.dirty) markUnsaved();
+    setReopenedAutosave(reopened.autosaveKey === null ? null : { projectId: runtime.invocation.projectId, key: reopened.autosaveKey });
+    setSessionRestored(true);
+    setSessionChecked(true);
+  }, [markUnsaved, runtime]);
+
+  // …and its pause, at the frame it was paused on, once its frame loop is running.
+  useEffect(() => {
+    const pause = sessionPause.current;
+    if (pause === null || pause.runtime !== runtime || !frameLoop.playing) return;
+    sessionPause.current = null;
+    void runtime.bus
+      .execute("transport.pause", {}, runtime.invocation)
+      .then(() => runtime.bus.execute("transport.seek", { frameIndex: pause.frameIndex }, runtime.invocation));
+  }, [frameLoop.playing, runtime]);
+
+  /**
+   * The pointer, rewritten whenever one of its facts moves and once more as the page goes.
+   * `pausedAt` is a pause somebody made: a loop that has not started yet is not paused.
+   */
+  const sessionPlayed = useRef(new WeakSet<AppRuntime>());
+  const sessionFacts = useRef({ fileName: project.fileName, dirty: dirty.dirty, playing: frameLoop.playing, checked: sessionChecked });
+  sessionFacts.current = { fileName: project.fileName, dirty: dirty.dirty, playing: frameLoop.playing, checked: sessionChecked };
+  const { latestFrame } = frameLoop;
+  const writeSession = useCallback(() => {
+    const facts = sessionFacts.current;
+    // Not before the lookup has answered: the pointer it is reading is the one this writes.
+    if (sessionArea === null || !facts.checked) return;
+    const current = runtimeRef.current;
+    let opened = sessionOpened.current.get(current);
+    if (opened === undefined) {
+      opened = { openedAt: Date.now(), snapshot: false };
+      sessionOpened.current.set(current, opened);
+    }
+    const owed = sessionPause.current?.runtime === current ? sessionPause.current.frameIndex : null;
+    const pausedAt =
+      owed ?? (sessionPlayed.current.has(current) && !facts.playing ? (latestFrame()?.frame.frameIndex ?? 0) : null);
+    writeSessionPointer(sessionArea, {
+      session: sessionId,
+      projectId: current.invocation.projectId,
+      openedAt: opened.openedAt,
+      snapshot: opened.snapshot,
+      fileName: facts.fileName,
+      dirty: facts.dirty,
+      pausedAt,
+    });
+  }, [latestFrame, sessionArea, sessionId]);
+  useEffect(() => {
+    if (frameLoop.playing) sessionPlayed.current.add(runtime);
+    writeSession();
+  }, [dirty.dirty, frameLoop.playing, project.fileName, runtime, sessionChecked, writeSession]);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    window.addEventListener("pagehide", writeSession);
+    return () => window.removeEventListener("pagehide", writeSession);
+  }, [writeSession]);
 
   // T1531b: the LAST-CLICKED node of a multi-selection — the canvas reports in append order.
   const selectedNodeId = primaryOf(selection);
@@ -1788,7 +1969,14 @@ export function App({
       });
     }
 
-    if (autosave.restore !== null) {
+    // §T1872b: not while the session lookup may still reopen something, and never for the
+    // snapshot the open document was just read from: that one is open, not newer.
+    const reopenedFromIt =
+      autosave.restore !== null &&
+      reopenedAutosave !== null &&
+      autosave.restore.record.projectId === reopenedAutosave.projectId &&
+      autosave.restore.meta.key === reopenedAutosave.key;
+    if (autosave.restore !== null && sessionChecked && !reopenedFromIt) {
       const when = new Date(autosave.restore.meta.savedAt);
       list.push({
         id: "restore-autosave",
@@ -1940,7 +2128,9 @@ export function App({
     outputStale,
     project,
     recovery,
+    reopenedAutosave,
     runtime.unknownParameters.length,
+    sessionChecked,
     unrunnableRestore,
   ]);
 

@@ -281,6 +281,21 @@ export interface StarterProjectOptions {
   /** `AutosaveWiring.restoreChecked` — the launch lookup has ANSWERED. */
   readonly restoreChecked: boolean;
   /**
+   * §T1872b — the page session's own memory has ANSWERED (`session-restore.ts`): either it
+   * reopened what this session had open before a reload, or it had nothing to reopen.
+   * Nothing below is decided before it, for the reason `restoreChecked` exists: a starter
+   * may not land on a document that was about to come back. Absent means there is no
+   * session memory here (a caller that handed a runtime in), i.e. answered.
+   */
+  readonly sessionChecked?: boolean;
+  /**
+   * §T1872b — that answer was "reopened". The document on screen is then what the user had
+   * open a moment ago, and no rule of THIS BROWSER'S history (an autosave to offer, where
+   * they were, the starter) may replace it. A link still may, and still asks first (rule
+   * zero): the reopened document counts as the boot document for that rule.
+   */
+  readonly sessionRestored?: boolean;
+  /**
    * True when that answer was "there is a snapshot". An autosave beats everything this
    * browser could decide on its own — and, since T1278, loses to one thing it could not:
    * a link somebody sent. See rule zero.
@@ -360,6 +375,8 @@ export function useStarterProject(options: StarterProjectOptions): void {
     openText,
     catalogue,
   } = options;
+  const sessionChecked = options.sessionChecked ?? true;
+  const sessionRestored = options.sessionRestored ?? false;
 
   // Read the volatile halves through a ref so the effect fires on the ANSWER landing and
   // not on a preference toggle or a re-render, and so it reads what is true at that
@@ -369,6 +386,7 @@ export function useStarterProject(options: StarterProjectOptions): void {
     atBootDocument,
     openInFlight,
     enabled,
+    sessionRestored,
     hasRestore,
     isDirty,
     lastOpened,
@@ -385,6 +403,7 @@ export function useStarterProject(options: StarterProjectOptions): void {
     atBootDocument,
     openInFlight,
     enabled,
+    sessionRestored,
     hasRestore,
     isDirty,
     lastOpened,
@@ -402,7 +421,7 @@ export function useStarterProject(options: StarterProjectOptions): void {
   useEffect(() => {
     if (decided.current) return;
     // Still in flight, or the lookup failed and cannot say. Either way, not an answer.
-    if (!restoreChecked) return;
+    if (!restoreChecked || !sessionChecked) return;
     decided.current = true;
 
     const current = latest.current;
@@ -462,6 +481,9 @@ export function useStarterProject(options: StarterProjectOptions): void {
       current.onExampleLink?.({ kind: "opened", example: resolution.example });
       return;
     }
+
+    // §T1872b: a reload of this page session, and what was open is open again.
+    if (current.sessionRestored) return;
 
     // RULE ONE. Restoring the user's work is not something a preference may override.
     if (current.hasRestore) return;
@@ -527,5 +549,5 @@ export function useStarterProject(options: StarterProjectOptions): void {
     const starter = starterProjectText(current.projectId, current.catalogue);
     if (starter === null) return;
     current.openText(starter.text);
-  }, [restoreChecked]);
+  }, [restoreChecked, sessionChecked]);
 }
