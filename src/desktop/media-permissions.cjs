@@ -1,6 +1,15 @@
 /* global module, URL */
 function createMediaPermissions({ origin, confirm, report, requestSystemAccess, notify }) {
   const documents = new WeakMap(), queues = new WeakMap();
+  /*
+   * Owner, 2026-11-29: an Allow holds for as long as the app runs. A reload of the editor
+   * is a new document, and asking again on each one (several an hour while a project is
+   * being built) taught only to click Allow. A Deny is not remembered: the next document
+   * asks again. The grant is still made per document, after the OS has agreed, and only
+   * ever for the editor's own main frame. Camera and microphone only: the local network
+   * for NDI and the audio output device keep asking per document.
+   */
+  const remembered = new Set();
   const editor = `${origin}/`;
   const handles = permission => permission === 'media' || permission === 'speaker-selection';
   const actualEditor = contents => !!contents && !contents.isDestroyed() && contents.getURL() === editor;
@@ -46,7 +55,7 @@ function createMediaPermissions({ origin, confirm, report, requestSystemAccess, 
     const label = { video: 'camera', audio: 'microphone', speaker: 'audio output device', ndi: 'local network for NDI' }[type];
     const pending = (queues.get(contents) ?? Promise.resolve()).then(async () => {
       if (!current()) return false;
-      let allowed = await confirm(contents, {
+      let allowed = remembered.has(type) || await confirm(contents, {
         title: 'Loom media access', message: `Allow Loom to use your ${label}?`,
         detail: type === 'ndi' ? 'NDI discovers sources and exchanges video on your local network. macOS may ask separately.'
           : 'A node in the current project requested this device.',
@@ -54,6 +63,7 @@ function createMediaPermissions({ origin, confirm, report, requestSystemAccess, 
       });
       if (!current()) return false;
       document.decisions.set(type, allowed === true);
+      if (allowed === true && (type === 'audio' || type === 'video')) remembered.add(type);
       if (allowed === true && (type === 'audio' || type === 'video'))
         allowed = await requestSystemAccess(type === 'video' ? 'camera' : 'microphone');
       if (!current()) return false;

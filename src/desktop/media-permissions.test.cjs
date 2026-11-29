@@ -109,13 +109,25 @@ test('simultaneous same-type requests coalesce; different types serialize', asyn
   assert.deepEqual(first, [true]); assert.deepEqual(second, [true]); assert.deepEqual(audio, [true]);
   assert.equal(h.prompts.length, 2); assert.deepEqual(h.os, ['camera', 'microphone']);
 });
-test('navigation before prompt start cancels immediately and a new document asks again', async () => {
+test('navigation before prompt start cancels immediately; a new document is granted without asking once the person allowed', async () => {
   const h = harness(), first = h.request(); h.contents.emit('did-start-navigation');
   assert.deepEqual(first, [false]); await tick(); assert.equal(h.prompts.length, 0);
   const next = h.request(); await tick(); assert.deepEqual(next, [true]); assert.equal(h.check(), true);
   h.contents.emit('did-start-navigation'); assert.equal(h.check(), true);
+  // The new document holds no grant until a node asks: the Allow is remembered, not the grant.
   h.contents.emit('did-navigate'); assert.equal(h.check(), false);
-  const third = h.request(); await tick(); assert.deepEqual(third, [true]); assert.equal(h.prompts.length, 2);
+  const third = h.request(); await tick(); assert.deepEqual(third, [true]);
+  assert.equal(h.prompts.length, 1, 'a reload must not ask again for a device the person allowed');
+  assert.deepEqual(h.os, ['camera', 'camera'], 'and the OS is still asked for each document');
+  // Type scoped: allowing the camera says nothing about the microphone.
+  const audio = h.request('audio'); await tick(); assert.deepEqual(audio, [true]); assert.equal(h.prompts.length, 2);
+});
+test('a Deny is not remembered: the next document asks again', async () => {
+  const h = harness(); h.actions.confirm = async () => false;
+  const first = h.request(); await tick(); assert.deepEqual(first, [false]);
+  h.contents.emit('did-navigate');
+  h.actions.confirm = async () => true;
+  const next = h.request(); await tick(); assert.deepEqual(next, [true]); assert.equal(h.prompts.length, 2);
 });
 test('navigation during prompt denies queued requests and prevents late OS requests', async () => {
   const h = harness(), prompt = deferred(); h.actions.confirm = () => prompt.promise;
