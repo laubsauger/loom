@@ -86,6 +86,27 @@ against person in frame: the value must not move. Pictures of the last state:
 Also open: stray dots in front of the subject; Lock room, Smoulder and Sway are on the desk
 and untested.
 
+## What renders, 2026-11-29 (`-35`)
+
+A mode that is off must be OFF, not an amount at 0: an amount is a number to the engine and
+its branch renders all the same. A Switch does not help either: it renders every input.
+What prunes is a `layer` node switched off, a bypassed node, and a branch nothing reaches.
+
+- `layer_fire` (fire composite over the scene): the fire bank switches it; `off` is off.
+- `layer_body`, `layer_room`: on the desk's Layers group as switches.
+- The scene bank switches `wgsl_room` off in the 14 stage scenes and `wgsl_stage` off in the
+  5 room scenes (`node.@on` in each preset); the reaction-diffusion jar goes with the room.
+
+Passes, all on / fire off / + body off / + room off: 121 / 110 (98 without the pinned
+`wgsl_fire` viewer) / 93 / 62. Frame GPU time 28 ms with fire, 15 without, 9 with only the
+fire or nothing. Depth beside it: a result every 34 ms and 3 frames of lag when fire is off,
+53 to 63 ms and 4 to 5 frames with flames.
+
+Open: a pinned viewer keeps its branch rendering (the `wgsl_fire` viewer costs about 12
+passes with fire off); going to fire `off` cuts instead of fading; echoes and smoke still
+render at gain 0; a returning branch starts empty (fine for fire, the jar needs about ten
+seconds). Engine side: SPEC T1882b.
+
 ## What exists
 
 - One depth pass (Core ML Depth Pro 2 S in the desktop app), stage scaling, self-timed
