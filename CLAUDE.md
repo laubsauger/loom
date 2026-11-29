@@ -10,7 +10,9 @@ a `.loom.json` file through the published Loom interface, unless the user explic
 to develop Loom itself. A code diff (`.patch`) is a different artefact from a Loom network.
 
 Use MCP/WebMCP tools and existing nodes, expressions and components. Custom WGSL and Point
-Kernel code belong inside the saved network. Validate, compile, check diagnostics, preview
+Kernel code belong inside the saved network. Anything in a network that can be off is a
+`layer` node or a node its bank switches, never an amount at 0: an amount at 0 still renders
+(AGENTS.md, "A mode is a Layer or a switched node"). Validate, compile, check diagnostics, preview
 when available, save and reopen it with its embedded components and required assets. Check
 the bridge state so edits reach the intended document.
 

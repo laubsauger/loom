@@ -54,7 +54,7 @@ export const layerNode: NodeDefinition = {
   title: "Layer",
   category: "composite",
   description:
-    "Puts a picture on the stack below it, by wire or by name, faded by Opacity. Bypass switches the layer off: the stack passes through and the picture stops rendering.",
+    "Puts a picture on the stack below it, by wire or by name, faded by Opacity. Bypass switches the layer off: the stack passes through and the picture stops rendering. Use one for anything that can be off: at Opacity 0 the picture and everything feeding it still render every frame, switched off they cost nothing.",
   tags: ["layer", "look", "stack", "perform", "fade", "opacity", "blend", "mix"],
   inputs: [
     {

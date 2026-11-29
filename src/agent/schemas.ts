@@ -88,6 +88,9 @@ export const NETWORK_AUTHORING =
   "registrations or engine changes unless the user explicitly requests Loom development. " +
   "If a tool or capability is missing, report the blocker and ask before changing Loom's implementation. " +
   "Validate, compile, inspect diagnostics, preview when available, save and reopen the network. " +
+  "Anything that can be OFF (a scene, a look, a layer of the picture) is a `layer` node or a node its bank " +
+  "switches (`node.@on` in the preset), never an amount at 0: an opacity or gain of 0 still renders its whole " +
+  "branch, and a `switch` renders every input; `compile_project` reports `passCount`, so compare it per mode. " +
   "An input that takes several wires has an ORDER: `get_node` lists its edges in input order, each with its " +
   "0-based `order`; swap one input with the `replaceInput` patch operation and read `inputOrders` in the " +
   "result of a patch that rewires. " +

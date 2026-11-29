@@ -36,6 +36,20 @@ is a separate artefact; do not confuse it with a Loom network.
   `region` for a detail, `frames` for a contact sheet of motion, `nodes` to compare stages,
   `difference` for what changed. `pause`, `seek` and `step` give a frame you can look at
   again; a seek leaves feedback state as it is.
+- **A mode is a Layer or a switched node, never an amount at 0.** An amount (opacity, gain,
+  a Level's brightness) is how much of a thing is seen; whether a thing exists at all is a
+  switch. The compiler cannot know that a branch multiplied by 0 is invisible, so it renders
+  it every frame, and a `switch` renders every one of its inputs whatever its index. What
+  stops a branch: a `layer` node switched off (the stack passes, the picture's chain is
+  pruned, and switching it on is pre-warmed), any node a bank switches with `node.@on`
+  (`set_preset_targets` to add it, `update_preset {on: {node: false}}` per preset), or a
+  switch tile on a Panel board. Check with `compile_project`: `passCount` must differ
+  between a mode that is on and one that is off. Keep what has to remember (a tracker, a
+  learned background, any Feedback that takes seconds to build) outside everything that can
+  be switched off: a pruned feedback loop starts empty when it returns. A pinned viewer
+  keeps its node and everything upstream rendering. Measured on one show file: 120 passes
+  with every off state an amount at 0, 62 with three real switches
+  (`docs/what-renders-in-a-multi-mode-network-2026-11-29.md`).
 - Edit a preset bank with `update_preset`, `rename_preset`, `reorder_presets`, `copy_preset`
   and `set_preset_targets`; never rewrite the bank's `presets` parameter through
   `set_parameters`.
