@@ -22,6 +22,8 @@ function harness(options = {}) {
     infer: async () => { calls.push(['infer']); return { handle: {}, sequence: 7, width: 1920, height: 1080, coverage: 0.2 }; },
     reset: async () => { calls.push(['reset']); },
     release: async sequence => { calls.push(['release', sequence]); },
+    retire: async sequence => { calls.push(['retire', sequence]); },
+    drop: async sequence => { calls.push(['drop', sequence]); },
     close: async () => { calls.push(['close']); },
   };
   const workers = { open: async () => worker };
@@ -86,18 +88,52 @@ function harness(options = {}) {
     handlers, prepared, prepares, depthOpens, depthName, depthInvoke, paintDepth, sent };
 }
 
-test('frame credit and shutdown wait for GPU release, not send completion', async () => {
+test('the capture is free once its input is taken; shutdown still waits for every GPU reference', async () => {
   const h = harness(); await h.open();
-  let delivered = false, closed = false;
-  const frame = h.frame().then(() => { delivered = true; }); h.paint(); await tick();
+  let closed = false;
+  const frame = h.frame(); h.paint();
+  // T1877b: the credit no longer waits for the page to give the result back.
+  assert.deepEqual(await frame, { kind: 'completed' }); await tick();
   assert.equal(h.count('input-release'), 1); assert.equal(h.count('main-release'), 1);
-  assert.equal(h.count('release'), 0); assert.equal(delivered, false);
+  assert.deepEqual(h.calls.find(call => call[0] === 'retire'), ['retire', 7], 'the worker is freed as soon as the result is imported');
+  assert.equal(h.count('drop'), 0, 'and the surface is kept while the page may still read it');
   const closing = h.invoke('close', h.name).then(() => { closed = true; }); await tick();
   assert.equal(closed, false); assert.equal(h.count('close'), 0);
-  h.callbacks[0](); await frame; await closing;
-  assert.deepEqual(h.calls.find(call => call[0] === 'release'), ['release', 7]);
+  h.callbacks[0](); await closing;
+  assert.deepEqual(h.calls.find(call => call[0] === 'drop'), ['drop', 7]);
   assert.equal(h.count('close'), 1); assert.deepEqual(h.adapter.diagnostics(), []);
   assert.equal(h.owner.listenerCount('destroyed'), 0);
+});
+
+/*
+ * T1877b: the point of the overlap. One result used to hold the capture, the worker and
+ * the page in turn, 73 ms a result against 24 ms of inference. If the worker waited for the
+ * page again, or a second input could not be captured during an inference, the rate would
+ * fall back to a third without any test noticing.
+ */
+test('a picture is captured during an inference, and the worker starts on it before the page has given the last result back', async () => {
+  const h = harness(), infers = [];
+  h.worker.infer = () => { const run = deferred(); infers.push(run); return run.promise; };
+  const answer = sequence => ({ handle: {}, sequence, width: 1920, height: 1080, coverage: 0.2 });
+  await h.open();
+  const first = h.frame(); h.paint(); assert.deepEqual(await first, { kind: 'completed' });
+  const second = h.frame(); h.paint(); assert.deepEqual(await second, { kind: 'completed' });
+  assert.equal(infers.length, 1, 'the second input waits: one inference at a time');
+  // A third picture has nowhere to go until the waiting one has left; its paint is refused.
+  let third = 'pending'; const thirdFrame = h.frame().then(value => { third = value.kind; });
+  h.paint(); await tick(); assert.equal(third, 'pending'); assert.equal(h.count('input-release'), 1);
+  infers[0].resolve(answer(7)); await tick();
+  assert.equal(infers.length, 2, 'the worker runs the waiting input at once');
+  assert.equal(h.count('drop'), 0, 'while the first result is still with the page');
+  assert.equal(h.callbacks.length, 1);
+  h.paint(); await thirdFrame; assert.equal(third, 'completed');
+  infers[1].resolve(answer(8)); await tick(); infers[2].resolve(answer(9)); await tick();
+  assert.deepEqual(h.calls.filter(call => call[0] === 'send').map(call => call[1].sequence), [7, 8, 9], 'results reach the page in order');
+  assert.deepEqual(h.calls.filter(call => call[0] === 'retire' || call[0] === 'infer-start').map(call => call[1]), [7, 8, 9]);
+  for (const released of h.callbacks) released();
+  await h.invoke('close', h.name);
+  assert.deepEqual(h.calls.filter(call => call[0] === 'drop').map(call => call[1]), [7, 8, 9]);
+  assert.deepEqual(h.adapter.diagnostics(), []);
 });
 
 test('retirement during worker acquisition creates no capture window', async () => {
@@ -140,18 +176,22 @@ test('a stalled capture times out before submission and can retire without inven
   assert.equal(h.count('release'), 0); assert.equal(h.count('close'), 1);
 });
 
-test('retirement during inference releases the completed result without importing it', async () => {
+test('retirement during inference lets go of the completed result without importing it', async () => {
   const h = harness(), inference = deferred(); h.worker.infer = () => inference.promise;
   await h.open(); const frame = h.frame(); h.paint();
   const closing = h.invoke('close', h.name);
   inference.resolve({ sequence: 9 }); await frame; await closing;
   assert.equal(h.callbacks.length, 0); assert.equal(h.count('input-release'), 1);
-  assert.deepEqual(h.calls.find(call => call[0] === 'release'), ['release', 9]);
+  assert.deepEqual(h.calls.filter(call => call[0] === 'retire' || call[0] === 'drop'), [['retire', 9], ['drop', 9]]);
 });
 
+// The capture's credit has already gone out when an inference fails, so the failure is
+// read from the session: its status, the next capture, and its refusal to shut down.
 test('uncertain completion retains input and refuses shutdown', async () => {
   const h = harness(); h.worker.infer = async () => { throw Object.assign(new Error('worker timeout'), { code: 'VISION_COMPLETION_UNCERTAIN' }); };
-  await h.open(); const frame = h.frame(); const failed = assert.rejects(frame, /worker timeout/); h.paint(); await failed; await tick();
+  await h.open(); const frame = h.frame(); h.paint(); assert.deepEqual(await frame, { kind: 'completed' }); await tick();
+  assert.match(h.invoke('status', h.name).error, /worker timeout/);
+  assert.throws(() => h.frame(), /worker timeout/);
   assert.equal(h.count('input-release'), 0);
   await assert.rejects(h.invoke('close', h.name), /worker timeout/);
   assert.equal(h.count('close'), 0); assert.equal(h.adapter.diagnostics()[0].inputHeld, true);
@@ -159,9 +199,18 @@ test('uncertain completion retains input and refuses shutdown', async () => {
 
 test('explicit refusal returns input ownership and permits complete retirement', async () => {
   const h = harness(); h.worker.infer = async () => { throw Object.assign(new Error('request refused'), { code: 'VISION_REQUEST_REFUSED' }); };
-  await h.open(); const frame = h.frame(); const failed = assert.rejects(frame, /request refused/); h.paint(); await failed;
+  await h.open(); const frame = h.frame(); h.paint(); assert.deepEqual(await frame, { kind: 'completed' }); await tick();
+  assert.match(h.invoke('status', h.name).error, /request refused/);
   await h.invoke('close', h.name);
   assert.equal(h.count('input-release'), 1); assert.equal(h.count('close'), 1);
+});
+
+test('a result the worker could not be told to let go of stays with the client: the session refuses to shut down', async () => {
+  const h = harness(); h.worker.retire = async () => { throw new Error('release lost'); };
+  await h.open(); const frame = h.frame(); h.paint(); await frame; await tick();
+  assert.equal(h.callbacks.length, 0, 'nothing is handed to the page');
+  await assert.rejects(h.invoke('close', h.name), /release lost/);
+  assert.equal(h.count('close'), 0);
 });
 
 test('other owners and subframes cannot submit or close a session', async () => {
@@ -265,29 +314,44 @@ test('probe passes through only for the app main frame', async () => {
 
 /*
  * T1877b: the live Depth node gave 11 results a second against 31 ms of inference, and
- * nothing said where the other 60 ms went. Each stage is timed where it happens, so the
- * numbers must add up to the cycle and each must be the stage it is named for: a mislabelled
- * stage would send the next fix to the wrong place.
+ * nothing said where the other 60 ms went. Each stage is timed where it happens, and each
+ * must be the stage it is named for: a mislabelled stage sends the next fix to the wrong
+ * place. The cycle is answer to answer; what is not inference in it is the worker waiting.
  */
-test('a result\'s time is split into the stages it passed through, and they add up to the cycle', async () => {
+test('a result\'s time is split into the stages it passed through, and the cycle is the worker\'s rest plus its work', async () => {
   let clock = 1000;
   const h = harness({ now: () => clock });
   h.worker.infer = async () => { clock += 31; return { handle: {}, sequence: 7, width: 1920, height: 1080, coverage: 0.2 }; };
   h.sharedTexture.sendSharedTexture = async () => { clock += 2; };
   await h.open();
   const cycle = async wait => {
-    clock += wait;                       // idle: the renderer has not asked yet
+    clock += wait;                                    // the page has not sent a picture yet
     const frame = h.frame();
-    clock += 5; h.paint(); await tick(); // capture: 5 ms until the input texture arrives
-    clock += 9; h.callbacks.at(-1)();    // hold: the renderer keeps the result 9 ms
-    await frame;
+    clock += 5; h.paint(); await frame; await tick(); // capture: 5 ms until the input texture arrives
+    clock += 9; h.callbacks.at(-1)(); await tick();   // hold: the page keeps the result 9 ms
   };
   await cycle(0);
-  assert.deepEqual(h.invoke('status', h.name).timing, { captureMs: 5, inferMs: 31, deliverMs: 2, holdMs: 9 },
-    'the first result has no result before it: no idle time and no cycle');
+  assert.deepEqual(h.invoke('status', h.name).timing, { captureMs: 5, queueMs: 0, inferMs: 31, deliverMs: 2, holdMs: 9 },
+    'the first result has no result before it: no cycle and no rest');
   await cycle(13);
   const timing = h.invoke('status', h.name).timing;
-  assert.deepEqual(timing, { captureMs: 5, inferMs: 31, deliverMs: 2, holdMs: 9, idleMs: 13, cycleMs: 60 });
-  assert.equal(timing.captureMs + timing.inferMs + timing.deliverMs + timing.holdMs + timing.idleMs, timing.cycleMs);
+  assert.deepEqual(timing, { captureMs: 5, queueMs: 0, inferMs: 31, deliverMs: 2, holdMs: 9, idleMs: 29, cycleMs: 60 });
+  assert.equal(timing.idleMs + timing.inferMs, timing.cycleMs);
+  await h.invoke('close', h.name);
+});
+
+test('an input that waits behind an inference is counted as queued, not as inference', async () => {
+  let clock = 0;
+  const h = harness({ now: () => clock }), infers = [];
+  h.worker.infer = () => { const run = deferred(); infers.push(run); return run.promise; };
+  await h.open();
+  const first = h.frame(); h.paint(); await first;
+  clock = 10; const second = h.frame(); h.paint(); await second;                                     // captured at 10, the worker is busy
+  clock = 24; infers[0].resolve({ handle: {}, sequence: 7, width: 1920, height: 1080, coverage: 0 }); await tick(); // free at 24
+  clock = 48; infers[1].resolve({ handle: {}, sequence: 8, width: 1920, height: 1080, coverage: 0 }); await tick();
+  h.callbacks[0](); await tick(); h.callbacks[1](); await tick();
+  const timing = h.invoke('status', h.name).timing;
+  // Running means over the two results: queue (0 + 14 * 0.2), cycle and rest from the second only.
+  assert.equal(timing.queueMs, 14 * 0.2); assert.equal(timing.cycleMs, 24); assert.equal(timing.idleMs, 0);
   await h.invoke('close', h.name);
 });

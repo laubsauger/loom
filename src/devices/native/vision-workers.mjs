@@ -80,6 +80,10 @@ export function createVisionWorkers({ native, directory, library, python = 'pyth
         return {
           infer: (handle, inputSize, outputSize) => native.inferPacked(record.nativeId, handle, ...inputSize, ...outputSize),
           release: sequence => native.release(record.nativeId, sequence),
+          // T1877b: `retire` frees the worker for its next inference while the result stays
+          // readable; `drop` lets go of it once the consumer's GPU reads are done.
+          retire: sequence => native.retire(record.nativeId, sequence),
+          drop: sequence => native.drop(record.nativeId, sequence),
           reset: () => native.reset(record.nativeId),
           async close() {
             if (record.closed) throw new Error('Vision worker already closed');

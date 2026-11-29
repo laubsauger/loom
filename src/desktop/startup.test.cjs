@@ -19,6 +19,7 @@ function loadMain() {
     if (name === './native-preparation.cjs') return { installNativePreparation: () => ({ diagnostics: () => [] }) };
     if (name === '../devices/native/marigold-model-manifest.json') return {};
     if (name === './file-permissions.cjs' || name === './unload-gate.cjs') return {};
+    if (name === './bridge-credential.cjs') return { installBridgeCredential() {} };
     throw new Error(`Unexpected startup dependency: ${name}`);
   };
   runInNewContext(readFileSync(join(__dirname, 'main.cjs'), 'utf8'), {
@@ -73,6 +74,7 @@ async function permissionHost(platform = 'darwin') {
       if (name === './native-preparation.cjs') return { installNativePreparation: () => ({ diagnostics: () => [] }) };
       if (name === '../devices/native/marigold-model-manifest.json') return {};
       if (name === './unload-gate.cjs') return { installUnloadGate() {} };
+      if (name === './bridge-credential.cjs') return { installBridgeCredential() {} };
       if (name === './file-permissions.cjs') return { installFilePermissions: () => ({
         snapshot: () => ['camera', 'microphone', 'speaker', 'ndi'].map(id => ({ id, decision: 'allowed' })),
       }) };

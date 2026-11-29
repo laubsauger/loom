@@ -36,10 +36,15 @@ struct Session {
   uint64_t sequence = 0, pid = 0;
   bool busy = false;
   IOSurfaceRef input = nullptr, output = nullptr;
+  // T1877b: results the worker was told to let go of while a consumer may still read
+  // them, by sequence. Each is a fresh surface the worker never writes again; this
+  // reference keeps its storage alive until `drop`.
+  std::map<uint64_t, IOSurfaceRef> retired;
   ~Session() {
     if (connection) xpc_connection_cancel(connection);
     if (input) CFRelease(input);
     if (output) CFRelease(output);
+    for (auto &entry : retired) CFRelease(entry.second);
   }
 };
 struct State { std::map<std::string, std::shared_ptr<Session>> sessions; uint64_t next = 0; };
@@ -116,9 +121,11 @@ void complete(napi_env env, napi_value, void *context, void *) {
       require(std::isfinite(coverage) && coverage >= 0 && coverage <= 1, "Invalid Vision coverage");
       napi_value coverageResult; check(napi_create_double(env, coverage, &coverageResult));
       set(env, result, "coverage", coverageResult);
-    } else if (job.op == "release") {
+    } else if (job.op == "release" || job.op == "retire") {
       require(integer(job.reply, "released") == s->sequence + 1, "Missing Vision release acknowledgment; lease retained");
-      CFRelease(s->output); s->output = nullptr; s->sequence++;
+      // `retire` frees the worker for its next inference and keeps the surface readable.
+      if (job.op == "retire") s->retired.emplace(s->sequence, s->output); else CFRelease(s->output);
+      s->output = nullptr; s->sequence++;
     } else if (job.op == "finish") {
       terminal(s); job.state->sessions.erase(s->id);
     }
@@ -156,12 +163,14 @@ napi_value request(napi_env env, const std::shared_ptr<State> &state, const std:
   require(!s->terminal.load(), "Vision session is terminal; uncertain leases remain retained");
   require(!s->busy, "Vision request already in flight");
   require(s->input == nullptr, "Vision input lease is retained");
-  require(op == "release" ? s->output != nullptr : s->output == nullptr,
-    op == "release" ? "No Vision result to release" : "Release Vision result first");
+  const bool releasing = op == "release" || op == "retire";
+  require(releasing ? s->output != nullptr : s->output == nullptr,
+    releasing ? "No Vision result to release" : "Release Vision result first");
+  require(op != "finish" || s->retired.empty(), "Drop retired Vision results before finish");
   auto job = std::make_shared<Job>(); job->state = state; job->session = s; job->op = op;
   auto message = xpc_dictionary_create(nullptr, nullptr, 0);
   xpc_dictionary_set_string(message, "token", s->token.c_str());
-  xpc_dictionary_set_string(message, "op", op.c_str());
+  xpc_dictionary_set_string(message, "op", op == "retire" ? "release" : op.c_str());
   xpc_dictionary_set_uint64(message, "sequence", s->sequence);
   if (dimensions) {
     const char *keys[] = {"inputWidth", "inputHeight", "outputWidth", "outputHeight"};
@@ -221,19 +230,26 @@ napi_value operation(napi_env env, napi_callback_info info) {
     napi_value args[7]; size_t count = 7; void *data;
     check(napi_get_cb_info(env, info, &count, args, nullptr, &data));
     const std::string op(static_cast<const char *>(data));
-    require(count == (op == "infer-packed" ? 6u : op == "infer" || op == "release" ? 2u : 1u), "Invalid Vision argument count");
+    const bool sequenced = op == "release" || op == "retire" || op == "drop";
+    require(count == (op == "infer-packed" ? 6u : op == "infer" || sequenced ? 2u : 1u), "Invalid Vision argument count");
     auto state = stateFor(env); auto found = state->sessions.find(string(env, args[0]));
     require(found != state->sessions.end(), "Unknown Vision session"); auto s = found->second;
     if (op == "disconnect") {
-      require(!s->busy && !s->input && !s->output, "Cannot disconnect with pending work or retained leases");
+      require(!s->busy && !s->input && !s->output && s->retired.empty(), "Cannot disconnect with pending work or retained leases");
       terminal(s); state->sessions.erase(found); return undefined(env);
     }
     IOSurfaceRef input = nullptr;
-    if (op == "release") {
+    if (sequenced) {
       double sequence; check(napi_get_value_double(env, args[1], &sequence));
-      require(std::isfinite(sequence) && sequence >= 0 && sequence <= 9007199254740991.0 &&
-        std::floor(sequence) == sequence && uint64_t(sequence) == s->sequence,
-        "Stale or invalid Vision result release sequence");
+      require(std::isfinite(sequence) && sequence >= 0 && sequence <= 9007199254740991.0 && std::floor(sequence) == sequence,
+        "Invalid Vision result sequence");
+      if (op == "drop") {
+        // Local: the worker let go at `retire`. The consumer has finished its GPU reads.
+        auto kept = s->retired.find(uint64_t(sequence));
+        require(kept != s->retired.end(), "No retired Vision result with this sequence");
+        CFRelease(kept->second); s->retired.erase(kept); return undefined(env);
+      }
+      require(uint64_t(sequence) == s->sequence, "Stale or invalid Vision result release sequence");
     }
     if (op == "infer" || op == "infer-packed") {
       bool buffer; check(napi_is_buffer(env, args[1], &buffer)); require(buffer, "Vision input requires a local handle buffer");
@@ -263,11 +279,13 @@ napi_value init(napi_env env, napi_value exports) {
     {"infer", nullptr, operation, nullptr, nullptr, nullptr, napi_default, (void *)"infer"},
     {"inferPacked", nullptr, operation, nullptr, nullptr, nullptr, napi_default, (void *)"infer-packed"},
     {"release", nullptr, operation, nullptr, nullptr, nullptr, napi_default, (void *)"release"},
+    {"retire", nullptr, operation, nullptr, nullptr, nullptr, napi_default, (void *)"retire"},
+    {"drop", nullptr, operation, nullptr, nullptr, nullptr, napi_default, (void *)"drop"},
     {"reset", nullptr, operation, nullptr, nullptr, nullptr, napi_default, (void *)"reset"},
     {"close", nullptr, operation, nullptr, nullptr, nullptr, napi_default, (void *)"finish"},
     {"disconnect", nullptr, operation, nullptr, nullptr, nullptr, napi_default, (void *)"disconnect"}
   };
-  check(napi_define_properties(env, exports, 7, methods)); return exports;
+  check(napi_define_properties(env, exports, 9, methods)); return exports;
 }
 }
 NAPI_MODULE(NODE_GYP_MODULE_NAME, init)

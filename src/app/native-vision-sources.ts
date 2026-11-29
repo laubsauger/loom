@@ -72,6 +72,9 @@ interface Entry {
   closed: boolean;
   error?: string;
   pending?: Promise<void>;
+  /** T1877b: runs sent and not yet answered, and the frame whose picture went last. */
+  inflight: number;
+  captured?: number;
   issued?: number;
   frame?: number;
   resultAt?: number;
@@ -113,7 +116,9 @@ export function createNativeVisionSources(config: NativeSourcesConfig = PERSON_M
     // T1855b: the input leaves when the capture channel is free, which can be after a
     // later frame rendered. The lag is counted from the frame the model actually saw.
     let captured = frame, landed = false;
-    const pending = entry.source.run(() => { captured = latest ?? frame; }).then(result => {
+    // The frame this run is for is spoken for from now on, whenever its picture leaves.
+    entry.inflight++; entry.captured = frame.frameIndex;
+    const pending = entry.source.run(() => { captured = latest ?? frame; entry.captured = captured.frameIndex; }).then(result => {
       if (entry.closed) return;
       const at = latest ? absTimeSecondsOf(latest) : seconds;
       entry.interval = entry.resultAt === undefined ? 0 : Math.max(0, at - entry.resultAt);
@@ -128,14 +133,14 @@ export function createNativeVisionSources(config: NativeSourcesConfig = PERSON_M
       if (!entry.closed) entry.error = String(error);
       throw error;
     }).finally(() => {
-      if (entry.pending !== pending) return;
-      delete entry.pending;
+      entry.inflight--;
+      if (entry.pending === pending) delete entry.pending;
       // T1855b: and the next run starts here, not at the next frame's observer, when a
-      // frame newer than the one just answered has rendered. A microtask later, so the
+      // frame newer than the last one sent has rendered. A microtask later, so the
       // source has dropped the result the upload took. NOT with a Picture wired: its held
       // copy is made at encode, so that run can only start on the frame its gate armed.
       if (landed) queueMicrotask(() => {
-        if (!entry.closed && entry.gates === undefined && latest?.mode === "realtime" && latest.frameIndex !== entry.frame) issue(entry, latest);
+        if (!entry.closed && entry.gates === undefined && latest?.mode === "realtime") issue(entry, latest);
       });
     });
     entry.pending = pending;
@@ -143,13 +148,19 @@ export function createNativeVisionSources(config: NativeSourcesConfig = PERSON_M
   };
   /** Live scheduling: a run may start for this entry at this frame. */
   const due = (entry: Entry, frame: FrameEvaluationInput, idle: boolean) => {
-    if (entry.error || entry.pending || !entry.initialized || !idle) return false;
+    if (entry.error || !entry.initialized || !idle) return false;
     const seconds = absTimeSecondsOf(frame);
     return !(entry.issued !== undefined && seconds >= entry.issued && seconds - entry.issued < entry.target.minIntervalSeconds);
   };
-  /** T1855b: a live run with no Picture wired. `run` waits for the capture channel itself. */
+  /**
+   * T1855b: a live run with no Picture wired. `run` waits for the capture channel itself.
+   * T1877b: it does not wait for the run before it. A picture leaves for every newly
+   * rendered frame while the service has room, so its stages overlap instead of queueing
+   * behind one another; the same frame is never sent twice.
+   */
   const issue = (entry: Entry, frame: FrameEvaluationInput) => {
-    if (due(entry, frame, true) && entry.source?.free) void run(entry, frame).catch(() => undefined);
+    if (frame.frameIndex === entry.captured || !entry.source?.ahead) return;
+    if (due(entry, frame, true)) void run(entry, frame).catch(() => undefined);
   };
   /*
    * T1831b — the Picture output's gates. The run decision moves to the capture gate, at
@@ -175,7 +186,7 @@ export function createNativeVisionSources(config: NativeSourcesConfig = PERSON_M
       capture: (frame) => {
         // The result uploaded this frame is released after encode, so `available` would
         // still say busy here; `idle` is the same test without it.
-        const armed = frame.mode !== "realtime" || due(entry, frame, source.idle);
+        const armed = frame.mode !== "realtime" || (!entry.pending && due(entry, frame, source.idle));
         if (armed) entry.armed = frame; else delete entry.armed;
         return armed;
       },
@@ -195,7 +206,7 @@ export function createNativeVisionSources(config: NativeSourcesConfig = PERSON_M
       }
       for (const target of next) {
         if (entries.has(target.nodeId)) continue;
-        const entry: Entry = { target, initialized: false, closed: false };
+        const entry: Entry = { target, initialized: false, closed: false, inflight: 0 };
         entries.set(target.nodeId, entry);
         const bridge = config.bridgeFor(target);
         if (!backend || !bridge) {

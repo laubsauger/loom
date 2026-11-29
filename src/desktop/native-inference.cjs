@@ -8,12 +8,22 @@ const { AbortController } = globalThis;
 
 /**
  * Main owns capture, Python session and imported result until GPU-aware ACK.
+ *
+ * T1877b: the stages overlap. One result used to hold everything until the page had given
+ * it back: 73 ms a result against 24 ms of inference. Now
+ *   - the capture window is free for the next picture as soon as its input texture is here,
+ *   - one captured input may wait while the worker runs the one before it,
+ *   - the worker is told to let go of a result (`retire`) as soon as it is imported, and
+ *     starts on the waiting input at once, while the page still takes the last result,
+ *   - the client's own reference keeps each result readable until Chromium reports every
+ *     GPU reference gone (`drop`); several results may be in that state.
+ * Results reach the page in the order they were made. Shutdown still waits for every lease.
  * Two session kinds share it (T1818b): Person Mask (`vision`) and Depth Pro 2 on
  * Core ML (`depth`), the same capture, transport, lease and drain rules, and one
  * session cap, because both ride the one native XPC client.
  */
-/** The stages of one result, in the order they happen. `cycleMs` is their sum: request to request. */
-const TIMING_STAGES = ['captureMs', 'inferMs', 'deliverMs', 'holdMs', 'idleMs', 'cycleMs'];
+/** One result's stages, and what they amount to: `cycleMs` is result to result, `idleMs` the worker's rest inside it. */
+const TIMING_STAGES = ['captureMs', 'queueMs', 'inferMs', 'deliverMs', 'holdMs', 'idleMs', 'cycleMs'];
 
 function installNativeInference({ ipcMain, BrowserWindow, sharedTexture, workers, depth = null, origin, now = () => performance.now() }) {
   const records = new Map();
@@ -34,16 +44,19 @@ function installNativeInference({ ipcMain, BrowserWindow, sharedTexture, workers
   };
   const changed = record => { for (const fn of [...record.waiters]) fn(); };
   /*
-   * T1877b: where the time between two results goes, as a running mean per stage:
-   *   capture  the renderer asked for a capture -> the input texture arrived (paint)
-   *   infer    the worker had the input -> it answered (the hop to it and the model)
-   *   deliver  the answer -> the result texture is with the renderer
-   *   hold     the renderer has it -> it gave the lease back (its upload)
-   *   idle     lease back -> the renderer asks for the next capture
-   * A stage is folded in when its result's lease returns, so a number is a finished cycle.
+   * T1877b: where a result's time goes, as a running mean per stage:
+   *   capture  the capture window asked -> its input texture arrived (paint)
+   *   queue    the input waited for the worker to finish the one before it
+   *   infer    the worker ran (the hop to it and the model)
+   *   deliver  the answer -> the result texture is with the page
+   *   hold     the page has it -> every GPU reference to it is gone
+   *   cycle    this answer since the last answer: 1000 / cycle is the result rate
+   *   idle     how much of that cycle the worker spent waiting for an input
+   * deliver and hold no longer delay the next result; they run beside it. A result is
+   * folded in when its lease ends, so every number is a finished one.
    */
   const fold = (record, marks, released) => {
-    const sample = { captureMs: marks.paint - marks.request, inferMs: marks.infer - marks.paint,
+    const sample = { captureMs: marks.paint - marks.request, queueMs: marks.start - marks.paint, inferMs: marks.infer - marks.start,
       deliverMs: marks.sent - marks.infer, holdMs: released - marks.sent, idleMs: marks.idle, cycleMs: marks.cycle };
     record.timing ??= {};
     for (const stage of TIMING_STAGES) {
@@ -57,41 +70,107 @@ function installNativeInference({ ipcMain, BrowserWindow, sharedTexture, workers
     timers.clearTimeout(record.pending?.timer);
     record.pending?.reject(error instanceof Error ? error : new Error(String(error)));
     record.pending = null;
+    if (record.queued && !record.busy) { record.queued.texture.release(); record.queued = null; }
     changed(record);
   };
-  const completed = record => {
-    if (record.busy || record.lease || record.quarantined) return;
-    timers.clearTimeout(record.pending?.timer);
-    record.pending?.resolve({ kind: 'completed' }); record.pending = null;
-    changed(record);
-  };
-  async function release(record, lease) {
-    if (lease.releasing) { fault(record, new Error('Duplicate native inference GPU release')); return; }
-    lease.releasing = true;
+  const drained = record => !record.busy && !record.queued && record.leases.size === 0;
+  /** Every GPU reference to a result is gone: the client lets go of its surface. */
+  async function drop(record, lease) {
+    if (lease.dropped) { fault(record, new Error('Duplicate native inference GPU release')); return; }
+    lease.dropped = true;
     try {
-      await record.worker.release(lease.result.sequence);
-      if (record.lease === lease) record.lease = null;
-      record.released = now();
-      if (lease.marks?.sent !== undefined) fold(record, lease.marks, record.released);
-      completed(record);
+      await record.worker.drop(lease.result.sequence);
+      record.leases.delete(lease);
+      if (lease.marks.sent !== undefined) fold(record, lease.marks, now());
+      changed(record);
     } catch (error) { record.quarantined = true; fault(record, error); }
+  }
+  /** Beside the next inference, never before it: the page takes the result when it can. */
+  async function deliver(record, lease) {
+    const { result } = lease;
+    try {
+      await sharedTexture.sendSharedTexture({ frame: record.frame, importedSharedTexture: lease.imported },
+        { session: record.name, sequence: result.sequence, width: result.width, height: result.height, coverage: result.coverage });
+      lease.marks.sent = now();
+      record.frames++;
+    } catch (error) { fault(record, error); }
+    finally {
+      try { lease.imported.release(); }
+      catch (error) { record.quarantined = true; fault(record, error); }
+    }
+  }
+  async function infer(record, texture, marks) {
+    const { inputWidth, inputHeight, outputWidth, outputHeight } = record.extent;
+    let accepted = false, inputDone = false, lease;
+    try {
+      const info = texture.textureInfo;
+      if (info.pixelFormat !== 'bgra' || info.codedSize.width !== inputWidth || info.codedSize.height !== Math.ceil(inputHeight * 4 / 3))
+        throw new Error('Native inference capture format/size changed');
+      // A depth stream restarts at the frame after its reset, never mid-frame.
+      if (record.resetPending) { record.resetPending = false; await record.worker.reset(); }
+      marks.start = now();
+      const request = record.worker.infer(info.handle.ioSurface, [inputWidth, inputHeight], [outputWidth, outputHeight]);
+      accepted = true;
+      const result = await request;
+      marks.infer = now();
+      marks.idle = record.inferred === undefined ? NaN : Math.max(0, marks.start - record.inferred);
+      marks.cycle = record.inferred === undefined ? NaN : marks.infer - record.inferred;
+      record.inferred = marks.infer;
+      record.coverage = result.coverage;
+      record.producerPid = result.producerPid;
+      inputDone = true; texture.release();
+      // The worker lets go now and is free for the next input. An uncertain answer here
+      // leaves its result with the client for good: nothing may be reused.
+      try { await record.worker.retire(result.sequence); }
+      catch (error) { record.quarantined = true; throw error; }
+      lease = { result, imported: null, dropped: false, marks };
+      record.leases.add(lease);
+      if (record.closed) { await drop(record, lease); return; }
+      if (result.width !== outputWidth || result.height !== outputHeight) throw new Error('Native inference result extent changed');
+      lease.imported = sharedTexture.importSharedTexture({ textureInfo: {
+        pixelFormat: 'rgbaf16', codedSize: { width: result.width, height: result.height },
+        // Identity color conversion: these floats are measurements, NOT a
+        // display image. The graph samples their numerical values unchanged.
+        colorSpace: { primaries: 'bt709', transfer: 'srgb', matrix: 'rgb', range: 'full' },
+        handle: { ioSurface: result.handle },
+      }, allReferencesReleased: () => { void drop(record, lease); } });
+      void deliver(record, lease);
+    } catch (error) {
+      if (!inputDone && (!accepted || error.code === 'VISION_REQUEST_REFUSED')) { texture.release(); inputDone = true; }
+      if (!inputDone) { record.quarantined = true; record.inputTexture = texture; }
+      if (lease && !lease.imported && !lease.dropped) await drop(record, lease);
+      fault(record, error);
+    }
+  }
+  /** Runs the waiting input, then whatever was captured meanwhile, one at a time. */
+  async function pump(record) {
+    while (record.queued && !record.busy) {
+      const { texture, marks } = record.queued;
+      record.queued = null;
+      if (record.closed || record.error) { texture.release(); break; }
+      record.busy = true;
+      // The slot is free again: a capture that was waiting for it may paint now.
+      if (record.pending && record.waiting) { record.waiting = false; record.contents.startPainting(); }
+      await infer(record, texture, marks);
+      record.busy = false;
+    }
+    changed(record);
   }
   function close(record) {
     if (record.closing) return record.closing;
     record.closed = true;
     if (record.window && !record.window.isDestroyed()) record.window.webContents.stopPainting();
-    if (!record.busy && !record.lease) {
-      timers.clearTimeout(record.pending?.timer);
-      record.pending?.resolve({ kind: 'closed' });
-      record.pending = null;
-    }
+    timers.clearTimeout(record.pending?.timer);
+    record.pending?.resolve({ kind: 'closed' });
+    record.pending = null;
+    if (record.queued && !record.busy) { record.queued.texture.release(); record.queued = null; }
     record.closing = (async () => {
       await record.opening;
       await new Promise((resolve, reject) => {
         const done = error => { timers.clearTimeout(timer); record.waiters.delete(check); if (error) reject(error); else resolve(); };
         const check = () => {
           if (record.quarantined) done(new Error(record.error ?? 'Native inference retains uncertain GPU leases'));
-          else if (!record.busy && !record.lease) done();
+          else if (drained(record)) done();
         };
         const timer = timers.setTimeout(() => done(new Error('Native inference GPU drainage timed out')), 15000);
         record.waiters.add(check); check();
@@ -106,7 +185,8 @@ function installNativeInference({ ipcMain, BrowserWindow, sharedTexture, workers
   async function open(event, kind, name, acquire, inputWidth, inputHeight, outputWidth, outputHeight) {
     if (records.has(name) || records.size >= 8) throw new Error('Native inference session cap reached');
     const record = { kind, name, owner: event.sender, frame: event.senderFrame, worker: null, window: null,
-      opening: null, closing: null, busy: false, closed: false, quarantined: false, lease: null, pending: null,
+      opening: null, closing: null, busy: false, closed: false, quarantined: false, leases: new Set(), queued: null, waiting: false,
+      pending: null, extent: { inputWidth, inputHeight, outputWidth, outputHeight },
       error: null, waiters: new Set(), frames: 0, listeners: {}, resetPending: false, timing: null, marks: null };
     records.set(name, record);
     const leave = () => { void close(record).catch(error => fault(record, error)); };
@@ -129,57 +209,18 @@ function installNativeInference({ ipcMain, BrowserWindow, sharedTexture, workers
       contents.stopPainting();
       window.once('closed', leave);
       contents.on('render-process-gone', leave);
-      contents.on('paint', async event => {
+      contents.on('paint', event => {
         const texture = event.texture;
         if (!texture) { if (record.pending) fault(record, new Error('Native inference capture returned no GPU texture')); return; }
-        if (!record.pending || record.closed || record.busy || record.error) { texture.release(); return; }
-        contents.stopPainting(); timers.clearTimeout(record.pending.timer); record.busy = true;
+        if (!record.pending || record.closed || record.queued || record.error) { texture.release(); return; }
+        contents.stopPainting(); timers.clearTimeout(record.pending.timer);
         const marks = record.marks ?? {}; marks.paint = now();
-        let accepted = false, inputDone = false, lease;
-        try {
-          const info = texture.textureInfo;
-          if (info.pixelFormat !== 'bgra' || info.codedSize.width !== inputWidth || info.codedSize.height !== height)
-            throw new Error('Native inference capture format/size changed');
-          // A depth stream restarts at the frame after its reset, never mid-frame.
-          if (record.resetPending) { record.resetPending = false; await record.worker.reset(); }
-          const request = record.worker.infer(info.handle.ioSurface, [inputWidth, inputHeight], [outputWidth, outputHeight]);
-          accepted = true;
-          const result = await request;
-          marks.infer = now();
-          record.coverage = result.coverage;
-          record.producerPid = result.producerPid;
-          inputDone = true; texture.release();
-          lease = { result, imported: null, entered: false, releasing: false, marks };
-          record.lease = lease;
-          if (record.closed) { await release(record, lease); return; }
-          if (result.width !== outputWidth || result.height !== outputHeight) throw new Error('Native inference result extent changed');
-          lease.entered = true;
-          lease.imported = sharedTexture.importSharedTexture({ textureInfo: {
-            pixelFormat: 'rgbaf16', codedSize: { width: result.width, height: result.height },
-            // Identity color conversion: these floats are measurements, NOT a
-            // display image. The graph samples their numerical values unchanged.
-            colorSpace: { primaries: 'bt709', transfer: 'srgb', matrix: 'rgb', range: 'full' },
-            handle: { ioSurface: result.handle },
-          }, allReferencesReleased: () => { void release(record, lease); } });
-          if (lease.releasing) throw new Error('Native inference result released before transfer');
-          await sharedTexture.sendSharedTexture({ frame: record.frame, importedSharedTexture: lease.imported },
-            { session: name, sequence: result.sequence, width: result.width, height: result.height, coverage: result.coverage });
-          marks.sent = now();
-          record.frames++;
-        } catch (error) {
-          if (!inputDone && (!accepted || error.code === 'VISION_REQUEST_REFUSED')) { texture.release(); inputDone = true; }
-          if (!inputDone) { record.quarantined = true; record.inputTexture = texture; }
-          if (lease && !lease.entered) await release(record, lease);
-          if (lease?.entered && !lease.imported && !lease.releasing) record.quarantined = true;
-          fault(record, error);
-        } finally {
-          if (lease?.imported) {
-            try { lease.imported.release(); }
-            catch (error) { record.quarantined = true; fault(record, error); }
-          }
-          record.busy = false;
-          completed(record);
-        }
+        record.queued = { texture, marks };
+        // Capture credit: the input is here, so the window may take the next picture while
+        // this one is inferred. At most one input waits; the next request paints when it left.
+        const pending = record.pending; record.pending = null;
+        pending.resolve({ kind: 'completed' });
+        void pump(record);
       });
       await window.loadURL(`${origin}/src/desktop/inference.html?name=${name}&width=${inputWidth}&height=${height}`);
     })();
@@ -203,16 +244,15 @@ function installNativeInference({ ipcMain, BrowserWindow, sharedTexture, workers
     const record = [...records.values()].find(record => record.contents === event.sender);
     if (!record || record.closed || event.senderFrame !== event.sender.mainFrame) throw new Error('Unknown native inference capture frame');
     if (record.error) throw new Error(record.error);
-    if (record.pending || record.busy || record.lease) throw new Error('Native inference capture is busy');
-    const at = now();
-    record.marks = { request: at, idle: record.released === undefined ? NaN : at - record.released,
-      cycle: record.requested === undefined ? NaN : at - record.requested };
-    record.requested = at;
+    if (record.pending) throw new Error('Native inference capture is busy');
+    record.marks = { request: now() };
     return new Promise((resolve, reject) => {
       record.pending = { resolve, reject, timer: timers.setTimeout(() => {
         event.sender.stopPainting();
         fault(record, new Error('Native inference GPU capture timed out before submission'));
       }, 15000) };
+      // An input already waits for the worker: this capture paints when that one has left.
+      if (record.queued) { record.waiting = true; return; }
       // invalidate() composites Electron's CPU backing bitmap and can emit a
       // texture-less paint even in shared-texture mode. Resume the GPU consumer;
       // the renderer has already submitted the new ImageBitmap to its compositor.
@@ -227,7 +267,7 @@ function installNativeInference({ ipcMain, BrowserWindow, sharedTexture, workers
     });
     ipcMain.handle(`loom-native-${kind}-status`, (event, name) => {
       const record = owned(event, name, kind);
-      return { frames: record.frames, busy: record.busy || !!record.lease, error: record.error,
+      return { frames: record.frames, busy: !drained(record), error: record.error,
         timing: record.timing ? { ...record.timing } : null };
     });
   }
@@ -285,7 +325,7 @@ function installNativeInference({ ipcMain, BrowserWindow, sharedTexture, workers
       retirePreparations(owner)]),
     diagnostics: () => [...records.values()].map(record => ({ kind: record.kind, name: record.name, busy: record.busy,
       frames: record.frames, coverage: record.coverage, producerPid: record.producerPid,
-      resultHeld: !!record.lease, inputHeld: !!record.inputTexture, closed: record.closed, error: record.error,
+      resultHeld: record.leases.size > 0, inputHeld: !!record.inputTexture, closed: record.closed, error: record.error,
       timing: record.timing ? { ...record.timing } : null })),
   };
 }

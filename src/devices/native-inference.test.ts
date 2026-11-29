@@ -101,3 +101,47 @@ it("a failed canvas transfer leaves no orphaned result promise for close to reje
   expect(h.sender.send).not.toHaveBeenCalled();
   h.ack.resolve(); await h.source.close(); await h.flush();
 });
+
+/*
+ * T1877b: the page used to send a picture only once the last answer had landed, been
+ * uploaded and been given back, which cost two thirds of every cycle. Two pictures may
+ * now be out. Each run must still get its own picture's answer, in order.
+ */
+it("a second picture leaves while the first is unanswered, each run gets its own answer in order, and a third is refused", async () => {
+  const h = harness(); await h.source.ready;
+  h.sender.waitAvailable = () => Promise.resolve(); // the channel is back as soon as the service has the picture
+  const first = h.source.run(); await h.flush();
+  expect(h.source.ahead).toBe(true); expect(h.source.free).toBe(false);
+  const second = h.source.run(); await h.flush();
+  expect(h.sender.send).toHaveBeenCalledTimes(2);
+  expect(h.source.ahead).toBe(false);
+  await expect(h.source.run()).rejects.toThrow(/busy/);
+  await h.deliver({ sequence: 0 }); expect((await first).sequence).toBe(0);
+  expect(h.source.ahead).toBe(true);
+  h.source.source.currentFrame(); await h.flush();
+  await h.deliver({ sequence: 1 }); expect((await second).sequence).toBe(1);
+  h.ack.resolve(); await h.source.close();
+});
+
+it("a newer answer supersedes one the graph has not taken, and the older picture is closed, not leaked", async () => {
+  const h = harness(); await h.source.ready;
+  h.sender.waitAvailable = () => Promise.resolve();
+  const first = h.source.run(); await h.flush(); const second = h.source.run(); await h.flush();
+  await h.deliver({ sequence: 0 }); await first;
+  expect(h.clone.close).not.toHaveBeenCalled();
+  await h.deliver({ sequence: 1 }); await second;
+  expect(h.clone.close).toHaveBeenCalledOnce();
+  expect(h.source.source.currentFrame()?.frameId).toBe(2);
+  h.ack.resolve(); await h.source.close();
+});
+
+it("a failure after the service took the picture fails every run still out, through the session's status", async () => {
+  const h = harness(); await h.source.ready;
+  h.sender.waitAvailable = () => Promise.resolve();
+  const first = h.source.run(), firstFailed = expect(first).rejects.toThrow(/model crashed/); await h.flush();
+  const second = h.source.run(), secondFailed = expect(second).rejects.toThrow(/model crashed/); await h.flush();
+  vi.mocked(h.bridge.status).mockResolvedValue({ frames: 1, busy: false, error: "model crashed" });
+  expect(await h.source.timing()).toBeNull();
+  await firstFailed; await secondFailed;
+  h.ack.resolve(); await h.source.close();
+});

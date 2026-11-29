@@ -11,14 +11,14 @@ export interface NativeVisionMetadata {
   coverage: number;
 }
 /**
- * T1877b — where the time between two results goes, in milliseconds, as running means the
- * main process keeps: capture (asked for a capture until the input arrived), infer (the hop
- * to the worker and the model), deliver (the answer until the renderer has the result),
- * hold (until the renderer gave it back), idle (until the next capture is asked for), and
- * cycle, their sum. Absent before the first finished result.
+ * T1877b — where a result's time goes, in milliseconds, as running means the main process
+ * keeps: capture (asked for a capture until the input arrived), queue (the input waited for
+ * the worker), infer (the hop to the worker and the model), deliver (the answer until the
+ * page has the result), hold (until every GPU reference to it is gone), cycle (answer to
+ * answer) and idle (the worker's rest inside a cycle). Absent before the first finished result.
  */
 export type NativeInferenceTiming = Readonly<Partial<Record<(typeof NATIVE_TIMING_STAGES)[number], number>>>;
-export const NATIVE_TIMING_STAGES = ["captureMs", "inferMs", "deliverMs", "holdMs", "idleMs", "cycleMs"] as const;
+export const NATIVE_TIMING_STAGES = ["captureMs", "queueMs", "inferMs", "deliverMs", "holdMs", "idleMs", "cycleMs"] as const;
 export interface DesktopVisionBridge {
   open(name: string, width: number, height: number, outputWidth: number, outputHeight: number,
     consume: (frame: VideoFrame, metadata: NativeVisionMetadata) => Promise<void>): Promise<string>;
@@ -66,7 +66,16 @@ export function depthAsVisionBridge(depth: DesktopDepthBridge, modelId: DesktopD
   };
 }
 
-/** Graph buffer → GPU capture → Python → GPU media source. One owned result at a time. */
+/** How many pictures may be with the service at once: one being inferred, one waiting for it. */
+const PICTURES_AHEAD = 2;
+
+/**
+ * Graph buffer → GPU capture → Python → GPU media source. One owned result at a time.
+ *
+ * T1877b: a second picture may leave while the first is still being answered. The service
+ * infers one at a time and answers in order, so `run` promises resolve in the order they
+ * were made, each with its own picture's result.
+ */
 export function createNativeVisionSource(backend: LoomBackend, bridge: DesktopVisionBridge, options: {
   inputResourceId: string;
   inputSize: readonly [number, number];
@@ -87,19 +96,26 @@ export function createNativeVisionSource(backend: LoomBackend, bridge: DesktopVi
   let image: VideoFrame | undefined;
   let sequence = -1;
   let releaseScheduled = false;
-  let request: { resolve(metadata: NativeVisionMetadata): void; reject(error: Error): void } | undefined;
-  let running = false;
+  /** Pictures sent and not yet answered, oldest first. */
+  const requests: { resolve(metadata: NativeVisionMetadata): void; reject(error: Error): void }[] = [];
+  /** A picture is on its way out: waiting for the capture channel, or being sent. */
+  let capturing = false;
+  const failAll = (error: Error) => { for (const request of requests.splice(0)) request.reject(error); };
   const discard = () => { image?.close(); image = undefined; };
   const opened = Promise.resolve(options.beforeOpen).then(() => {
     if (closed) return null;
     return bridge.open(name, ...options.inputSize, ...options.outputSize, async (frame, metadata) => {
     if (closed) return;
-    if (!request || image) throw new Error("Native Vision delivered an unrequested or overlapping result");
+    const request = requests[0];
+    if (!request) throw new Error("Native Vision delivered an unrequested result");
     if (metadata.session !== name || metadata.sequence <= sequence || metadata.width !== options.outputSize[0] ||
       metadata.height !== options.outputSize[1] || !Number.isFinite(metadata.coverage) || metadata.coverage < 0 || metadata.coverage > 1)
       throw new Error("Native Vision returned invalid result metadata");
+    // T1877b: a result the graph has not taken yet is superseded by the newer one. With two
+    // pictures out, the second answer can land before a render took the first.
+    discard();
     image = frame.clone(); sequence = metadata.sequence;
-    request.resolve(metadata); request = undefined;
+    requests.shift(); request.resolve(metadata);
     });
   });
   const ready: Promise<void> = Promise.all([opened, sender.promise]).then(() => undefined);
@@ -116,53 +132,61 @@ export function createNativeVisionSource(backend: LoomBackend, bridge: DesktopVi
     return { image: frame, frameId: sequence + 1 };
   } };
   return { source, ready,
-    get available() { return !closed && !running && !image && sender.available; },
+    get available() { return !closed && !capturing && !requests.length && !image && sender.available; },
     /**
      * T1831b: `available` without the held result image. A gate asks during encode, when
      * the image uploaded this frame is still held until a microtask releases it.
      */
-    get idle() { return !closed && !running && sender.available; },
+    get idle() { return !closed && !capturing && !requests.length && sender.available; },
     /**
      * T1855b: nothing in flight and the last result taken, whether or not the capture
      * channel is back. It comes back a few ms after the graph uploaded the result, and
      * `run` waits for it; asking for both here lost a whole frame per result.
      */
-    get free() { return !closed && !running && !image; },
+    get free() { return !closed && !capturing && !requests.length && !image; },
+    /**
+     * T1877b: another picture may leave now, though earlier ones are still being answered.
+     * Live only: a result must be uploaded as it lands for the next one to have a place.
+     */
+    get ahead() { return !closed && !capturing && requests.length < PICTURES_AHEAD; },
     /** T1877b: the session's stage timings, or null before its first finished result. */
     async timing(): Promise<NativeInferenceTiming | null> {
       if (closed || (await opened) === null) return null;
-      return (await bridge.status(name)).timing ?? null;
+      const status = await bridge.status(name);
+      // A failure after the capture was acknowledged has no other way back to its run.
+      if (status.error) failAll(new Error(status.error));
+      return status.timing ?? null;
     },
     /** `onCapture` fires as the input leaves: the picture is the last frame rendered by then. */
     async run(onCapture?: () => void): Promise<NativeVisionMetadata> {
-      if (closed || running) throw new Error("Native Vision source is closed or busy");
-      running = true;
+      if (closed || capturing || requests.length >= PICTURES_AHEAD) throw new Error("Native Vision source is closed or busy");
+      capturing = true;
+      let result: Promise<NativeVisionMetadata>;
       try {
         await ready; await sender.waitAvailable();
         if (closed) throw new Error("Native Vision source closed before capture");
         if (!presentation.describe?.().presentedFrames) throw new Error("Native Vision input has not been rendered");
         const bitmap = canvas.transferToImageBitmap();
         onCapture?.();
-        const result = new Promise<NativeVisionMetadata>((resolve, reject) => { request = { resolve, reject }; });
+        let request!: (typeof requests)[number];
+        result = new Promise<NativeVisionMetadata>((resolve, reject) => { request = { resolve, reject }; });
+        requests.push(request);
         try { sender.send(bitmap); }
-        catch (error) { bitmap.close(); request = undefined; throw error; }
-        // A capture/worker error arrives through the same bounded frame channel.
-        // Do not wait for its successful ACK: that requires the graph to upload
-        // the returned frame, which happens AFTER run resolves (including offline).
-        void sender.waitAvailable().then(async () => {
-          if (!request) return;
-          const status = await bridge.status(name);
-          throw new Error(status.error ?? "Native Vision acknowledged capture without delivering a result");
-        }).catch(error => {
-          request?.reject(error instanceof Error ? error : new Error(String(error))); request = undefined;
-        });
-        return await result;
-      } finally { running = false; }
+        catch (error) { bitmap.close(); requests.splice(requests.indexOf(request), 1); throw error; }
+      } finally { capturing = false; }
+      // The channel comes back when the service has the picture, before its answer. A
+      // capture or worker error arrives through it, and one after it through the session's
+      // status: either fails every picture still out, since their order is gone.
+      void sender.waitAvailable().then(async () => {
+        const status = await bridge.status(name);
+        if (status.error) throw new Error(status.error);
+      }).catch(error => failAll(error instanceof Error ? error : new Error(String(error))));
+      return await result;
     },
     close(): Promise<void> {
       if (closing) return closing;
       closed = true; discard(); presentation.dispose(); sender.close();
-      request?.reject(new Error("Native Vision source closed")); request = undefined;
+      failAll(new Error("Native Vision source closed"));
       closing = opened.then(id => id === null ? undefined : bridge.close(id));
       return closing;
     },
