@@ -65,7 +65,10 @@ describe("T1396b — the device client's phone door", () => {
     const { client } = harness(null);
     const state = await client.phoneOpen();
     expect(state.open).toBe(false);
-    expect(state.open ? "" : state.reason).toMatch(/^No device bridge is attached, so there is no phone door — start /);
+    // T1883b: the refusal names the device link and the command that has a phone door.
+    expect(state.open ? "" : state.reason).toMatch(/^The phone door runs over this window's device link, and there is none\./);
+    expect(state.open ? "" : state.reason).toMatch(/pairing code[^.]*Connections/);
+    expect(state.open ? "" : state.reason).toMatch(/--phone/);
   });
 
   it("pushes reach their listeners; publish goes out only while attached", async () => {

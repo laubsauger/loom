@@ -4,7 +4,7 @@ import type { InvocationContext } from "@domain/types/commands.ts";
 import type { GraphDocument } from "@domain/types/graph.ts";
 import { rafScheduler, type FrameScheduler } from "@ui/controls/coalesce.ts";
 import type { DeviceClient } from "@devices/device-client.ts";
-import { DEVICE_HELPER_START } from "@devices/helper.ts";
+import { PHONE_DOOR_NO_DEVICE_LINK } from "@devices/helper.ts";
 import type { PhoneDoorState } from "@devices/phone/phone-protocol.ts";
 import { morphRunning, presetCatalogueHolderFor, type MorphRecord } from "@domain/presets/index.ts";
 import { buildPhoneSnapshot, publishedMorphs, publishedTimelinePositions } from "@devices/phone/phone-snapshot.ts";
@@ -84,7 +84,7 @@ export interface PhoneDoorOptions {
 /** What the hook hands the app: the popover's view, plus the notices it feeds. */
 export type PhoneDoorBinding = PhoneDoorView;
 
-const NO_CLIENT = `No device bridge is attached, so there is no phone door — ${DEVICE_HELPER_START}.`;
+const NO_CLIENT = `${PHONE_DOOR_NO_DEVICE_LINK}.`;
 
 export function usePhoneDoor(options: PhoneDoorOptions): PhoneDoorBinding {
   const { deviceClient, bus, invocation, attached } = options;

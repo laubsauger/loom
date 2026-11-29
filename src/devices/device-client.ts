@@ -18,7 +18,7 @@ import {
   type OscDestination,
   type OscSendOutcome,
 } from "./device-protocol.ts";
-import { DEVICE_HELPER_START, MODEL_NEEDS_HELPER } from "./helper.ts";
+import { DEVICE_HELPER_START, MODEL_NEEDS_HELPER, PHONE_DOOR_NO_DEVICE_LINK } from "./helper.ts";
 import { OSC_CHANNEL_PREFIX } from "../domain/osc/osc-address.ts";
 /*
  * The state union lives in DOMAIN, beside the copy that renders it (§V359) — so a domain
@@ -273,7 +273,7 @@ export function createDeviceClient(options: DeviceClientOptions): DeviceClient {
     if (socket === null || (!attached && !wanted)) {
       return Promise.resolve({
         open: false,
-        reason: `No device bridge is attached, so there is no phone door — ${DEVICE_HELPER_START}.`,
+        reason: `${PHONE_DOOR_NO_DEVICE_LINK}.`,
       });
     }
     const id = nextId++;

@@ -346,6 +346,22 @@ export const DEVICE_HELPER_START =
   "pairing code in the agent panel's Connections section";
 
 /**
+ * What the phone door says when this window has no device link (T1883b).
+ *
+ * It used to read "start the helper with `pnpm helper` and enter its code", which was wrong
+ * twice on the day it was looked at: a helper WAS running and the window WAS linked to it,
+ * by the one-click agent link, which does not cover devices (§T1852b, decided); and a helper
+ * started with the command it named has no phone door. So the sentence names the device
+ * link, says the agent link is not it, and names the command that has the door.
+ */
+export const PHONE_DOOR_NO_DEVICE_LINK =
+  "The phone door runs over this window's device link, and there is none. " +
+  "A window linked with one click (the agent chip) is linked for agent edits only: devices and the phone door " +
+  "still need the helper's pairing code, entered in the agent panel's Connections section. " +
+  "The code is printed where the helper was started; an agent reads it with `bridge_status`. " +
+  `If no helper is running, start one with \`${DEVICE_HELPER_PHONE_COMMAND}\`: one started without the flag has no phone door`;
+
+/**
  * What the terminal pane says when there is no shell to show (T1263).
  *
  * The one sentence, here rather than in the pane, for the reason `helper.test.ts`
