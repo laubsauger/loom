@@ -70,7 +70,13 @@ depth between two reference rows (`nearRow` 0.82, `farRow` 0.24) that a close bo
 Changing `nearSlack`, `nearLearn` and `body` for the camera (done, in the camera preset) did
 not cure it, which fits.
 
-Next: for the camera input feed the tracker metric depth, which Depth Pro gives directly,
+**Fixed 2026-11-29 in `-25`:** `wgsl_stagescale` has `fixed` (bound to the source switch) and
+`fixedNear` 0.5: with the camera the published depth is divided by a constant, no rows.
+Measured after: chest 1.29 against a learned chair of 0.65, mask solid, no hole. With the rows
+the near reference had followed the body from 0.10 (empty) to 0.66 (owner close). A room
+locked or learned under the old scale must be relearned once.
+
+Was: for the camera input feed the tracker metric depth, which Depth Pro gives directly,
 without the stage rescale; or take the scale references only from pixels outside the mask.
 Check with `measure_output` on `wgsl_stagescale` in one fixed background patch, frame empty
 against person in frame: the value must not move. Pictures of the last state:
