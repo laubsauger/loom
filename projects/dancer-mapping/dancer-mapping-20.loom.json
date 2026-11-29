@@ -13877,9 +13877,9 @@
         "parameters": {
           "align": 0,
           "falloff": 0.25,
-          "offsetX": 0.06,
-          "offsetY": -0.08,
-          "shadow": 1,
+          "offsetX": 0,
+          "offsetY": 0,
+          "shadow": 0,
           "soft": 0.004,
           "source": "struct Params {\n  offsetX: f32, // @default 0.06 Where the projector stands relative to the depth camera, sideways: 0 the same place, positive to the right. In frame widths per unit of stage depth.\n  offsetY: f32, // @default -0.08 The same, vertically: negative is above the camera.\n  align: f32, // @default 0 How well the projection has been lined up to the performer's own depth: 0 lined up only on the empty room (the picture slides off the performer), 1 lined up on the performer too.\n  shadow: f32, // @default 1 How dark the shadow is that the performer throws on what is behind them. 0 none.\n  falloff: f32, // @default 0.25 How much brighter the projector is on the performer for standing nearer to it than the wall. 0 no difference.\n  soft: f32, // @default 0.004 Softness of the picture on the performer, as lens blur: the lens is focused on the wall.\n};\nstruct SharedFrame {\n  time: f32,\n  deltaTime: f32,\n  frameIndex: f32,\n  randomSeed: f32,\n  wallTime: f32,\n  wallDelta: f32,\n  absTime: f32,\n  absFrame: f32,\n  resolution: vec2f,\n  pointer: vec4f,\n};\n@group(0) @binding(0) var inputSampler: sampler;\n/* The projector feed, as drawn for the camera's point of view. */\n@group(0) @binding(1) var inputTexture: texture_2d<f32>;\n@group(0) @binding(2) var<uniform> frameU: SharedFrame;\n@group(0) @binding(3) var<uniform> params: Params;\n/* Live depth on the stage scale: 0 the back wall, 1 the near row. */\n@group(0) @binding(4) var inputTexture1: texture_2d<f32>;\n/* The learned empty room on the same scale. */\n@group(0) @binding(5) var inputTexture2: texture_2d<f32>;\n/* The performer mask. */\n@group(0) @binding(6) var inputTexture3: texture_2d<f32>;\n\nfn maskAt(uv: vec2f) -> f32 {\n  return smoothstep(0.3, 0.7, textureSampleLevel(inputTexture3, inputSampler, clamp(uv, vec2f(0.0), vec2f(1.0)), 0.0).r);\n}\n\n/* How far in front of the empty room the PERFORMER stands here: 0 everywhere else. The mask\n   decides where, the depth difference only how far, so depth noise on the floor and walls\n   cannot move the picture or speckle it with shadow. */\nfn standsOut(uv: vec2f) -> f32 {\n  let q = clamp(uv, vec2f(0.0), vec2f(1.0));\n  let live = textureSampleLevel(inputTexture1, inputSampler, q, 0.0).r;\n  let room = textureSampleLevel(inputTexture2, inputSampler, q, 0.0).r;\n  return clamp(live - room, 0.05, 1.0) * maskAt(uv);\n}\n\n/* What a real projector does to the feed, which the camera's own view hides. The picture is\n   taken as lined up on the EMPTY ROOM, as a mapped stage is; only the performer departs\n   from that. The projector does not stand where the camera stands, so (1) the picture lands\n   shifted on the performer, by an amount that grows with how far they stand from the wall;\n   (2) the performer blocks the light and throws a shadow on the wall, on the side away from\n   the projector; (3) the performer, being nearer, is lit more strongly; (4) the lens is\n   focused on the wall, so the picture on the performer is soft. Depth here is relative, not\n   metres: this shows the kind and direction of the errors, not their exact size. */\n@fragment\nfn fs(@location(0) uv: vec2f) -> @location(0) vec4f {\n  let z = standsOut(uv);\n  let offset = vec2f(params.offsetX, params.offsetY);\n  let puv = clamp(uv + offset * z * (1.0 - clamp(params.align, 0.0, 1.0)), vec2f(0.0), vec2f(1.0));\n  let blur = params.soft * smoothstep(0.0, 0.2, z);\n  var feed = textureSampleLevel(inputTexture, inputSampler, puv, 0.0).rgb * 0.4;\n  feed = feed + 0.15 * textureSampleLevel(inputTexture, inputSampler, puv + vec2f(blur, 0.0), 0.0).rgb;\n  feed = feed + 0.15 * textureSampleLevel(inputTexture, inputSampler, puv - vec2f(blur, 0.0), 0.0).rgb;\n  feed = feed + 0.15 * textureSampleLevel(inputTexture, inputSampler, puv + vec2f(0.0, blur), 0.0).rgb;\n  feed = feed + 0.15 * textureSampleLevel(inputTexture, inputSampler, puv - vec2f(0.0, blur), 0.0).rgb;\n\n  /* Shadow, on the room only: walk from this point toward the projector. Each step is\n     nearer by dz and, seen from the camera, moved against the projector's offset. If the\n     performer stands out by more than that, there, they are in the light's way. */\n  var lit = 1.0;\n  for (var i = 1; i <= 12; i = i + 1) {\n    let dz = f32(i) * 0.06;\n    let s = standsOut(uv - offset * dz);\n    lit = min(lit, 1.0 - smoothstep(0.0, 0.06, s - dz));\n  }\n  lit = mix(1.0, lit, clamp(params.shadow, 0.0, 1.0) * (1.0 - maskAt(uv)));\n\n  let gain = 1.0 / pow(max(1.0 - params.falloff * z, 0.3), 2.0);\n  return vec4f(feed * lit * gain, 1.0);\n}\n"
         },
@@ -15419,7 +15419,7 @@
         "type": "feedback"
       }
     },
-    "revision": 1382
+    "revision": 1387
   },
   "name": "untitled",
   "projectId": "project-5db8adcd-e947-420e-a491-a0dbde250d7a",
@@ -15441,5 +15441,5 @@
     "randomSeed": 1,
     "workingFormat": "rgba8unorm-srgb"
   },
-  "updatedAt": "2026-11-29T12:59:20.059Z"
+  "updatedAt": "2026-11-29T13:01:27.994Z"
 }
