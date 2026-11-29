@@ -83,6 +83,11 @@ const ENTRY_POINTS = [
  */
 const NOT_CONSTRUCTED: ReadonlyArray<{ name: string; reason: string }> = [
   {
+    name: "createLinkCredentialSource",
+    reason:
+      "constructed once beside its declaration as `pageLinkCredential` (`src/devices/transport/link-credential.ts`), the page's one source: `use-mcp-transports.ts` publishes the broker's credential into it and `device-client.ts` reads it. The factory itself is exported for tests that must not share the page's.",
+  },
+  {
     name: "createHarmonyAudioSession",
     reason: "Composed by useHarmonyAudio in the same module. app.tsx calls that hook; its session tests exercise scheduling, clock ownership, and resource cleanup.",
   },

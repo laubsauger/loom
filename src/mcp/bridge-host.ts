@@ -1015,10 +1015,13 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
           return;
         }
         if (type === "deviceAttach") {
-          // The DEVICE role, gated by the SAME human-typed pairing code the page role is
-          // — not the proxy token, which exists only in a 0600 file. A device attachment
-          // is exactly as hard to obtain as a page attachment, and no easier (T942). The
-          // page token (T1851b) does not open this role or the terminal's: decided, §T1852b.
+          // The DEVICE role, gated by the SAME proof the page role is: the human-typed
+          // pairing code, or the page credential a same-user broker handed over (T1851b).
+          // A device attachment is exactly as hard to obtain as a page attachment, and no
+          // easier (T942). The credential opening it is the owner's decision of 2026-11-29,
+          // reversing §T1852b for this role: one link, not a link and a code. The terminal's
+          // role still takes the code only, and so does a helper with no agent door, which
+          // mints no page credential at all.
           const devices = options.devices;
           if (devices === undefined) {
             clearTimeout(silence);
@@ -1029,9 +1032,19 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
             return;
           }
           const given = message["code"];
-          if (typeof given !== "string" || !pairingCodeMatches(pairingCode, given)) {
+          const deviceToken = message["token"];
+          const withToken = deviceToken !== undefined;
+          const deviceProved = withToken
+            ? agentDoor && proxyTokenMatches(pageToken, deviceToken)
+            : typeof given === "string" && pairingCodeMatches(pairingCode, given);
+          if (!deviceProved) {
             clearTimeout(silence);
-            refuse(socket, "that pairing code does not match the one this bridge printed.");
+            refuse(
+              socket,
+              withToken
+                ? "that page credential does not match the one this helper published."
+                : "that pairing code does not match the one this bridge printed.",
+            );
             return;
           }
           if (device !== null) {

@@ -19,6 +19,7 @@ import {
   type OscSendOutcome,
 } from "./device-protocol.ts";
 import { DEVICE_HELPER_START, MODEL_NEEDS_HELPER, PHONE_DOOR_NO_DEVICE_LINK } from "./helper.ts";
+import { pageLinkCredential, type LinkCredentialSource } from "./transport/link-credential.ts";
 import { OSC_CHANNEL_PREFIX } from "../domain/osc/osc-address.ts";
 /*
  * The state union lives in DOMAIN, beside the copy that renders it (§V359) — so a domain
@@ -87,6 +88,12 @@ export interface DeviceClientOptions {
   readonly client?: string;
   readonly socketFactory?: BridgeSocketFactory;
   readonly memory?: PairingMemory;
+  /**
+   * Where a broker's credential arrives (`link-credential.ts`). The client attaches with it
+   * whenever one is handed over and it is not attached or trying. Absent: the page's own.
+   * Null: none, for a test that means the code only.
+   */
+  readonly credentials?: LinkCredentialSource | null;
   /** One silent attempt with a code this tab already paired with. Off for a cold test. */
   readonly autoConnect?: boolean;
   /** Published on every transition. The hook turns this into React state. */
@@ -97,6 +104,8 @@ export interface DeviceClientOptions {
 
 export interface DeviceClient {
   connect(pairingCode: string): void;
+  /** Attaches with a broker's page credential instead of the typed code. Never remembered. */
+  connectWithCredential(token: string): void;
   disconnect(options?: { readonly forget?: boolean }): void;
   /**
    * The set of UDP ports this document wants open — the ports its `oscIn` nodes name.
@@ -193,6 +202,7 @@ export function createDeviceClient(options: DeviceClientOptions): DeviceClient {
   let wanted = false;
   let attached = false;
   let attempting: string | null = null;
+  let stopCredentials: (() => void) | null = null;
   let nextId = 1;
   /** The ports the document names, re-requested whenever an attachment is re-made. */
   let wantedPorts: readonly number[] = [];
@@ -491,15 +501,10 @@ export function createDeviceClient(options: DeviceClientOptions): DeviceClient {
     }
   };
 
-  const client: DeviceClient = {
-    connect(pairingCode) {
-      if (wanted || disposed) return;
-      const code = normalisePairingCode(pairingCode);
-      if (code === "") {
-        publish({ kind: "refused", reason: "No pairing code entered." });
-        return;
-      }
+  /** Opens the socket and proves this page with a typed code or a broker's credential. */
+  const dial = (code: string | null, token: string | null): void => {
       wanted = true;
+      // Only a typed code is remembered: the credential is the broker's to hand over again.
       attempting = code;
       publish({ kind: "connecting" });
       let live: BridgeSocket;
@@ -516,8 +521,14 @@ export function createDeviceClient(options: DeviceClientOptions): DeviceClient {
           live.close();
           return;
         }
-        // The code goes in the first MESSAGE, never in the URL (T398).
-        live.send(JSON.stringify({ type: "deviceAttach", code, client: clientName }));
+        // The code or credential goes in the first MESSAGE, never in the URL (T398).
+        live.send(
+          JSON.stringify(
+            token === null
+              ? { type: "deviceAttach", code, client: clientName }
+              : { type: "deviceAttach", token, client: clientName },
+          ),
+        );
       };
       live.onmessage = (event) => {
         const message = parseBridgeMessage(event.data);
@@ -545,8 +556,22 @@ export function createDeviceClient(options: DeviceClientOptions): DeviceClient {
         if (socket !== live) return;
         publish({ kind: "unreachable" });
       };
-    },
+  };
 
+  const client: DeviceClient = {
+    connect(pairingCode) {
+      if (wanted || disposed) return;
+      const code = normalisePairingCode(pairingCode);
+      if (code === "") {
+        publish({ kind: "refused", reason: "No pairing code entered." });
+        return;
+      }
+      dial(code, null);
+    },
+    connectWithCredential(token) {
+      if (wanted || attached || disposed || token === "") return;
+      dial(null, token);
+    },
     disconnect(disconnectOptions) {
       wanted = false;
       attached = false;
@@ -708,6 +733,7 @@ export function createDeviceClient(options: DeviceClientOptions): DeviceClient {
 
     dispose() {
       disposed = true;
+      stopCredentials?.();
       wanted = false;
       attached = false;
       settleAll({ delivery: "refused", reason: "The tab went away." });
@@ -721,6 +747,15 @@ export function createDeviceClient(options: DeviceClientOptions): DeviceClient {
 
   const remembered = memory.read();
   if (remembered !== null && options.autoConnect !== false) client.connect(remembered);
+
+  // One link, not a link and a code: whenever a broker hands this page a credential, the
+  // device role attaches with it too, unless a code already did.
+  const credentials = options.credentials === undefined ? pageLinkCredential : options.credentials;
+  if (credentials !== null) {
+    stopCredentials = credentials.subscribe((token) => client.connectWithCredential(token));
+    const handed = credentials.read();
+    if (handed !== null && remembered === null) client.connectWithCredential(handed);
+  }
 
   return client;
 }

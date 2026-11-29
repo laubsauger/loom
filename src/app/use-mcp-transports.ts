@@ -1,3 +1,4 @@
+import { pageLinkCredential } from "@devices/transport/link-credential.ts";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { AgentToolSurface } from "@agent/index.ts";
 import { applyBridgeOperatorConsent } from "@agent/index.ts";
@@ -158,7 +159,11 @@ export function useMcpTransports(surface: AgentToolSurface, bus: LoomBus): McpTr
       broker: found.broker,
       consent: found.consent,
       registry,
-      dial: (token) => bridgeRef.current?.connectWithCredential(token),
+      dial: (token) => {
+        bridgeRef.current?.connectWithCredential(token);
+        // The same link opens this window's devices (owner 2026-11-29, `link-credential.ts`).
+        pageLinkCredential.publish(token);
+      },
       visible: () => document.visibilityState !== "hidden",
     });
   }, [registry]);

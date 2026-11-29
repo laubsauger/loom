@@ -1,3 +1,5 @@
+import { readHandoff } from "../mcp/bridge-handoff.ts";
+import { createLinkCredentialSource, type LinkCredentialSource } from "./transport/link-credential.ts";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -160,6 +162,8 @@ function fakeUdp(): {
 interface DeviceHarness {
   readonly port: number;
   readonly pairingCode: string;
+  /** Where this helper wrote its handoff file, for the page credential a broker would read. */
+  readonly handoffDir: string;
   readonly udp: ReturnType<typeof fakeUdp>;
   readonly server: ReturnType<typeof createHeadlessMcpServer>;
 }
@@ -187,7 +191,7 @@ async function bridgedServer(): Promise<DeviceHarness> {
   await until(() => server.bridgeStatus()?.port != null, "the bridge to bind a port");
   const status = server.bridgeStatus();
   if (status?.port == null || status.pairingCode === null) throw new Error("bridge reported no port");
-  return { port: status.port, pairingCode: status.pairingCode, udp, server };
+  return { port: status.port, pairingCode: status.pairingCode, handoffDir: directory, udp, server };
 }
 
 interface AttachedDevice {
@@ -198,7 +202,11 @@ interface AttachedDevice {
   state(): OscBridgeState;
 }
 
-function attachDevice(harness: { port: number }, code: string, options: { autoConnect?: boolean } = {}): AttachedDevice {
+function attachDevice(
+  harness: { port: number },
+  code: string | null,
+  options: { autoConnect?: boolean; credentials?: LinkCredentialSource } = {},
+): AttachedDevice {
   const states: OscBridgeState[] = [];
   const readings = new Map<string, number>();
   const drops: number[] = [];
@@ -208,6 +216,8 @@ function attachDevice(harness: { port: number }, code: string, options: { autoCo
     // Never the real `sessionStorage`: a test must not leave a control secret behind, and
     // two tests in one file must not read each other's.
     memory: { read: () => null, write: () => undefined, forget: () => undefined },
+    // And never the page's shared credential: each test hands over its own.
+    credentials: options.credentials ?? null,
     autoConnect: options.autoConnect ?? false,
     onState: (state) => states.push(state),
     onReadings: (values, dropped) => {
@@ -218,7 +228,7 @@ function attachDevice(harness: { port: number }, code: string, options: { autoCo
   cleanups.push(() => {
     client.dispose();
   });
-  client.connect(code);
+  if (code !== null) client.connect(code);
   return { states, readings, drops, client, state: () => states[states.length - 1] as OscBridgeState };
 }
 
@@ -916,3 +926,63 @@ function documentWith(...nodes: GraphNode[]): GraphDocument {
     groups: {},
   } as unknown as GraphDocument;
 }
+
+/*
+ * Owner, 2026-11-29: "I don't want this extra security layer, especially not in the desktop
+ * app. One click at most." A window linked by the broker's credential used to be linked for
+ * agent edits only; OSC, the laser and the phone door still asked for a pairing code that
+ * the desktop app's user never sees. The one link now opens the device role too. What must
+ * hold: the broker's credential attaches devices with nothing typed, nothing else does, and
+ * a typed code still works.
+ */
+describe("the one-click link opens the device role (reverses §T1852b for devices)", () => {
+  const pageTokenOf = (harness: DeviceHarness): string => {
+    const token = readHandoff(harness.handoffDir, harness.port)?.pageToken;
+    if (typeof token !== "string" || token === "") throw new Error("the helper published no page credential");
+    return token;
+  };
+
+  it("attaches devices when the broker hands this page its credential, with no code typed", async () => {
+    const harness = await bridgedServer();
+    const credentials = createLinkCredentialSource();
+    const device = attachDevice(harness, null, { credentials });
+    expect(device.state().kind).toBe("idle");
+    credentials.publish(pageTokenOf(harness));
+    await until(() => device.state().kind === "attached", "the device role to attach by credential");
+    expect(harness.server.bridgeStatus()?.deviceAttached).toBe(true);
+  });
+
+  it("attaches at once when the credential was handed over before the device client existed", async () => {
+    const harness = await bridgedServer();
+    const credentials = createLinkCredentialSource();
+    credentials.publish(pageTokenOf(harness));
+    const device = attachDevice(harness, null, { credentials });
+    await until(() => device.state().kind === "attached", "the device role to attach by the credential already held");
+  });
+
+  it("refuses a credential that is not this helper's, by name, and the proxy's token is not one", async () => {
+    const harness = await bridgedServer();
+    const proxyToken = readHandoff(harness.handoffDir, harness.port)?.proxyToken ?? "";
+    for (const wrong of ["0".repeat(48), proxyToken]) {
+      const device = attachDevice(harness, null);
+      device.client.connectWithCredential(wrong);
+      await until(() => device.state().kind === "refused", "the wrong credential to be refused");
+      const state = device.state();
+      expect(state.kind === "refused" ? state.reason : "").toContain("page credential does not match");
+      expect(harness.server.bridgeStatus()?.deviceAttached).toBe(false);
+      device.client.dispose();
+    }
+  });
+
+  it("a typed pairing code still attaches, and a credential arriving afterwards changes nothing", async () => {
+    const harness = await bridgedServer();
+    const credentials = createLinkCredentialSource();
+    const device = attachDevice(harness, harness.pairingCode, { credentials });
+    await until(() => device.state().kind === "attached", "the device role to attach by code");
+    const before = device.states.length;
+    credentials.publish(pageTokenOf(harness));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(device.states.length).toBe(before);
+    expect(device.state().kind).toBe("attached");
+  });
+});
