@@ -100,6 +100,23 @@ export interface DiagnosticsSnapshot {
  * The flag is carried separately so a consumer can tell "unavailable" from "not yet
  * measured" without inferring it from a null.
  */
+/**
+ * T1882b — one node's share of the frame, as the Performance pane shows it (T256): the passes
+ * it owns and their latest GPU and CPU spans, summed. Null means not measured, never free.
+ * GPU spans of different passes can overlap, so these do not add up to `frameGpuMs`; they
+ * rank what is expensive.
+ */
+export interface NodeCostSnapshot {
+  readonly nodeId: string;
+  /** The node's name where the runtime knows it, else its first pass's label. */
+  readonly label: string | null;
+  /** `Main / Bloom_1 / blur1` for a node inside a component instance, else null. */
+  readonly sourcePath: string | null;
+  readonly passCount: number;
+  readonly gpuMs: number | null;
+  readonly cpuMs: number | null;
+}
+
 export interface RuntimeMetricsSnapshot {
   readonly timingAvailable: boolean;
   readonly framesRendered: number;
@@ -118,6 +135,8 @@ export interface RuntimeMetricsSnapshot {
    * rendered frames whose TIMING went missing, never dropped rendering.
    */
   readonly droppedTimingFrames: number;
+  /** T1882b: every node that owns a pass, in node-id order. Absent where nothing measures it. */
+  readonly nodes?: ReadonlyArray<NodeCostSnapshot>;
 }
 
 export interface ProjectSnapshot {

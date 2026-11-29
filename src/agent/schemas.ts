@@ -231,6 +231,22 @@ const dryRun = z.boolean().optional();
 
 export const emptyInput = z.object({}).strict();
 
+/** T1882b: how many of the costliest nodes `get_runtime_metrics` lists. */
+export const RUNTIME_METRICS_DEFAULT_NODES = 8;
+export const getRuntimeMetricsInput = z
+  .object({
+    nodes: z
+      .number()
+      .int()
+      .min(0)
+      .max(500)
+      .optional()
+      .describe(
+        `How many nodes to list, costliest by GPU time first. Default ${String(RUNTIME_METRICS_DEFAULT_NODES)}; 0 for none; a large number for every node that owns a pass.`,
+      ),
+  })
+  .strict();
+
 /**
  * T1867b: what a read of parameters returns. By default a LONG value (a shader's WGSL, a
  * preset bank's JSON, a Panel board) is withheld and named by its length and hash.
@@ -645,6 +661,7 @@ export type ShowPaneInput = z.infer<typeof showPaneInput>;
 export type MeasureOutputInput = z.infer<typeof measureOutputInput>;
 export type ReadPointsInput = z.infer<typeof readPointsInput>;
 export type EmptyInput = z.infer<typeof emptyInput>;
+export type GetRuntimeMetricsInput = z.infer<typeof getRuntimeMetricsInput>;
 export type GetGraphInput = z.infer<typeof getGraphInput>;
 export type GetNodeInput = z.infer<typeof getNodeInput>;
 export type GetProjectSummaryInput = z.infer<typeof getProjectSummaryInput>;

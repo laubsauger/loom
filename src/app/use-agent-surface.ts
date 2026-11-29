@@ -207,6 +207,15 @@ export function useAgentSurface(
           // T1295: the frames this figure is NOT describing, so an agent reading frameGpuMs
           // can tell a partial measurement from a whole one.
           droppedTimingFrames: snapshot.frame.droppedFrames ?? 0,
+          // T1882b: what the Performance pane already shows per node, for an agent to rank.
+          nodes: snapshot.nodes.map((row) => ({
+            nodeId: row.nodeId,
+            label: row.label,
+            sourcePath: row.sourcePath,
+            passCount: row.passCount,
+            gpuMs: row.gpu.ms,
+            cpuMs: row.cpu.ms,
+          })),
         };
       },
       // T1858b: settings from the STORE, as a save reads them (`projectDocument`).

@@ -43,7 +43,10 @@ node on or off; sentinel (228 nodes, 6 banks), silk-medusa-one (280, 2) and joy-
   Measured: pass count unchanged at index 0 with crossfade off.
 - A pinned viewer is an active sink: its node and everything upstream render.
 - A feedback loop that was pruned starts empty when it returns.
-- Cost is reported as two numbers for the whole graph: `passCount` and `frameGpuMs`.
+- Cost per node exists: the Performance pane lists every node's passes, GPU and CPU time
+  (T256). Until this review an agent had only two numbers for the whole graph,
+  `passCount` and `frameGpuMs`; `get_runtime_metrics` now lists the costliest nodes too.
+  Nothing sums a branch, a group or a mode, and nothing shows cost on the canvas.
 
 ## TouchDesigner and Notch
 
@@ -57,18 +60,20 @@ review. Check the marked lines before a decision rests on one.
 | Amount at zero | Still cooks: Level opacity 0 cooks its input | Still processes unless disabled | Still renders |
 | Looking at a node | An open viewer makes its operator cook | Viewing a node's output processes it (to check) | A pinned viewer keeps its branch |
 | Feedback while idle | Feedback TOP keeps its last picture | To check | Restarts empty |
-| Seeing the cost | Cook time and cook count per operator, on the node and in the Performance Monitor | Per-node GPU profiler (to check) | Whole-graph numbers only |
+| Seeing the cost | Cook time and cook count per operator, on the node and in the Performance Monitor | Per-node GPU profiler (to check) | Per node in the Performance pane and, since this review, in the agent's metrics; not on the canvas, not per branch |
 
 The largest mismatch with what a TouchDesigner author expects is the Switch. The largest
-gap against both is that the cost of a branch cannot be seen.
+gap against both is that cost is not where the author is looking: it sits in a pane, per
+node, and says nothing about a mode.
 
 ## Gaps and recommendations
 
-1. **Cost per branch cannot be seen. Recommend: first.** Per-node pass count and GPU time,
-   on the canvas and in `get_runtime_metrics`, with a per-group sum. Every other decision
-   here is a guess without it, and it would have shown the 13 ms the fire cost while "off".
-   Open question: per-pass GPU timing exists in the backend for the frame; what it costs to
-   keep per pass.
+1. **Cost is per node and in a pane, not per branch and not where the author looks.
+   Recommend: first.** Corrected after writing: the first draft said cost per node could not
+   be seen at all. It can (Performance pane, T256); the author of this review did not know,
+   which is gap 7 again. Done since: `get_runtime_metrics` lists the costliest nodes with
+   passes, GPU and CPU time. Still to do: a sum per group, per `layer` and per bank preset
+   ("this look costs 13 ms"), and a mark on the canvas for the expensive nodes.
 
 2. **Nothing says that a branch renders and contributes nothing. Recommend: second.** The
    compiler must not guess from amounts (ruling at T1718b). It can report: a diagnostic, and

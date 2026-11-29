@@ -2065,6 +2065,23 @@ describe("T619 — get_runtime_metrics tells the truth about a rendering documen
     await waitFor(() => {
       expect(runtime.telemetry.snapshot().framesRendered).toBeGreaterThan(0);
     });
+    /* T1882b: the per-node costs the Performance pane shows cross the same seam. They are
+       the HUB's rows, not a list the tool could make up: same nodes, same pass counts, and
+       `nodesWithPasses` counts all of them when the list is cut. */
+    const hubRows = runtime.telemetry.snapshot().nodes;
+    expect(hubRows.length).toBeGreaterThan(0);
+    const everyNode = (await built.callTool("get_runtime_metrics", { nodes: 500 })).data as {
+      nodes: Array<{ nodeId: string; passCount: number; gpuMs: number | null }>;
+      nodesWithPasses: number;
+    };
+    expect(everyNode.nodesWithPasses).toBe(hubRows.length);
+    expect([...everyNode.nodes].map((node) => `${node.nodeId}:${String(node.passCount)}`).sort()).toEqual(
+      hubRows.map((row) => `${row.nodeId}:${String(row.passCount)}`).sort(),
+    );
+    const one = (await built.callTool("get_runtime_metrics", { nodes: 1 })).data as { nodes: unknown[]; nodesWithPasses: number };
+    expect(one.nodes).toHaveLength(1);
+    expect(one.nodesWithPasses).toBe(hubRows.length);
+
     const after = (await built.callTool("get_runtime_metrics", {})).data as {
       framesRendered: number;
       frameClock?: { kind: string };

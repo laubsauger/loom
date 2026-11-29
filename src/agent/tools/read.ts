@@ -15,6 +15,8 @@ import { textIdentity, type TextIdentity } from "@domain/graph/text-edits.ts";
 
 import {
   emptyInput,
+  getRuntimeMetricsInput,
+  RUNTIME_METRICS_DEFAULT_NODES,
   getChannelsInput,
   getDiagnosticsInput,
   getGraphInput,
@@ -27,7 +29,7 @@ import {
   NETWORK_AUTHORING,
 } from "../schemas.ts";
 import type {
-  EmptyInput,
+  EmptyInput, GetRuntimeMetricsInput,
   GetChannelsInput,
   GetDiagnosticsInput,
   GetGraphInput,
@@ -811,18 +813,29 @@ export const getDiagnostics: AgentTool<
   },
 };
 
-export const getRuntimeMetrics: AgentTool<EmptyInput, AgentRuntimeMetrics> = {
+export const getRuntimeMetrics: AgentTool<GetRuntimeMetricsInput, AgentRuntimeMetrics> = {
   name: "get_runtime_metrics",
   title: "Get runtime metrics",
   description:
-    "Frame timing and resource counts as last published by the runtime. frameGpuMs is the measured frame GPU extent, not a sum of per-node costs. GPU pass spans can overlap and cannot establish exclusive node cost. A null millisecond figure means no measurement is available, not zero cost; check timingAvailable and frameClock. droppedTimingFrames counts frames whose timing was LOST since this plan was set: non-zero means the figures here describe only the frames that got through, so say so before quoting them.",
+    "Frame timing and resource counts as last published by the runtime, and `nodes`: the nodes that cost most, GPU time first (`nodes: N` for more or fewer), each with its pass count, gpuMs and cpuMs. Use it to find which branch a frame is spent on, and to check that a mode switched off really stopped: its nodes leave the list and passCount drops. frameGpuMs is the measured frame GPU extent, not a sum of per-node costs. GPU pass spans can overlap and cannot establish exclusive node cost. A null millisecond figure means no measurement is available, not zero cost; check timingAvailable and frameClock. droppedTimingFrames counts frames whose timing was LOST since this plan was set: non-zero means the figures here describe only the frames that got through, so say so before quoting them.",
   kind: "read",
-  inputSchema: emptyInput,
+  inputSchema: getRuntimeMetricsInput,
   requires: { queries: ["runtime.metrics"] },
   capabilities: [],
   mutates: false,
-  async run(_input, runtime) {
-    return ok("get_runtime_metrics", await runtime.query<AgentRuntimeMetrics>("runtime.metrics", {}));
+  async run(input, runtime) {
+    const metrics = await runtime.query<AgentRuntimeMetrics>("runtime.metrics", {});
+    if (metrics.nodes === undefined) return ok("get_runtime_metrics", metrics);
+    // Costliest first; an unmeasured node sorts after every measured one, never as free.
+    const cost = (ms: number | null): number => (ms === null ? -1 : ms);
+    const ranked = [...metrics.nodes].sort(
+      (a, b) => cost(b.gpuMs) - cost(a.gpuMs) || cost(b.cpuMs) - cost(a.cpuMs) || a.nodeId.localeCompare(b.nodeId),
+    );
+    return ok("get_runtime_metrics", {
+      ...metrics,
+      nodes: ranked.slice(0, input.nodes ?? RUNTIME_METRICS_DEFAULT_NODES),
+      nodesWithPasses: ranked.length,
+    });
   },
 };
 

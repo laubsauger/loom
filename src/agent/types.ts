@@ -144,6 +144,22 @@ export interface AgentRuntimeMetrics {
    * a whole one; this is what lets a caller tell the two apart before quoting a figure.
    */
   readonly droppedTimingFrames: number;
+  /**
+   * T1882b: the nodes that cost most, GPU time first, as many as were asked for. Each is
+   * the node's passes and their latest GPU and CPU spans summed; null is "not measured",
+   * never zero. Spans of different passes can overlap, so the list ranks and does not add
+   * up to `frameGpuMs`. Absent where the provider measures no nodes (the headless server).
+   */
+  readonly nodes?: ReadonlyArray<{
+    readonly nodeId: string;
+    readonly label: string | null;
+    readonly sourcePath: string | null;
+    readonly passCount: number;
+    readonly gpuMs: number | null;
+    readonly cpuMs: number | null;
+  }>;
+  /** How many nodes own a pass in all, when `nodes` lists only the costliest. */
+  readonly nodesWithPasses?: number;
 }
 
 /** §V60 — an image is bytes plus everything needed to interpret them. */
