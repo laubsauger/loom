@@ -56,6 +56,30 @@ than a body's depth in places; the room is learned with the live model.
 **4. Marked fine by the owner for now:** inner motion (a limb in front of the body), tested
 with the camera.
 
+## Chair hole in the chest, camera input: state at the reboot (2026-11-29, 16:40)
+
+Open `dancer-mapping-24.loom.json`. Still broken: a chair behind the seated owner shows as a
+hole in the mask, and comes back after every relearn.
+
+Measured live inside the hole: learned room 1.17 (1.11 to 1.22), live body depth 1.12 (1.04
+to 1.16). The room is NEARER than the body in front of it. The room can never rise above
+the live depth (`min(live, prev + up)`), so this is not the room absorbing the body. The
+chair was learned at 1.17 with the frame empty and the body then reads 1.12: the SCALE of
+the depth picture changes when a person enters. Prime suspect: `wgsl_stagescale` rescales
+depth between two reference rows (`nearRow` 0.82, `farRow` 0.24) that a close body covers.
+Changing `nearSlack`, `nearLearn` and `body` for the camera (done, in the camera preset) did
+not cure it, which fits.
+
+Next: for the camera input feed the tracker metric depth, which Depth Pro gives directly,
+without the stage rescale; or take the scale references only from pixels outside the mask.
+Check with `measure_output` on `wgsl_stagescale` in one fixed background patch, frame empty
+against person in frame: the value must not move. Pictures of the last state:
+`scratchpad/dancer-mapping-tools/last-track.png`, `last-depth.png`; picture helper
+`scratchpad/dancer-mapping-tools/pic.sh <nodeId> <out.png>`.
+
+Also open: stray dots in front of the subject; Lock room, Smoulder and Sway are on the desk
+and untested.
+
 ## What exists
 
 - One depth pass (Core ML Depth Pro 2 S in the desktop app), stage scaling, self-timed
