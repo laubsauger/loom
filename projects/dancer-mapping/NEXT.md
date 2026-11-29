@@ -102,6 +102,12 @@ Passes, all on / fire off / + body off / + room off: 121 / 110 (98 without the p
 fire or nothing. Depth beside it: a result every 34 ms and 3 frames of lag when fire is off,
 53 to 63 ms and 4 to 5 frames with flames.
 
+Since `-36`: every fire look also switches `layer_room` off (the looks dimmed the room to
+under 1.2 % and rendered it in full): 116 passes down to 95 with flames, depth back to a
+result every 33 ms. The fire bank owns the Room switch from then on. And a phone panel,
+`panel_phone` "Show": eight columns, scenes, fire, feel, input, the two layer switches and
+six sliders; the desktop desk is no longer published. Seen on the owner's phone.
+
 Open: a pinned viewer keeps its branch rendering (the `wgsl_fire` viewer costs about 12
 passes with fire off); going to fire `off` cuts instead of fading; echoes and smoke still
 render at gain 0; a returning branch starts empty (fine for fire, the jar needs about ten
