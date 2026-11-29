@@ -318,3 +318,32 @@ it("publishes the main process's stage timings as channels, asked for once a sec
   expect(["captureMs", "queueMs", "inferMs", "deliverMs", "holdMs", "idleMs", "cycleMs"].map(read)).toEqual([5, 4, 31, 2, 9, 13, 60]);
   expect(read("nonsenseMs")).toBeUndefined();
 });
+
+/*
+ * T1877b: with a model slower than the frames (60 ms on the Neural Engine at 30 fps), a
+ * picture sent as soon as there was room waited 22 ms behind the inference and was two
+ * frames older when read. It must leave when the model is about to be free, and a model
+ * faster than the frames must still get one every frame.
+ */
+it("live: the next picture leaves when the model is about to be free, by its measured time, not as early as there is room", async () => {
+  const h = live(); h.sources.track([h.target], h.backend); await flush();
+  h.source.timing.mockResolvedValue({ inferMs: 62 });
+  h.sources.observe(frame(0)); await flush();          // asks for the timing, and frame 0's picture leaves
+  expect(h.runs).toHaveLength(1); h.runs[0]!.capture();
+  // 60 fps frames: 17 and 33 ms later the model is 62 - 20 = 42 ms from being reached. Too early.
+  h.sources.observe(frame(1)); await flush(); h.sources.observe(frame(2)); await flush();
+  expect(h.runs).toHaveLength(1);
+  // 50 ms after the last picture left: this one arrives as the model finishes.
+  h.sources.observe(frame(3)); await flush();
+  expect(h.runs).toHaveLength(2);
+  h.sources.dispose(); await flush();
+});
+
+it("live: a model faster than the frames still gets a picture every frame", async () => {
+  const h = live(); h.sources.track([h.target], h.backend); await flush();
+  h.source.timing.mockResolvedValue({ inferMs: 24 });
+  h.sources.observe(frame(0)); await flush(); h.runs[0]!.capture();
+  h.sources.observe(frame(1)); await flush();          // 17 ms later, 24 - 20 = 4 ms needed
+  expect(h.runs).toHaveLength(2);
+  h.sources.dispose(); await flush();
+});

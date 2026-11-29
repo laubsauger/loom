@@ -117,7 +117,14 @@ extern "C" void *loom_depth_create(const char *compiledPath, const char *functio
       require(sscanf(functionName, "res_%ux%u", &s->width, &s->height) == 2, "Unreadable Depth Pro 2 function size");
       const uint32_t W = s->width, H = s->height;
       auto configuration = [MLModelConfiguration new];
-      // Measured fastest for Depth Pro 2 (T1818b); the Neural Engine refuses functionName.
+      // The GPU: fastest per result (T1818b: 20 ms alone at 640x360 on an M3 Max, macOS 27).
+      // It shares that GPU with the graph. T1877b measured both on 2026-11-29 beside a graph
+      // of 120 passes at 30 fps: while the frames leave room, a result every 35 ms and 3
+      // frames of lag; once the frames take 25 ms and more of the GPU, inference stretches
+      // to 55-65 ms and the frames lose their headroom. The Neural Engine no longer refuses
+      // functionName on macOS 27: 60 ms whatever the graph does, 16 results a second, one
+      // frame more lag, at 640x360 only (854x480 falls back: 242 ms). Which of the two a
+      // node uses should be its own choice: T1881b.
       configuration.computeUnits = MLComputeUnitsCPUAndGPU;
       configuration.functionName = @(functionName);
       NSError *error = nil;

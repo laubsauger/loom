@@ -62,6 +62,8 @@ function sameInput(a: NativeVisionTarget, b: NativeVisionTarget): boolean {
 }
 type NativeSource = ReturnType<typeof createNativeVisionSource>;
 const STAGE_FIELDS: ReadonlySet<string> = new Set(NATIVE_TIMING_STAGES);
+/** T1877b: how long before the model is free a picture is sent: its trip there (capture) and some slack. */
+const ARRIVAL_MS = 20;
 /** How often the stage timings are asked for, in rendered frames. */
 const TIMING_POLL_FRAMES = 30;
 interface Entry {
@@ -160,7 +162,13 @@ export function createNativeVisionSources(config: NativeSourcesConfig = PERSON_M
    */
   const issue = (entry: Entry, frame: FrameEvaluationInput) => {
     if (frame.frameIndex === entry.captured || !entry.source?.ahead) return;
-    if (due(entry, frame, true)) void run(entry, frame).catch(() => undefined);
+    // A picture sent while the model is still busy only waits, and is old by the time it is
+    // read (measured: 22 ms in the queue, two more frames of lag). So the next one leaves
+    // when the model is about to be free: its measured time after the last one left, less
+    // the time a picture needs to get there. Before the first measurement it leaves at once.
+    const busy = entry.inflight > 0 && entry.issued !== undefined
+      && absTimeSecondsOf(frame) - entry.issued < ((entry.timing?.inferMs ?? 0) - ARRIVAL_MS) / 1000;
+    if (!busy && due(entry, frame, true)) void run(entry, frame).catch(() => undefined);
   };
   /*
    * T1831b — the Picture output's gates. The run decision moves to the capture gate, at

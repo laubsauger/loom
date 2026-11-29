@@ -115,4 +115,16 @@ Measured again 2026-11-29 on the same M3 Max after the update to macOS 27.2.1 (�
 
 Three things changed against November. The GPU path at 640×360 is 19.6 ms alone, against 37. `.cpuAndNeuralEngine` no longer refuses the package's named functions: it loads and runs, at a steady 56 to 62 ms whatever the GPU is doing. And the app's own rendering costs the GPU path 12 ms a result. In the same session the live Depth node delivered 11 results a second (34 changes of the published picture in 3.03 s), about 90 ms each, against 31 ms of inference: two thirds of the time between results is spent outside the model.
 
+The live pipeline, same day, after its stages were made to overlap (commit c33d008b) and pictures are sent when the model is about to be free. Channels of the node's Info output, running means, dancer-mapping at 30 fps:
+
+| | Before | GPU, frames light | GPU, frames heavy | Neural Engine |
+| --- | ---: | ---: | ---: | ---: |
+| `cycleMs` (result to result) | 73 | 35 | 50–80 | 63 |
+| `inferMs` | 24 | 31–34 | 45–65 | 60–62 |
+| `idleMs` (model waiting) | 15 | 1–5 | 3–19 | 1–3 |
+| `lagFrames` | 3–5 | 3 | 4–5 | 4–6 |
+| `frameGpuMs` of the graph | 14–24 | 12–20 | 24–32 | 22–27 |
+
+Before, a result waited for the page three times (deliver 12, hold 16, idle 15 ms). Now those run beside the next inference and what is left is the model and the GPU it shares with the graph. The Neural Engine column is a one-line trial, not a shipped option (§T1881b).
+
 Photo preparation on Core ML (§T1828b) and MLX streaming (§T1819b) are separate rows and are not implemented here.
