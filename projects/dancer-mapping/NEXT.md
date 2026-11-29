@@ -6,6 +6,56 @@ scene and fire banks fading again (3 s and 2.5 s). `-16` has NOT been seen runni
 `-14` is the owner's last own save. Media: `public/media/dancer-mapping/dancer-locked.mp4` (not in git, see
 "Decisions").
 
+## Owner notes, 2026-11-29 (before the reboot)
+
+Open `dancer-mapping-22.loom.json`. It is `-21` (the owner's last save) plus one tracker
+parameter, `wgsl_track.lock`. Compiled and rendered offline with the lock off and on; NOT
+seen running in the app. `-20` and later carry the camera input, the in-network feedback
+reset on a source switch, and Depth Near at 0.2 m.
+
+**1. A performer who holds still must not disappear.** Today the tracker's Absorb takes
+anything that stays in front of the room into the room, after roughly 10 to 20 s at 0.015.
+That is right for a chair and wrong for an artist holding a split or hanging in the silks.
+
+- Built: `lock` on `wgsl_track`. Above 0.5 the learned room is frozen: nothing absorbed,
+  nothing relearned. Use: learn the empty stage, lock. Still to do live: a toggle on the
+  desk's Tracking group, and a test with a held pose of a minute.
+- The open problem is the silks. They hang still for a long time, then move, and may come
+  to rest somewhere else; the artist in them moves only a little. With the lock on, a silk
+  resting in a new place stays lit for ever. With it off, the still artist is absorbed along
+  with the silk. Depth alone cannot tell the two apart by stillness.
+- Ideas, none built, to try in this order:
+  a. Lock on, plus a slow absorb that works only on WEAK evidence (a little in front of the
+     room). A body stands well in front of what is behind it and is never taken in; a silk
+     that settles a hand's width from where it was learned is.
+  b. Absorb gated by motion nearby (depth change from `wgsl_glide`, blurred wide): a region
+     that still shows any movement is not absorbed. Risk: depth noise on a still chair
+     reads as movement.
+  c. A deliberate "take what is lit now into the room" button for the operator, for the
+     moment a prop has been moved and no performer is in frame.
+- Question for the owner: should moving silks light up as performer at all, or be scenery?
+
+**2. Fire and its relatives need motion to be interesting.** With a still performer there
+is no fire outline worth looking at. What the shaders say (not yet looked at live with a
+still person):
+
+- `wgsl_fire` does light a still outline, but weakly: only edges that face up burn fully
+  (`up` is 0.2 on the rest), only in wandering patches (`lick` 0.6), only where the blurred
+  mask is above `mass` 0.35, at `emit` 0.5. A thin or seated figure can fall under `mass`.
+- The air (`wgsl_firevel`) is moved by heat and by a MOVING edge; at rest only the draft
+  and buoyancy carry the flames, so they stand straight and small.
+- `wgsl_smoke` is motion-led by design: `edge * (0.25 + 6 * speed)`.
+- To try: a "smoulder" amount that burns the whole outline at rest, sides included, with a
+  slow travelling pulse along it; breathing draft so still flames lean and sway; a lower
+  `mass` for the camera input. Check first with a still person in the mask view whether the
+  outline is in the mask at all, because a body absorbed by item 1 gives no fire either.
+
+**3. Decided:** no second depth model (Marigold) for the room. Two models disagree by more
+than a body's depth in places; the room is learned with the live model.
+
+**4. Marked fine by the owner for now:** inner motion (a limb in front of the body), tested
+with the camera.
+
 ## What exists
 
 - One depth pass (Core ML Depth Pro 2 S in the desktop app), stage scaling, self-timed
