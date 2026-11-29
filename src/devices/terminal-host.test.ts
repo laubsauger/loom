@@ -1,3 +1,4 @@
+import { readHandoff } from "../mcp/bridge-handoff.ts";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { request as httpRequest } from "node:http";
@@ -419,5 +420,61 @@ describe("T1263 — the terminal role on the bridge", () => {
     ).toHaveProperty("refusal");
     expect(fake.ptys).toHaveLength(1);
     door.dispose();
+  });
+});
+
+/*
+ * Owner, 2026-11-29: the one-click link opens the terminal too. On the helper that means
+ * the page credential a same-user broker hands over is accepted for this role, and nothing
+ * weaker is: not a made-up token, and not on a helper that has no terminal door.
+ */
+describe("the terminal role opens with the broker's page credential", () => {
+  const serverWith = async (terminal: { enabled: boolean; spawn?: PtySpawn } | undefined) => {
+    const handoffDir = mkdtempSync(join(tmpdir(), "loom-terminal-link-"));
+    cleanups.push(() => {
+      rmSync(handoffDir, { recursive: true, force: true });
+    });
+    const server = createHeadlessMcpServer({
+      send: () => undefined,
+      bridge: { port: 0, handoffDir, udpSocketFactory: noUdp, ...(terminal === undefined ? {} : { terminal }) },
+    });
+    cleanups.push(() => {
+      server.dispose();
+    });
+    await until(() => server.bridgeStatus()?.port != null, "the bridge to bind");
+    const port = server.bridgeStatus()?.port;
+    if (port == null) throw new Error("no bridge");
+    const token = readHandoff(handoffDir, port)?.pageToken ?? "";
+    expect(token).not.toBe("");
+    return { port, token };
+  };
+
+  it("attaches and opens a shell with the credential and no code", async () => {
+    const fake = fakeSpawn();
+    const { port, token } = await serverWith({ enabled: true, spawn: fake.spawn });
+    const page = rawPage(port);
+    page.send({ type: "terminalAttach", token, client: "vitest" });
+    await until(() => ofType(page.heard, "terminalAttached").length === 1, "the terminal role by credential");
+    page.send({ type: "terminalOpen", id: "p", cols: 80, rows: 24 });
+    await until(() => ofType(page.heard, "terminalOpened").length === 1, "a shell");
+    expect(fake.ptys).toHaveLength(1);
+  });
+
+  it("refuses a credential that is not this helper's by name, and opens no shell", async () => {
+    const fake = fakeSpawn();
+    const { port } = await serverWith({ enabled: true, spawn: fake.spawn });
+    const page = rawPage(port);
+    page.send({ type: "terminalAttach", token: "0".repeat(48) });
+    await until(() => ofType(page.heard, "refused").length === 1, "the refusal");
+    expect(String(ofType(page.heard, "refused")[0]?.["reason"])).toContain("page credential does not match");
+    expect(fake.ptys).toHaveLength(0);
+  });
+
+  it("a right credential on a helper without the door is told the door is missing, not that it is wrong", async () => {
+    const { port, token } = await serverWith(undefined);
+    const page = rawPage(port);
+    page.send({ type: "terminalAttach", token });
+    await until(() => ofType(page.heard, "refused").length === 1, "the refusal");
+    expect(ofType(page.heard, "refused")[0]?.["terminalUnavailable"]).toBe(true);
   });
 });

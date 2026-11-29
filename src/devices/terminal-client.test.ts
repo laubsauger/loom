@@ -1,3 +1,4 @@
+import { createLinkCredentialSource } from "./transport/link-credential.ts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -109,7 +110,7 @@ const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0
 describe("T1263 (c) — the terminal client connects only inside a pane's open()", () => {
   it("opens NO socket at construction, even with a remembered code", async () => {
     const sockets = fakeSockets();
-    const client = createTerminalClient({ socketFactory: sockets.factory, memory: memoryWith("ABCD-1234") });
+    const client = createTerminalClient({ credentials: null, socketFactory: sockets.factory, memory: memoryWith("ABCD-1234") });
     cleanups.push(() => client.dispose());
     await tick();
     expect(sockets.opened).toHaveLength(0);
@@ -118,7 +119,7 @@ describe("T1263 (c) — the terminal client connects only inside a pane's open()
   it("connects from the remembered code when a pane asks, and the pane's shell rides that socket", async () => {
     const sockets = fakeSockets();
     const memory = memoryWith("ABCD-1234");
-    const client = createTerminalClient({ socketFactory: sockets.factory, memory, client: "vitest" });
+    const client = createTerminalClient({ credentials: null, socketFactory: sockets.factory, memory, client: "vitest" });
     cleanups.push(() => client.dispose());
 
     const first = pane(100, 30);
@@ -158,7 +159,7 @@ describe("T1263 (c) — the terminal client connects only inside a pane's open()
   it("does NOT reconnect when the socket drops; the next open() is a new socket and a new shell", async () => {
     const sockets = fakeSockets();
     const memory = memoryWith("ABCD-1234");
-    const client = createTerminalClient({ socketFactory: sockets.factory, memory });
+    const client = createTerminalClient({ credentials: null, socketFactory: sockets.factory, memory });
     cleanups.push(() => client.dispose());
 
     const first = pane();
@@ -192,7 +193,7 @@ describe("T1263 (c) — the terminal client connects only inside a pane's open()
 
   it("refuses `unpaired` without opening a socket when nothing has paired this tab, naming the command", () => {
     const sockets = fakeSockets();
-    const client = createTerminalClient({ socketFactory: sockets.factory, memory: memoryWith(null) });
+    const client = createTerminalClient({ credentials: null, socketFactory: sockets.factory, memory: memoryWith(null) });
     cleanups.push(() => client.dispose());
     const log = pane();
     client.open(log.request);
@@ -205,7 +206,7 @@ describe("T1263 (c) — the terminal client connects only inside a pane's open()
   it("keeps the remembered code on a `terminalUnavailable` refusal, and forgets it on any other", async () => {
     const sockets = fakeSockets();
     const memory = memoryWith("ABCD-1234");
-    const client = createTerminalClient({ socketFactory: sockets.factory, memory });
+    const client = createTerminalClient({ credentials: null, socketFactory: sockets.factory, memory });
     cleanups.push(() => client.dispose());
 
     const first = pane();
@@ -302,5 +303,39 @@ describe("T1263 (c) — the terminal client connects only inside a pane's open()
     expect(log.output).toEqual(["echoed:pwd\r"]);
     session.close();
     await until(() => spawned[0]?.killed === true, "the close to kill the pty");
+  });
+});
+
+/*
+ * Owner, 2026-11-29: one link opens every door the helper has, the terminal included.
+ * A window linked by the broker's credential has no typed code in its memory, and the
+ * pane used to say "unpaired". It must dial with the credential, never before a pane
+ * asks, and a typed code must still win.
+ */
+describe("the terminal rides the one-click link when no code was typed", () => {
+  it("dials with the broker's credential, only when a pane asks, and a refusal forgets no code", async () => {
+    const sockets = fakeSockets();
+    const memory = memoryWith(null);
+    const credentials = createLinkCredentialSource();
+    credentials.publish("t".repeat(48));
+    const client = createTerminalClient({ socketFactory: sockets.factory, memory, credentials, client: "vitest" });
+    cleanups.push(() => client.dispose());
+    await tick();
+    expect(sockets.opened).toHaveLength(0);
+    const first = pane(80, 24);
+    client.open(first.request);
+    await tick();
+    expect(sockets.opened[0]?.sent).toEqual([{ type: "terminalAttach", token: "t".repeat(48), client: "vitest" }]);
+  });
+
+  it("a typed code wins over the credential", async () => {
+    const sockets = fakeSockets();
+    const credentials = createLinkCredentialSource();
+    credentials.publish("t".repeat(48));
+    const client = createTerminalClient({ socketFactory: sockets.factory, memory: memoryWith("ABCD-1234"), credentials, client: "vitest" });
+    cleanups.push(() => client.dispose());
+    client.open(pane(80, 24).request);
+    await tick();
+    expect(sockets.opened[0]?.sent).toEqual([{ type: "terminalAttach", code: "ABCD-1234", client: "vitest" }]);
   });
 });

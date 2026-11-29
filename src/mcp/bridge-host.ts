@@ -1020,8 +1020,8 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
           // A device attachment is exactly as hard to obtain as a page attachment, and no
           // easier (T942). The credential opening it is the owner's decision of 2026-11-29,
           // reversing §T1852b for this role: one link, not a link and a code. The terminal's
-          // role still takes the code only, and so does a helper with no agent door, which
-          // mints no page credential at all.
+          // role follows the same rule (below). A helper with no agent door mints no page
+          // credential at all, and takes the code only.
           const devices = options.devices;
           if (devices === undefined) {
             clearTimeout(silence);
@@ -1089,13 +1089,26 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
           return;
         }
         if (type === "terminalAttach") {
-          // The TERMINAL role (T1263). The code FIRST, then the door — the T1111 order:
+          // The TERMINAL role (T1263). The proof FIRST, then the door — the T1111 order:
           // a right code on a helper without the door is told so with a marked refusal,
-          // and keeps its code; a wrong code learns nothing about which doors exist.
+          // and keeps its code; a wrong one learns nothing about which doors exist. The
+          // proof is the typed code or, since the owner's decision of 2026-11-29 ("and I
+          // do say so"), the broker's page credential: the door itself still exists only
+          // on a helper started with its flag.
           const given = message["code"];
-          if (typeof given !== "string" || !pairingCodeMatches(pairingCode, given)) {
+          const terminalToken = message["token"];
+          const terminalByToken = terminalToken !== undefined;
+          const terminalProved = terminalByToken
+            ? agentDoor && proxyTokenMatches(pageToken, terminalToken)
+            : typeof given === "string" && pairingCodeMatches(pairingCode, given);
+          if (!terminalProved) {
             clearTimeout(silence);
-            refuse(socket, "that pairing code does not match the one this bridge printed.");
+            refuse(
+              socket,
+              terminalByToken
+                ? "that page credential does not match the one this helper published."
+                : "that pairing code does not match the one this bridge printed.",
+            );
             return;
           }
           if (options.terminal === undefined) {

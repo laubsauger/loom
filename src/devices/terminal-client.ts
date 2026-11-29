@@ -1,3 +1,4 @@
+import { pageLinkCredential, type LinkCredentialSource } from "./transport/link-credential.ts";
 import { bridgeUrl, parseBridgeMessage, BRIDGE_PORT } from "./transport/bridge-wire.ts";
 import {
   browserSocket,
@@ -36,6 +37,11 @@ export interface TerminalClientOptions {
   readonly client?: string;
   readonly socketFactory?: BridgeSocketFactory;
   readonly memory?: PairingMemory;
+  /**
+   * The broker's credential, used when no code was typed (`link-credential.ts`; owner
+   * 2026-11-29: one link opens every door the helper has). Absent: the page's own. Null: none.
+   */
+  readonly credentials?: LinkCredentialSource | null;
 }
 
 /** What a pane hears about its own shell. Every callback names the pane's session. */
@@ -95,6 +101,9 @@ export function createTerminalClient(options: TerminalClientOptions = {}): Termi
   const url = bridgeUrl(options.port ?? BRIDGE_PORT);
   const clientName = options.client ?? "a Loom tab";
   const memory = options.memory ?? sessionPairingMemory();
+  const credentials = options.credentials === undefined ? pageLinkCredential : options.credentials;
+  /** Whether the socket now open proved itself with a typed code (a refusal then forgets it). */
+  let dialledWithCode = false;
 
   let socket: BridgeSocket | null = null;
   let attached: { readonly shell: string; readonly cwd: string } | null = null;
@@ -153,7 +162,7 @@ export function createTerminalClient(options: TerminalClientOptions = {}): Termi
       const unavailable = message["terminalUnavailable"] === true;
       // A marked refusal means the CODE WAS RIGHT (T1111's order of checks); only an
       // unmarked one says the remembered code is stale for this helper.
-      if (!unavailable) memory.forget();
+      if (!unavailable && dialledWithCode) memory.forget();
       dropSocket();
       failAll(reason, unavailable ? "unavailable" : "refused");
       return;
@@ -201,7 +210,9 @@ export function createTerminalClient(options: TerminalClientOptions = {}): Termi
   const connect = (): TerminalRefusal | null => {
     if (socket !== null) return null;
     const code = memory.read();
-    if (code === null) return "unpaired";
+    const token = code === null ? (credentials?.read() ?? null) : null;
+    if (code === null && token === null) return "unpaired";
+    dialledWithCode = code !== null;
     let live: BridgeSocket;
     try {
       live = openSocket(url);
@@ -214,8 +225,14 @@ export function createTerminalClient(options: TerminalClientOptions = {}): Termi
         live.close();
         return;
       }
-      // The code goes in the first MESSAGE, never in the URL (T398).
-      live.send(JSON.stringify({ type: "terminalAttach", code, client: clientName }));
+      // The code or credential goes in the first MESSAGE, never in the URL (T398).
+      live.send(
+        JSON.stringify(
+          token === null
+            ? { type: "terminalAttach", code, client: clientName }
+            : { type: "terminalAttach", token, client: clientName },
+        ),
+      );
     };
     live.onmessage = (event) => {
       const message = parseBridgeMessage(event.data);
