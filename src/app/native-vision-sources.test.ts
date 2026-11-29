@@ -1,9 +1,11 @@
 import { expect, it, vi } from "vitest";
 import type { LoomBackend, MediaSource } from "@runtime/backend/backend-types.ts";
 import type { FrameEvaluationInput } from "@domain/types/frame.ts";
-import { createNativeVisionSource, desktopVisionBridge } from "@devices/native-inference.ts";
+import { createNativeVisionSource, desktopVisionBridge, type NativeInferenceTiming } from "@devices/native-inference.ts";
 import { createNativeVisionSources } from "./native-vision-sources.ts";
-vi.mock("@devices/native-inference.ts", () => ({ createNativeVisionSource: vi.fn(), desktopVisionBridge: vi.fn() }));
+vi.mock("@devices/native-inference.ts", async (original) => ({
+  ...(await original<typeof import("@devices/native-inference.ts")>()), createNativeVisionSource: vi.fn(), desktopVisionBridge: vi.fn(),
+}));
 const frame = (index: number, mode: FrameEvaluationInput["mode"] = "realtime"): FrameEvaluationInput => ({
   frameIndex: index, timeSeconds: index / 60, deltaSeconds: 1 / 60, mode, randomSeed: 1,
 });
@@ -12,7 +14,8 @@ function harness() {
   const media = new Map<string, MediaSource>();
   const backend = { registerMediaSource: (id: string, source: MediaSource) => { media.set(id, source); return () => media.delete(id); } } as unknown as LoomBackend;
   const source = { source: { currentFrame: vi.fn(() => undefined) }, ready: Promise.resolve(), available: true, idle: true, free: true,
-    run: vi.fn(async () => ({ session: "test", sequence: 0, width: 4, height: 2, coverage: 0.2 })), close: vi.fn(async () => {}) };
+    run: vi.fn(async () => ({ session: "test", sequence: 0, width: 4, height: 2, coverage: 0.2 })),
+    timing: vi.fn(async (): Promise<NativeInferenceTiming | null> => null), close: vi.fn(async () => {}) };
   vi.mocked(createNativeVisionSource).mockReturnValue(source);
   vi.mocked(desktopVisionBridge).mockReturnValue({} as ReturnType<typeof desktopVisionBridge>);
   const sources = createNativeVisionSources();
@@ -268,4 +271,25 @@ it("offline: a result is never uploaded early and never chains a run; each frame
   }
   expect(h.ingested).toEqual([]);
   h.sources.dispose(); await flush();
+});
+
+/*
+ * T1877b: the stage timings are measured in the main process and are the only way to see
+ * why a model that answers in 31 ms gives 11 results a second. They must reach the node's
+ * channels, and asking for them must never ride on every frame.
+ */
+it("publishes the main process's stage timings as channels, asked for once a second, 0 before the first answer", async () => {
+  const h = harness();
+  h.sources.track([h.target], h.backend); await flush();
+  const read = (field: string) => h.sources.resolver(`mask1:${field}`, { frame: frame(0) } as never);
+  expect(read("inferMs")).toBe(0);
+  h.source.timing.mockResolvedValue({ captureMs: 5, inferMs: 31, deliverMs: 2, holdMs: 9, idleMs: 13, cycleMs: 60 });
+  for (let index = 1; index < 30; index++) h.sources.observe(frame(index));
+  await flush();
+  expect(h.source.timing).not.toHaveBeenCalled();
+  expect(read("inferMs")).toBe(0);
+  h.sources.observe(frame(30)); await flush();
+  expect(h.source.timing).toHaveBeenCalledTimes(1);
+  expect(["captureMs", "inferMs", "deliverMs", "holdMs", "idleMs", "cycleMs"].map(read)).toEqual([5, 31, 2, 9, 13, 60]);
+  expect(read("nonsenseMs")).toBeUndefined();
 });

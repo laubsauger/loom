@@ -998,6 +998,12 @@ export const depthNode: NodeDefinition = {
       delaySeconds: "Seconds from the frame the shown depth was made from to now, inference included.",
       lagFrames: "Project frames from the frame the shown depth was made from to now.",
       cacheFrames: "Stored renders from that frame to the next one, for a Cache tap. Not published by the desktop app's Core ML path.",
+      cycleMs: "Desktop app only. Milliseconds from one result's capture to the next one's, as a running mean: the sum of the five stages below. 1000 divided by it is the result rate the pipeline can reach.",
+      captureMs: "Desktop app only. Milliseconds from asking for the input picture until it arrived for the model.",
+      inferMs: "Desktop app only. Milliseconds the model's worker took to answer, the hop to it included. This is the model's own share.",
+      deliverMs: "Desktop app only. Milliseconds from the answer until the result was back with the graph.",
+      holdMs: "Desktop app only. Milliseconds the graph kept the result before giving its texture back.",
+      idleMs: "Desktop app only. Milliseconds from giving the result back until the next input picture was asked for: time the pipeline waited for a new frame.",
     },
   },
   /**

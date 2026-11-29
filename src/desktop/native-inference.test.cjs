@@ -11,7 +11,7 @@ const deferred = () => {
   return { promise, resolve, reject };
 };
 const tick = () => new Promise(resolve => require('node:timers').setImmediate(resolve));
-function harness() {
+function harness(options = {}) {
   const handlers = new Map(), calls = [], windows = [], callbacks = [], sent = [];
   const owner = new EventEmitter();
   owner.mainFrame = {}; owner.isDestroyed = () => false;
@@ -62,7 +62,8 @@ function harness() {
     async sendSharedTexture(options, metadata) { calls.push(['send', metadata]); },
   };
   const adapter = installNativeInference({ ipcMain: { handle: (key, fn) => handlers.set(key, fn) },
-    BrowserWindow: Window, workers, depth, sharedTexture, origin: 'http://127.0.0.1:5187' });
+    BrowserWindow: Window, workers, depth, sharedTexture, origin: 'http://127.0.0.1:5187',
+    ...(options.now ? { now: options.now } : {}) });
   const name = 'loom-native-vision-12345678-1234-1234-1234-123456789abc';
   const invoke = (method, ...args) => handlers.get(`loom-native-vision-${method}`)(event, ...args);
   const open = () => invoke('open', name, 512, 512, 1920, 1080);
@@ -194,7 +195,8 @@ test('depth opens only a prepared model, at its function\'s own input size, and 
   // Kinds do not cross: the Person Mask IPC cannot reach a depth session.
   assert.throws(() => h.invoke('status', h.depthName), /not owned/);
   assert.throws(() => h.invoke('close', h.depthName), /not owned/);
-  assert.deepEqual(h.depthInvoke('status', h.depthName), { frames: 1, busy: false, error: null });
+  const status = h.depthInvoke('status', h.depthName);
+  assert.deepEqual({ ...status, timing: null }, { frames: 1, busy: false, error: null, timing: null });
   await h.depthInvoke('close', h.depthName);
   assert.deepEqual(h.adapter.diagnostics(), []);
 });
@@ -259,4 +261,33 @@ test('probe passes through only for the app main frame', async () => {
   assert.deepEqual(await h.depthInvoke('probe'), { available: true, models: [] });
   h.event.senderFrame = {};
   assert.throws(() => h.depthInvoke('probe'), /main frame/);
+});
+
+/*
+ * T1877b: the live Depth node gave 11 results a second against 31 ms of inference, and
+ * nothing said where the other 60 ms went. Each stage is timed where it happens, so the
+ * numbers must add up to the cycle and each must be the stage it is named for: a mislabelled
+ * stage would send the next fix to the wrong place.
+ */
+test('a result\'s time is split into the stages it passed through, and they add up to the cycle', async () => {
+  let clock = 1000;
+  const h = harness({ now: () => clock });
+  h.worker.infer = async () => { clock += 31; return { handle: {}, sequence: 7, width: 1920, height: 1080, coverage: 0.2 }; };
+  h.sharedTexture.sendSharedTexture = async () => { clock += 2; };
+  await h.open();
+  const cycle = async wait => {
+    clock += wait;                       // idle: the renderer has not asked yet
+    const frame = h.frame();
+    clock += 5; h.paint(); await tick(); // capture: 5 ms until the input texture arrives
+    clock += 9; h.callbacks.at(-1)();    // hold: the renderer keeps the result 9 ms
+    await frame;
+  };
+  await cycle(0);
+  assert.deepEqual(h.invoke('status', h.name).timing, { captureMs: 5, inferMs: 31, deliverMs: 2, holdMs: 9 },
+    'the first result has no result before it: no idle time and no cycle');
+  await cycle(13);
+  const timing = h.invoke('status', h.name).timing;
+  assert.deepEqual(timing, { captureMs: 5, inferMs: 31, deliverMs: 2, holdMs: 9, idleMs: 13, cycleMs: 60 });
+  assert.equal(timing.captureMs + timing.inferMs + timing.deliverMs + timing.holdMs + timing.idleMs, timing.cycleMs);
+  await h.invoke('close', h.name);
 });

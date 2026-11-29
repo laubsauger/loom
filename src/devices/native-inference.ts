@@ -10,11 +10,20 @@ export interface NativeVisionMetadata {
   height: number;
   coverage: number;
 }
+/**
+ * T1877b — where the time between two results goes, in milliseconds, as running means the
+ * main process keeps: capture (asked for a capture until the input arrived), infer (the hop
+ * to the worker and the model), deliver (the answer until the renderer has the result),
+ * hold (until the renderer gave it back), idle (until the next capture is asked for), and
+ * cycle, their sum. Absent before the first finished result.
+ */
+export type NativeInferenceTiming = Readonly<Partial<Record<(typeof NATIVE_TIMING_STAGES)[number], number>>>;
+export const NATIVE_TIMING_STAGES = ["captureMs", "inferMs", "deliverMs", "holdMs", "idleMs", "cycleMs"] as const;
 export interface DesktopVisionBridge {
   open(name: string, width: number, height: number, outputWidth: number, outputHeight: number,
     consume: (frame: VideoFrame, metadata: NativeVisionMetadata) => Promise<void>): Promise<string>;
   close(name: string): Promise<void>;
-  status(name: string): Promise<{ frames: number; busy: boolean; error: string | null }>;
+  status(name: string): Promise<{ frames: number; busy: boolean; error: string | null; timing?: NativeInferenceTiming | null }>;
 }
 export function desktopVisionBridge(): DesktopVisionBridge | undefined {
   return (window as Window & { loomDesktop?: { vision?: DesktopVisionBridge } }).loomDesktop?.vision;
@@ -39,7 +48,7 @@ export interface DesktopDepthBridge {
     outputWidth: number, outputHeight: number,
     consume: (frame: VideoFrame, metadata: NativeVisionMetadata) => Promise<void>): Promise<string>;
   close(name: string): Promise<void>;
-  status(name: string): Promise<{ frames: number; busy: boolean; error: string | null }>;
+  status(name: string): Promise<{ frames: number; busy: boolean; error: string | null; timing?: NativeInferenceTiming | null }>;
   reset(name: string): Promise<void>;
 }
 export function desktopDepthBridge(): DesktopDepthBridge | undefined {
@@ -119,6 +128,11 @@ export function createNativeVisionSource(backend: LoomBackend, bridge: DesktopVi
      * `run` waits for it; asking for both here lost a whole frame per result.
      */
     get free() { return !closed && !running && !image; },
+    /** T1877b: the session's stage timings, or null before its first finished result. */
+    async timing(): Promise<NativeInferenceTiming | null> {
+      if (closed || (await opened) === null) return null;
+      return (await bridge.status(name)).timing ?? null;
+    },
     /** `onCapture` fires as the input leaves: the picture is the last frame rendered by then. */
     async run(onCapture?: () => void): Promise<NativeVisionMetadata> {
       if (closed || running) throw new Error("Native Vision source is closed or busy");

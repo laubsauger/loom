@@ -6,7 +6,7 @@ import type { LoomBackend } from "@runtime/backend/index.ts";
 import { inferenceSourceIdFor } from "@runtime/execution/inference-sources.ts";
 import { scratchResourceId } from "@compiler/resources.ts";
 import { PERSON_MASK_INPUT_KEY, PERSON_MASK_INPUT_SIDE } from "@nodes/definitions/person-mask.ts";
-import { createNativeVisionSource, desktopVisionBridge, type DesktopVisionBridge } from "@devices/native-inference.ts";
+import { createNativeVisionSource, desktopVisionBridge, NATIVE_TIMING_STAGES, type DesktopVisionBridge, type NativeInferenceTiming } from "@devices/native-inference.ts";
 import { registerPictureGates, samePicturePasses, type PicturePasses } from "./picture-gates.ts";
 
 export interface NativeVisionTarget {
@@ -61,6 +61,9 @@ function sameInput(a: NativeVisionTarget, b: NativeVisionTarget): boolean {
     a.input?.size[0] === b.input?.size[0] && a.input?.size[1] === b.input?.size[1];
 }
 type NativeSource = ReturnType<typeof createNativeVisionSource>;
+const STAGE_FIELDS: ReadonlySet<string> = new Set(NATIVE_TIMING_STAGES);
+/** How often the stage timings are asked for, in rendered frames. */
+const TIMING_POLL_FRAMES = 30;
 interface Entry {
   target: NativeVisionTarget;
   source?: NativeSource;
@@ -74,6 +77,8 @@ interface Entry {
   resultAt?: number;
   interval?: number;
   coverage?: number;
+  /** T1877b: the main process's stage timings, asked for about once a second. */
+  timing?: NativeInferenceTiming;
   /** T1831b: the Picture gates, the frame the capture gate armed, the result ids uploaded and shown. */
   gates?: { readonly passes: PicturePasses; readonly off: () => void };
   armed?: FrameEvaluationInput;
@@ -223,6 +228,12 @@ export function createNativeVisionSources(config: NativeSourcesConfig = PERSON_M
     observe(frame: FrameEvaluationInput) {
       latest = frame;
       if (frame.mode !== "realtime") return;
+      // T1877b: the stage timings live in the main process; one question a second is enough
+      // for numbers that are running means, and it never waits on a frame.
+      if (frame.frameIndex % TIMING_POLL_FRAMES === 0) for (const entry of entries.values()) {
+        if (!entry.source || !entry.initialized || entry.error) continue;
+        void entry.source.timing().then(timing => { if (timing && !entry.closed) entry.timing = timing; }, () => undefined);
+      }
       queueMicrotask(() => {
         for (const entry of entries.values()) {
           if (entry.gates === undefined) { issue(entry, frame); continue; }
@@ -264,6 +275,7 @@ export function createNativeVisionSources(config: NativeSourcesConfig = PERSON_M
       if (!entry || !context.frame) return undefined;
       if (field === "ready") return entry.frame === undefined ? 0 : 1;
       if (field === "coverage") return entry.coverage ?? 0;
+      if (STAGE_FIELDS.has(field)) return entry.timing?.[field as (typeof NATIVE_TIMING_STAGES)[number]] ?? 0;
       if (!["lagFrames", "delaySeconds", "fps", "realtimeFactor"].includes(field)) return undefined;
       if (entry.frame === undefined) return 0;
       if (field === "lagFrames") return Math.max(0, context.frame.frameIndex - entry.frame);

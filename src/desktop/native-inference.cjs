@@ -2,6 +2,7 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { join } = require('node:path');
 const timers = require('node:timers');
+const { performance } = require('node:perf_hooks');
 const { webPreferences } = require('./policy.cjs');
 const { AbortController } = globalThis;
 
@@ -11,7 +12,10 @@ const { AbortController } = globalThis;
  * Core ML (`depth`), the same capture, transport, lease and drain rules, and one
  * session cap, because both ride the one native XPC client.
  */
-function installNativeInference({ ipcMain, BrowserWindow, sharedTexture, workers, depth = null, origin }) {
+/** The stages of one result, in the order they happen. `cycleMs` is their sum: request to request. */
+const TIMING_STAGES = ['captureMs', 'inferMs', 'deliverMs', 'holdMs', 'idleMs', 'cycleMs'];
+
+function installNativeInference({ ipcMain, BrowserWindow, sharedTexture, workers, depth = null, origin, now = () => performance.now() }) {
   const records = new Map();
   const preparations = new Map();
   const authorize = event => {
@@ -29,6 +33,25 @@ function installNativeInference({ ipcMain, BrowserWindow, sharedTexture, workers
     if (!values.every(value => Number.isInteger(value) && value > 0 && value <= 8192)) throw new Error('Invalid native inference extent');
   };
   const changed = record => { for (const fn of [...record.waiters]) fn(); };
+  /*
+   * T1877b: where the time between two results goes, as a running mean per stage:
+   *   capture  the renderer asked for a capture -> the input texture arrived (paint)
+   *   infer    the worker had the input -> it answered (the hop to it and the model)
+   *   deliver  the answer -> the result texture is with the renderer
+   *   hold     the renderer has it -> it gave the lease back (its upload)
+   *   idle     lease back -> the renderer asks for the next capture
+   * A stage is folded in when its result's lease returns, so a number is a finished cycle.
+   */
+  const fold = (record, marks, released) => {
+    const sample = { captureMs: marks.paint - marks.request, inferMs: marks.infer - marks.paint,
+      deliverMs: marks.sent - marks.infer, holdMs: released - marks.sent, idleMs: marks.idle, cycleMs: marks.cycle };
+    record.timing ??= {};
+    for (const stage of TIMING_STAGES) {
+      const value = sample[stage];
+      if (!Number.isFinite(value)) continue;
+      record.timing[stage] = record.timing[stage] === undefined ? value : record.timing[stage] + (value - record.timing[stage]) * 0.2;
+    }
+  };
   const fault = (record, error) => {
     record.error ??= String(error);
     timers.clearTimeout(record.pending?.timer);
@@ -48,6 +71,8 @@ function installNativeInference({ ipcMain, BrowserWindow, sharedTexture, workers
     try {
       await record.worker.release(lease.result.sequence);
       if (record.lease === lease) record.lease = null;
+      record.released = now();
+      if (lease.marks?.sent !== undefined) fold(record, lease.marks, record.released);
       completed(record);
     } catch (error) { record.quarantined = true; fault(record, error); }
   }
@@ -82,7 +107,7 @@ function installNativeInference({ ipcMain, BrowserWindow, sharedTexture, workers
     if (records.has(name) || records.size >= 8) throw new Error('Native inference session cap reached');
     const record = { kind, name, owner: event.sender, frame: event.senderFrame, worker: null, window: null,
       opening: null, closing: null, busy: false, closed: false, quarantined: false, lease: null, pending: null,
-      error: null, waiters: new Set(), frames: 0, listeners: {}, resetPending: false };
+      error: null, waiters: new Set(), frames: 0, listeners: {}, resetPending: false, timing: null, marks: null };
     records.set(name, record);
     const leave = () => { void close(record).catch(error => fault(record, error)); };
     record.listeners = { destroyed: leave, 'render-process-gone': leave, 'did-navigate': leave };
@@ -109,6 +134,7 @@ function installNativeInference({ ipcMain, BrowserWindow, sharedTexture, workers
         if (!texture) { if (record.pending) fault(record, new Error('Native inference capture returned no GPU texture')); return; }
         if (!record.pending || record.closed || record.busy || record.error) { texture.release(); return; }
         contents.stopPainting(); timers.clearTimeout(record.pending.timer); record.busy = true;
+        const marks = record.marks ?? {}; marks.paint = now();
         let accepted = false, inputDone = false, lease;
         try {
           const info = texture.textureInfo;
@@ -119,10 +145,11 @@ function installNativeInference({ ipcMain, BrowserWindow, sharedTexture, workers
           const request = record.worker.infer(info.handle.ioSurface, [inputWidth, inputHeight], [outputWidth, outputHeight]);
           accepted = true;
           const result = await request;
+          marks.infer = now();
           record.coverage = result.coverage;
           record.producerPid = result.producerPid;
           inputDone = true; texture.release();
-          lease = { result, imported: null, entered: false, releasing: false };
+          lease = { result, imported: null, entered: false, releasing: false, marks };
           record.lease = lease;
           if (record.closed) { await release(record, lease); return; }
           if (result.width !== outputWidth || result.height !== outputHeight) throw new Error('Native inference result extent changed');
@@ -137,6 +164,7 @@ function installNativeInference({ ipcMain, BrowserWindow, sharedTexture, workers
           if (lease.releasing) throw new Error('Native inference result released before transfer');
           await sharedTexture.sendSharedTexture({ frame: record.frame, importedSharedTexture: lease.imported },
             { session: name, sequence: result.sequence, width: result.width, height: result.height, coverage: result.coverage });
+          marks.sent = now();
           record.frames++;
         } catch (error) {
           if (!inputDone && (!accepted || error.code === 'VISION_REQUEST_REFUSED')) { texture.release(); inputDone = true; }
@@ -176,6 +204,10 @@ function installNativeInference({ ipcMain, BrowserWindow, sharedTexture, workers
     if (!record || record.closed || event.senderFrame !== event.sender.mainFrame) throw new Error('Unknown native inference capture frame');
     if (record.error) throw new Error(record.error);
     if (record.pending || record.busy || record.lease) throw new Error('Native inference capture is busy');
+    const at = now();
+    record.marks = { request: at, idle: record.released === undefined ? NaN : at - record.released,
+      cycle: record.requested === undefined ? NaN : at - record.requested };
+    record.requested = at;
     return new Promise((resolve, reject) => {
       record.pending = { resolve, reject, timer: timers.setTimeout(() => {
         event.sender.stopPainting();
@@ -195,7 +227,8 @@ function installNativeInference({ ipcMain, BrowserWindow, sharedTexture, workers
     });
     ipcMain.handle(`loom-native-${kind}-status`, (event, name) => {
       const record = owned(event, name, kind);
-      return { frames: record.frames, busy: record.busy || !!record.lease, error: record.error };
+      return { frames: record.frames, busy: record.busy || !!record.lease, error: record.error,
+        timing: record.timing ? { ...record.timing } : null };
     });
   }
   if (depth) {
@@ -252,7 +285,8 @@ function installNativeInference({ ipcMain, BrowserWindow, sharedTexture, workers
       retirePreparations(owner)]),
     diagnostics: () => [...records.values()].map(record => ({ kind: record.kind, name: record.name, busy: record.busy,
       frames: record.frames, coverage: record.coverage, producerPid: record.producerPid,
-      resultHeld: !!record.lease, inputHeld: !!record.inputTexture, closed: record.closed, error: record.error })),
+      resultHeld: !!record.lease, inputHeld: !!record.inputTexture, closed: record.closed, error: record.error,
+      timing: record.timing ? { ...record.timing } : null })),
   };
 }
-module.exports = { installNativeInference };
+module.exports = { installNativeInference, TIMING_STAGES };

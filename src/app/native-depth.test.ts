@@ -113,7 +113,7 @@ describe("Core ML depth sessions (T1818b)", () => {
     vi.mocked(createNativeVisionSource).mockImplementation((_backend, bridge, options) => {
       void bridge.open(`${options.namePrefix}x`, options.inputSize[0], options.inputSize[1], options.outputSize[0], options.outputSize[1], async () => {});
       const session = { source: { currentFrame: vi.fn(() => undefined) }, ready: Promise.resolve(), available: true, idle: true, free: true,
-        run: vi.fn(async () => ({ session: "x", sequence: 0, width: 4, height: 2, coverage: 1 })), close: vi.fn(async () => {}) };
+        run: vi.fn(async () => ({ session: "x", sequence: 0, width: 4, height: 2, coverage: 1 })), timing: vi.fn(async () => null), close: vi.fn(async () => {}) };
       sessions.push(session);
       return session;
     });
