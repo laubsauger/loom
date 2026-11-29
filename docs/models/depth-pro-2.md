@@ -102,4 +102,17 @@ Measured 2026-11-22 on the M3 Max, GPU (`.cpuAndGPU`), median ms per frame. The 
 
 `.all` (letting Core ML use the Neural Engine) was slower: 44 and 86 ms for S at the two smaller boxes. `.cpuAndNeuralEngine` refuses a package's named functions. Two sessions running at once put S at 854×480 at about 62–74 ms each. The bare WebGPU path's fastest live build, S streaming FP16 at 672×384, measured 83 ms.
 
+Measured again 2026-11-29 on the same M3 Max after the update to macOS 27.2.1 (§T1877b), S only, bare Core ML, stream state reused, median of 25 after 3 warm-up runs (`scratchpad/depth-bench/bench.swift`, not in the repository):
+
+| Box | Compute units | App paused | App rendering dancer-mapping (120 passes, 30 fps) |
+| --- | --- | ---: | ---: |
+| 640×360 | `.cpuAndGPU` | 19.6 | 31.3 |
+| 640×360 | `.cpuAndNeuralEngine` | 60.1 | 60.6 |
+| 640×360 | `.all` | 78.0 | 62.0 |
+| 854×480 | `.cpuAndGPU` | not run | 56.4 |
+| 854×480 | `.cpuAndNeuralEngine` | not run | 241.8 |
+| 854×480 | `.all` | not run | 99.6 |
+
+Three things changed against November. The GPU path at 640×360 is 19.6 ms alone, against 37. `.cpuAndNeuralEngine` no longer refuses the package's named functions: it loads and runs, at a steady 56 to 62 ms whatever the GPU is doing. And the app's own rendering costs the GPU path 12 ms a result. In the same session the live Depth node delivered 11 results a second (34 changes of the published picture in 3.03 s), about 90 ms each, against 31 ms of inference: two thirds of the time between results is spent outside the model.
+
 Photo preparation on Core ML (§T1828b) and MLX streaming (§T1819b) are separate rows and are not implemented here.
