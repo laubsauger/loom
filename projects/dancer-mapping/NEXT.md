@@ -129,6 +129,11 @@ and untested.
    for the desktop case. The link chip / broker (commit c0c223b4) has never been seen
    working: the session's helper was an old process. First: restart the helper, look.
 5. **Previz wiring got scrambled once, cause unknown** (between revisions 915 and 973).
+   Second case 2026-11-29, revisions 1633 to 1641, in the app before any agent edit:
+   `blur_form` ended up spliced into the `wgsl_pack` to `wgsl_stage` wire (new edges
+   `ed_8912c1eeccdfa`, `…dfb`), which is what dropping a node onto a wire would do. Symptom:
+   body outline grows slowly and collapses on a move. Restored in `-28`. Compare edges against
+   the last good file before trusting a look regression.
    Backups now refuse on any wiring or order change, so a repeat will be caught at the step.
 6. **Line weight for a real projector.** Hairline scenes and body lines are 2 pixels at
    weight 1; start at 2-2.5 in the room and judge.
