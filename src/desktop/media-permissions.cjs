@@ -1,15 +1,25 @@
 /* global module, URL */
-function createMediaPermissions({ origin, confirm, report, requestSystemAccess, notify }) {
+function createMediaPermissions({ origin, confirm, report, requestSystemAccess, notify, consentStore }) {
   const documents = new WeakMap(), queues = new WeakMap();
   /*
-   * Owner, 2026-11-29: an Allow holds for as long as the app runs. A reload of the editor
+   * Owner, 2026-11-29: an Allow holds, across reloads and across starts of the app
+   * (`consentStore`, a file in the app's own profile; without one, for as long as it runs). A reload of the editor
    * is a new document, and asking again on each one (several an hour while a project is
    * being built) taught only to click Allow. A Deny is not remembered: the next document
    * asks again. The grant is still made per document, after the OS has agreed, and only
    * ever for the editor's own main frame. Camera and microphone only: the local network
    * for NDI and the audio output device keep asking per document.
    */
+  const REMEMBERED_TYPES = ['audio', 'video'];
   const remembered = new Set();
+  try { for (const type of consentStore?.load() ?? []) if (REMEMBERED_TYPES.includes(type)) remembered.add(type); }
+  catch (error) { report(`Stored media consent could not be read: ${String(error)}`); }
+  const remember = type => {
+    if (remembered.has(type)) return;
+    remembered.add(type);
+    try { consentStore?.save([...remembered].sort()); }
+    catch (error) { report(`Media consent could not be stored: ${String(error)}`); }
+  };
   const editor = `${origin}/`;
   const handles = permission => permission === 'media' || permission === 'speaker-selection';
   const actualEditor = contents => !!contents && !contents.isDestroyed() && contents.getURL() === editor;
@@ -63,7 +73,7 @@ function createMediaPermissions({ origin, confirm, report, requestSystemAccess, 
       });
       if (!current()) return false;
       document.decisions.set(type, allowed === true);
-      if (allowed === true && (type === 'audio' || type === 'video')) remembered.add(type);
+      if (allowed === true && REMEMBERED_TYPES.includes(type)) remember(type);
       if (allowed === true && (type === 'audio' || type === 'video'))
         allowed = await requestSystemAccess(type === 'video' ? 'camera' : 'microphone');
       if (!current()) return false;

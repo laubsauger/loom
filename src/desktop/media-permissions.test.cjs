@@ -6,12 +6,12 @@ const { EventEmitter } = require('node:events');
 const { createMediaPermissions } = require('./media-permissions.cjs');
 const tick = () => new Promise(resolve => require('node:timers').setImmediate(resolve));
 const deferred = () => { let resolve; const promise = new Promise(yes => { resolve = yes; }); return { promise, resolve }; };
-function harness() {
+function harness(consentStore) {
   const origin = 'http://127.0.0.1:5188', prompts = [], os = [], reports = [], notifications = [];
   const contents = new EventEmitter();
   contents.mainFrame = {}; contents.getURL = () => `${origin}/`; contents.isDestroyed = () => false;
   const actions = { confirm: async () => true, system: async () => true };
-  const policy = createMediaPermissions({ origin, notify: sender => notifications.push(policy.snapshot(sender)),
+  const policy = createMediaPermissions({ origin, consentStore, notify: sender => notifications.push(policy.snapshot(sender)),
     confirm: async (sender, options) => { prompts.push(options); return actions.confirm(sender, options); },
     requestSystemAccess: async type => { os.push(type); return actions.system(type); }, report: value => reports.push(value) });
   const request = (type = 'video', overrides = {}, permission = type === 'speaker' ? 'speaker-selection' : 'media') => {
@@ -187,4 +187,30 @@ test('renderer loss retires grants and pending work; destruction sends no late n
   h.contents.isDestroyed = () => true; h.contents.emit('destroyed');
   prompt.resolve(true); await tick(); assert.equal(h.notifications.length, notificationCount);
   assert.deepEqual(h.os, ['camera']);
+});
+
+// Owner, 2026-11-29: "I gave it for the desktop app, why is every start asking again?"
+test('an Allow is stored and a later start of the app is granted without asking; the OS is still asked', async () => {
+  let file = [];
+  const store = { load: () => file, save: allowed => { file = allowed; } };
+  const first = harness(store);
+  const video = first.request(); await tick(); assert.deepEqual(video, [true]); assert.equal(first.prompts.length, 1);
+  assert.deepEqual(file, ['video']);
+  first.actions.confirm = async () => false;
+  const audio = first.request('audio'); await tick(); assert.deepEqual(audio, [false]);
+  assert.deepEqual(file, ['video'], 'a Deny is not stored');
+  const next = harness(store);                      // the app, started again
+  assert.equal(next.check(), false, 'nothing is granted before a node asks');
+  const again = next.request(); await tick(); assert.deepEqual(again, [true]);
+  assert.equal(next.prompts.length, 0); assert.deepEqual(next.os, ['camera']);
+  const microphone = next.request('audio'); await tick(); assert.equal(next.prompts.length, 1, 'the microphone was never allowed');
+  assert.deepEqual(microphone, [true]);
+});
+test('a stored consent that cannot be read asks as if there were none, and says so; only camera and microphone are taken from it', async () => {
+  const broken = harness({ load: () => { throw new Error('unreadable'); }, save() {} });
+  const video = broken.request(); await tick(); assert.deepEqual(video, [true]); assert.equal(broken.prompts.length, 1);
+  assert.match(broken.reports[0], /unreadable/);
+  const padded = harness({ load: () => ['ndi', 'speaker', 'video'], save() {} });
+  assert.equal(await padded.policy.requestNdi(padded.contents), true); assert.equal(padded.prompts.length, 1, 'NDI still asks');
+  const camera = padded.request(); await tick(); assert.deepEqual(camera, [true]); assert.equal(padded.prompts.length, 1);
 });

@@ -49,8 +49,8 @@ function fileGrant(contents, permission, requestingUrl, details, origin) {
     details.isDirectory === false && FILE_ACCESS.has(details.fileAccessType);
 }
 
-function installFilePermissions({ session, origin, confirm, report, requestSystemAccess, notify }) {
-  const media = createMediaPermissions({ origin, confirm, report, requestSystemAccess, notify });
+function installFilePermissions({ session, origin, confirm, report, requestSystemAccess, notify, consentStore }) {
+  const media = createMediaPermissions({ origin, confirm, report, requestSystemAccess, notify, consentStore });
   // Opening the popup consumes the editor's user activation. Electron checks
   // automatic-fullscreen on the new document when it calls requestFullscreen().
   const fullscreenOutputs = new WeakSet();

@@ -13,7 +13,7 @@ function loadMain() {
     whenReady() { calls.push('ready'); return new Promise(() => {}); } };
   const load = name => {
     if (name === 'electron') return { app };
-    if (name === 'node:path') return require(name);
+    if (name === 'node:path' || name === 'node:fs') return require(name);
     if (name === './policy.cjs') return { validateOrigin: () => 'http://127.0.0.1:5188', webPreferences: {} };
     if (name === '../devices/native/marigold-executor.mjs') return { createMarigoldExecutor: () => ({}) };
     if (name === './native-preparation.cjs') return { installNativePreparation: () => ({ diagnostics: () => [] }) };
@@ -68,7 +68,7 @@ async function permissionHost(platform = 'darwin') {
     setTimeout() {}, clearTimeout() {}, console: { log() {}, error: error => failures.push(error) },
     require(name) {
       if (name === 'electron') return electron;
-      if (name === 'node:path') return require(name);
+      if (name === 'node:path' || name === 'node:fs') return require(name);
       if (name === './policy.cjs') return { validateOrigin: () => origin, webPreferences: {} };
       if (name === '../devices/native/marigold-executor.mjs') return { createMarigoldExecutor: () => ({}) };
       if (name === './native-preparation.cjs') return { installNativePreparation: () => ({ diagnostics: () => [] }) };

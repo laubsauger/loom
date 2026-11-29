@@ -2,6 +2,7 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { app, BrowserWindow, session, dialog, ipcMain, sharedTexture, systemPreferences, shell } = require('electron');
 const { isAbsolute, join } = require('node:path');
+const { readFileSync, writeFileSync } = require('node:fs');
 const { webPreferences, validateOrigin, allowNavigation, allowPopup, performWindowOptions } = require('./policy.cjs');
 const { installFilePermissions } = require('./file-permissions.cjs');
 const { installUnloadGate } = require('./unload-gate.cjs');
@@ -119,6 +120,18 @@ module.exports.startDesktop = () => {
       return result.response === 1;
     },
     report: message => console.error('LOOM_DESKTOP_PERMISSION', message),
+    // An allowed camera or microphone is remembered in this app's own profile, so a
+    // restart does not ask again. Deleting the file asks again.
+    consentStore: {
+      load: () => {
+        let text;
+        try { text = readFileSync(join(profile, 'media-consent.json'), 'utf8'); }
+        catch (error) { if (error.code === 'ENOENT') return []; throw error; }
+        const stored = JSON.parse(text);
+        return Array.isArray(stored?.allowed) ? stored.allowed.filter(type => typeof type === 'string') : [];
+      },
+      save: allowed => writeFileSync(join(profile, 'media-consent.json'), JSON.stringify({ allowed }), { mode: 0o600 }),
+    },
   });
   session.defaultSession.registerPreloadScript({ type: 'frame', filePath: join(__dirname, 'permissions-preload.cjs') });
   const authorizePermissions = event => {
