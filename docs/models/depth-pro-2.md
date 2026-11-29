@@ -125,6 +125,8 @@ The live pipeline, same day, after its stages were made to overlap (commit c33d0
 | `lagFrames` | 3–5 | 3 | 4–5 | 4–6 |
 | `frameGpuMs` of the graph | 14–24 | 12–20 | 24–32 | 22–27 |
 
+Power source was not recorded for these columns: the Mac was on battery by the end of the session (seen at 72 %, discharging), so the later columns may have been taken on battery and the earlier ones on mains. Repeat on mains before treating the differences between GPU columns as exact.
+
 Before, a result waited for the page three times (deliver 12, hold 16, idle 15 ms). Now those run beside the next inference and what is left is the model and the GPU it shares with the graph. The Neural Engine column is a one-line trial, not a shipped option (§T1881b).
 
 Photo preparation on Core ML (§T1828b) and MLX streaming (§T1819b) are separate rows and are not implemented here.
