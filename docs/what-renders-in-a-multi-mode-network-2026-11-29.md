@@ -93,7 +93,8 @@ node, and says nothing about a mode.
    recompile with 100+ passes and warm-up first (gap 8).
 
 4. **A preset's on/off lands at the start of a morph, so a look that fades out is cut.**
-   Recommend: off at the end of the morph, on at its start. Small, in the preset recall.
+   Recommend: off at the end of the morph, on at its start. Not small, as first written here:
+   scoped 2026-11-30 as T1885b (the compile must hold the node on until the fade ends).
 
 5. **A pruned feedback loop restarts empty.** Recommend a per-node choice on Feedback:
    restart (today), or hold the last picture while pruned. Holding costs its texture and no
