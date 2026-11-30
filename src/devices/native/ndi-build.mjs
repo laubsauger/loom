@@ -3,6 +3,7 @@ import { realpathSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath, URL } from 'node:url';
 import process from 'node:process';
+import { useToolchainSdk } from './toolchain-sdk.mjs';
 
 // Development only: link the explicitly approved external SDK, never copy it.
 export function ndiOutputMode(value = 'staged') {
@@ -14,6 +15,7 @@ export function buildNativeNdi(directory, sdkRoot, { outputMode = 'staged' } = {
   ndiOutputMode(outputMode);
   if (process.platform !== 'darwin' || process.arch !== 'arm64')
     throw new Error('Native NDI currently requires Apple Silicon macOS');
+  useToolchainSdk();
   if (typeof sdkRoot !== 'string' || !isAbsolute(sdkRoot) || !isAbsolute(directory))
     throw new Error('Native NDI requires absolute SDK and build directory paths');
   const sdk = realpathSync(sdkRoot);

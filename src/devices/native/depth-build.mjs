@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { fileURLToPath, URL } from 'node:url';
 import { depthSupport } from './depth-models.mjs';
+import { useToolchainSdk } from './toolchain-sdk.mjs';
 
 const FRAMEWORKS = ['Foundation', 'CoreML', 'CoreVideo', 'Metal', 'IOSurface'].flatMap(name => ['-framework', name]);
 
@@ -9,6 +10,7 @@ const FRAMEWORKS = ['Foundation', 'CoreML', 'CoreVideo', 'Metal', 'IOSurface'].f
 export function buildNativeDepth(directory) {
   const support = depthSupport();
   if (!support.supported) throw new Error(support.reason);
+  useToolchainSdk();
   const source = name => fileURLToPath(new URL(name, import.meta.url));
   const build = args => {
     const result = spawnSync('clang++', ['-std=c++17', '-fobjc-arc', '-mmacosx-version-min=15.0', ...FRAMEWORKS, ...args],

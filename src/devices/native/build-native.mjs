@@ -3,9 +3,11 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, URL } from 'node:url';
 import process from 'node:process';
 import { ensureSyphonFramework } from './syphon-build.mjs';
+import { useToolchainSdk } from './toolchain-sdk.mjs';
 
 export function buildNativeOutput(directory, { receiver = false, oracle = false } = {}) {
   if (process.platform !== 'darwin' || process.arch !== 'arm64') throw new Error('Native output build currently requires Apple Silicon macOS');
+  useToolchainSdk();
   const framework = ensureSyphonFramework();
   const addon = join(directory, 'native-output.node');
   const source = fileURLToPath(new URL('./syphon-output.mm', import.meta.url));
