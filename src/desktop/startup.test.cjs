@@ -10,6 +10,7 @@ function loadMain() {
   const calls = [];
   const module = { exports: {} };
   const app = { on() {}, setPath() { calls.push('profile'); }, enableSandbox() { calls.push('sandbox'); },
+    commandLine: { appendSwitch() {} },
     whenReady() { calls.push('ready'); return new Promise(() => {}); } };
   const load = name => {
     if (name === 'electron') return { app };
@@ -53,7 +54,7 @@ async function permissionHost(platform = 'darwin') {
   let openError = '';
   const origin = 'http://127.0.0.1:5188';
   const electron = {
-    app: { on() {}, setPath() {}, enableSandbox() {}, whenReady: async () => {}, exit: code => failures.push(code) },
+    app: { on() {}, setPath() {}, enableSandbox() {}, commandLine: { appendSwitch() {} }, whenReady: async () => {}, exit: code => failures.push(code) },
     BrowserWindow: class { async loadURL() {} },
     session: { defaultSession: { registerPreloadScript: script => preloads.push(script) } },
     ipcMain: { handle: (name, handler) => handlers.set(name, handler) },
