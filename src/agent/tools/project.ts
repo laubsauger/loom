@@ -131,7 +131,7 @@ export const openProject: AgentTool<OpenProjectInput, OpenProjectData> = {
   name: "open_project",
   title: "Open project",
   description:
-    "Open a project from the TEXT of a .loom.json file (not a path), replacing the open document through the app's own open path: parse, migrate, validate, install its embedded components. A file this build cannot open is refused and the open project is left untouched. Replacing is not undoable. If the open project has unsaved edits the call is not run on your say-so: in a browser tab it waits behind an Allow / Deny card for the person at the keyboard (status awaiting-approval), elsewhere it is refused until serialize_project has taken the work out. Read get_graph afterwards: node ids are the file's.",
+    "Open a project from the TEXT of a .loom.json file (not a path), replacing the open document through the app's own open path: parse, migrate, validate, install its embedded components. Pass fileName (the file's own name, such as show.loom.json): it is what the app's title shows and what the next save offers, and without it the title reads \"untitled\". A file this build cannot open is refused and the open project is left untouched. Replacing is not undoable. If the open project has unsaved edits the call is not run on your say-so: in a browser tab it waits behind an Allow / Deny card for the person at the keyboard (status awaiting-approval), elsewhere it is refused until serialize_project has taken the work out. Read get_graph afterwards: node ids are the file's.",
   kind: "workflow",
   inputSchema: openProjectInput,
   requires: { commands: ["project.open"] },

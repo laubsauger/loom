@@ -112,7 +112,7 @@ export const presetsNode: NodeDefinition = {
       label: "Morphs",
       default: EMPTY_MORPH_RECORDS_JSON,
       description:
-        "The fades this bank has running: { version: 1, records: [{ epoch, start, seconds, curve, preset, from, to }] }. Written by Recall; read by the renderer. Clear it to end every fade at once.",
+        "The fades this bank has running: { version: 1, records: [{ epoch, start, seconds, curve, preset, from, to, off }] }. off names the nodes that recall switched off: they keep rendering until its fade ends. Written by Recall; read by the renderer. Clear it to end every fade at once.",
     },
   },
   compile: (): CompiledNodeDescription => ({ passes: [] }),
