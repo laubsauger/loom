@@ -240,6 +240,14 @@ export interface TelemetryBuildStats {
    * Absent from a backend that does not warm.
    */
   readonly effectsWarmed?: number | undefined;
+  /**
+   * T1882b gap 8: wall time from asking the backend for this plan to holding it, in
+   * milliseconds: what a structural switch spends installing, compile queue included.
+   * Absent where the caller did not time it.
+   */
+  readonly installMs?: number | undefined;
+  /** The part of the build spent on the calling thread, when frames cannot render (`BuildStats.syncMs`). */
+  readonly syncMs?: number | undefined;
 }
 
 /** One row of the performance tab's per-pass table. */

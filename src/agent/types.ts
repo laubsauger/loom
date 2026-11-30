@@ -157,7 +157,17 @@ export interface AgentRuntimeMetrics {
    * What the last structural build did: Effects built from nothing, reused, and adopted
    * from the warm-up. A switch the warm-up anticipated builds none.
    */
-  readonly lastBuild?: { readonly effectsBuilt: number; readonly effectsReused: number; readonly effectsWarmed: number } | null;
+  readonly lastBuild?: {
+    readonly effectsBuilt: number;
+    readonly effectsReused: number;
+    readonly effectsWarmed: number;
+    readonly resourcesCreated: number;
+    readonly resourcesReused: number;
+    /** Wall time of that install, asked to held, in milliseconds; null when it was not timed. */
+    readonly installMs: number | null;
+    /** Of that, milliseconds spent on the main thread, when no frame can render; null when not timed. */
+    readonly syncMs: number | null;
+  } | null;
   /**
    * T1882b: the nodes that cost most, GPU time first, as many as were asked for. Each is
    * the node's passes and their latest GPU and CPU spans summed; null is "not measured",

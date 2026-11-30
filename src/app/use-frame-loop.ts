@@ -1208,6 +1208,7 @@ export function useFrameLoop(options: FrameLoopOptions): FrameLoopResult {
     // §B235: queued behind the compile already in flight, never beside it — two compiles
     // carrying from one retained program destroy each other's objects. A request a newer
     // one overtook while it waited is never sent (`null`).
+    const installAsked = performance.now();
     void compileLatest(backend, compiled)
       .then((plan) => {
         // A newer compile landed while this one was in flight — that result, not this
@@ -1237,7 +1238,11 @@ export function useFrameLoop(options: FrameLoopOptions): FrameLoopResult {
         driftRef.current = false;
         driverRef.current?.setPlan(plan);
         // §T1544b: what this install built and adopted, for the performance pane.
-        telemetryRef.current?.setBuild(backend.status.lastBuild ?? null);
+        {
+          const built = backend.status.lastBuild ?? null;
+          // T1882b gap 8: and how long the install took, asked to held.
+          telemetryRef.current?.setBuild(built === null ? null : { ...built, installMs: performance.now() - installAsked });
+        }
         /**
          * AFTER the install, and that order is the whole point (T519, B106, §V22).
          *

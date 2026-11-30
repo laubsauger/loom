@@ -213,7 +213,15 @@ export function useAgentSurface(
           lastBuild:
             snapshot.build === null
               ? null
-              : { effectsBuilt: snapshot.build.effectsBuilt, effectsReused: snapshot.build.effectsReused, effectsWarmed: snapshot.build.effectsWarmed ?? 0 },
+              : {
+                  effectsBuilt: snapshot.build.effectsBuilt,
+                  effectsReused: snapshot.build.effectsReused,
+                  effectsWarmed: snapshot.build.effectsWarmed ?? 0,
+                  resourcesCreated: snapshot.build.resourcesCreated,
+                  resourcesReused: snapshot.build.resourcesReused,
+                  installMs: snapshot.build.installMs ?? null,
+                  syncMs: snapshot.build.syncMs ?? null,
+                },
           // T1882b: what the Performance pane already shows per node, for an agent to rank.
           nodes: snapshot.nodes.map((row) => ({
             nodeId: row.nodeId,

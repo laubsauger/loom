@@ -159,6 +159,13 @@ export interface BuildStats {
    * Optional: a build with nothing warm never sets it.
    */
   effectsWarmed?: number;
+  /**
+   * T1882b gap 8: milliseconds this build spent on the calling thread before its first
+   * wait: creating resources and Effects. The frame loop cannot render during it, so it is
+   * the part of a structural switch a person sees. The rest of an install is waiting for
+   * the device's verdicts, during which frames render.
+   */
+  syncMs?: number;
 }
 
 export interface BackendStatus {

@@ -2821,6 +2821,7 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
       const carriedFrom = program?.resources;
       const outlived = (): boolean => session !== active || program?.resources !== carriedFrom;
       const stats: BuildStats = { resourcesCreated: 0, resourcesReused: 0, effectsBuilt: 0, effectsReused: 0 };
+      const buildStarted = performance.now();
 
       let resources!: ResourceSet;
       let preparations: ReturnType<typeof createEnvironmentPreparation>;
@@ -2853,6 +2854,7 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
           warmEffects?.gpu === active.gpu ? warmEffects : undefined,
         );
         preparations = createEnvironmentPreparation(active.gpu, read.passes, read.resources, resources);
+        stats.syncMs = performance.now() - buildStarted;
         // Twice, deliberately: the first settle drains the tracked error-scope pops, whose
         // handlers only THEN enqueue the listener delivery; the second drains those.
         await active.gpu.settled();
