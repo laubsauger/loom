@@ -73,6 +73,27 @@ export function resolveSwitchBlend(raw: number, count: number): SwitchBlend {
  * Every other case frees the step, because an integer rung on an index whose fraction
  * might become the control is a feature the user cannot reach by dragging.
  */
+/**
+ * T1882b — the index a Switch is FIXED on, or undefined when its choice can move.
+ *
+ * Fixed: crossfade stored off, and the index a plain stored number (or nothing stored, which
+ * is input 0). An index in any mode but static (an expression, a bind) is a per-frame value,
+ * and its retained static payload is not the choice. The compiler narrows a fixed Switch
+ * with two or more inputs to the input it shows, unless a preset is fading the index; this
+ * is the one statement of "fixed" it and everything that judges its plans read.
+ */
+export function fixedSwitchIndex(stored: Readonly<Record<string, unknown>>): number | undefined {
+  if (!switchCrossfadeIsOff(stored)) return undefined;
+  const slot = stored["index"];
+  if (slot === undefined || slot === null) return 0;
+  if (typeof slot === "number") return slot;
+  if (typeof slot !== "object") return undefined;
+  const envelope = slot as { mode?: unknown; bindings?: { static?: { kind?: unknown; value?: unknown } } };
+  if (envelope.mode !== "static") return undefined;
+  const value = envelope.bindings?.static?.value;
+  return typeof value === "number" ? value : undefined;
+}
+
 export function switchCrossfadeIsOff(stored: Readonly<Record<string, unknown>>): boolean {
   const slot = stored["crossfade"];
   if (slot === undefined || slot === null) return true;
@@ -211,7 +232,7 @@ export const switchNode: NodeDefinition = {
   title: "Switch",
   category: "utility",
   description:
-    "Shows one of its inputs, chosen by index. Drive the index to cut between sources.",
+    "Shows one of its inputs, chosen by index. Drive the index to cut between sources. With a fixed index (a number you set, crossfade off) only the input shown renders and the others cost nothing; with a driven index or crossfade on, every input renders so the change is instant.",
   inputs: [
     {
       id: "inputs",

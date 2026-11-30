@@ -73,6 +73,14 @@ export interface CompileRequest {
    */
   readonly resolution?: ParameterResolution;
   /**
+   * T1882b: render every input of every Switch, as if none had a fixed index. A Switch with
+   * a fixed index is otherwise a wire to the input it shows and the rest is pruned. The
+   * warm plan asks for this (`layer-warm.ts`), so the passes behind the inputs not shown are
+   * built ahead and choosing another input builds nothing; so does anything that must judge
+   * a document by all of its modes at once.
+   */
+  readonly everySwitchInput?: boolean;
+  /**
    * Explicit sinks. Nodes that exist only for their side effect (no declared outputs) are
    * always added to this set — a side-effect node is never pruned (§V25).
    */

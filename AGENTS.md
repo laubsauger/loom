@@ -39,7 +39,8 @@ is a separate artefact; do not confuse it with a Loom network.
 - **A mode is a Layer or a switched node, never an amount at 0.** An amount (opacity, gain,
   a Level's brightness) is how much of a thing is seen; whether a thing exists at all is a
   switch. The compiler cannot know that a branch multiplied by 0 is invisible, so it renders
-  it every frame, and a `switch` renders every one of its inputs whatever its index. What
+  it every frame. A `switch` renders every one of its inputs when its index is driven by an
+  expression or crossfade is on; with a fixed index it renders only the input shown. What
   stops a branch: a `layer` node switched off (the stack passes, the picture's chain is
   pruned, and switching it on is pre-warmed), any node a bank switches with `node.@on`
   (`set_preset_targets` to add it, `update_preset {on: {node: false}}` per preset), or a

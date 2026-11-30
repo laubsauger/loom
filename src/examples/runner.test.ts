@@ -1,3 +1,4 @@
+import { fixedSwitchIndex } from "../nodes/definitions/switch.ts";
 import { describe, expect, it } from "vitest";
 import { flattenComponents } from "../compiler/flatten.ts";
 import { requireCodeBuilt } from "../compiler/document-findings.ts";
@@ -246,8 +247,18 @@ describe.each(examples)("example $fileName", (file) => {
     // itself spliced out (bypass passes its stack through, with no pass of its own).
     if (layersOn !== null) expect([...layersOn.order].sort(), `${file.fileName}: node liveness, off layers on`).toEqual(expectedOrder);
     const bypassedLayer = (id: string) => logical.nodes[id]?.type === "layer" && logical.nodes[id]?.ui?.bypassed === true;
+    /* T1882b: a Switch with a fixed index and two or more inputs is a wire to the input it
+       shows: no pass of its own, like the off layer above, and what fed only its other inputs
+       is in `behindOffLayers` (the warm plan renders every input, so the difference is theirs
+       too). `fixedSwitchIndex` is the compiler's own statement of "fixed". */
+    const switchInputs = (id: string) =>
+      Object.values(logical.edges).filter((edge) => edge.target.nodeId === id && edge.target.portId === "inputs").length;
+    const narrowedSwitch = (id: string) => {
+      const node = logical.nodes[id];
+      return node?.type === "switch" && node.ui?.bypassed !== true && fixedSwitchIndex(node.parameters) !== undefined && switchInputs(id) >= 2;
+    };
     expect([...plan.order].sort(), `${file.fileName}: node liveness`).toEqual(
-      expectedOrder.filter((id) => !behindOffLayers.includes(id) && !bypassedLayer(id)),
+      expectedOrder.filter((id) => !behindOffLayers.includes(id) && !bypassedLayer(id) && !narrowedSwitch(id)),
     );
     expect(plan.passes.length, `${file.fileName}: node liveness`).toBeGreaterThan(0);
 

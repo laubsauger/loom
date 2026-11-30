@@ -39,7 +39,7 @@ import { TIER_B_CAPABILITIES } from "./runner.ts";
 
 const registryBase = createNodeRegistry(allNodeDefinitions).view();
 
-function appCompile(fileText: string, channelValue: number) {
+function appCompile(fileText: string, channelValue: number, everySwitchInput = false) {
   const system = createComponentSystem(registryBase);
   installStarterComponents(system.components);
   const loaded = loadProject(fileText, { nodes: system.nodes });
@@ -54,6 +54,7 @@ function appCompile(fileText: string, channelValue: number) {
     capabilities: TIER_B_CAPABILITIES,
     components: system.components.view(),
     resolution: { channels },
+    ...(everySwitchInput ? { everySwitchInput } : {}),
   });
   return plan;
 }
@@ -83,7 +84,10 @@ describe("T790 — every example compiles the way the APP compiles it", () => {
   it("E43's Switch binds stand before clip — declared order, through the app's flattening", () => {
     const file = listExamples().find((entry) => entry.fileName === "E43-Splice.loom.json");
     if (file === undefined) throw new Error("E43-Splice.loom.json is not shipped");
-    const plan = appCompile(file.text, 0);
+    // T1882b: E43's Switch has a fixed index, so in the shipped plan it is a wire and has no
+    // pass to read bindings from. The order of its inputs is a fact about the node, and is
+    // read where it renders every input, as the warm plan does.
+    const plan = appCompile(file.text, 0, true);
     const pick = plan.passes.find(
       (pass): pass is EffectPassDescriptor => pass.kind === "effect" && pass.nodeId === "pick",
     );

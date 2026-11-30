@@ -1,6 +1,7 @@
 import { isComponentNodeType } from "../domain/components/index.ts";
 import type { GraphDocument, GraphNode } from "../domain/types/graph.ts";
 import { layerNode } from "../nodes/definitions/layer.ts";
+import { switchNode } from "../nodes/definitions/switch.ts";
 import { compileGraph } from "./compile.ts";
 import { flattenComponents } from "./flatten.ts";
 import type { CompiledGraph, CompileRequest } from "./types.ts";
@@ -78,16 +79,23 @@ export function layerWarmRequest(request: CompileRequest, options: WarmOptions =
     })
     .sort()
     .slice(0, budget);
-  if (bypassed.length === 0) return base === request ? null : base;
+  /* T1882b: a Switch with a fixed index renders only the input it shows, so choosing another
+     is a structural recompile exactly as switching a Layer on is. The warm plan renders every
+     input, and so builds those passes ahead too. */
+  const switches = Object.values(flat.nodes).some((node) => node.type === switchNode.type && node.ui?.muted !== true);
+  const everyInput = (warm: CompileRequest): CompileRequest => (switches ? { ...warm, everySwitchInput: true } : warm);
+  if (bypassed.length === 0) return base === request && !switches ? null : everyInput(base);
   const nodes: GraphDocument["nodes"] = { ...flat.nodes };
   for (const nodeId of bypassed) {
     const node = nodes[nodeId]!;
     nodes[nodeId] = { ...node, ui: { ...node.ui, bypassed: false } };
   }
   // §T1552b: spread onto the graph it came from, so the flattening stays a `FlatGraph`.
-  return base.flattened === undefined
-    ? { ...base, graph: { ...base.graph, nodes } }
-    : { ...base, flattened: { ...base.flattened, graph: { ...base.flattened.graph, nodes } } };
+  return everyInput(
+    base.flattened === undefined
+      ? { ...base, graph: { ...base.graph, nodes } }
+      : { ...base, flattened: { ...base.flattened, graph: { ...base.flattened.graph, nodes } } },
+  );
 }
 
 /** The plan of {@link layerWarmRequest}, or null when there is nothing to build ahead. */

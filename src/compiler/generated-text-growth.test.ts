@@ -407,6 +407,9 @@ function measure(fixture: Fixture): Measured {
     settings: SETTINGS,
     registry,
     capabilities: CAPABILITIES,
+    // T1882b: this ledger measures what a NODE generates as its inputs grow. A Switch with a
+    // fixed index is a wire and generates nothing, so it is measured rendering every input.
+    everySwitchInput: true,
     ...(shown.length === 0 ? {} : { sinks: shown.map((entry) => ({ nodeId: entry.id, kind: "output" as const })) }),
   } as never) as unknown as {
     ok: boolean;

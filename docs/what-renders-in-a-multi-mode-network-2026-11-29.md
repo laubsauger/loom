@@ -81,7 +81,11 @@ node, and says nothing about a mode.
    been 0 for some seconds (opacity, gain, a Level's brightness), naming the `layer` or
    switch that would stop it. This is what would have caught every file in the audit.
 
-3. **A Switch renders every input. Recommend: decide after 1, lean yes.** With crossfade off
+3. **A Switch renders every input. DECIDED yes by the owner and built 2026-11-30:** a Switch
+   with a fixed index (a stored number, crossfade off, no preset fading it) and two or more
+   inputs is a wire to the input it shows; the warm plan renders every input, so the others
+   are built ahead. Its output now takes the shown input's own shape. Original text:
+   **Recommend: decide after 1, lean yes.** With crossfade off
    and an index that is a plain stored number, prune the inputs not shown, as TouchDesigner
    does. Not when the index is an expression or mid-morph: then it is a per-frame value and
    pruning would recompile on every change. That limit has to be visible on the node, or it

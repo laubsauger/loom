@@ -86,6 +86,8 @@ import { DEFAULT_MATERIAL } from "../domain/types/scene.ts";
 import { applyKernelSteps, applySubstepLoops, planSubstepLoops } from "./substeps.ts";
 import { highHalfDivideWarnings } from "./wgsl-high-half.ts";
 import { isParameterSlot } from "../domain/parameters/slots.ts";
+import { fixedSwitchIndex, resolveSwitchIndex, switchNode } from "../nodes/definitions/switch.ts";
+import { MAX_TEXTURE_INPUTS } from "../nodes/definitions/common-ports.ts";
 import { scaleOutputPixels } from "./pixel-scale.ts";
 import { timeProbeFor } from "./time-probe.ts";
 import type { TimeProbe } from "./time-probe.ts";
@@ -684,11 +686,17 @@ interface PassthroughSplice {
  * previous-frame semantics of that output, because the rewired edge recomputes
  * `temporal` from the endpoint it now reads.
  */
-function splicePassthroughNodes(validated: {
-  readonly nodes: ReadonlyMap<NodeId, ResolvedNode>;
-  readonly edges: ReadonlyArray<CompileEdge>;
-  readonly diagnostics: ReadonlyArray<RuntimeDiagnostic>;
-}): PassthroughSplice {
+function splicePassthroughNodes(
+  validated: {
+    readonly nodes: ReadonlyMap<NodeId, ResolvedNode>;
+    readonly edges: ReadonlyArray<CompileEdge>;
+    readonly diagnostics: ReadonlyArray<RuntimeDiagnostic>;
+  },
+  /** Whether a preset morph is fading this parameter in this compile: then it is not a fixed value. */
+  morphing: (nodeId: NodeId, key: string) => boolean = () => false,
+  /** `CompileRequest.everySwitchInput`: no Switch is narrowed to the input it shows. */
+  everySwitchInput = false,
+): PassthroughSplice {
   // T250 (B16): a MUTED node is silence — it, and every edge touching it, leaves the
   // compile graph. Its consumers see a disconnected input, which is the honest signal;
   // the mute badge already explains why. Removed before wires resolve, so a wire fed
@@ -743,6 +751,44 @@ function splicePassthroughNodes(validated: {
       }
     }
   }
+  /*
+   * T1882b — A SWITCH WITH A FIXED INDEX IS A WIRE TO THE INPUT IT SHOWS.
+   *
+   * Owner, 2026-11-29: "Switch should prune, yes." TouchDesigner's Switch TOP cooks the
+   * input it shows; Loom's rendered every input whatever the index (measured in
+   * dancer-mapping: pass count unchanged at any index). A show file that picks its scene
+   * with a Switch then paid for every scene, always.
+   *
+   * Fixed means: crossfade stored off (a blend reads two inputs), and the index a stored
+   * number, in static mode, that no preset morph is fading in this compile. An index that is
+   * an expression, a bind, or mid-fade is a per-frame value: pruning by it would recompile
+   * on every change, so every input stays. A Switch with fewer than two inputs has nothing
+   * to prune and stays a node.
+   *
+   * It becomes a WIRE, as a bypassed node is, to the chosen input only. What changes with
+   * it, on purpose: the output takes the shown input's own shape (a Switch that is a node
+   * takes its first input's), and what fed only the other inputs is pruned, so a feedback
+   * loop there starts empty when its input is chosen again.
+   */
+  const chosenInput = new Map<NodeId, CompileEdge["id"]>();
+  for (const [nodeId, resolved] of validated.nodes) {
+    if (everySwitchInput || resolved.node.type !== switchNode.type || muted.has(nodeId) || wires.has(nodeId)) continue;
+    const stored = resolved.node.parameters;
+    const index = fixedSwitchIndex(stored);
+    if (index === undefined || morphing(nodeId, "crossfade") || morphing(nodeId, "index")) continue;
+    const input = switchNode.inputs[0]?.id;
+    const output = switchNode.outputs[0]?.id;
+    if (input === undefined || output === undefined) continue;
+    const inputs = validated.edges
+      .filter((edge) => edge.target.nodeId === nodeId && edge.target.portId === input && !muted.has(edge.source.nodeId))
+      .sort(compareEdgeOrder);
+    const chosen = inputs[resolveSwitchIndex(index, inputs.length)];
+    // More inputs than a Switch binds stays a node, so it is refused by name as before: a
+    // file must not compile fixed and stop compiling the moment its index is driven.
+    if (inputs.length < 2 || inputs.length > MAX_TEXTURE_INPUTS || chosen === undefined) continue;
+    wires.set(nodeId, new Map([[output, input]]));
+    chosenInput.set(nodeId, chosen.id);
+  }
   if (wires.size === 0 && muted.size === 0) {
     return {
       nodes: validated.nodes,
@@ -767,6 +813,9 @@ function splicePassthroughNodes(validated: {
     const wire = wires.get(edge.target.nodeId);
     if (wire === undefined) continue;
     const key = at(edge.target.nodeId, edge.target.portId);
+    // T1882b: a fixed Switch passes the input it shows, not the first one wired.
+    const chosen = chosenInput.get(edge.target.nodeId);
+    if (chosen !== undefined && chosen !== edge.id) continue;
     if ([...wire.values()].includes(edge.target.portId) && !feeding.has(key)) feeding.set(key, edge.source);
   }
   /** What feeds the input a wire's output passes; undefined when that output passes nothing, or nothing is wired. */
@@ -1047,7 +1096,11 @@ export function compileGraphRetaining(request: CompileRequest): CompileGraphResu
   // the producer feeding it, the node emits nothing, and everything downstream of this
   // point — pruning, ordering, resources, passes — never sees it. Its output stays
   // addressable through the alias map, so previewing a Null costs exactly nothing.
-  const splice = splicePassthroughNodes(validatedRaw);
+  const splice = splicePassthroughNodes(
+    validatedRaw,
+    (nodeId, key) => morphs.keysOf(nodeId)?.has(key) === true,
+    request.everySwitchInput === true,
+  );
   diagnostics.push(...splice.diagnostics);
   const validated = { nodes: splice.nodes, edges: splice.edges };
   const redirectedSinks = explicitSinks
