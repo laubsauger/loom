@@ -209,3 +209,23 @@ seconds). Engine side: SPEC T1882b.
 - `blur_glow` runs at quarter size; every fire preset's glow radius was divided by four to match. Flames: frame GPU about 20 ms to 5-8 ms on mains, depth one result per frame again.
 - The app renders at full rate when its window is covered or minimised. Not yet checked: output on a second screen.
 - Open: silks against Lock room (needs the performer at the camera); range setup on site.
+
+## Pick up here (written 2026-11-30, end of session)
+
+State: everything is committed and pushed. Latest file `dancer-mapping-39`. The desktop app is stopped.
+Start: `pnpm desktop:dev`, open `dancer-mapping-39` from the file menu, the agent links by itself.
+
+Needs the owner at the camera:
+1. Silks against Lock room: moving silks are learned as room or read as body. Try Lock room on and off with the silks moving, then decide whether silks need their own toggle.
+2. Range and box setup on site (several metres): sliders in group "Range and box".
+3. Output on a second screen or projector: confirm 30 fps with the editor covered (covered and minimised were measured on one screen).
+
+Open, no owner needed:
+4. Idle frame pacing: at 30 fps some frames arrive 50 to 80 ms apart at rest, the same with the window in front (55 to 70 ms) and covered. Not the pacing gate (read, sound) and not switches. Suspects, unmeasured: main-thread work between frames (the depth result delivery, the agent bridge's own calls while measuring, garbage collection). Measure with `longestFrameGapMs` while nothing calls the bridge (it restarts on read, so read once after a long quiet stretch), then with the Depth node bypassed. SPEC T1882b.
+5. T1883b: the agent link dropped at the first call when the helper was a day older than the page. Not reproduced with a fresh helper. Workaround: `/mcp` reconnect after pulling or committing bridge changes.
+6. T1884b rest: the autosave list as an agent tool; mark which snapshot is the open one.
+7. T1885b rest: a component instance switched off by a fading preset still cuts.
+8. T1881b: Neural Engine as a choice on the Depth node. T1877b: Core AI and MLX for depth.
+9. T1882b rest: a warning for a branch that renders and contributes nothing; a held feedback picture while pruned; cost sums per group and per look.
+
+Tools kept in `scratchpad/dancer-mapping-tools/` (not in git): `loomcall.mjs` (any tool from the shell), `abnodes.py` (frame cost with one node bypassed at a time), `scenes.py` (cost of every scene), `hitch.py` (worst frame gap across switches), `idle.sh` (worst gap at rest). A page reload without touching the window: `touch index.html`.
