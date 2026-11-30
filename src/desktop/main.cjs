@@ -60,7 +60,18 @@ app.on('will-quit', () => {
   if (inference?.length) console.error('LOOM_NATIVE_INFERENCE_PENDING_SHUTDOWN', JSON.stringify(inference));
 });
 if (process.env.LOOM_NATIVE_NDI_ADDON && !nativeInput) throw new Error('NDI input requires the native desktop input host');
-const appPreferences = { ...webPreferences, preload: join(__dirname, 'preload.cjs'),
+/*
+ * Owner, 2026-11-30: the app must render at full rate whether or not its window is in front.
+ * On a show the editor sits behind a terminal or on a second screen while the output runs,
+ * and Chromium treats a covered window as a background tab: animation frames and timers are
+ * throttled, the page reads `visibilityState: hidden`, and the frame clock nearly stops
+ * (measured: 0.6 s of frames in two minutes under a terminal). `backgroundThrottling: false`
+ * keeps the page visible to itself; the two switches stop Chromium lowering the renderer's
+ * priority and treating an occluded window as backgrounded.
+ */
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+const appPreferences = { ...webPreferences, preload: join(__dirname, 'preload.cjs'), backgroundThrottling: false,
   additionalArguments: [...(nativeOutput ? ['--loom-native-video'] : []), ...(process.env.LOOM_NATIVE_NDI_ADDON ? ['--loom-ndi-input'] : [])],
 };
 const profile = process.env.LOOM_DESKTOP_PROFILE;
@@ -94,7 +105,8 @@ app.on('web-contents-created', (_event, contents) => {
       return { action: 'deny' }; // Native outputs are main-created, never popup-derived.
     }
     if (!allowPopup(details)) return { action: 'deny' };
-    return { action: 'allow', overrideBrowserWindowOptions: { webPreferences, ...performWindowOptions(details) } };
+    // A perform window is the show's picture: it never throttles either.
+    return { action: 'allow', overrideBrowserWindowOptions: { webPreferences: { ...webPreferences, backgroundThrottling: false }, ...performWindowOptions(details) } };
   });
   contents.on('render-process-gone', (_event, details) => fail(JSON.stringify(details)));
 });
