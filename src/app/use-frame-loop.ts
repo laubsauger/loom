@@ -7,6 +7,7 @@ import type { LoomBus } from "@domain/commands/bus.ts";
 import type { RuntimeDiagnostic } from "@domain/types/diagnostics.ts";
 import { projectFps, projectRange } from "@domain/types/graph.ts";
 import { timelineRate } from "@domain/presets/timeline-cues.ts";
+import { withoutHold } from "@domain/presets/morph-holds.ts";
 import type { FrameRange, ProjectSettings } from "@domain/types/graph.ts";
 import type { FrameInputs } from "@domain/types/backend.ts";
 import type { AudioFeatures } from "@domain/types/frame.ts";
@@ -414,8 +415,11 @@ export function useFrameLoop(options: FrameLoopOptions): FrameLoopResult {
   const structureReady = (frame: StructureFrame): boolean => {
     const link = timelineRef.current;
     if (link === null) return true;
-    const key = link.keyAt(frame);
-    return key === installedSegmentRef.current || key === failedSegmentRef.current;
+    // T1885b: compared without the hold of a fading recall, which no frame waits for.
+    const key = withoutHold(link.keyAt(frame));
+    const installed = installedSegmentRef.current;
+    const failed = failedSegmentRef.current;
+    return (installed !== null && key === withoutHold(installed)) || (failed !== null && key === withoutHold(failed));
   };
   const observeRef = useRef<((frame: FrameEvaluationInput) => void) | null>(observe);
   observeRef.current = observe;

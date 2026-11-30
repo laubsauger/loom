@@ -109,3 +109,19 @@ export function mergeStructureStates(timeline: TimelineStructureState, hold: Tim
     parameters: timeline.parameters,
   };
 }
+
+/**
+ * A structure key with its hold taken off: what a frame must WAIT for.
+ *
+ * A timeline crossing is exact: the frame that reaches a cue renders in the cue's structure
+ * or is held until it can (T1537b). A hold is not: the plan before it and the plan after it
+ * differ only in a node that is fading to nothing, so a frame rendered on the neighbouring
+ * plan is right to the eye, and holding frames for it froze the picture for the length of a
+ * compile at every faded switch (measured: six ticks, 200 ms). The hold's plan is still
+ * asked for and installed; frames just do not stop for it.
+ */
+export function withoutHold(key: string): string {
+  if (key.startsWith("hold:")) return "";
+  const at = key.indexOf("|hold:");
+  return at < 0 ? key : key.slice(0, at);
+}

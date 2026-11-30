@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { alice, contextFor, patch } from "../domain/commands/test-support.ts";
-import { buildMorphHolds, mergeStructureStates } from "../domain/presets/morph-holds.ts";
+import { buildMorphHolds, mergeStructureStates, withoutHold } from "../domain/presets/morph-holds.ts";
 import { parseMorphRecords } from "../domain/presets/morph.ts";
 import { presetBankNode, presetSession } from "../domain/presets/test-support.ts";
 import { DOCUMENT_STRUCTURE, type TimelineStructureState } from "../domain/presets/timeline-cues.ts";
@@ -121,6 +121,15 @@ describe("T1885b — a node a fading recall switched off renders until the fade 
     );
     expect(result.status).toBe("applied");
     expect(buildMorphHolds(session.graph())).toBeNull();
+  });
+
+  it("no frame waits for a hold: the key a frame is held for carries the timeline's part only", () => {
+    // Waiting froze the picture for a compile's length at every faded switch.
+    expect(withoutHold("hold:layer_fire")).toBe("");
+    expect(withoutHold("cue-3|hold:layer_fire,layer_room")).toBe("cue-3");
+    // A timeline crossing is still exact.
+    expect(withoutHold("cue-3")).toBe("cue-3");
+    expect(withoutHold("")).toBe("");
   });
 
   it("the timeline's word on a node wins over a hold", () => {

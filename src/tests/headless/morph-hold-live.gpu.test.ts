@@ -290,6 +290,9 @@ describe("T1885b — the live loop holds a faded-out look until its fade ends", 
       expect(after.slice(after.indexOf(false)).every((on) => on === false)).toBe(true);
       // Frames kept coming the whole time: the loop was never left waiting for a plan.
       expect(after.length).toBeGreaterThan(FADE_FRAMES / 2);
+      // And no tick was held for the hold's plan: holding froze the picture for a compile's
+      // length at every faded switch (200 ms in the owner's show file).
+      expect(rig.runtime.telemetry.snapshot().heldTicks).toBe(0);
       expect(rig.diagnostics()).toEqual([]);
       expect(rig.reported).toEqual([]);
     } finally {
