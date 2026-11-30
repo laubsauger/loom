@@ -31,7 +31,9 @@ import type { McpTransportRegistry, McpTransportStatus } from "./connections.ts"
  *    offers Take over and this file dials nothing while it does.
  *  - A credential that was refused or could not connect is not tried again. A helper that
  *    restarts publishes a new one, and that one is tried once.
- *  - A hidden window does not poll, so the window in front is the one that links.
+ *  - A hidden browser tab does not poll, so the tab in front is the one that links. The
+ *    desktop app polls hidden too (`linksWhileHidden`): it has one editor window, and macOS
+ *    reports that window hidden whenever another one covers it.
  *
  * ## The desktop app links with no click (T1870b, §V1045 as amended 2026-11-28)
  *
@@ -147,6 +149,19 @@ export function desktopBrokerConsent(storage?: Pick<Storage, "getItem" | "setIte
       }
     },
   };
+}
+
+/**
+ * Whether a page of this kind may look for the helper while its window is hidden.
+ *
+ * A browser profile can hold several Loom tabs, and the one in front is the one a person
+ * means, so a hidden tab waits. The desktop app has ONE editor window, and it is "hidden"
+ * to the page whenever a terminal covers it, which is exactly where the person sits when
+ * they restart the helper. Measured 2026-11-30: after an MCP reconnect the app stayed
+ * unlinked until its window was brought forward, and the agent ran against nothing.
+ */
+export function linksWhileHidden(page: "desktop" | "tab"): boolean {
+  return page === "desktop";
 }
 
 /** The desktop app's broker: Electron main, through the preload's one fixed question. */

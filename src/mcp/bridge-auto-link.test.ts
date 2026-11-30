@@ -5,6 +5,7 @@ import {
   desktopBroker,
   desktopBrokerConsent,
   devServerBroker,
+  linksWhileHidden,
   type BridgeAutoLink,
 } from "./bridge-auto-link.ts";
 import { BRIDGE_BROKER_HEADER, BRIDGE_BROKER_PATH, type BrokerCredential } from "./bridge-broker-wire.ts";
@@ -148,6 +149,14 @@ describe("what the automatic dial leaves alone (T1851b)", () => {
     page.publish({ state: "disconnected" });
     await page.link.poll();
     expect(page.dialled).toEqual(["token-a"]);
+  });
+
+  it("lets the desktop app look for the helper while its window is covered, and a browser tab not", () => {
+    // The app's one window is hidden to the page under a terminal: waiting for it to come
+    // forward left the agent on a headless document after a helper restart.
+    expect(linksWhileHidden("desktop")).toBe(true);
+    // Several tabs of one profile must not race for the one page slot.
+    expect(linksWhileHidden("tab")).toBe(false);
   });
 
   it("asks the broker nothing while a link is up or in flight, or while the window is hidden", async () => {

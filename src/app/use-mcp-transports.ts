@@ -15,6 +15,7 @@ import {
   desktopBroker,
   desktopBrokerConsent,
   devServerBroker,
+  linksWhileHidden,
   localBrokerConsent,
   type BridgeAutoLinkState,
   type BridgeBroker,
@@ -67,7 +68,7 @@ export interface McpTransportsView {
  * first; the dev server's route in a dev build; none in a built page served statically,
  * where the typed pairing code is the way in.
  */
-function pageBroker(): { readonly broker: BridgeBroker; readonly consent: BrokerConsent } | null {
+function pageBroker(): { readonly broker: BridgeBroker; readonly consent: BrokerConsent; readonly page: "desktop" | "tab" } | null {
   if (typeof window === "undefined") return null;
   /*
    * T1870b, §V1045: the desktop app links with no click. The preload exposing the question
@@ -76,8 +77,8 @@ function pageBroker(): { readonly broker: BridgeBroker; readonly consent: Broker
    * read. A browser tab keeps the one Allow click.
    */
   const desktop = desktopBroker(window);
-  if (desktop !== null) return { broker: desktop, consent: desktopBrokerConsent() };
-  return import.meta.env.DEV ? { broker: devServerBroker(), consent: localBrokerConsent() } : null;
+  if (desktop !== null) return { broker: desktop, consent: desktopBrokerConsent(), page: "desktop" };
+  return import.meta.env.DEV ? { broker: devServerBroker(), consent: localBrokerConsent(), page: "tab" } : null;
 }
 
 const NO_LINK: BridgeAutoLinkState = { helperFound: false, consented: false };
@@ -164,7 +165,7 @@ export function useMcpTransports(surface: AgentToolSurface, bus: LoomBus): McpTr
         // The same link opens this window's devices (owner 2026-11-29, `link-credential.ts`).
         pageLinkCredential.publish(token);
       },
-      visible: () => document.visibilityState !== "hidden",
+      visible: () => linksWhileHidden(found.page) || document.visibilityState !== "hidden",
     });
   }, [registry]);
   useEffect(() => {
