@@ -788,7 +788,14 @@ export function useFrameLoop(options: FrameLoopOptions): FrameLoopResult {
       if (link === null) return;
       const fps = frame.fps ?? fpsRef.current;
       const next = lapped ? rangeRef.current.start / fps : frame.timeSeconds + 1 / fps;
-      link.request({ timeSeconds: next, fps, ...(frame.subframes === undefined ? {} : { subframes: frame.subframes }) });
+      link.request({
+        timeSeconds: next,
+        fps,
+        ...(frame.subframes === undefined ? {} : { subframes: frame.subframes }),
+        // T1885b: the next frame's place on the absolute clock, where a fading recall's hold ends. It does not wrap on a lap.
+        ...(frame.absTimeSeconds === undefined ? {} : { absTimeSeconds: frame.absTimeSeconds + 1 / fps }),
+        ...(frame.absEpoch === undefined ? {} : { absEpoch: frame.absEpoch }),
+      });
     };
 
     const driver = createFrameDriver({

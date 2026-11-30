@@ -46,6 +46,13 @@ export interface MorphRecord {
   readonly from: PresetValues;
   /** node NAME → key → the stored form this recall WROTE; a later edit is one that differs. */
   readonly to: PresetValues;
+  /**
+   * T1885b: the NAMES of the nodes this recall switched OFF. The document holds them off
+   * from the recall on, like every end value; while the record runs the compile keeps them
+   * ON (`morph-holds.ts`), so a look that fades out is seen fading instead of being cut on
+   * its first frame. Absent when the recall switched nothing off.
+   */
+  readonly off?: readonly string[];
 }
 
 /** A bank keeps at most this many records (the design doc §5.2). */
@@ -94,7 +101,10 @@ function parseRecord(raw: unknown): MorphRecord | null {
   const from = parseValues(raw["from"]);
   const to = parseValues(raw["to"]);
   if (from === null || to === null) return null;
-  return { epoch, start, seconds, curve: curve as MorphCurve, preset, from, to };
+  const rawOff = raw["off"];
+  // Tolerant like the rest: a list that does not parse is a hold that will not happen.
+  const off = Array.isArray(rawOff) && rawOff.every((name) => typeof name === "string") ? (rawOff as string[]) : [];
+  return { epoch, start, seconds, curve: curve as MorphCurve, preset, from, to, ...(off.length === 0 ? {} : { off }) };
 }
 
 /**
@@ -300,5 +310,10 @@ export function nextMorphRecords(input: MorphBookkeepingInput): MorphBookkeeping
 export function renameRecordsNode(records: readonly MorphRecord[], from: string, to: string): MorphRecord[] {
   const rekey = (values: PresetValues): PresetValues =>
     Object.fromEntries(Object.entries(values).map(([name, keys]) => [name === from ? to : name, keys]));
-  return records.map((record) => ({ ...record, from: rekey(record.from), to: rekey(record.to) }));
+  return records.map((record) => ({
+    ...record,
+    from: rekey(record.from),
+    to: rekey(record.to),
+    ...(record.off === undefined ? {} : { off: record.off.map((name) => (name === from ? to : name)) }),
+  }));
 }

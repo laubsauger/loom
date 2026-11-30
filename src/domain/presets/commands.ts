@@ -970,6 +970,7 @@ export function planPresetRecall(
   }
 
   // On/off (the design doc §4.4 step 5, §7.2; any node, T1770b): the bypass flag, in the same patch.
+  const switchedOff: string[] = [];
   for (const layerName of [...layers.keys()].sort()) {
     const laid = layers.get(layerName);
     if (laid === undefined) continue;
@@ -981,6 +982,8 @@ export function planPresetRecall(
       continue;
     }
     operations.push({ op: "setNodeUi", nodeId: node.id, ui: { bypassed: !laid.value } });
+    // T1885b: a node this recall takes from on to off is held on while the recall fades.
+    if (!laid.value && node.ui?.bypassed !== true) switchedOff.push(layerName);
     applied.push(name);
     wrote.add(laid.from);
   }
@@ -1039,7 +1042,10 @@ export function planPresetRecall(
         }
       }
       if (Object.keys(to).length > 0) {
-        record = { epoch: clock.epoch, start: clock.absTimeSeconds, seconds: asked.seconds, curve: asked.curve, preset: preset.name, from, to };
+        record = {
+          epoch: clock.epoch, start: clock.absTimeSeconds, seconds: asked.seconds, curve: asked.curve, preset: preset.name, from, to,
+          ...(switchedOff.length === 0 ? {} : { off: switchedOff }),
+        };
         morph = asked;
       }
     }

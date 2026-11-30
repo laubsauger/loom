@@ -23,6 +23,7 @@ import {
   timelineRate,
   type TimelineStructureState,
 } from "@domain/presets/timeline-cues.ts";
+import { buildMorphHolds, mergeStructureStates, type HoldClock, type MorphHolds } from "@domain/presets/morph-holds.ts";
 import { projectFps } from "@domain/types/graph.ts";
 import type { BackendCapabilities } from "@domain/types/backend.ts";
 import type { PreviewSinkStore } from "./preview-sinks.ts";
@@ -212,8 +213,45 @@ export interface WarmLoop {
   readonly end: number;
 }
 
-/** The frame reading a structure is decided on: its playhead, at its rate. */
-export type StructureFrame = Pick<FrameEvaluationInput, "timeSeconds" | "fps" | "subframes">;
+/**
+ * The frame reading a structure is decided on: its playhead, at its rate, and (T1885b) its
+ * place on the absolute clock, which is what a fading recall's hold is judged on. A frame
+ * with no epoch (an export's, a seek's) holds nothing.
+ */
+export type StructureFrame = Pick<FrameEvaluationInput, "timeSeconds" | "fps" | "subframes" | "absTimeSeconds" | "absEpoch">;
+
+const holdClockOf = (frame: StructureFrame): HoldClock => ({ epoch: frame.absEpoch, absTimeSeconds: frame.absTimeSeconds });
+
+/**
+ * T1885b — the structure at a frame: the timeline's segment with the holds of running
+ * recalls laid over it. One object per key, so the segment request cache and the memos
+ * keyed on the state see the same structure as the same thing.
+ */
+interface ComposedStructure {
+  readonly timeline: ReturnType<typeof buildTimelineStructure>;
+  readonly holds: MorphHolds | null;
+  at(frame: StructureFrame): TimelineStructureState;
+  /** The timeline's own state with the holds at `clock`: for a reading that has no frame. */
+  over(timeline: TimelineStructureState, clock: HoldClock | null): TimelineStructureState;
+}
+
+function composeStructure(timeline: ReturnType<typeof buildTimelineStructure>, holds: MorphHolds | null): ComposedStructure {
+  const merged = new Map<string, TimelineStructureState>();
+  const over = (state: TimelineStructureState, clock: HoldClock | null): TimelineStructureState => {
+    if (holds === null) return state;
+    const both = mergeStructureStates(state, holds.at(clock));
+    const kept = merged.get(both.key);
+    if (kept !== undefined) return kept;
+    merged.set(both.key, both);
+    return both;
+  };
+  return {
+    timeline,
+    holds,
+    at: (frame) => over(timeline === null ? DOCUMENT_STRUCTURE : timeline.at(frame), holdClockOf(frame)),
+    over,
+  };
+}
 
 /**
  * §T1537b — what the frame loop needs to switch structure at the cue frames: which segment
@@ -651,14 +689,28 @@ export function useGraphCompile(
     () => buildTimelineStructure({ document: graph, registry: runtime.registry, components: runtime.components, flattened }),
     [graph, flattened, runtime],
   );
+  /**
+   * T1885b: the holds this revision's morph records can ask for (null: none can), and the
+   * timeline's structure with them laid over it. Before the frame loop has asked for a frame
+   * the hold is read on the bus's frame clock, the last frame rendered, which is the clock
+   * the recall stamped its record with.
+   */
+  const holds = useMemo(() => buildMorphHolds(graph), [graph]);
+  const composed = useMemo(() => composeStructure(structure, holds), [structure, holds]);
   const segment: TimelineStructureState =
-    structure === null
-      ? DOCUMENT_STRUCTURE
-      : askedFrame === null
-        ? structure.atFrame(0, projectFps(settings))
-        : structure.at(askedFrame);
+    askedFrame !== null
+      ? composed.at(askedFrame)
+      : composed.over(
+          structure === null ? DOCUMENT_STRUCTURE : structure.atFrame(0, projectFps(settings)),
+          holds === null ? null : (runtime.bus.frameClock() ?? null),
+        );
   const structureRef = useRef(structure);
   structureRef.current = structure;
+  const composedRef = useRef(composed);
+  composedRef.current = composed;
+  /** T1885b: whether the plan on hand holds a node on for a fade; then a values-only revision is not enough. */
+  const holdingRef = useRef(false);
+  holdingRef.current = segment.key.includes("hold:");
   /** §T1544b: the document `structureRef` was built from, so `project.compile` can reuse it. */
   const structureGraphRef = useRef(graph);
   structureGraphRef.current = graph;
@@ -873,19 +925,21 @@ export function useGraphCompile(
 
   /** §T1537b: the frame loop's handle on the structure; null when the timeline cuts none. */
   const timeline = useMemo<TimelineStructureLink | null>(() => {
-    if (structure === null) return null;
-    const keyOf = (frame: StructureFrame): string => structure.at(frame).key;
+    // T1885b: a document whose records can hold a node is asked per frame too, so the hold's
+    // end is met on the frame it falls on. Between changes that is one cached lookup.
+    if (structure === null && holds === null) return null;
+    const keyOf = (frame: StructureFrame): string => composed.at(frame).key;
     return {
       compiledKey: segment.key,
       keyAt: keyOf,
       request(frame) {
         const asked = segmentStore.get();
-        const latest = structureRef.current;
-        const changed = latest === null || asked === null || latest.at(asked).key !== latest.at(frame).key;
+        const latest = composedRef.current;
+        const changed = asked === null || latest.at(asked).key !== latest.at(frame).key;
         segmentStore.set(frame, changed);
       },
     };
-  }, [structure, segment, segmentStore]);
+  }, [structure, holds, composed, segment, segmentStore]);
 
   const animate = useMemo(
     () => (segmentRequest === null ? null : frameAnimator({ request: segmentRequest, flattened, channels, runtime, base: baseRef })),
@@ -1208,6 +1262,7 @@ export function useGraphCompile(
       if (base === null || last === null || last.view.compiled === null) return "No plan has been compiled for this document yet.";
       if (last.documentIdentity !== runtime.documentIdentity) return "The compile on hand belongs to another document.";
       if (structureRef.current !== null) return "A cue list on the timeline cuts structure, so each revision is compiled in its segment.";
+      if (holdingRef.current) return "A fading recall holds a switched-off node on, so each revision is compiled with that hold until the fade ends.";
       if (base.request.graph !== revision.previous || last.graph !== revision.previous) return "The compile on hand is not of the revision before this value.";
       const sink = valuesSink.current;
       if (sink === null) return "No frame loop is attached to take the values.";
@@ -1262,12 +1317,15 @@ export function useGraphCompile(
         ? structureRef.current
         : buildTimelineStructure({ document: current, registry: runtime.registry, components: runtime.components, flattened: flattenedNow });
     const clock = runtime.bus.frameClock();
-    const segmentNow =
+    const timelineNow =
       structureNow === null
         ? DOCUMENT_STRUCTURE
         : clock?.timeSeconds !== undefined && clock.timelineRate !== undefined
           ? structureNow.atFrame(playheadFrame(clock.timeSeconds, clock.timelineRate), clock.timelineRate)
           : structureNow.atFrame(0, projectFps(runtime.settings));
+    // T1885b: with the holds of the frame on screen, so an agent compiling mid-fade is told the plan that frame renders.
+    const holdsNow = structureGraphRef.current === current ? composedRef.current.holds : buildMorphHolds(current);
+    const segmentNow = holdsNow === null ? timelineNow : mergeStructureStates(timelineNow, holdsNow.at(clock ?? null));
     const cached = cacheRef.current;
     if (
       cached !== null &&

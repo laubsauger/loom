@@ -31,6 +31,8 @@ export {
 export type { MorphBookkeeping, MorphBookkeepingInput, MorphKeys, MorphRecord } from "./morph.ts";
 export { NO_MORPHS, bankMorphRecords, buildMorphIndex, hasMorphRecords, morphableKey, publishedTargets } from "./morph-index.ts";
 export type { MorphIndexInput, PublishedOrigin, PublishedOrigins } from "./morph-index.ts";
+export { buildMorphHolds, mergeStructureStates } from "./morph-holds.ts";
+export type { HoldClock, MorphHolds } from "./morph-holds.ts";
 export {
   MAX_RECALL_DEPTH,
   PRESET_RECALL_COMMAND,
