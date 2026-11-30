@@ -207,6 +207,13 @@ export function useAgentSurface(
           // T1295: the frames this figure is NOT describing, so an agent reading frameGpuMs
           // can tell a partial measurement from a whole one.
           droppedTimingFrames: snapshot.frame.droppedFrames ?? 0,
+          // T1882b gap 8: what a scene switch cost in frames, read from outside the frame.
+          longestFrameGapMs: runtime.telemetry.takeLongestFrameGap(),
+          heldTicks: snapshot.heldTicks,
+          lastBuild:
+            snapshot.build === null
+              ? null
+              : { effectsBuilt: snapshot.build.effectsBuilt, effectsReused: snapshot.build.effectsReused, effectsWarmed: snapshot.build.effectsWarmed ?? 0 },
           // T1882b: what the Performance pane already shows per node, for an agent to rank.
           nodes: snapshot.nodes.map((row) => ({
             nodeId: row.nodeId,

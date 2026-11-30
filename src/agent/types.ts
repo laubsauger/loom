@@ -145,6 +145,20 @@ export interface AgentRuntimeMetrics {
    */
   readonly droppedTimingFrames: number;
   /**
+   * T1882b gap 8: the longest wait between two rendered frames since metrics were last read
+   * here, in milliseconds; reading starts the count again. Read, switch a scene, read again:
+   * the second figure is that switch's worst frame. Null with fewer than two frames between
+   * reads. Absent where no frame loop runs (the headless server).
+   */
+  readonly longestFrameGapMs?: number | null;
+  /** Scheduled ticks the frame loop held because a structure was still installing (T1544b). */
+  readonly heldTicks?: number;
+  /**
+   * What the last structural build did: Effects built from nothing, reused, and adopted
+   * from the warm-up. A switch the warm-up anticipated builds none.
+   */
+  readonly lastBuild?: { readonly effectsBuilt: number; readonly effectsReused: number; readonly effectsWarmed: number } | null;
+  /**
    * T1882b: the nodes that cost most, GPU time first, as many as were asked for. Each is
    * the node's passes and their latest GPU and CPU spans summed; null is "not measured",
    * never zero. Spans of different passes can overlap, so the list ranks and does not add

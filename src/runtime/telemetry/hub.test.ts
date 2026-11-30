@@ -846,3 +846,26 @@ describe("T1604b — whoever looks at per-pass figures asks for them", () => {
     hub.dispose();
   });
 });
+
+describe("T1882b gap 8 — a hitch is measurable from outside the frame", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("reports the longest wait between two frames since it was last asked, then starts again", () => {
+    // Frames at 30 fps, with one of 120 ms where a scene switch installed its plan: that one
+    // frame is what an operator sees as a stutter, and an average over a second hides it.
+    const times = [1000, 1033, 1066, 1186, 1219, 1252, 1285];
+    let index = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => times[Math.min(index, times.length - 1)] as number);
+    const hub = createTelemetryHub({ now: () => 0 });
+    // Nothing rendered yet: no gap to report, and that is not a gap of zero.
+    expect(hub.takeLongestFrameGap()).toBeNull();
+    for (index = 0; index < 5; index += 1) hub.noteFrame(index);
+    expect(hub.takeLongestFrameGap()).toBe(120);
+    // Asked again with only even frames since: the hitch belongs to the reading before.
+    for (index = 5; index < 7; index += 1) hub.noteFrame(index);
+    expect(hub.takeLongestFrameGap()).toBe(33);
+    expect(hub.takeLongestFrameGap()).toBeNull();
+  });
+});

@@ -280,6 +280,14 @@ export interface TelemetryHub extends TelemetrySource {
    * Pruned to the verdict's window on every note, so it never grows.
    */
   recentFrameTimes(): readonly number[];
+  /**
+   * T1882b gap 8: the longest wait between two rendered frames since this was last asked,
+   * in milliseconds, and asking starts the count again. It is how a hitch is measured from
+   * outside the frame: ask, switch a scene, ask again. Null when fewer than two frames
+   * were rendered in between. A paused transport renders no frames, so its pause is one
+   * long wait: read it only around playback.
+   */
+  takeLongestFrameGap(): number | null;
   /** Component aggregate over flattened source paths (T146, §V87). */
   componentTiming(instanceId: NodeId): ComponentTiming;
   /** Plain-node aggregate: own passes only. */
@@ -311,6 +319,9 @@ export function createTelemetryHub(options: TelemetryHubOptions = {}): Telemetry
   let lastFrameIndex: number | null = null;
   /** T304: see `recentFrameTimes` on the interface. */
   const frameTimes: number[] = [];
+  /** T1882b gap 8: see `takeLongestFrameGap`. */
+  let lastFrameAt: number | null = null;
+  let longestGapMs: number | null = null;
   /** §T1392b: every recent frame, GPU extent and event, for the perf tab's timeline. */
   const timeline = createFrameTimeline();
   const perfNow = (): number => (typeof performance === "undefined" ? Date.now() : performance.now());
@@ -762,6 +773,11 @@ export function createTelemetryHub(options: TelemetryHubOptions = {}): Telemetry
     recentFrameTimes() {
       return [...frameTimes];
     },
+    takeLongestFrameGap() {
+      const gap = longestGapMs;
+      longestGapMs = null;
+      return gap;
+    },
     timeline(spanMs) {
       return timeline.window(perfNow(), spanMs);
     },
@@ -770,6 +786,8 @@ export function createTelemetryHub(options: TelemetryHubOptions = {}): Telemetry
       lastFrameIndex = frameIndex;
       {
         const at = perfNow();
+        if (lastFrameAt !== null) longestGapMs = Math.max(longestGapMs ?? 0, at - lastFrameAt);
+        lastFrameAt = at;
         frameTimes.push(at);
         timeline.noteFrame(at);
         // Prune anything past double the verdict window; the array stays tiny.
