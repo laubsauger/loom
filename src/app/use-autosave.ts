@@ -5,7 +5,7 @@ import {
   createIndexedDbSnapshotStore,
   findRestoreCandidate,
 } from "@domain/project/index.ts";
-import type { RestoreCandidate, SnapshotStore } from "@domain/project/index.ts";
+import type { RestoreCandidate, SnapshotMeta, SnapshotStore } from "@domain/project/index.ts";
 import type { RuntimeDiagnostic } from "@domain/types/diagnostics.ts";
 import type { AppRuntime } from "./app-runtime.ts";
 
@@ -72,6 +72,15 @@ export interface AutosaveWiring {
    */
   readonly restoreChecked: boolean;
   dismissRestore(): void;
+  /**
+   * T1884b: every snapshot the ring holds for the open project, newest first. The launch
+   * prompt offers only the newest, and one edit after a Dismiss the newest is the open
+   * document itself, so without this list an older snapshot is in storage and out of reach.
+   * Empty where there is no store.
+   */
+  snapshots(): Promise<readonly SnapshotMeta[]>;
+  /** T1884b: one snapshot's file text, exactly what a save would have written; undefined when it is gone. */
+  snapshotText(key: string): Promise<string | undefined>;
   /** Forces any pending write. Awaited before a manual save and on unload. */
   flush(): Promise<void>;
 }
@@ -94,6 +103,8 @@ export function useAutosave(runtime: AppRuntime, options: UseAutosaveOptions = {
   const [restore, setRestore] = useState<RestoreCandidate | null>(null);
   const [restoreChecked, setRestoreChecked] = useState(false);
   const flushRef = useRef<() => Promise<void>>(noop);
+  /** T1884b: the store and project of the live runtime, for the snapshot list. */
+  const ringRef = useRef<{ store: SnapshotStore; projectId: string } | null>(null);
 
   useEffect(() => {
     const store = createStore();
@@ -121,6 +132,7 @@ export function useAutosave(runtime: AppRuntime, options: UseAutosaveOptions = {
 
     setUnavailable(false);
     setDiagnostics([]);
+    ringRef.current = { store, projectId: runtime.invocation.projectId };
 
     const autosave = createAutosave({
       store,
@@ -179,11 +191,21 @@ export function useAutosave(runtime: AppRuntime, options: UseAutosaveOptions = {
       unsubscribeCatalogue();
       autosave.dispose();
       flushRef.current = noop;
+      ringRef.current = null;
     };
   }, [createStore, debounceMs, restoreOnLaunch, runtime]);
 
   const flush = useCallback(() => flushRef.current(), []);
   const dismissRestore = useCallback(() => setRestore(null), []);
+  const snapshots = useCallback(async (): Promise<readonly SnapshotMeta[]> => {
+    const ring = ringRef.current;
+    if (ring === null) return [];
+    return [...(await ring.store.list(ring.projectId))].sort((x, y) => y.savedAt - x.savedAt || y.revision - x.revision);
+  }, []);
+  const snapshotText = useCallback(async (key: string): Promise<string | undefined> => {
+    const ring = ringRef.current;
+    return ring === null ? undefined : (await ring.store.get(ring.projectId, key))?.body;
+  }, []);
 
   // T465: the problems tab's Clear empties every ACCUMULATING source; anything still
   // real re-reports on its own and thereby proves it is live.
@@ -195,6 +217,8 @@ export function useAutosave(runtime: AppRuntime, options: UseAutosaveOptions = {
     restore,
     restoreChecked,
     dismissRestore,
+    snapshots,
+    snapshotText,
     flush,
   };
 }

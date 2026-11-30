@@ -1,0 +1,25 @@
+.note {
+  color: var(--text-dim);
+  font-size: var(--fs-ui);
+}
+
+.list {
+  display: grid;
+  gap: var(--space-1);
+  max-height: 50vh;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-5);
+  width: 100%;
+}
+
+.revision {
+  color: var(--text-dim);
+}

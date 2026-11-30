@@ -130,6 +130,7 @@ import { useRenderRange } from "./use-render-range.ts";
 import type { RenderJobSettings } from "./use-render-range.ts";
 import type { VideoFormatId } from "@runtime/export/index.ts";
 import { RenderVideoDialog } from "./render-video-dialog.tsx";
+import { AutosavesDialog } from "./autosaves-dialog.tsx";
 import { PhotoMappingHost } from "./photo-mapping-host.tsx";
 import { useFloatMapSources } from "./use-float-map-sources.ts";
 // T949: the ONE synchronous answer to "is a take running", read per frame by the OSC pump.
@@ -1212,6 +1213,8 @@ export function App({
     void runtime.bus.execute("transport.toggleLoop", {}, runtime.invocation).then(reportRefusal);
   }, [reportRefusal, runtime]);
   const [renderVideoOpen, setRenderVideoOpen] = useState(false);
+  /** T1884b: the list of this project's autosaves, from the file menu. */
+  const [autosavesOpen, setAutosavesOpen] = useState(false);
   const prepareRenderDestinationRef = useRef<() => Promise<boolean>>(async () => false);
   const onRenderRange = useCallback(() => {
     setRenderJobSettings(projectRenderDefaults());
@@ -1982,7 +1985,7 @@ export function App({
         id: "restore-autosave",
         tone: "info",
         message: `An autosave from ${when.toLocaleString()} is newer than what is open.`,
-        detail: `Revision ${autosave.restore.meta.revision}. Restoring replaces the open project.`,
+        detail: `Revision ${autosave.restore.meta.revision}. Restoring replaces the open project. Dismissing keeps it: file, Autosaves.`,
         actions: [
           {
             label: "Restore",
@@ -2331,6 +2334,7 @@ export function App({
             onNew={project.create}
             onOpen={project.open}
             onSave={project.save}
+            onAutosaves={() => setAutosavesOpen(true)}
             onMapPhoto={() => { void runtime.bus.execute("photoMapping.prepare", {}, runtime.invocation); }}
             onSettings={openSettings}
             onHelp={openHelp}
@@ -2721,6 +2725,16 @@ export function App({
           onPreparePhoto={() => { void runtime.bus.execute("photoMapping.prepare", {}, runtime.invocation); }}
         />
         <PhotoMappingHost runtime={runtime} />
+        <AutosavesDialog
+          open={autosavesOpen}
+          onOpenChange={setAutosavesOpen}
+          list={autosave.snapshots}
+          onOpenSnapshot={(key) => {
+            void autosave.snapshotText(key).then((text) => {
+              if (text !== undefined) project.openText(text, "autosave");
+            });
+          }}
+        />
         <RenderVideoDialog
           open={renderVideoOpen}
           onOpenChange={(next) => {
@@ -2786,6 +2800,7 @@ function ProjectActions({
   onNew,
   onOpen,
   onSave,
+  onAutosaves,
   onMapPhoto,
   onSettings,
   onHelp,
@@ -2798,6 +2813,7 @@ function ProjectActions({
   onNew: () => void;
   onOpen: () => void;
   onSave: () => void;
+  onAutosaves: () => void;
   onMapPhoto: () => void;
   onSettings: () => void;
   onHelp: () => void;
@@ -2826,6 +2842,7 @@ function ProjectActions({
             <Button role="menuitem" aria-label="New project" onClick={() => choose(onNew)} disabled={busy} data-testid="project-new">New project</Button>
             <Button role="menuitem" aria-label="Open project" onClick={() => choose(onOpen)} disabled={busy} data-testid="project-open">Open project…</Button>
             <Button role="menuitem" aria-label="Save project" onClick={() => choose(onSave)} disabled={busy} data-testid="project-save">Save project</Button>
+            <Button role="menuitem" onClick={() => choose(onAutosaves)} disabled={busy} data-testid="project-autosaves">Autosaves…</Button>
             <hr className={topBarStyles.fileMenuSeparator} />
             <Button role="menuitem" onClick={() => choose(onMapPhoto)} disabled={busy}>Map from photo…</Button>
             <hr className={topBarStyles.fileMenuSeparator} />
