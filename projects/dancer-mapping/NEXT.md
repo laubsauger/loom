@@ -199,3 +199,13 @@ seconds). Engine side: SPEC T1882b.
 - `scratchpad/dancer-mapping-history/` holds snapshots 5-10 and the owner's `-9`; delete,
   keep, or move back?
 - The other agent's files (`projects/hyperreal-eye/*`, two `-WHIPPED` files) are untouched.
+
+## 2026-11-30
+
+- Latest file: `dancer-mapping-39`.
+- Fire `off` now fades out over its 2.5 s instead of cutting (engine, T1885b). Under a fire look the room keeps rendering for those 2.5 s behind the flames, then stops.
+- Clip or camera is a fixed Switch index written by the Input bank, so the source not shown stops.
+- Body under fire: the Body switch in group Layers (desk and phone). The fire bank does not touch it.
+- `blur_glow` runs at quarter size; every fire preset's glow radius was divided by four to match. Flames: frame GPU about 20 ms to 5-8 ms on mains, depth one result per frame again.
+- The app renders at full rate when its window is covered or minimised. Not yet checked: output on a second screen.
+- Open: silks against Lock room (needs the performer at the camera); range setup on site.
