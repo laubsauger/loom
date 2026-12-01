@@ -461,6 +461,8 @@ export const DIAGNOSTIC_CLASSES: Readonly<Record<string, DiagnosticClassRow>> = 
   "node.points.resample": { class: "notYet", splits: { task: "T1641b", holds: ["notYet", "never"] } },
   "node.points.rope": { class: "notYet", splits: { task: "T1641b", holds: ["notYet", "never"] } },
   "node.points.source": { class: "build" },
+  "node.points.sprinkle": { class: "notYet" },
+  "node.points.sprinkle.carry": { class: "never" },
   "node.points.spawn": { class: "never" },
   "node.points.strips": { class: "notYet" },
   "node.points.sweep": { class: "elsewhereHost", splits: { task: "T1641b", holds: ["notYet", "elsewhereHost"] } },

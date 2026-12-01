@@ -226,6 +226,8 @@ export const NODE_SIDE_EFFECTS: Readonly<Record<string, SideEffect>> = {
   pointSweep: "none",
   // T1585b: a rope steps points in its own GPU buffers; nothing leaves.
   pointRope: "none",
+  // T1888b: a sprinkle writes a binding into its own GPU buffers; nothing leaves.
+  pointSprinkle: "none",
   /*
    * T947. THE PLANNER, NOT THE TRANSPORT — and this row is the first real exercise of the
    * split T949 exists to make, so it is argued rather than filled in.

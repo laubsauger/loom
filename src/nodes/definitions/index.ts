@@ -76,6 +76,7 @@ import { pointCurveNode } from "./point-curve.ts";
 import { pointCurveFramesNode } from "./point-curve-frames.ts";
 import { pointResampleNode } from "./point-resample.ts";
 import { pointSweepNode } from "./point-sweep.ts";
+import { pointSprinkleNode } from "./point-sprinkle.ts";
 import { pointRopeNode } from "./point-rope.ts";
 import { laserPathNode } from "./laser-path.ts";
 import { laserOutNode } from "./laser-out.ts";
@@ -128,6 +129,7 @@ export { pointCurveNode, authoredCurve, curveAttributes } from "./point-curve.ts
 export { pointCurveFramesNode, curveFramesAttributes } from "./point-curve-frames.ts";
 export { pointResampleNode, resampleAttributes } from "./point-resample.ts";
 export { pointSweepNode, sweepAttributes } from "./point-sweep.ts";
+export { pointSprinkleNode, sprinkleAttributes } from "./point-sprinkle.ts";
 export { pointRopeNode, ropeAttributes, ROPE_KEPT_KEY, ROPE_SOLVE_KEY } from "./point-rope.ts";
 export { laserPathNode } from "./laser-path.ts";
 export { laserOutNode, LASER_OUT_TYPE } from "./laser-out.ts";
@@ -385,6 +387,8 @@ export const coreNodeDefinitions: readonly NodeDefinition[] = [
   pointSweepNode,
   // T1585b: strips simulated as ropes that keep their length.
   pointRopeNode,
+  // T1888b: points scattered on a mesh by area, each bound to its triangle.
+  pointSprinkleNode,
   laserPathNode,
   laserOutNode,
   pointKernelAdvancedNode,

@@ -324,6 +324,7 @@ export const NODE_KINDS: Readonly<Record<string, string>> = {
   pointResample: "resample",
   pointSweep: "sweep",
   pointRope: "rope",
+  pointSprinkle: "sprinkle",
   pointGather: "gather",
   pointProximity: "proximity",
   pointRange: "range",

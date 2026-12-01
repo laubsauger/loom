@@ -53,7 +53,8 @@ import { attributeBinding, packedPointStorage } from "./point-storage.ts";
  * table — each joint's delta at Clip Rate samples a second, Clip Frames of them — fed as a
  * third buffer, and one compute pass poses every vertex at the frame clock: the published
  * `position` and `normal` are the performance, the rest (joints, weights, …) ride as before,
- * so a kernel downstream still turns the posed figure (a yaw, a place, a knob on top).
+ * so a kernel downstream still turns the posed figure (a yaw, a place, a knob on top). The
+ * unposed vertices stay on the edge as `rest` and `restNormal` (T1888b).
  *
  * ## Lamps (T1424b)
  *
@@ -170,7 +171,7 @@ export const meshFileInNode: NodeDefinition = {
       group: "Clip",
       compileTime: true,
       description:
-        "T1410b: the glTF animation to play, by name (Clips lists the file's). Its joint poses are baked at Clip Rate and pose every vertex at the frame clock — a Blender-authored performance, no kernel. Empty = the rest pose. Needs a skinned selection.",
+        "T1410b: the glTF animation to play, by name (Clips lists the file's). Its joint poses are baked at Clip Rate and pose every vertex at the frame clock — a Blender-authored performance, no kernel. Empty = the rest pose. While a clip plays the unposed vertices are also published, as rest and restNormal (what a Sprinkle binds to). Needs a skinned selection.",
     },
     clipRate: {
       type: "number",
@@ -385,7 +386,15 @@ function playClip(
   return {
     passes: [pass],
     scratch: [{ kind: "buffer", key: POSE_KEY, stride: 16, capacity: frames * joints * 3, sourceId: mesh.poseSource }, storage.scratch],
-    pairs: { position: storage.pairs["position"] as PointsetAttributeRef, normal: storage.pairs["normal"] as PointsetAttributeRef },
+    pairs: {
+      position: storage.pairs["position"] as PointsetAttributeRef,
+      normal: storage.pairs["normal"] as PointsetAttributeRef,
+      /* T1888b: the pose the file was authored in stays on the edge, by reference (the fed
+         buffer's own regions, no copy), under Houdini's name for it. A Sprinkle binds to
+         `rest`, so what it scatters on a playing clip does not depend on the frame. */
+      rest: rest("position"),
+      restNormal: rest("normal"),
+    },
   };
 }
 
