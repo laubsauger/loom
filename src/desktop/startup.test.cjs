@@ -78,6 +78,7 @@ async function permissionHost(platform = 'darwin') {
       if (name === './bridge-credential.cjs') return { installBridgeCredential() {} };
       if (name === './file-permissions.cjs') return { installFilePermissions: () => ({
         snapshot: () => ['camera', 'microphone', 'speaker', 'ndi'].map(id => ({ id, decision: 'allowed' })),
+        observeOutputWindows() {},
       }) };
       throw new Error(`Unexpected startup dependency: ${name}`);
     },
