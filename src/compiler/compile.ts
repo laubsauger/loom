@@ -23,6 +23,7 @@ import {
   planStructureKeys,
   planStructureSignature,
   readExecutionPlan,
+  renderPassRuns,
 } from "../runtime/backend/plan.ts";
 import { describeError } from "../runtime/backend/diagnostics.ts";
 // T675: orbit capability, and the stock framings it has to reproduce, decided in ONE
@@ -2698,15 +2699,34 @@ export function compileGraphRetaining(request: CompileRequest): CompileGraphResu
     const target = (pass as { target?: unknown }).target;
     if (typeof target === "string") lastRingUser.set(target, index);
   });
+  /*
+   * T1916b: THE SWAP STANDS BEHIND THE RUN ITS LAST BINDER IS IN. A swap is not a draw, so
+   * one standing between two draws of a run (`renderPassRuns`: one node's consecutive draws
+   * into one target) ends the device render pass there. A Render of four pointsets drew its
+   * colour in four passes for it, and into a multisampled target each pass loads, stores
+   * and resolves every sample. The draws that follow in the run are, by the two maps above,
+   * passes that do not bind the pair or the ring, so they cannot tell on which side of them
+   * it swapped. The swap moves to the end of the run and nothing else moves; it is asked of
+   * `renderPassRuns` itself, so the compiler and the encoder have one idea of a run.
+   */
+  const runEnd = new Map<number, number>();
+  {
+    const indexOf = new Map(passes.map((pass, index) => [pass["id"], index] as const));
+    for (const run of renderPassRuns(passes as unknown as ReadonlyArray<PassDescriptor>)) {
+      const end = indexOf.get(run.passIds[run.passIds.length - 1]) as number;
+      for (const id of run.passIds) runEnd.set(indexOf.get(id) as number, end);
+    }
+  }
+  const behindRun = (at: number): number => runEnd.get(at) ?? at;
   const swapsAt = new Map<number, string[]>();
   for (const pairId of scratchPairIds) {
-    const at = lastBinder.get(pairId) ?? passes.length - 1;
+    const at = behindRun(lastBinder.get(pairId) ?? passes.length - 1);
     const list = swapsAt.get(at) ?? [];
     list.push(pairId);
     swapsAt.set(at, list);
   }
   for (const ringId of scratchRingIds) {
-    const at = lastRingUser.get(ringId) ?? passes.length - 1;
+    const at = behindRun(lastRingUser.get(ringId) ?? passes.length - 1);
     const list = swapsAt.get(at) ?? [];
     list.push(ringId);
     swapsAt.set(at, list);

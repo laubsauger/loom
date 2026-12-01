@@ -334,7 +334,7 @@ describe("sheets and device render passes (T1587b slice 2, T1604b)", () => {
   };
   const renderDraws = (plan: ReturnType<typeof sceneOf>): number => (plan.passes as unknown as Pass[]).filter((pass) => pass.nodeId === "render_shot" && pass.kind === "draw").length;
   const renderRuns = (plan: ReturnType<typeof sceneOf>): number =>
-    renderPassRuns(plan.passes, plan.resources).filter((run) => run.nodeId === "render_shot").length;
+    renderPassRuns(plan.passes).filter((run) => run.nodeId === "render_shot").length;
 
   it("ten sheets in one Geometry are the draws and the runs of one sheet", () => {
     const one = sceneOf(1, 1);
@@ -345,24 +345,24 @@ describe("sheets and device render passes (T1587b slice 2, T1604b)", () => {
     expect(renderRuns(ten)).toBe(renderRuns(one));
   });
 
-  it("ten Geometries are ten draws wherever one sheeted Geometry is one, and never fewer device passes", () => {
+  it("ten Geometries are ten draws wherever one sheeted Geometry is one, and the same device passes", () => {
     const sheeted = sceneOf(1, 10);
     const separate = sceneOf(10, 1);
     /* Per Geometry: the lit draw, the Normal layer, the Depth output and six cube faces. */
     expect(renderDraws(separate) - renderDraws(sheeted)).toBe(9 * 9);
     /* How many device passes those draws are is T1604b's rule and not this row's to pin: a
-       node's consecutive draws into one single-sampled target are one. Measured 2026-10-06
-       it is 13 against 4, because each producer's buffer swap is placed after its last
-       reader, which here splits the last layer's ten draws. The sheeted Geometry has one
-       producer and one draw a pass, so there is nothing to split. */
-    expect(renderRuns(separate)).toBeGreaterThanOrEqual(renderRuns(sheeted));
+       node's consecutive draws into one target are one. Until T1916b it was 13 against 4,
+       because each producer's buffer swap stood after its last reader and split the last
+       layer's ten draws; the swaps stand behind the run now, so ten producers are the
+       device passes of one. */
+    expect(renderRuns(separate)).toBe(renderRuns(sheeted));
   });
 
-  it("on a multisampled colour target each Geometry is a device pass of its own; the sheeted one is still one", () => {
+  it("on a multisampled colour target ten Geometries are still the device passes of the sheeted one (T1916b)", () => {
     const sheeted = sceneOf(1, 10, { antialias: "msaa" });
     const separate = sceneOf(10, 1, { antialias: "msaa" });
     expect(renderRuns(sceneOf(1, 1, { antialias: "msaa" }))).toBe(renderRuns(sheeted));
-    // At least the nine more lit draws, each its own pass (T1604b keeps a multisampled target at one pass a draw).
-    expect(renderRuns(separate) - renderRuns(sheeted)).toBeGreaterThanOrEqual(9);
+    // Until T1916b a multisampled target was a pass a draw: nine more here, each resolving the whole target.
+    expect(renderRuns(separate)).toBe(renderRuns(sheeted));
   });
 });

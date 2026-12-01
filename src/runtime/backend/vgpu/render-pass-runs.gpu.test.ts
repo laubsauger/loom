@@ -27,11 +27,13 @@ import { nodeGpuHost, probeDawn } from "./node-gpu-host.ts";
  * `render-pass-runs.test.ts` holds what no picture shows: how many passes the device was
  * asked for.
  *
- * NOT HERE, and said so: a multisampled target. Its draws are deliberately left a pass each
- * (`renderPassRuns` says what was measured), and no scene in this repository reproduces the
- * one-unit difference that rule is for — it was seen on a project's own kit, which is not
- * checked in. A test of it here would pass with the rule and without it. The rule itself is
- * held at the plan (`render-pass-runs.test.ts`).
+ * NOT HERE, and said so: a multisampled target. Its draws are a run too (T1916b), and
+ * `setExactPassTiming` leaves that run whole, because there a pass per draw is NOT the same
+ * bytes: the device resolves a texel a pass only loaded by another routine than one it
+ * wrote, one half-float step on about one texel in six thousand whose samples differ
+ * (`merged-multisample-runs.gpu.test.ts`). A picture test of that rule here would pass with
+ * the rule and without it on a scene this size; it is held where it cannot be missed, at
+ * what the device is asked for (`render-pass-runs.test.ts`).
  */
 
 type Port = "out" | "depth" | "normal";
@@ -71,7 +73,7 @@ async function bothWays(options: CastersScene, port: Port, workingFormat: Projec
   };
   const exact = await render(true);
   const grouped = await render(false);
-  const longest = Math.max(...renderPassRuns(grouped.plan.passes, grouped.plan.resources).map((run) => run.passIds.length));
+  const longest = Math.max(...renderPassRuns(grouped.plan.passes).map((run) => run.passIds.length));
   return { exact: exact.frames.at(-1)!.bytes, grouped: grouped.frames.at(-1)!.bytes, longest };
 }
 
@@ -141,7 +143,7 @@ describe("five shipped Render examples draw the same frame grouped and one pass 
     return {
       bytes: result.frames.at(-1)!.bytes,
       draws: result.plan.passes.filter((pass) => pass.kind === "draw").length,
-      runs: renderPassRuns(result.plan.passes, result.plan.resources).length,
+      runs: renderPassRuns(result.plan.passes).length,
     };
   }
 
