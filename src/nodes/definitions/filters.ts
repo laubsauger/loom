@@ -1,7 +1,7 @@
 import type { NodeDefinition, CompiledNodeDescription } from "../../domain/types/node-definition.ts";
 import type { EffectPassDescriptor } from "../../runtime/backend/plan.ts";
 import { scratchResourceId } from "../../compiler/resources.ts";
-import { DATA_TEXTURE, RGBA_TEXTURE } from "./common-ports.ts";
+import { ANY_SPACE_TEXTURE, DATA_TEXTURE, RGBA_TEXTURE } from "./common-ports.ts";
 import { missingCompileResource, readCompileInputs } from "./compile-context.ts";
 import {
   CHANNEL_OPTIONS,
@@ -93,8 +93,8 @@ export const blurNode: NodeDefinition = {
   title: "Blur",
   category: "filter",
   description:
-    "Gaussian or box blur, size in pixels. Two-pass separable; fully sampled to size 42 (Gaussian) / 64 (box).",
-  inputs: [{ id: "input", label: "Input", type: RGBA_TEXTURE }],
+    "Gaussian or box blur, size in pixels. Two-pass separable; fully sampled to size 42 (Gaussian) / 64 (box). Takes any texture, colour or data (a matte, depth, a field), and hands on the same kind.",
+  inputs: [{ id: "input", label: "Input", type: ANY_SPACE_TEXTURE }],
   outputs: [{ id: "out", label: "Out", type: RGBA_TEXTURE }],
   parameters: {
     size: {
@@ -119,6 +119,7 @@ export const blurNode: NodeDefinition = {
   },
   resolutionPolicy: { kind: "inherit", input: "input" },
   formatPolicy: { kind: "inherit", input: "input" },
+  spacePolicy: { kind: "inherit", inputs: ["input"] },
   compile(context): CompiledNodeDescription {
     const { nodeId, outputs, inputs, parameters, resolution } = readCompileInputs(context);
     const target = outputs["out"];
@@ -192,9 +193,9 @@ export const displaceNode: NodeDefinition = {
   title: "Displace",
   category: "filter",
   description:
-    "Offsets each pixel by a value read from a displacement field: RED moves x, GREEN moves y. A monochrome field has red == green, so it shears everything along one diagonal — feed a two-channel field (UV, a vector map) for a lens.",
+    "Offsets each pixel by a value read from a displacement field: RED moves x, GREEN moves y. A monochrome field has red == green, so it shears everything along one diagonal — feed a two-channel field (UV, a vector map) for a lens. Takes any texture, colour or data (a matte, depth, a field), and hands on the same kind.",
   inputs: [
-    { id: "source", label: "Source", type: RGBA_TEXTURE, description: "The image being displaced." },
+    { id: "source", label: "Source", type: ANY_SPACE_TEXTURE, description: "The image being displaced." },
     {
       id: "disp",
       label: "Displace",
@@ -240,6 +241,7 @@ export const displaceNode: NodeDefinition = {
   },
   resolutionPolicy: { kind: "inherit", input: "source" },
   formatPolicy: { kind: "inherit", input: "source" },
+  spacePolicy: { kind: "inherit", inputs: ["source"] },
   compile(context): CompiledNodeDescription {
     const { nodeId, outputs, inputs, parameters } = readCompileInputs(context);
     const target = outputs["out"];
@@ -305,12 +307,12 @@ export const remapNode: NodeDefinition = {
   title: "Remap",
   category: "filter",
   description:
-    "Samples the source at coordinates read from a UV map — absolute position, not an offset.",
+    "Samples the source at coordinates read from a UV map — absolute position, not an offset. Takes any texture, colour or data (a matte, depth, a field), and hands on the same kind.",
   inputs: [
     {
       id: "source",
       label: "Source",
-      type: RGBA_TEXTURE,
+      type: ANY_SPACE_TEXTURE,
       description: "The image being sampled. Its format and colour space are the output's.",
     },
     {
@@ -357,6 +359,7 @@ export const remapNode: NodeDefinition = {
   // so its pixels — and their format — are the output's. Same split as Lookup (§V57).
   resolutionPolicy: { kind: "inherit", input: "map" },
   formatPolicy: { kind: "inherit", input: "source" },
+  spacePolicy: { kind: "inherit", inputs: ["source"] },
   compile(context): CompiledNodeDescription {
     const { nodeId, outputs, inputs, parameters } = readCompileInputs(context);
     const target = outputs["out"];
@@ -410,8 +413,8 @@ export const edgeNode: NodeDefinition = {
   version: 1,
   title: "Edge",
   category: "filter",
-  description: "Sobel edge detection, per channel.",
-  inputs: [{ id: "input", label: "Input", type: RGBA_TEXTURE }],
+  description: "Sobel edge detection, per channel. Takes any texture, colour or data (a matte, depth, a field), and hands on the same kind.",
+  inputs: [{ id: "input", label: "Input", type: ANY_SPACE_TEXTURE }],
   outputs: [{ id: "out", label: "Out", type: RGBA_TEXTURE }],
   parameters: {
     strength: {
@@ -427,6 +430,7 @@ export const edgeNode: NodeDefinition = {
   },
   resolutionPolicy: { kind: "inherit", input: "input" },
   formatPolicy: { kind: "inherit", input: "input" },
+  spacePolicy: { kind: "inherit", inputs: ["input"] },
   compile(context): CompiledNodeDescription {
     const { nodeId, outputs, inputs, parameters, resolution } = readCompileInputs(context);
     const target = outputs["out"];
@@ -472,8 +476,8 @@ export const convolveNode: NodeDefinition = {
   version: 1,
   title: "Convolve",
   category: "filter",
-  description: "Applies an arbitrary 3x3 kernel.",
-  inputs: [{ id: "input", label: "Input", type: RGBA_TEXTURE }],
+  description: "Applies an arbitrary 3x3 kernel. Takes any texture, colour or data (a matte, depth, a field), and hands on the same kind.",
+  inputs: [{ id: "input", label: "Input", type: ANY_SPACE_TEXTURE }],
   outputs: [{ id: "out", label: "Out", type: RGBA_TEXTURE }],
   parameters: {
     row0: { type: "vector", size: 3, label: "Row 1", default: [0, 0, 0], description: "Top row." },
@@ -498,6 +502,7 @@ export const convolveNode: NodeDefinition = {
   },
   resolutionPolicy: { kind: "inherit", input: "input" },
   formatPolicy: { kind: "inherit", input: "input" },
+  spacePolicy: { kind: "inherit", inputs: ["input"] },
   compile(context): CompiledNodeDescription {
     const { nodeId, outputs, inputs, parameters, resolution } = readCompileInputs(context);
     const target = outputs["out"];

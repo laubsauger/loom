@@ -2,7 +2,7 @@ import type { CompiledNodeDescription, NodeDefinition } from "../../domain/types
 import type { EffectPassDescriptor } from "../../runtime/backend/plan.ts";
 import { MAX_SUBSTEPS } from "../../runtime/backend/plan.ts";
 import { FEEDBACK_FRAGMENT_WGSL } from "../shaders/feedback.wgsl.ts";
-import { RGBA_TEXTURE } from "./common-ports.ts";
+import { ANY_SPACE_TEXTURE, RGBA_TEXTURE } from "./common-ports.ts";
 import { missingCompileResource, readCompileInputs } from "./compile-context.ts";
 import { readColor, readFlag, readNumber } from "./parameter-readers.ts";
 
@@ -35,13 +35,13 @@ export const feedbackNode: NodeDefinition = {
   title: "Feedback",
   category: "temporal",
   description:
-    "Outputs the previous frame of its input, making feedback loops legal.",
+    "Outputs the previous frame of its input, making feedback loops legal. Takes any texture, colour or data (a matte, depth, a field), and hands on the same kind.",
   tags: ["temporal", "delay", "trails", "loop"],
   inputs: [
     {
       id: "in",
       label: "In",
-      type: RGBA_TEXTURE,
+      type: ANY_SPACE_TEXTURE,
       description:
         "Fed by the SOURCE reference (T350). Legacy documents may still wire it; the editor only ever writes the reference.",
     },
@@ -146,6 +146,7 @@ export const feedbackNode: NodeDefinition = {
   },
   resolutionPolicy: { kind: "inherit", input: "in" },
   formatPolicy: { kind: "inherit", input: "in" },
+  spacePolicy: { kind: "inherit", inputs: ["in"] },
   temporal: {
     outputs: ["out"],
     resetOn: ["resolution", "format", "shader-interface", "device", "load"],

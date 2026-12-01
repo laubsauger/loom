@@ -44,6 +44,22 @@ export type FormatPolicy =
   | { kind: "fixed"; format: TextureFormat }
   | { kind: "project" };
 
+/**
+ * What SPACE a node's texture outputs carry (§V13, §V57, T1905b).
+ *
+ * Absent, an output carries what its port declares (`linear` when it declares nothing).
+ * `inherit` is for a node whose arithmetic is the same for any numbers (a blur, a
+ * transform, a switch): it takes any space on the inputs it names, and every texture
+ * output that declares no space of its own carries the space those inputs carry. A matte
+ * blurred is still a matte, and the connect gate goes on refusing it into a node that
+ * reads colour (`carriedSpace` in `domain/graph/port-space.ts`).
+ *
+ * The named inputs are typed `acceptsData` and all of them must carry ONE space: two
+ * spaces meeting on one node is the mix §V13 refuses. The first names the input the
+ * format is inherited from, so the plan row's space and the carried space are one value.
+ */
+export type SpacePolicy = { kind: "inherit"; inputs: readonly PortId[] };
+
 /** Declares that an output carries previous-frame data, legalising a cycle (§V4). */
 export interface TemporalDefinition {
   outputs: PortId[];
@@ -546,6 +562,8 @@ export interface NodeDefinition {
   retainedParameterKeys?: readonly string[];
   resolutionPolicy?: ResolutionPolicy;
   formatPolicy?: FormatPolicy;
+  /** T1905b: absent = each output carries its declared space. See `SpacePolicy`. */
+  spacePolicy?: SpacePolicy;
   temporal?: TemporalDefinition;
   /** T1583b: this node's dispatch may step several times per frame — see the type. */
   steps?: KernelStepsDeclaration;

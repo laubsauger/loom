@@ -2,7 +2,7 @@ import type { NodeDefinition, CompiledNodeDescription } from "../../domain/types
 import type { ParameterValue, VectorParameter } from "../../domain/types/parameters.ts";
 import type { RuntimeDiagnostic } from "../../domain/types/diagnostics.ts";
 import type { EffectPassDescriptor } from "../../runtime/backend/plan.ts";
-import { RGBA_TEXTURE } from "./common-ports.ts";
+import { ANY_SPACE_TEXTURE, RGBA_TEXTURE } from "./common-ports.ts";
 import { missingCompileResource, readCompileInputs } from "./compile-context.ts";
 import { EXTEND_OPTIONS, readEnumIndex, readNumber, readVector } from "./parameter-readers.ts";
 import { CORNER_PIN_FRAGMENT_WGSL } from "../shaders/corner-pin.wgsl.ts";
@@ -200,9 +200,9 @@ export const cornerPinNode: NodeDefinition = {
   title: "Corner Pin",
   category: "filter",
   description:
-    "Pins the image by its four corners onto any quad of the output, in true perspective: the 2D projection-mapping warp. Extract picks which quad of the input is pinned. Outside the quad the output is Transparent, or the pinned surface continued by Hold Edge, Repeat or Mirror.",
+    "Pins the image by its four corners onto any quad of the output, in true perspective: the 2D projection-mapping warp. Extract picks which quad of the input is pinned. Outside the quad the output is Transparent, or the pinned surface continued by Hold Edge, Repeat or Mirror. Takes any texture, colour or data (a matte, depth, a field), and hands on the same kind.",
   tags: ["mapping", "projection", "keystone", "warp", "corner pin", "perspective", "homography"],
-  inputs: [{ id: "input", label: "Input", type: RGBA_TEXTURE }],
+  inputs: [{ id: "input", label: "Input", type: ANY_SPACE_TEXTURE }],
   outputs: [{ id: "out", label: "Out", type: RGBA_TEXTURE }],
   parameters: {
     // Soft past both ends: a pin beyond the frame is overscan, which mapping a surface
@@ -239,6 +239,7 @@ export const cornerPinNode: NodeDefinition = {
   },
   resolutionPolicy: { kind: "inherit", input: "input" },
   formatPolicy: { kind: "inherit", input: "input" },
+  spacePolicy: { kind: "inherit", inputs: ["input"] },
   compile(context): CompiledNodeDescription {
     const { nodeId, outputs, inputs, parameters } = readCompileInputs(context);
     const target = outputs["out"];

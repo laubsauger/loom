@@ -179,3 +179,14 @@ One slice.
   Output, the blurred matte equal, texel for texel, to the box blur of the matte derived
   on the CPU; Float Map In → Blur refused by name on a device without
   `float32-filterable`, and compiling through a Level set to `rgba16float`.
+
+## 7. As built (2026-12-01)
+
+Built as designed, one slice. The rule is `carriedSpace` and `spaceRefusal` in
+`src/domain/graph/port-space.ts`; the input type of a space-preserving node is
+`ANY_SPACE_TEXTURE` (`src/nodes/definitions/common-ports.ts`). Eighteen nodes converted
+(the D7 table). Proofs run: the plan of all 185 shipped `.loom.json` files hashed before
+and after, identical; every generated example regenerated into a scratch directory,
+identical to the shipped bytes; `data-through-filters.gpu.test.ts` red-verified by
+restoring Blur's old input type (the owner's refusal comes back) and by skewing the
+shader's normalisation (texels differ by one byte).

@@ -1,6 +1,6 @@
 import type { CompiledNodeDescription, NodeDefinition } from "../../domain/types/node-definition.ts";
 import type { PortType } from "../../domain/types/ports.ts";
-import { RGBA_TEXTURE, VALUE_PORT } from "./common-ports.ts";
+import { ANY_SPACE_TEXTURE, RGBA_TEXTURE, VALUE_PORT } from "./common-ports.ts";
 
 /**
  * Null — the standard bookmark (T223, §V130).
@@ -19,13 +19,14 @@ export const nullNode: NodeDefinition = {
   version: 1,
   title: "Null",
   category: "utility",
-  description: "A wire with a name. Passes its input through at zero cost; the standard stable reference point.",
-  inputs: [{ id: "in", label: "In", type: RGBA_TEXTURE, optional: true }],
+  description: "A wire with a name. Passes its input through at zero cost; the standard stable reference point. Takes any texture, colour or data (a matte, depth, a field), and hands on the same kind.",
+  inputs: [{ id: "in", label: "In", type: ANY_SPACE_TEXTURE, optional: true }],
   outputs: [{ id: "out", label: "Out", type: RGBA_TEXTURE }],
   parameters: {},
   passthrough: { input: "in", output: "out" },
   resolutionPolicy: { kind: "inherit", input: "in" },
   formatPolicy: { kind: "inherit", input: "in" },
+  spacePolicy: { kind: "inherit", inputs: ["in"] },
   compile(): CompiledNodeDescription {
     return { passes: [] };
   },

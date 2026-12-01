@@ -1,7 +1,7 @@
 import type { NodeDefinition, CompiledNodeDescription } from "../../domain/types/node-definition.ts";
 import type { ParameterValue } from "../../domain/types/parameters.ts";
 import type { EffectPassDescriptor } from "../../runtime/backend/plan.ts";
-import { RGBA_TEXTURE } from "./common-ports.ts";
+import { ANY_SPACE_TEXTURE, RGBA_TEXTURE } from "./common-ports.ts";
 import { missingCompileResource, readCompileInputs } from "./compile-context.ts";
 import {
   DEGREES_TO_RADIANS,
@@ -46,8 +46,8 @@ export const transformNode: NodeDefinition = {
   version: 1,
   title: "Transform",
   category: "filter",
-  description: "Translate, rotate, scale and pivot an image, with a choice of extend mode.",
-  inputs: [{ id: "input", label: "Input", type: RGBA_TEXTURE }],
+  description: "Translate, rotate, scale and pivot an image, with a choice of extend mode. Takes any texture, colour or data (a matte, depth, a field), and hands on the same kind.",
+  inputs: [{ id: "input", label: "Input", type: ANY_SPACE_TEXTURE }],
   outputs: [{ id: "out", label: "Out", type: RGBA_TEXTURE }],
   parameters: {
     t: { type: "vector", size: 2, label: "Translate", default: [0, 0], min: -4, max: 4, range: "soft" },
@@ -70,6 +70,7 @@ export const transformNode: NodeDefinition = {
   },
   resolutionPolicy: { kind: "inherit", input: "input" },
   formatPolicy: { kind: "inherit", input: "input" },
+  spacePolicy: { kind: "inherit", inputs: ["input"] },
   compile(context): CompiledNodeDescription {
     const { nodeId, outputs, inputs, parameters, resolution } = readCompileInputs(context);
     const target = outputs["out"];
@@ -121,8 +122,8 @@ export const cropNode: NodeDefinition = {
   title: "Crop",
   category: "filter",
   description:
-    "Blanks everything outside a rectangular region. Keeps the input resolution.",
-  inputs: [{ id: "input", label: "Input", type: RGBA_TEXTURE }],
+    "Blanks everything outside a rectangular region. Keeps the input resolution. Takes any texture, colour or data (a matte, depth, a field), and hands on the same kind.",
+  inputs: [{ id: "input", label: "Input", type: ANY_SPACE_TEXTURE }],
   outputs: [{ id: "out", label: "Out", type: RGBA_TEXTURE }],
   parameters: {
     left: { type: "number", label: "Left", default: 0, min: 0, max: 1, range: "bounded" },
@@ -132,6 +133,7 @@ export const cropNode: NodeDefinition = {
   },
   resolutionPolicy: { kind: "inherit", input: "input" },
   formatPolicy: { kind: "inherit", input: "input" },
+  spacePolicy: { kind: "inherit", inputs: ["input"] },
   compile(context): CompiledNodeDescription {
     const { nodeId, outputs, inputs, parameters } = readCompileInputs(context);
     const target = outputs["out"];
@@ -208,8 +210,8 @@ export const tileNode: NodeDefinition = {
   title: "Tile",
   category: "filter",
   description:
-    "Repeats the image, or a cropped window of it, in a grid, with optional mirroring of alternate tiles.",
-  inputs: [{ id: "input", label: "Input", type: RGBA_TEXTURE }],
+    "Repeats the image, or a cropped window of it, in a grid, with optional mirroring of alternate tiles. Takes any texture, colour or data (a matte, depth, a field), and hands on the same kind.",
+  inputs: [{ id: "input", label: "Input", type: ANY_SPACE_TEXTURE }],
   outputs: [{ id: "out", label: "Out", type: RGBA_TEXTURE }],
   parameters: {
     repeat: { type: "vector", size: 2, label: "Repeat", default: [2, 2], min: 0.01, max: 64, range: "floor" },
@@ -312,6 +314,7 @@ export const tileNode: NodeDefinition = {
   },
   resolutionPolicy: { kind: "inherit", input: "input" },
   formatPolicy: { kind: "inherit", input: "input" },
+  spacePolicy: { kind: "inherit", inputs: ["input"] },
   compile(context): CompiledNodeDescription {
     const { nodeId, outputs, inputs, parameters } = readCompileInputs(context);
     const target = outputs["out"];
@@ -368,8 +371,8 @@ export const flipNode: NodeDefinition = {
   version: 1,
   title: "Flip",
   category: "filter",
-  description: "Reverses the image on either axis, exactly.",
-  inputs: [{ id: "input", label: "Input", type: RGBA_TEXTURE }],
+  description: "Reverses the image on either axis, exactly. Takes any texture, colour or data (a matte, depth, a field), and hands on the same kind.",
+  inputs: [{ id: "input", label: "Input", type: ANY_SPACE_TEXTURE }],
   outputs: [{ id: "out", label: "Out", type: RGBA_TEXTURE }],
   parameters: {
     flipx: { type: "boolean", label: "Flip X", default: false },
@@ -377,6 +380,7 @@ export const flipNode: NodeDefinition = {
   },
   resolutionPolicy: { kind: "inherit", input: "input" },
   formatPolicy: { kind: "inherit", input: "input" },
+  spacePolicy: { kind: "inherit", inputs: ["input"] },
   compile(context): CompiledNodeDescription {
     const { nodeId, outputs, inputs, parameters } = readCompileInputs(context);
     const target = outputs["out"];
@@ -421,8 +425,8 @@ export const mirrorNode: NodeDefinition = {
   version: 1,
   title: "Mirror",
   category: "filter",
-  description: "Folds the image about a pivot so one half replaces the other.",
-  inputs: [{ id: "input", label: "Input", type: RGBA_TEXTURE }],
+  description: "Folds the image about a pivot so one half replaces the other. Takes any texture, colour or data (a matte, depth, a field), and hands on the same kind.",
+  inputs: [{ id: "input", label: "Input", type: ANY_SPACE_TEXTURE }],
   outputs: [{ id: "out", label: "Out", type: RGBA_TEXTURE }],
   parameters: {
     mirrorx: { type: "boolean", label: "Mirror X", default: true },
@@ -457,6 +461,7 @@ export const mirrorNode: NodeDefinition = {
   },
   resolutionPolicy: { kind: "inherit", input: "input" },
   formatPolicy: { kind: "inherit", input: "input" },
+  spacePolicy: { kind: "inherit", inputs: ["input"] },
   compile(context): CompiledNodeDescription {
     const { nodeId, outputs, inputs, parameters } = readCompileInputs(context);
     const target = outputs["out"];

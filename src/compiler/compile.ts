@@ -2764,7 +2764,7 @@ export function compileGraphRetaining(request: CompileRequest): CompileGraphResu
           {
             ...(pass.kind === "effect" && pass.nodeId !== undefined ? { nodeId: pass.nodeId } : {}),
             suggestion:
-              'Read the texture with textureLoad and declare the binding { sampled: "unfiltered" }, or use a filterable format (§V57).',
+              "For a stock node: put a Level, Limit, Fit or Resolution in front (each reads r32float exactly), set that node's Format to rgba16float, and filter its output. In your own shader: read the texture with textureLoad and declare the binding { sampled: \"unfiltered\" }, or use a filterable format (§V57).",
           },
         ),
       );

@@ -20,6 +20,7 @@ import type {
 } from "../types/patch.ts";
 import type { NodeRegistryView } from "../../nodes/registry/registry.ts";
 import { arePortsCompatible, describePortType } from "../graph/port-compat.ts";
+import { incompatibilitySuggestion, spaceRefusal } from "../graph/port-space.ts";
 import { compareEdgeOrder } from "../graph/edge-order.ts";
 import {
   countNodeNameReferences,
@@ -659,9 +660,30 @@ function executeOperation(
           {
             nodeId: targetNode.id,
             portId: targetPort.id,
-            suggestion: "Insert an explicit conversion node; there is no implicit conversion (§V13).",
+            suggestion: incompatibilitySuggestion(sourcePort.type, targetPort.type),
           },
         );
+      } else {
+        // T1905b: the declared types allow it; what the wire CARRIES may still not
+        // belong here (data through a Blur into colour maths, two spaces on one Switch).
+        const refusal = spaceRefusal(
+          {
+            definitionOf: (nodeId) => {
+              const type = draft.nodes[nodeId]?.type;
+              return type === undefined ? undefined : registry.get(type);
+            },
+            sourcesOf: (nodeId, portId) => incomingEdges(draft, nodeId, portId).map((edge) => edge.source),
+          },
+          { nodeId: sourceNode.id, portId: sourcePort.id },
+          { nodeId: targetNode.id, portId: targetPort.id },
+        );
+        if (refusal !== undefined) {
+          fail(
+            "port.incompatible",
+            `cannot connect "${sourceNode.id}" to "${targetNode.id}". ${refusal.message}`,
+            { nodeId: targetNode.id, portId: targetPort.id, suggestion: refusal.suggestion },
+          );
+        }
       }
 
       const incoming = incomingEdges(draft, targetNode.id, targetPort.id);
