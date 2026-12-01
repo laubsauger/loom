@@ -328,14 +328,20 @@ export function storageVerdicts(
     const refused = claim.bytes > budget.limit;
     const subject = claim.nodeId === undefined ? `Buffer "${claim.resourceId}"` : `Node "${claim.nodeId}"`;
     const points = claim.points;
-    const strides = points?.attributes.map((attribute) => attribute.stride) ?? [];
+    const published = points?.attributes.map((attribute) => attribute.stride) ?? [];
+    /* What the buffer holds a point beyond what the node PUBLISHES (an advanced kernel's
+       lifecycle flags): it is in the bytes, so it is in the count that fits. Alignment
+       padding is under one step an attribute, far below one byte a point at any capacity
+       that reaches a budget, so the floor is the schema's own sum. */
+    const own = points === undefined ? 0 : Math.max(0, Math.floor(claim.bytes / points.capacity) - published.reduce((total, stride) => total + stride, 0));
+    const strides = own > 0 ? [...published, own] : published;
     const perPoint = strides.reduce((total, stride) => total + stride, 0);
-    const widest = Math.max(0, ...strides);
+    const widest = Math.max(0, ...published);
     const costly = points?.attributes.filter((attribute) => attribute.stride === widest).map((attribute) => `"${attribute.name}"`) ?? [];
     const needs =
       points === undefined
         ? `${subject} needs ${describeMiB(claim.bytes)} in one storage buffer`
-        : `${subject}: ${points.attributes.length} ${points.attributes.length === 1 ? "attribute" : "attributes"} at ${points.capacity} points need ${describeMiB(claim.bytes)} of point storage in one buffer`;
+        : `${subject}: ${points.attributes.length} ${points.attributes.length === 1 ? "attribute" : "attributes"}${own > 0 ? ` and ${own} bytes a point of the node's own` : ""} at ${points.capacity} points need ${describeMiB(claim.bytes)} of point storage in one buffer`;
     // Ties are the common case (a vec3f and a vec4f both stride 16), so the sentence names up to two and counts the rest.
     const cost =
       points === undefined

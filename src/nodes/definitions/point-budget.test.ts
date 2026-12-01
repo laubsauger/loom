@@ -161,6 +161,36 @@ describe("the byte budget is the device's, refused once with what to do (T1894b)
     expect(compile(kernelGraph(FITS_BASELINE + 1, MIXED), UNREPORTED).errors.map((entry) => entry.code)).toEqual(["compiler/storage-budget"]);
   });
 
+  it("counts what the node holds and does not publish: an advanced kernel's flags are in the count that fits", () => {
+    /* position 16, velocity 16, id 4 are published; the lifecycle flags, 4 more, are not.
+       Priced from the published three (36 bytes) the refusal would name 3,728,268 points,
+       which does not fit. */
+    const advanced = (capacity: number) => ({
+      revision: 1,
+      nodes: {
+        kernel_sim: node("kernel_sim", "pointKernelAdvanced", { capacity }),
+        points_draw: node("points_draw", "renderPoints", { count: 16, sizePixels: 2 }),
+        output_out: node("output_out", "output", {}),
+      },
+      edges: { e1: edge("e1", ["kernel_sim", "out"], ["points_draw", "points"]), e2: edge("e2", ["points_draw", "out"], ["output_out", "input"]) },
+      groups: {},
+    });
+    const fits = 3_355_440;
+    expect(packedBytes([16, 16, 4, 4], fits)).toBeLessThanOrEqual(MAX_STORAGE_BUFFER_BINDING_BYTES);
+    expect(packedBytes([16, 16, 4, 4], fits + 1)).toBeGreaterThan(MAX_STORAGE_BUFFER_BINDING_BYTES);
+    expect(compile(advanced(4_000_000), UNREPORTED).errors).toEqual([
+      {
+        code: "compiler/storage-budget",
+        nodeId: "kernel_sim",
+        message:
+          'Node "kernel_sim": 3 attributes and 4 bytes a point of the node\'s own at 4000000 points need 152.6 MiB of point storage in one buffer; the WebGPU baseline maxStorageBufferBindingSize is 128.0 MiB, and this device did not report its own. "position" and "velocity" cost most, 16 bytes each of the 40 a point. This schema fits 3355440 points.',
+        suggestion: "Lower the count to 3355440 or fewer, or carry fewer attributes.",
+      },
+    ]);
+    expect(compile(advanced(fits), UNREPORTED).errors).toEqual([]);
+    expect(compile(advanced(fits + 1), UNREPORTED).errors.map((entry) => entry.code)).toEqual(["compiler/storage-budget"]);
+  });
+
   it("a device that grants more runs it, and says the project is not portable", () => {
     const { plan, errors, warnings } = compile(kernelGraph(4_000_000, MIXED), GENEROUS);
     expect(errors).toEqual([]);
