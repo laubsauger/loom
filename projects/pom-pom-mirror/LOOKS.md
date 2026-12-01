@@ -64,3 +64,13 @@ shared stage and rig, the existing look files under `looks/` for how a look hang
 [HMR-BOUNDARY.md](HMR-BOUNDARY.md) for what the live body supplies. Each new look joins the one-network
 show file as a branch that is structurally off when not shown, with a preset in the looks bank.
 SPEC row: T1920b.
+
+## The show file is generated
+
+`pom-pom-mirror-show.loom.json` holds the stage once and every look as a branch that a bank switches.
+It is assembled from the four look files, so a change to a look is made in its own file and the show
+file is rebuilt (a rebuild overwrites anything edited in the show file by hand or in the app):
+
+```bash
+python3 -I tools/pom-pom-mirror/build-show.py projects/pom-pom-mirror projects/pom-pom-mirror/pom-pom-mirror-show.loom.json
+```
