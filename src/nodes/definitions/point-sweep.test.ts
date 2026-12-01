@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MAX_POINT_COUNT } from "../../points/packing.ts";
 
 import { pointStorageId } from "./point-storage.ts";
 import { pointSweepNode, sweepAttributes } from "./point-sweep.ts";
@@ -344,14 +345,17 @@ describe("Sweep — several strips, a sheet each (T1587b slice 2)", () => {
   });
 
   it("the ceiling counts every sheet", () => {
-    const many = fixturePairs("resample_path", [{ name: "position", type: "vec3f" }, { name: "orient", type: "vec4f" }], 6000);
-    const refused = errorOf(compile({ profile: "ring", sides: 256, uvAlong: "points" }, { pairs: many, capacity: 6000, topology: "strips:100x60" }));
+    // T1894b: 256 x 100 x 625 strips is MAX_POINT_COUNT exactly, and one strip more is over.
+    const many = fixturePairs("resample_path", [{ name: "position", type: "vec3f" }, { name: "orient", type: "vec4f" }], 62_600);
+    expect(256 * 100 * 625).toBe(MAX_POINT_COUNT);
+    const refused = errorOf(compile({ profile: "ring", sides: 256, uvAlong: "points" }, { pairs: many, capacity: 62_600, topology: "strips:100x626" }));
     expect(refused.code).toBe("node.points.capacity");
     expect(refused.message).toBe(
-      'Node "sweep_skin": 256 columns round the profile by 100 rows along the path, for each of 60 strips, are 1536000 vertices, over the 1000000 a pointset holds.',
+      `Node "sweep_skin": 256 columns round the profile by 100 rows along the path, for each of 626 strips, are 16025600 vertices, over the ${MAX_POINT_COUNT} points one pointset may hold (the sanity ceiling, MAX_POINT_COUNT).`,
     );
-    // Thirty-nine of them fit.
-    expect(compile({ profile: "ring", sides: 256, uvAlong: "points" }, { pairs: many, capacity: 6000, topology: "strips:100x39" }).diagnostics ?? []).toEqual([]);
+    // 625 of them fit, and so do the sixty the old million refused.
+    expect(compile({ profile: "ring", sides: 256, uvAlong: "points" }, { pairs: many, capacity: 62_600, topology: "strips:100x625" }).diagnostics ?? []).toEqual([]);
+    expect(compile({ profile: "ring", sides: 256, uvAlong: "points" }, { pairs: many, capacity: 62_600, topology: "strips:100x60" }).diagnostics ?? []).toEqual([]);
   });
 });
 
@@ -411,11 +415,11 @@ describe("Sweep — what it refuses, by name (T1587b)", () => {
   });
 
   it("more vertices than a pointset holds", () => {
-    const long = fixturePairs("resample_path", [{ name: "position", type: "vec3f" }, { name: "orient", type: "vec4f" }], 2000);
-    const refused = errorOf(compile({ profile: "ring", sides: 1024, uvAlong: "points" }, { pairs: long, capacity: 2000, topology: "strips:2000x1" }));
+    const long = fixturePairs("resample_path", [{ name: "position", type: "vec3f" }, { name: "orient", type: "vec4f" }], 16_000);
+    const refused = errorOf(compile({ profile: "ring", sides: 1024, uvAlong: "points" }, { pairs: long, capacity: 16_000, topology: "strips:16000x1" }));
     expect(refused.code).toBe("node.points.capacity");
     expect(refused.message).toBe(
-      'Node "sweep_skin": 1024 columns round the profile by 2000 rows along the path are 2048000 vertices, over the 1000000 a pointset holds.',
+      `Node "sweep_skin": 1024 columns round the profile by 16000 rows along the path are 16384000 vertices, over the ${MAX_POINT_COUNT} points one pointset may hold (the sanity ceiling, MAX_POINT_COUNT).`,
     );
     expect(refused.suggestion).toContain("Lower Sides");
   });

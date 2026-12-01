@@ -41,6 +41,7 @@ import {
   packedPointStorage,
   regionBinding,
   type KernelStoragePlan,
+  POINT_COUNT_RANGE,
 } from "./point-storage.ts";
 import { REFLECTED_PARAMETER_KEYS_NOTE, reflectedUniforms } from "./params-reflection.ts";
 
@@ -121,8 +122,7 @@ export const pointKernelAdvancedNode: NodeDefinition = {
       label: "Capacity",
       default: 4096,
       min: 1,
-      max: 1_000_000,
-      range: "bounded",
+      ...POINT_COUNT_RANGE,
       step: 1,
       compileTime: true,
       description: "Allocation bound. The live count only ever shrinks from here (v1 kills; spawn is T323).",

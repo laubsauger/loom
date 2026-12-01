@@ -2,9 +2,7 @@ import type { CompiledNodeDescription, NodeDefinition } from "../../domain/types
 import { formatTopology, gridPointCount, stripsPointCount, type PointTopology } from "../../points/topology.ts";
 import { missingCompileResource, readCompileInputs } from "./compile-context.ts";
 import { readFlag, readNumber } from "./parameter-readers.ts";
-
-/** The engine's pointset ceiling, as every producer's Capacity states it. */
-const MAX_POINTS = 1_000_000;
+import { POINT_COUNT_RANGE } from "./point-storage.ts";
 
 /**
  * PointTopology (T302): the topology HALF of TD's kernel/topology split. TD deprecated
@@ -77,8 +75,7 @@ export const pointTopologyNode: NodeDefinition = {
       label: "Columns",
       default: 64,
       min: 1,
-      max: MAX_POINTS,
-      range: "bounded",
+      ...POINT_COUNT_RANGE,
       step: 1,
       compileTime: true,
       inactiveWhen: (values) => (values["connectivity"] === "points" ? "Points connectivity has no grid." : null),
@@ -89,8 +86,7 @@ export const pointTopologyNode: NodeDefinition = {
       label: "Rows",
       default: 64,
       min: 1,
-      max: MAX_POINTS,
-      range: "bounded",
+      ...POINT_COUNT_RANGE,
       step: 1,
       compileTime: true,
       inactiveWhen: (values) => (values["connectivity"] === "points" ? "Points connectivity has no grid." : null),
@@ -121,8 +117,7 @@ export const pointTopologyNode: NodeDefinition = {
       label: "Sheets",
       default: 1,
       min: 1,
-      max: MAX_POINTS,
-      range: "bounded",
+      ...POINT_COUNT_RANGE,
       step: 1,
       compileTime: true,
       inactiveWhen: (values) => (values["connectivity"] === "grid" || values["connectivity"] === undefined ? null : "Only a Grid is cut into sheets; Rows already says how many strips."),

@@ -40,6 +40,12 @@ export const CompilerDiagnosticCode = {
   bindingUnfilterable: "compiler/binding-unfilterable",
   /** A pass binds more of something than the device allows (T328, B33, §V24). */
   bindingBudget: "compiler/binding-budget",
+  /** One storage buffer over the bytes the device grants (T1894b). */
+  storageBudget: "compiler/storage-budget",
+  /** One storage buffer inside the grant and over the WebGPU baseline: it runs here, not everywhere (T1894b). */
+  storageNotPortable: "compiler/storage-not-portable",
+  /** A dispatch wider than `maxComputeWorkgroupsPerDimension` (T1894b). */
+  dispatchBudget: "compiler/dispatch-budget",
   /** Component flattening (T134, T135, §V82, §V83). */
   componentRecursion: "compiler/component-recursion",
   componentMissing: "compiler/component-missing",

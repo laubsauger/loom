@@ -24,6 +24,7 @@ import {
   kernelBufferBindings,
   kernelStorage,
   packedPointStorage,
+  POINT_COUNT_RANGE,
 } from "./point-storage.ts";
 import { kernelDimOf, parseTopology } from "../../points/topology.ts";
 import { drawArgsWgsl } from "../../points/lifecycle.ts";
@@ -533,8 +534,7 @@ export const pointKernelNode: NodeDefinition = {
       label: "Capacity",
       default: 4096,
       min: 1,
-      max: 1_000_000,
-      range: "bounded",
+      ...POINT_COUNT_RANGE,
       step: 1,
       compileTime: true,
       description: "Allocated point slots. Changing it reallocates and resets the system.",
@@ -1171,8 +1171,7 @@ export const renderPointsNode: NodeDefinition = {
       label: "Count",
       default: 4096,
       min: 1,
-      max: 1_000_000,
-      range: "bounded",
+      ...POINT_COUNT_RANGE,
       step: 1,
       compileTime: true,
       description: "Instances drawn. Matches the producer's capacity until pointset edges carry it.",
@@ -1455,8 +1454,7 @@ export const textureToAttributeNode: NodeDefinition = {
       label: "Count",
       default: 4096,
       min: 1,
-      max: 1_000_000,
-      range: "bounded",
+      ...POINT_COUNT_RANGE,
       step: 1,
       compileTime: true,
       description: "Matches the producer's capacity until pointset edges carry it.",

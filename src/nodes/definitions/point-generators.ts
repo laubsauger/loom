@@ -6,7 +6,7 @@ import { formatTopology } from "../../points/topology.ts";
 import { POINT_GENERATOR_WGSL } from "../shaders/point-generators.wgsl.ts";
 import { readCompileInputs } from "./compile-context.ts";
 import { readNumber } from "./parameter-readers.ts";
-import { attributeBinding, packedPointStorage } from "./point-storage.ts";
+import { attributeBinding, packedPointStorage, POINT_COUNT_RANGE } from "./point-storage.ts";
 
 /** The only attribute a generator owns; named once so the layout and the pass agree. */
 const POSITION_ATTRIBUTE: PointAttributeSchema = {
@@ -89,7 +89,7 @@ function generatorParameters(fixedShape: GeneratorShape | null): ParameterSchema
             compileTime: true,
           },
         }),
-    count: { type: "number", label: "Count", default: 4096, min: 1, max: 1_000_000, range: "bounded", step: 1, compileTime: true },
+    count: { type: "number", label: "Count", default: 4096, min: 1, ...POINT_COUNT_RANGE, step: 1, compileTime: true },
     cols: { type: "number", label: "Columns", default: 64, min: 1, max: 4096, range: "bounded", step: 1, compileTime: true, inactiveWhen: usedBy("cols") },
     rows: { type: "number", label: "Rows", default: 64, min: 1, max: 4096, range: "bounded", step: 1, compileTime: true, inactiveWhen: usedBy("rows") },
     sizeX: { type: "number", label: "Size X", default: 2, min: 0, range: "floor", inactiveWhen: usedBy("sizeX") },

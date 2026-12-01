@@ -1,4 +1,5 @@
 import type { BackendCapabilities } from "../domain/types/backend.ts";
+import { fittingPointCount } from "../points/packing.ts";
 import type { PassDescriptor } from "../runtime/backend/plan.ts";
 
 /**
@@ -67,6 +68,10 @@ const BASELINE: Readonly<Record<string, number>> = Object.freeze({
   maxUniformBuffersPerShaderStage: 12,
   /** T1076: bytes ONE storage binding may carry — 128 MiB. A size row, not a count row. */
   maxStorageBufferBindingSize: 134_217_728,
+  /** T1894b: bytes ONE buffer may be, whatever it is bound as — 256 MiB. */
+  maxBufferSize: 268_435_456,
+  /** T1894b: workgroups one dispatch may ask for along one dimension. */
+  maxComputeWorkgroupsPerDimension: 65_535,
 });
 
 export interface BindingCountBudget {
@@ -90,7 +95,7 @@ export interface BindingSizeBudget {
   readonly what: string;
   readonly limitKey: string;
   /** Every binding whose byte size this pass declares, named so the message can say which. */
-  readonly sizes: (pass: PassDescriptor) => ReadonlyArray<{ readonly binding: string; readonly bytes: number }>;
+  readonly sizes: (pass: PassDescriptor) => ReadonlyArray<{ readonly binding: string; readonly bytes: number; readonly resourceId: string }>;
   readonly remedy: string;
 }
 
@@ -117,10 +122,10 @@ const uniformCount = (pass: PassDescriptor): number => {
  */
 const bufferRegionSizes = (
   pass: PassDescriptor,
-): ReadonlyArray<{ binding: string; bytes: number }> =>
+): ReadonlyArray<{ binding: string; bytes: number; resourceId: string }> =>
   "buffers" in pass
     ? (pass.buffers ?? []).flatMap((binding) =>
-        binding.bytes === undefined ? [] : [{ binding: binding.binding, bytes: binding.bytes }],
+        binding.bytes === undefined ? [] : [{ binding: binding.binding, bytes: binding.bytes, resourceId: binding.resourceId }],
       )
     : [];
 
@@ -176,6 +181,8 @@ export interface BindingOverflow {
   readonly unit: "count" | "bytes";
   /** T1076: the offending binding's WGSL name, on a size row. */
   readonly binding?: string;
+  /** T1894b: the buffer that binding is a region of, on a size row. */
+  readonly resourceId?: string;
   /** True when the number came from the device report rather than the WebGPU floor. */
   readonly discovered: boolean;
   readonly remedy: string;
@@ -217,7 +224,7 @@ export function bindingOverflows(
         // where every other binding on the pass is small.
         for (const entry of budget.sizes(pass)) {
           if (entry.bytes <= limit) continue;
-          overflows.push({ ...base, count: entry.bytes, unit: "bytes", binding: entry.binding });
+          overflows.push({ ...base, count: entry.bytes, unit: "bytes", binding: entry.binding, resourceId: entry.resourceId });
         }
         continue;
       }
@@ -255,4 +262,191 @@ export function describeOverflow(overflow: BindingOverflow): string {
 
 function describeMiB(bytes: number): string {
   return `${(bytes / 1_048_576).toFixed(1)} MiB`;
+}
+
+/**
+ * THE BYTE BUDGET OF ONE STORAGE BUFFER, against what the device GRANTS (T1894b).
+ *
+ * A pointset's real ceiling is bytes: one packed buffer per half, bound whole by every
+ * kernel that reads it, so it may be no larger than the smaller of
+ * `maxStorageBufferBindingSize` and `maxBufferSize`. Until T1894b the layout refused it at
+ * the WebGPU baseline (`points/packing.ts`), before anything that knows the device had a
+ * say, and a device granting sixteen times that was held to the floor. It is refused HERE
+ * now, once, for every producer, because here is where the capability report is.
+ *
+ * Two answers, by the owner's ruling:
+ *  - over what the device grants: an ERROR. The allocation or the bind would fail.
+ *  - inside the grant and over the baseline: a WARNING. It runs here; the baseline is
+ *    what a document may rely on everywhere (§V12, §V588), so the project will not open on
+ *    a device that grants only that, and the message says so.
+ *
+ * A report that omits a limit is read as the baseline, as everywhere in this file.
+ */
+export interface StorageClaim {
+  readonly resourceId: string;
+  readonly nodeId?: string;
+  /** The bytes of ONE buffer (one half of a pair). */
+  readonly bytes: number;
+  /** Present when the buffer is a node's packed point storage: its schema, as packed. */
+  readonly points?: {
+    readonly capacity: number;
+    readonly attributes: ReadonlyArray<{ readonly name: string; readonly stride: number }>;
+  };
+}
+
+export interface StorageVerdict {
+  readonly severity: "error" | "warning";
+  readonly resourceId: string;
+  readonly nodeId?: string;
+  readonly message: string;
+  readonly suggestion: string;
+}
+
+const STORAGE_LIMIT_KEYS = ["maxStorageBufferBindingSize", "maxBufferSize"] as const;
+
+/** The bytes one storage buffer may hold on this device, the limit that sets it, and the portable floor. */
+export function storageBudget(capabilities: Pick<BackendCapabilities, "limits">): {
+  readonly limit: number;
+  readonly limitKey: string;
+  readonly discovered: boolean;
+  readonly baseline: number;
+} {
+  const limits = STORAGE_LIMIT_KEYS.map((limitKey) => ({ limitKey: limitKey as string, ...limitFor(capabilities, limitKey) }));
+  const tightest = limits.reduce((low, next) => (next.limit < low.limit ? next : low));
+  const baseline = Math.min(...STORAGE_LIMIT_KEYS.map((key) => BASELINE[key] as number));
+  return { ...tightest, baseline };
+}
+
+export function storageVerdicts(
+  claims: ReadonlyArray<StorageClaim>,
+  capabilities: Pick<BackendCapabilities, "limits">,
+): StorageVerdict[] {
+  const budget = storageBudget(capabilities);
+  const verdicts: StorageVerdict[] = [];
+  for (const claim of claims) {
+    if (claim.bytes <= budget.baseline && claim.bytes <= budget.limit) continue;
+    const refused = claim.bytes > budget.limit;
+    const subject = claim.nodeId === undefined ? `Buffer "${claim.resourceId}"` : `Node "${claim.nodeId}"`;
+    const points = claim.points;
+    const strides = points?.attributes.map((attribute) => attribute.stride) ?? [];
+    const perPoint = strides.reduce((total, stride) => total + stride, 0);
+    const widest = Math.max(0, ...strides);
+    const costly = points?.attributes.filter((attribute) => attribute.stride === widest).map((attribute) => `"${attribute.name}"`) ?? [];
+    const needs =
+      points === undefined
+        ? `${subject} needs ${describeMiB(claim.bytes)} in one storage buffer`
+        : `${subject}: ${points.attributes.length} ${points.attributes.length === 1 ? "attribute" : "attributes"} at ${points.capacity} points need ${describeMiB(claim.bytes)} of point storage in one buffer`;
+    // Ties are the common case (a vec3f and a vec4f both stride 16), so the sentence names up to two and counts the rest.
+    const cost =
+      points === undefined
+        ? ""
+        : points.attributes.length === 1
+          ? ` ${costly[0]} is all of it, ${perPoint} bytes a point.`
+          : costly.length === points.attributes.length
+            ? ` Every attribute costs ${widest} of the ${perPoint} bytes a point.`
+            : costly.length === 1
+              ? ` ${costly[0]} costs most, ${widest} of the ${perPoint} bytes a point.`
+              : ` ${costly.slice(0, 2).join(costly.length === 2 ? " and " : ", ")}${costly.length > 2 ? ` and ${costly.length - 2} more` : ""} cost most, ${widest} bytes each of the ${perPoint} a point.`;
+    const granted = budget.discovered
+      ? `this device's ${budget.limitKey} is ${describeMiB(budget.limit)}`
+      : `the WebGPU baseline ${budget.limitKey} is ${describeMiB(budget.limit)}, and this device did not report its own`;
+    const owner = claim.nodeId === undefined ? {} : { nodeId: claim.nodeId };
+    if (refused) {
+      const fits = points === undefined ? undefined : fittingPointCount(strides, budget.limit);
+      verdicts.push({
+        severity: "error",
+        resourceId: claim.resourceId,
+        ...owner,
+        message: `${needs}; ${granted}.${cost}${fits === undefined ? "" : ` This schema fits ${fits} points.`}`,
+        suggestion:
+          fits === undefined ? "Make the buffer smaller." : `Lower the count to ${fits} or fewer, or carry fewer attributes.`,
+      });
+      continue;
+    }
+    const fits = points === undefined ? undefined : fittingPointCount(strides, budget.baseline);
+    verdicts.push({
+      severity: "warning",
+      resourceId: claim.resourceId,
+      ...owner,
+      message:
+        `${needs}. It runs here: ${granted}. The WebGPU baseline guarantees ${describeMiB(budget.baseline)}, ` +
+        `so this project will not open on a device that grants only the baseline.` +
+        `${cost}${fits === undefined ? "" : ` The baseline fits ${fits} points of this schema.`}`,
+      suggestion:
+        fits === undefined
+          ? "Keep it if the project only runs on devices like this one."
+          : `Keep it if the project only runs on devices like this one; ${fits} points or fewer open everywhere.`,
+    });
+  }
+  return verdicts;
+}
+
+/**
+ * A DISPATCH WIDER THAN ONE DIMENSION ALLOWS (T1894b).
+ *
+ * Every point kernel dispatches along x alone, `ceil(count / workgroup size)` groups, and
+ * `maxComputeWorkgroupsPerDimension` is 65,535 on the baseline. At 64 threads a group that
+ * is 4,194,240 points. Past it `dispatchWorkgroups` is a validation error: the pass does
+ * not run, and the frame keeps drawing what the buffer held. So it is refused at compile,
+ * by the limit's name, with the count that fits.
+ */
+export interface DispatchOverflow {
+  readonly passId: string;
+  readonly nodeId?: string;
+  readonly workgroups: number;
+  readonly limit: number;
+  readonly discovered: boolean;
+  /** Threads in one workgroup, read from the pass's own shader; absent when not legible. */
+  readonly groupSize?: number;
+}
+
+const DISPATCH_LIMIT_KEY = "maxComputeWorkgroupsPerDimension";
+
+function workgroupSizeOf(shader: string, entryPoint: string): number | undefined {
+  const entry = shader.search(new RegExp(`\\bfn\\s+${entryPoint}\\s*\\(`));
+  if (entry < 0) return undefined;
+  const sizes = [...shader.slice(0, entry).matchAll(/@workgroup_size\(\s*(\d+)u?\s*(?:,\s*(\d+)u?\s*)?(?:,\s*(\d+)u?\s*)?\)/g)];
+  const last = sizes[sizes.length - 1];
+  if (last === undefined) return undefined;
+  return Number(last[1]) * Number(last[2] ?? 1) * Number(last[3] ?? 1);
+}
+
+export function dispatchOverflows(
+  passes: ReadonlyArray<PassDescriptor>,
+  capabilities: Pick<BackendCapabilities, "limits">,
+): DispatchOverflow[] {
+  const { limit, discovered } = limitFor(capabilities, DISPATCH_LIMIT_KEY);
+  const overflows: DispatchOverflow[] = [];
+  for (const pass of passes) {
+    if (pass.kind !== "dispatch" || !Array.isArray(pass.workgroups)) continue;
+    const widest = Math.max(...(pass.workgroups as ReadonlyArray<number>));
+    if (widest <= limit) continue;
+    const groupSize = workgroupSizeOf(pass.shader, pass.entryPoint);
+    overflows.push({
+      passId: pass.id,
+      ...(pass.nodeId === undefined ? {} : { nodeId: pass.nodeId }),
+      workgroups: widest,
+      limit,
+      discovered,
+      ...(groupSize === undefined ? {} : { groupSize }),
+    });
+  }
+  return overflows;
+}
+
+export function describeDispatchOverflow(overflow: DispatchOverflow): { message: string; suggestion: string } {
+  const source = overflow.discovered
+    ? `this device's ${DISPATCH_LIMIT_KEY} is ${overflow.limit}`
+    : `the WebGPU baseline ${DISPATCH_LIMIT_KEY} is ${overflow.limit}, and this device did not report its own`;
+  const reach =
+    overflow.groupSize === undefined
+      ? ""
+      : ` At ${overflow.groupSize} to a workgroup that is ${overflow.limit * overflow.groupSize} points in one pass.`;
+  return {
+    message: `Pass "${overflow.passId}" dispatches ${overflow.workgroups} workgroups along one dimension; ${source}.${reach}`,
+    suggestion:
+      overflow.groupSize === undefined
+        ? "Lower the point count this pass covers."
+        : `Lower the point count to ${overflow.limit * overflow.groupSize} or fewer: a kernel dispatches along one dimension only.`,
+  };
 }

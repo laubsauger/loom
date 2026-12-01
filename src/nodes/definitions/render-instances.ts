@@ -12,7 +12,7 @@ import {
 import { missingCompileResource, readCompileInputs } from "./compile-context.ts";
 import { readColor, readNumber, readVector } from "./parameter-readers.ts";
 import { countedDrawSupport, resolveColorMap, resolveGroupPredicate, type GroupBind } from "./points.ts";
-import { attributeBinding } from "./point-storage.ts";
+import { attributeBinding, POINT_COUNT_RANGE } from "./point-storage.ts";
 
 /**
  * RenderInstances (T299): a procedural primitive on every point — Houdini's copy-to-
@@ -86,8 +86,7 @@ export const renderInstancesNode: NodeDefinition = {
       label: "Count",
       default: 4096,
       min: 1,
-      max: 1_000_000,
-      range: "bounded",
+      ...POINT_COUNT_RANGE,
       step: 1,
       compileTime: true,
       description: "Instances drawn, clamped by the edge's capacity.",

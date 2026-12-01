@@ -57,17 +57,62 @@ import {
 export const STORAGE_OFFSET_ALIGNMENT = 256;
 
 /**
- * WebGPU's baseline `maxStorageBufferBindingSize` — 128 MiB. THE NEW BOUND (T1076): with
- * one buffer per half, a schema is limited by the bytes one binding may carry rather than
- * by how many bindings a stage may hold.
+ * WebGPU's baseline `maxStorageBufferBindingSize` — 128 MiB. THE PORTABLE FLOOR (T1076,
+ * T1894b): with one buffer per half, a schema is limited by the bytes one binding may carry
+ * rather than by how many bindings a stage may hold, and this is what every conforming
+ * device carries without being asked.
  *
- * Refused HERE rather than at the nodes, for the reason the binding count was refused in
- * `codegen.ts`: the number is the length of the layout this function just built, and an
- * arithmetic copy in a node is a second answer that can drift (§V349). The compiler's
- * per-pass budget (`compiler/bindings.ts`) is the device-aware backstop — a real device
- * reporting a SMALLER limit lowers it there, exactly as it lowers every count budget.
+ * It is NOT refused here any more (T1894b). The layout does not know the device, and a
+ * device that grants a larger binding is asked for it (`DESIRED_LIMITS`), so a refusal at
+ * the baseline in this file cut every such device down to the floor. The byte budget is
+ * refused once, in `compiler/bindings.ts` (`storageVerdicts`), against what the device GRANTS; a pointset
+ * that fits the device and not this floor compiles with a warning that names the floor.
  */
 export const MAX_STORAGE_BUFFER_BINDING_BYTES = 134_217_728;
+
+/**
+ * THE SANITY CEILING on a pointset's slot count (T1894b), and the only one: every producer
+ * and every Capacity or Count parameter reads this constant, and `point-ceiling.test.ts`
+ * fails a second spelling of it under `src/`.
+ *
+ * It is not a device limit. The derived bound is bytes (`storageVerdicts` in
+ * `compiler/bindings.ts`), and on a baseline device it answers first for any schema of 16 bytes a point or more;
+ * this exists so that a typed 200,000,000 is refused by name instead of asking a generous
+ * device for 3 GB a half.
+ *
+ * MEASURED 2026-12-01, Dawn on Metal, Apple M3 Max (36 GB), a kernel writing every
+ * attribute and a Geometry draw of every point at 512 x 512, variants alternated with a
+ * 1 M reference pass in one process (it held 0.64 to 0.89 ms throughout): 16,000,000 is
+ * the largest count that was run, and it ran at every schema tried with no validation
+ * error, stall or device loss.
+ *
+ *   points   16 B a point        64 B                128 B        (kernel ms / kernel + draw ms)
+ *    1 M     0.8 /  3.1          1.1 /  3.0          1.2 /  3.3
+ *    4 M     1.7 /  9.4          2.6 / 10.1          3.4 / 11.2
+ *    8 M     2.8 / 18.6          4.3 / 20.7          6.6 / 21.9
+ *   16 M     5.3 / 36.1          8.8 / 39.5         12.7 / 44.3   (2.0 GiB a half at 128 B)
+ *
+ * Cost is linear in the count all the way; nothing breaks, it only gets slow. So the
+ * ceiling is the top of what was seen to run, not a guess above it. It also stays under
+ * 2^24 = 16,777,216, the last slot index a kernel's `f32(ctx.index)` still tells from its
+ * neighbour. The 8 M and 16 M rows were run with the kernels' dispatch widened to 256
+ * threads a group: as shipped a kernel dispatches 64 a group along one dimension, which
+ * `compiler/bindings.ts` refuses by name past 4,194,240 points (`dispatchOverflows`).
+ */
+export const MAX_POINT_COUNT = 16_000_000;
+
+/**
+ * How far a Capacity or Count SLIDER travels. Not a limit: those parameters are
+ * `range: "floor"`, so a typed value above this is stored and compiled, and the two bounds
+ * above are what refuse it. A slider that reached `MAX_POINT_COUNT` would put the default
+ * 4,096 points in its first twentieth of a percent.
+ */
+export const POINT_COUNT_SLIDER_TRAVEL = 1_000_000;
+
+/** The refusal every producer gives a count over the ceiling, so it reads the same everywhere. */
+export function overPointCeiling(): string {
+  return `over the ${MAX_POINT_COUNT} points one pointset may hold (the sanity ceiling, MAX_POINT_COUNT)`;
+}
 
 export interface PointRegion {
   readonly name: string;
@@ -101,9 +146,25 @@ function alignUp(value: number, alignment: number): number {
   return Math.ceil(value / alignment) * alignment;
 }
 
-function describeBytes(bytes: number): string {
-  const mib = bytes / 1_048_576;
-  return mib >= 1 ? `${mib.toFixed(1)} MiB` : `${bytes} B`;
+/** The bytes ONE half takes for attributes of these strides at a capacity: the layout's own sum. */
+export function packedBytes(strides: ReadonlyArray<number>, capacity: number): number {
+  let cursor = 0;
+  for (const stride of strides) cursor = alignUp(cursor, STORAGE_OFFSET_ALIGNMENT) + stride * capacity;
+  return alignUp(cursor, STORAGE_OFFSET_ALIGNMENT);
+}
+
+/**
+ * The largest capacity whose packed half fits `limitBytes` (T1894b): the number a refusal
+ * hands back. Exact, alignment padding included, so the count it names compiles and the
+ * next one up does not; 0 when not even one point fits.
+ */
+export function fittingPointCount(strides: ReadonlyArray<number>, limitBytes: number): number {
+  const perPoint = strides.reduce((total, stride) => total + stride, 0);
+  if (perPoint <= 0) return 0;
+  let count = Math.floor(limitBytes / perPoint);
+  // Padding is under one alignment step an attribute, so this walks back a few slots at most.
+  while (count > 0 && packedBytes(strides, count) > limitBytes) count -= 1;
+  return count;
 }
 
 /**
@@ -116,6 +177,9 @@ export function packAttributes(
 ): PackedLayoutResult {
   if (!Number.isInteger(capacity) || capacity < 1) {
     return { ok: false, errors: [`capacity ${String(capacity)} must be a positive integer`] };
+  }
+  if (capacity > MAX_POINT_COUNT) {
+    return { ok: false, errors: [`${capacity} points are ${overPointCeiling()}. Lower the count.`] };
   }
   const regions: PointRegion[] = [];
   let cursor = 0;
@@ -132,20 +196,6 @@ export function packAttributes(
   // The allocation is padded to the alignment too: the next half starts at a base a
   // region could legally be bound at, and `array<u32>` needs a multiple of 4 regardless.
   const bytes = alignUp(cursor, STORAGE_OFFSET_ALIGNMENT);
-  if (bytes > MAX_STORAGE_BUFFER_BINDING_BYTES) {
-    const perPoint = attributes.reduce((total, attribute) => total + ATTRIBUTE_STRIDES[attribute.type], 0);
-    return {
-      ok: false,
-      errors: [
-        `${attributes.length} attributes at capacity ${capacity} need ${describeBytes(bytes)} of point storage ` +
-          `per half; the WebGPU baseline maxStorageBufferBindingSize is ` +
-          `${describeBytes(MAX_STORAGE_BUFFER_BINDING_BYTES)} (§V588, T1076). ` +
-          `This schema costs ${perPoint} bytes per point, so it fits ` +
-          `${Math.floor(MAX_STORAGE_BUFFER_BINDING_BYTES / perPoint)} points — lower the capacity, ` +
-          `or drop attributes.`,
-      ],
-    };
-  }
   return {
     ok: true,
     regions,

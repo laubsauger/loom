@@ -20,6 +20,7 @@ import {
   type CurveTablePoint,
   type Vec3,
 } from "../../points/curve.ts";
+import { MAX_POINT_COUNT, overPointCeiling } from "../../points/packing.ts";
 import { formatTopology } from "../../points/topology.ts";
 import { curveWgsl, type CurveCarriedAttribute, type CurveShaderOptions } from "../shaders/curve.wgsl.ts";
 import { readCompileInputs } from "./compile-context.ts";
@@ -78,7 +79,6 @@ import { resolveScalarMap } from "./points.ts";
  */
 
 const CODE = "node.points.curve";
-const MAX_POINTS = 1_000_000;
 const DEGREES_TO_RADIANS = Math.PI / 180;
 
 const BASIS_OPTIONS: ReadonlyArray<{ readonly value: CurveBasis; readonly label: string }> = [
@@ -424,9 +424,9 @@ export const pointCurveNode: NodeDefinition = {
     }
     const colsOut = curvePointCount(colsIn, options);
     const capacity = colsOut * rows;
-    if (capacity > MAX_POINTS) {
+    if (capacity > MAX_POINT_COUNT) {
       return refuse(
-        `${rows} strips of ${colsOut} points are ${capacity} points, over the ${MAX_POINTS} a pointset holds.`,
+        `${rows} strips of ${colsOut} points are ${capacity} points, ${overPointCeiling()}.`,
         "Lower Segments.",
         "node.points.capacity",
       );
