@@ -14,12 +14,12 @@ called a result. State as of 2026-12-01; "stand-in" means it works but not in it
 | Hard stop: the body is still at once, the coat swings through, overshoots and settles under gravity | Partly: follow-through is there; overshoot and settle time are not tuned from a clip |
 | Air: drag that grows with speed, so nothing moves as if in a vacuum; tips feel it most | Done (`drag`, `damping`) |
 | Friction where a strand lies on the body, so it is carried and does not slide like ice | Stand-in: friction against the motion of the skin under the root |
-| Length is kept through a stop (no stretch), bend resistance, no kinks | Length kept. Bend is a shape hold near the root; no bend spring along the strand |
+| Length is kept through a stop (no stretch), bend resistance, no kinks | Follow-the-leader with the velocity correction of Mueller 2012 (the term the first solver lacked), a bend hold along the whole strand and a place hold near the root |
 | Collision with the body: shoulders, crossed arms, torso, crouch | Stand-in: each strand collides with its own body part and the torso, not with other limbs (crossed arms will pass through) |
 | Floor: no sinking, no trembling at rest | Floor plane kept. Trembling at rest not yet checked over a long hold |
 | Substeps bounded after a stall; velocities cleared after a discontinuity | Not built (needs the reset signal of the input boundary) |
-| Inertia from the body's own motion (a fast arm throws its fur) | Follows from world-space simulation. Not judged from a clip |
-| Clumping: tufts move together and separate at the fringe | Not built: tufts share colour only |
+| Inertia from the body's own motion (a fast arm throws its fur) | A share of the skin's turn and travel is carried at once (TressFX's velocity shock propagation), all of it above a jolt threshold; strands also take the speed of the four strands round them |
+| Clumping: tufts move together and separate at the fringe | Done: a few thousand simulated guides, each a tuft; the drawn hairs gather toward their guide at the tip, with strays, frizz and length variation |
 | Wind or gusts as an operator control | Not built |
 
 ## Groom
@@ -30,7 +30,7 @@ called a result. State as of 2026-12-01; "stand-in" means it works but not in it
 | Groom direction authored in the reference pose and carried by each root's triangle frame | Done |
 | Longer at shoulders, forearms, hips; shorter at hands and feet; gestures and floor contact stay readable | Stand-in: masks from the fixture's landmarks; steps still show as cuffs and a collar |
 | Dense dark root layer under the moving outer coat, body coherent under backlight | Stand-in: the body is painted the root colour. No separate undercoat |
-| One rich body colour with controlled tip variation; tufted palette for the pom-pom | Done, but tuft borders are blocky cells |
+| One rich body colour with controlled tip variation; tufted palette for the pom-pom | Done: a tuft is a guide and takes its colour lot from it |
 | No bald patches, no exposed triangles, no clipping through face or torso | Crown parting and the top of a raised arm show roots |
 | Density, length, width per look; few thick strands for the long filaments | One branch only. The long-filament look needs its own branch |
 
@@ -61,7 +61,7 @@ called a result. State as of 2026-12-01; "stand-in" means it works but not in it
 
 | Look | State |
 |---|---|
-| Long Pom-Pom (default) | First working version: long tufted coat that lies on the body and swings |
+| Long Pom-Pom (default) | Reads as the reference's tufted figure at rest and through the turn and stop. Open: gaps between tufts show the body (no undercoat), limbs are hard to read, tufts are flat ribbons |
 | Combed Fur | Coat reads; too short and wolf-like, cuffs and collar from the masks |
 | Velvet Pile | Closest at rest; no sheen |
 | Long Filaments, Satin Ribbons | Not built |
