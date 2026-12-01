@@ -326,6 +326,21 @@ export function reflectInstanceStruct(source: string): readonly ReflectedField[]
 
 const instanceFieldsBySource = new Map<string, readonly ReflectedField[]>();
 
+const LOOKUP_STRUCT = /struct\s+Lookup\s*\{([^}]*)\}/;
+
+/**
+ * T1582b: the fields a point kernel's `struct Lookup { … }` declares — what the kernel
+ * asks of each point of its LOOKUP input, by attribute name and type. The same scan as
+ * `struct Instance` (§V349); each field is an attribute of the other pointset.
+ */
+export function reflectLookupStruct(source: string): readonly ReflectedField[] {
+  const hit = lookupFieldsBySource.get(source);
+  if (hit !== undefined) return hit;
+  return remember(lookupFieldsBySource, source, scanStruct(source, LOOKUP_STRUCT));
+}
+
+const lookupFieldsBySource = new Map<string, readonly ReflectedField[]>();
+
 function scanParamsStruct(source: string): readonly ReflectedField[] {
   return scanStruct(source, PARAMS_STRUCT);
 }

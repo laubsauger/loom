@@ -280,7 +280,7 @@
               },
               "position": {
                 "x": 258,
-                "y": -82
+                "y": -90
               },
               "type": "pointKernel"
             },
@@ -348,7 +348,7 @@
               },
               "position": {
                 "x": 516,
-                "y": -82
+                "y": -90
               },
               "type": "pointKernel"
             }

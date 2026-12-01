@@ -1021,6 +1021,7 @@ const LEDGER: Readonly<Record<string, Row>> = {
 
   /* kernels */
   "pointKernel.in": flat("it reads, by reference, the incoming attributes its own schema shares; the rest of the edge is not in its text."),
+  "pointKernel.lookup": flat("T1582b: it loads the attributes its own struct Lookup names, which is author text; the rest of the edge is not in its text."),
   "pointKernel.capacity": literal(PACKED_OFFSETS, { counts: [64, 65, 256, 1023, 1024], build: kernelAlone("pointKernel", (count) => ({ capacity: count, attributes: schema(3), kernel: PASS_THROUGH })) }),
   "pointKernel.attributes": {
     law: "statements",
@@ -1045,6 +1046,7 @@ const LEDGER: Readonly<Record<string, Row>> = {
     build: kernelAlone("pointKernel", (count) => ({ capacity: 16, attributes: SIXTEEN, kernel: PASS_THROUGH, group: predicate(count) })),
     author: true,
   },
+  "pointKernelAdvanced.lookup": flat("T1582b: the kernel and the spawn hook each load the attributes their own struct Lookup names; the rest of the edge is in neither text."),
   "pointKernelAdvanced.capacity": literal(PACKED_OFFSETS, { counts: [64, 65, 256, 1023, 1024], build: kernelAlone("pointKernelAdvanced", (count) => ({ capacity: count, attributes: livingSchema(3), kernel: PASS_THROUGH })) }),
   "pointKernelAdvanced.attributes": {
     law: "statements",

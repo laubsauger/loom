@@ -80,7 +80,7 @@ export const burnishDocument = document(
          cast onto, and a dielectric floor is also the one surface here with a diffuse half
          worth looking at. */
       node("platePts", "pointGrid", [-1400, 40], { cols: 48, rows: 36, count: 1728, sizeX: 16, sizeY: 12 }, { label: "grid_plate" }),
-      node("plateLay", "pointKernel", [-1160, 40], {
+      node("plateLay", "pointKernel", [-1160, 20], {
         capacity: 1728,
         seed: 69,
         attributes: JSON.stringify([{ name: "position", type: "vec3f", semantic: "position", default: [0, 0, 0] }]),
