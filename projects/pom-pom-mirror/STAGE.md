@@ -73,7 +73,7 @@ Brass on the fur). As one `pnpm render --set` string, Ember:
 The stage keeps `camera_stage`, `render_stage` (`out`, and now `depth`), `output_stage`,
 `light_key`, `light_fill`, `light_rim`, `light_top`, `geometry_floor`, `grid_floor`,
 `kernel_floorlay`, `material_floor`, `ramp_studio`. The dust and leaves sheets were made by this
-exact merge on `looks/dust.loom.json` and `looks/leaves.loom.json`.
+exact merge on the dust and leaves files of the time (since retired: every look is a branch of `pom-pom-mirror-show.loom.json`).
 
 1. Delete from the look: `geometry_wall`, `grid_wall`, `kernel_walllay`, `material_wall`,
    `light_wall`, and the edges `ramp_studio → render_stage.environment` and

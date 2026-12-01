@@ -1,23 +1,26 @@
 # Pom-pom mirror: the looks and where each stands
 
-One fixture, one stage. The fur looks are parameter sets of `pom-pom-mirror.loom.json`; the others are
-their own files under `looks/` until all of them are branches of one network behind a preset bank.
-State as of 2026-12-01. "First version" means it runs and has been looked at, not that it is accepted.
+One file: `pom-pom-mirror-show.loom.json` holds the stage once and every look as a branch that the
+`presets_looks` bank switches; a look that is not shown costs no pass. The operator steps through looks
+from `panel_operator` (GO, BACK, or a look's button). Work happens in this file and nowhere else: the
+separate per-look files were retired on 2026-12-01 (owner: "the show is the one we should work in"); they
+are in git history before that date. State as of 2026-12-01. "First version" means it runs and has been looked at, not that it is accepted.
 
 | Look | Where | State |
 |---|---|---|
-| Long Pom-Pom (default) | `pom-pom-mirror.loom.json` as saved | The owner: "a good direction". Open: lighting, strand realism (curves, soft coverage, deeper shading), scene too bright |
-| Combed Fur | the same file with the values below | First version. Not yet reviewed by the owner on the current solver |
-| Velvet Pile | the same file with the values below | First version: an even pile, but flat. Needs a grazing sheen (Hair model lobes, T1889b slice 6) |
-| Leaves | `looks/leaves.loom.json` | Reworked once: solid leaves in shingled rows. Open: loud accents, thin coat, no visible ripple |
-| Scales | `looks/scales.loom.json` | Reworked once: solid scales in rows. Open: reads satin, not lacquered; hands and feet bristle |
-| Crumble to Dust | `looks/dust.loom.json` | The owner: "the closest to what I want". In rework: layered fall, a body with substance, real shadows, a playable cue |
+| Long Pom-Pom (default) | preset `Long_PomPom` | The owner: "a good direction". Open: lighting, strand realism (curves, soft coverage, deeper shading), scene too bright |
+| Combed Fur | preset `Combed_Fur` (values below) | First version. Not yet reviewed by the owner on the current solver |
+| Velvet Pile | preset `Velvet_Pile` (values below) | First version: an even pile, but flat. Needs a grazing sheen (Hair model lobes, T1889b slice 6) |
+| Leaves | preset `Leaves` | Reworked once: solid leaves in shingled rows. Open: loud accents, thin coat, no visible ripple |
+| Scales | preset `Scales` | Reworked once: solid scales in rows. Open: reads satin, not lacquered; hands and feet bristle |
+| Crumble to Dust | preset `Dust` | The owner: "the closest to what I want". In rework: layered fall, a body with substance, real shadows, a playable cue |
 | Long Filaments, Satin Ribbons, cables | none | Not started. Needs its own branch: few thick strands of many points |
 | Balloon Cluster, Inflated Suit, Marshmallow | none | Not started. Needs a cloth or pressure solver in the engine |
 
 ## Fur parameter sets
 
-Rendered with `pnpm render projects/pom-pom-mirror/pom-pom-mirror.loom.json --set "<values>"`.
+The presets in `presets_looks` hold these values (Velvet's strand width scaled with the coat's base since).
+`pnpm render` cannot recall a preset yet; select a look by the `on` state a preset writes.
 All three use 7,000 guides and 125,000 hairs of 8 points.
 
 **Combed Fur**
@@ -59,18 +62,9 @@ built. His words are quoted; anything else is a note for whoever picks it up, no
 | Silk | "one with some silk that even gets pulled out with fast motion" | The pulling out with fast motion is the point of the look. |
 
 Where to start: [TARGET.md](TARGET.md) for the bar every look is held to, [STAGE.md](STAGE.md) for the
-shared stage and rig, the existing look files under `looks/` for how a look hangs off the fixture
+shared stage and rig, the look branches in the show file for how a look hangs off the fixture
 (Sprinkle roots on the posed mesh, a Point Kernel per look, a geometry and a material), and
 [HMR-BOUNDARY.md](HMR-BOUNDARY.md) for what the live body supplies. Each new look joins the one-network
 show file as a branch that is structurally off when not shown, with a preset in the looks bank.
 SPEC row: T1920b.
 
-## The show file is generated
-
-`pom-pom-mirror-show.loom.json` holds the stage once and every look as a branch that a bank switches.
-It is assembled from the four look files, so a change to a look is made in its own file and the show
-file is rebuilt (a rebuild overwrites anything edited in the show file by hand or in the app):
-
-```bash
-python3 -I tools/pom-pom-mirror/build-show.py projects/pom-pom-mirror projects/pom-pom-mirror/pom-pom-mirror-show.loom.json
-```

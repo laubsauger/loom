@@ -29,7 +29,7 @@ and fake the highlight through the tint. None of it would survive into the live 
 3. **T1889b**, design note first (comparison with TouchDesigner and Notch), then the build, in its own
    worktree.
 4. **T1888b**, the scatter and the attach, after T1582b lands.
-5. **The network** `projects/pom-pom-mirror/pom-pom-mirror.loom.json`:
+5. **The network** `projects/pom-pom-mirror/pom-pom-mirror-show.loom.json` (one file since 2026-12-01; all looks are branches of it):
    - input boundary: one named points node that the fixture feeds now and the live adapter feeds later
    - roots with length and density masks per body region (longer at shoulders, forearms and hips,
      shorter near hands and feet)

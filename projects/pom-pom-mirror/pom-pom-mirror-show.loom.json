@@ -1915,7 +1915,7 @@
             "bindings": {
               "expression": {
                 "kind": "expression",
-                "source": "clamp(ceil(delta * 120), 1, 12)"
+                "source": "clamp(ceil(delta * 120 - 0.01), 1, 12)"
               },
               "static": {
                 "kind": "static",
@@ -2071,7 +2071,19 @@
           "sizeVary": 0.1,
           "speedLift": 0,
           "spring": 100,
-          "substeps": 2,
+          "substeps": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "clamp(ceil(delta * 120 - 0.01), 1, 12)"
+              },
+              "static": {
+                "kind": "static",
+                "value": 2
+              }
+            },
+            "mode": "expression"
+          },
           "thick": 0.025,
           "together": 6,
           "yawSpring": 140,
@@ -2211,7 +2223,19 @@
           "sizeVary": 0.04,
           "speedLift": 0.08,
           "spring": 150,
-          "substeps": 2,
+          "substeps": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "clamp(ceil(delta * 120 - 0.01), 1, 12)"
+              },
+              "static": {
+                "kind": "static",
+                "value": 2
+              }
+            },
+            "mode": "expression"
+          },
           "thick": 0.02,
           "together": 8,
           "yawSpring": 400,
