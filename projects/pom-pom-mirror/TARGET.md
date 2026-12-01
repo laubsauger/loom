@@ -75,7 +75,7 @@ called a result. State as of 2026-12-01; "stand-in" means it works but not in it
 | Shed and regrow on a control, without rebuilding the groom | Not built |
 | Panel: length, density, stiffness, damping, gravity, transition time, look, colourway, quality | Parameters exist on the kernels. No panel, no preset bank |
 | Debug view: roots, capsules, floor, state, timings | Not built |
-| 30 FPS at 1920 x 1080 with the whole look on | Network NOT MEASURED. The renderer alone: 125,000 lines of 8 points with Hair, three lights and a casting key is 4.26 ms a frame on this Mac (T1889b). The solver and the floor-shadow pass are not in that number |
+| 30 FPS at 1920 x 1080 with the whole look on | FIXTURE RESULT, 2026-12-01, Dawn/Metal headless on the M3 Max, not the browser and not the show machine: the whole pom-pom network (2,400 guides, 110,000 hairs of 8 points, Hair model, three lights with a casting key, ambient occlusion, the floor-shadow pass, 69 passes) has a frame GPU extent of 14.0 ms median over 84 frames, about 71 frames a second. By rank (spans overlap on this GPU and do not sum): the stage Render first by far, then the shadow composite, the Output and the Blur; the three kernels together about 0.4 ms. Not yet measured: the browser, two bodies, the split the addendum asks for (hair count sweep, shadow off and on) |
 | Stills and a clip at output size | Stills only so far |
 
 ## Order from here
