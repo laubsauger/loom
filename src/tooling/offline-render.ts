@@ -1,8 +1,7 @@
 import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import type { Readable } from "node:stream";
-import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
 import { analyseOffline } from "../app/audio-offline-analysis.ts";
 import { captureConfigOf, syncLeadOf } from "../app/audio-capture-config.ts";
@@ -19,7 +18,7 @@ import { TONAL_NODE_TYPES } from "../domain/audio/tonal-fields.ts";
 import { isSilencedSource } from "../domain/graph/bypass.ts";
 import type { GraphComponentDefinition } from "../domain/types/components.ts";
 import type { AudioFeatures } from "../domain/types/frame.ts";
-import type { FlatGraph, GraphDocument, GraphNode, ProjectDocument } from "../domain/types/graph.ts";
+import type { GraphDocument, GraphNode, ProjectDocument } from "../domain/types/graph.ts";
 import type { NodeDefinition, TextureFormat } from "../domain/types/node-definition.ts";
 import type { ParameterValue } from "../domain/types/parameters.ts";
 import type { ColorSpace } from "../domain/types/ports.ts";
@@ -27,13 +26,14 @@ import { allNodeDefinitions } from "../nodes/definitions/index.ts";
 import { createNodeRegistry, type NodeRegistryView } from "../nodes/registry/registry.ts";
 import type { LinearDecode } from "../runtime/backend/backend-types.ts";
 import { nodeGpuHost, probeDawn } from "../runtime/backend/vgpu/node-gpu-host.ts";
-import { analyzeChannelEntries } from "../runtime/execution/analyze-channels.ts";
+import { defaultWarmupFrames, temporalStateOf } from "../runtime/execution/temporal-state.ts";
 import { bytesAreEncoded, decodeToLinear, transferForSpace } from "../runtime/export/image.ts";
 import { BYTES_PER_PIXEL, clamp01, decodeHalf, linearToSrgb, srgbToLinear } from "../runtime/export/pixel-format.ts";
 import { PNG_SIGNATURE, pngChunk } from "../runtime/export/png.ts";
 import { renderHeadless, type AccumulateTarget, type RenderFinding } from "../tests/headless/render-harness.ts";
-import type { CompiledGraph } from "../compiler/types.ts";
-import type { PassDescriptor } from "../runtime/backend/plan.ts";
+import { localMediaFile } from "./local-media-file.ts";
+
+export { temporalStateOf };
 
 /**
  * T1738b — RENDER A SAVED PROJECT OFFLINE: the library half of `pnpm render`
@@ -308,7 +308,6 @@ export interface PrepareOptions {
 }
 
 /** The repository root, where `public/` serves the app's relative media paths. */
-const REPO_ROOT = resolve(import.meta.dirname, "../..");
 
 const FINAL_QUALITY: Readonly<Record<string, ParameterValue>> = { antialias: "ssaa", aoQuality: "high" };
 
@@ -432,17 +431,6 @@ export function requireFfmpeg(why: string, tools: readonly string[] = ["ffmpeg"]
       throw new Error(`${tool} was not found on PATH, and ${why} needs it. Install it (brew install ffmpeg) and run again.`);
     }
   }
-}
-
-/** A local file a Movie File In's `file` names, or why there is none. */
-function localMediaFile(url: string, directory: string): { path: string } | { reason: string } {
-  if (url.trim() === "") return { reason: "has no file" };
-  if (url.startsWith("blob:")) return { reason: `names a browser blob: URL (${url}), which lives only in the tab that made it. Relink it to a file path or a file:// URL` };
-  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(url) && !url.startsWith("file://")) return { reason: `names a remote URL (${url}); an offline render reads local files only` };
-  const path = url.startsWith("file://") ? fileURLToPath(url.split("#")[0]!) : decodeURIComponent(url.split("#")[0]!.split("?")[0]!);
-  const candidates = isAbsolute(path) ? [path] : [resolve(directory, path), join(REPO_ROOT, "public", path), resolve(process.cwd(), path)];
-  const found = candidates.find((candidate) => existsSync(candidate));
-  return found === undefined ? { reason: `names ${url}, which is not a file here (looked at ${candidates.join(", ")})` } : { path: found };
 }
 
 /**
@@ -876,71 +864,18 @@ export interface RenderOutcome {
   readonly readbacks: number;
 }
 
-/**
- * T1745b — WHAT CARRIES STATE FROM ONE FRAME TO THE NEXT, read off the compiled plan (and the
- * value graph's own declarations), one line per carrier naming its node. A frame of such a
- * render depends on every frame stepped before it; with none, each frame is a function of its
- * own time and a render can start anywhere.
- *
- *  - a feedback pair (`pingPong`): a Feedback, or any node whose output is temporal;
- *  - a history ring (`ring`): a Cache, an Echo, a Slit Scan;
- *  - a simulation's buffer pair (`bufferPair`): points that read last frame's points;
- *  - a target whose first draw of the frame does not clear: the trails pattern (`plan.ts`);
- *  - an Analyze node, whose reduction the NEXT frame reads (§V144);
- *  - a value node that declares `stateful` (a Lag, a Trigger: §V181).
- *
- * Read from the plan, so a carrier no sink reaches (pruned) carries nothing into the picture.
- */
-export function temporalStateOf(plan: CompiledGraph, graph: FlatGraph, nodes: NodeRegistryView): string[] {
-  const carriers = new Set<string>();
-  const named = (nodeId: string | undefined, fallback: string): string => {
-    const node = nodeId === undefined ? undefined : graph.nodes[nodeId];
-    return node === undefined ? fallback : `"${nameOf(node)}"`;
-  };
-  /** The node that writes a resource, else the first that reads it. */
-  const ownerOf = (resourceId: string): string | undefined => {
-    const writes = plan.passes.find((pass) =>
-      ((pass.kind === "effect" || pass.kind === "draw") && pass.target === resourceId) ||
-      ((pass.kind === "dispatch" || pass.kind === "draw") && pass.buffers?.some((binding) => binding.resourceId === resourceId)));
-    const reads = plan.passes.find((pass) =>
-      (pass.kind === "effect" || pass.kind === "draw" || pass.kind === "dispatch") && pass.textures?.some((binding) => binding.resourceId === resourceId));
-    const pass = writes ?? reads;
-    return pass !== undefined && "nodeId" in pass ? pass.nodeId : undefined;
-  };
-  for (const resource of plan.resources) {
-    if (resource.kind === "pingPong") carriers.add(`feedback ${named(ownerOf(resource.id), resource.id)}`);
-    else if (resource.kind === "ring") carriers.add(`history ${named(ownerOf(resource.id), resource.id)}`);
-    else if (resource.kind === "bufferPair") carriers.add(`simulation ${named(ownerOf(resource.id), resource.id)}`);
-  }
-  const firstWrite = new Map<string, PassDescriptor>();
-  for (const pass of plan.passes) {
-    if ((pass.kind === "effect" || pass.kind === "draw") && !firstWrite.has(pass.target)) firstWrite.set(pass.target, pass);
-  }
-  for (const [target, pass] of firstWrite) {
-    // `clear: false` keeps last frame's pixels under the draw. An indirect draw clears whatever it says (`plan.ts`).
-    if (pass.kind === "draw" && pass.clear === false && typeof pass.instances === "number") carriers.add(`trails ${named(pass.nodeId, target)}`);
-  }
-  const allocated = new Set(plan.resources.map((resource) => resource.id));
-  for (const entry of analyzeChannelEntries(graph, nodes)) {
-    if (allocated.has(entry.resourceId)) carriers.add(`analyze ${named(entry.nodeId, entry.channel)}`);
-  }
-  for (const node of Object.values(graph.nodes)) {
-    const definition = nodes.get(node.type);
-    if (definition?.stateful !== undefined && definition.valueEvaluate !== undefined) carriers.add(`value ${named(node.id, node.id)}`);
-  }
-  return [...carriers];
-}
-
 /** The warm-up's length in output frames, and the sentence that says why. */
 function warmupOf(run: RenderRun, state: readonly string[]): { frames: number; note: string | undefined } {
   const before = run.first;
   const seconds = (frames: number): string => `${(frames / run.fps).toFixed(3)} s`;
   const carriers = state.length <= 3 ? state.join(", ") : `${state.slice(0, 3).join(", ")} and ${state.length - 3} more`;
   if (run.warmup === undefined) {
-    if (before === 0) return { frames: 0, note: undefined };
-    if (state.length === 0) return { frames: 0, note: `warm-up: none; nothing in the plan carries state from frame to frame, so frame ${before} renders as it would from 0.` };
+    // The one default, shared with the headless helper's seek (T1900b).
+    const frames = defaultWarmupFrames(before, state);
+    if (before === 0) return { frames, note: undefined };
+    if (frames === 0) return { frames, note: `warm-up: none; nothing in the plan carries state from frame to frame, so frame ${before} renders as it would from 0.` };
     return {
-      frames: before,
+      frames,
       note: `warm-up: frames 0 to ${before - 1} (${seconds(before)}) are stepped unseen, because ${carriers} carr${state.length === 1 ? "ies" : "y"} state from frame to frame; frame ${before} is the frame a render from 0 makes. --warmup 0 starts cold, --warmup S steps S seconds.`,
     };
   }
