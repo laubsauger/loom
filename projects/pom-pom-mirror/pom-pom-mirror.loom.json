@@ -701,7 +701,19 @@
           "lift": 0.3,
           "openLift": 0.34,
           "seed": 7,
-          "substeps": 2,
+          "substeps": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "clamp(ceil(delta * 120), 1, 12)"
+              },
+              "static": {
+                "kind": "static",
+                "value": 2
+              }
+            },
+            "mode": "expression"
+          },
           "together": 0.25
         },
         "position": {
