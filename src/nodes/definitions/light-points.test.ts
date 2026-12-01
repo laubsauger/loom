@@ -584,19 +584,24 @@ describe("T1589b slice 2: a spot is a kind of row, and its cone and its aim are 
     expect(String(pass(compiled({ light: { kind: "spot", cone: mapped("gain", 60) } }), "render_shot:scene:0").shader)).toBe(String(pass(compiled(), "render_shot:scene:0").shader));
   });
 
-  it("says, by the node's name, that a CASTING Spot in Single mode shines as a Point light, and compiles it as exactly that", () => {
+  it("T1915b: a CASTING Spot in Single mode is a block with its cone and a plan of its own, and only one too wide for one map says anything", () => {
     const single = (light: Record<string, unknown>): LampsScene => ({ unwired: true, light: { mode: "single", position: [0, 2, 0], shadows: true, ...light } });
     const spot = compile(lampsScene(single({ kind: "spot", cone: 30 })));
-    const said = spot.diagnostics.filter((entry) => entry.code === "node.scene.lightSpot");
+    expect(spot.diagnostics.filter((entry) => entry.code === "node.scene.lightSpot")).toEqual([]);
+    expect(spot.diagnostics.filter((entry) => entry.severity === "error")).toEqual([]);
+    // Its plan is not the casting Point light's: its block reads a cone, and the point light's does not.
+    const point = compile(lampsScene(single({ kind: "point", cone: 30 })));
+    expect(planFingerprint(spot)).not.toBe(planFingerprint(point));
+    expect(passesOf(spot).some((entry) => String(entry.shader).includes("light0Meta"))).toBe(true);
+    expect(passesOf(spot).some((entry) => String(entry.shader).includes("light0Aim"))).toBe(true);
+    expect(passesOf(point).some((entry) => String(entry.shader).includes("light0Aim"))).toBe(false);
+    // Wider than one map holds: a warning by the node's name, never a refusal.
+    const wide = compile(lampsScene(single({ kind: "spot", cone: 150 })));
+    const said = wide.diagnostics.filter((entry) => entry.code === "node.scene.lightSpot");
     expect(said).toHaveLength(1);
     expect([said[0]?.severity, said[0]?.nodeId]).toEqual(["warning", "light_lamps"]);
-    expect(said[0]?.message).toContain('Node "light_lamps": Type is Spot and Cast Shadows is on');
-    expect(said[0]?.message).toContain("shines as a Point light");
-    expect(spot.diagnostics.filter((entry) => entry.severity === "error")).toEqual([]);
-    // It is not a refusal and decides nothing: the plan is the casting Point light's plan, value for value.
-    const point = compile(lampsScene(single({ kind: "point", cone: 30 })));
-    expect(planFingerprint(spot)).toBe(planFingerprint(point));
-    expect(passesOf(spot).some((entry) => String(entry.shader).includes("light0Meta"))).toBe(true);
+    expect(said[0]?.message).toContain('Node "light_lamps": a casting Spot with a Cone of 150 degrees');
+    expect(wide.diagnostics.filter((entry) => entry.severity === "error")).toEqual([]);
     // A casting Point light says nothing; neither does a Spot in Points mode, nor a Spot in
     // Single mode that does not cast: each of those two is a row with its cone (T1623b).
     expect(point.diagnostics.filter((entry) => entry.code === "node.scene.lightSpot")).toEqual([]);
@@ -608,15 +613,15 @@ describe("T1589b slice 2: a spot is a kind of row, and its cone and its aim are 
     expect(structuralParameterKeys(lightNode, { mode: "single" }).has("kind")).toBe(false);
   });
 
-  it("marks the rows a Light does not read: a cone on anything but a Spot, a casting Spot's cone, Orient outside Points mode", () => {
+  it("marks the rows a Light does not read: a cone on anything but a Spot, Orient outside Points mode", () => {
     const schema = effectiveParameterSchema(lightNode, {});
     const inactive = (key: string, values: Record<string, unknown>): string | null => (schema[key] as { inactiveWhen?: (values: Record<string, unknown>) => string | null }).inactiveWhen?.(values) ?? null;
     for (const key of ["cone", "coneSoftness"]) {
       expect([key, inactive(key, { kind: "spot", mode: "points" })]).toEqual([key, null]);
       expect(inactive(key, { kind: "point", mode: "points" })).toContain("Only a Spot");
-      // A Spot in Single mode has its cone (T1623b slice 3), unless it casts.
+      // A Spot in Single mode has its cone (T1623b slice 3), and so does one that casts (T1915b).
       expect([key, inactive(key, { kind: "spot", mode: "single" })]).toEqual([key, null]);
-      expect(inactive(key, { kind: "spot", mode: "single", shadows: true })).toContain("shines as a Point light");
+      expect([key, inactive(key, { kind: "spot", mode: "single", shadows: true })]).toEqual([key, null]);
       // The shadow rows of a Light in Points mode are not read, so a stored `shadows` there shuts no cone.
       expect([key, inactive(key, { kind: "spot", mode: "points", shadows: true })]).toEqual([key, null]);
     }

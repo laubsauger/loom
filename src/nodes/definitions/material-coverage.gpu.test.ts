@@ -258,4 +258,21 @@ ${PAINT}`;
     const whole = await picture({ card: WHOLE_CARD, source: WHOLE, geometry: { shadowOnly: true }, ...lamp });
     expect(at(whole, 24, 32)).toEqual([0, 0, 0, 255]);
   }, 180_000);
+
+  it("T1915b: a spot's one map: the cut half casts nothing into it", async () => {
+    /* The point light's case, the lamp a Spot shining down the view: Cone 110 holds the whole
+       wall that is read. The map's texel is 0.18 on the wall, a pixel and a half, and the same two
+       pixels along each edge are left unread. */
+    const lamp = { light: { kind: "spot", position: [0, 0, 2], direction: [0, 0, -1], cone: 110, coneSoftness: 0, intensity: 8, shadowExtent: 12 } };
+    const bare = await picture(lamp);
+    const cast = await picture({ card: WHOLE_CARD, geometry: { shadowOnly: true }, ...lamp });
+    for (let row = 18; row <= 45; row += 1) {
+      for (let column = 34; column <= 45; column += 1) expect([column, row, at(cast, column, row)]).toEqual([column, row, [0, 0, 0, 255]]);
+      for (let column = 2; column <= 29; column += 1) expect([column, row, at(cast, column, row)]).toEqual([column, row, at(bare, column, row)]);
+    }
+    expect(at(bare, 24, 32)[0]).toBeGreaterThan(40);
+    /* The edge cut: with no coverage the other half is in shadow as well. */
+    const whole = await picture({ card: WHOLE_CARD, source: WHOLE, geometry: { shadowOnly: true }, ...lamp });
+    expect(at(whole, 24, 32)).toEqual([0, 0, 0, 255]);
+  }, 180_000);
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cameraFrame, cameraPayloadMatrix, guardedRolledUp, identity, inCameraFrame, worldUpInCameraFrame, lookAt, multiply, perspective, pointShadowFaceMatrices, pointShadowFaceReaches, projectorMatrix, transformPoint, viewProjection } from "./camera.ts";
+import { cameraFrame, cameraPayloadMatrix, guardedRolledUp, identity, inCameraFrame, worldUpInCameraFrame, lookAt, multiply, perspective, pointShadowFaceMatrices, pointShadowFaceReaches, projectorMatrix, SPOT_SHADOW_MAX_CONE, spotShadowMatrix, transformPoint, viewProjection } from "./camera.ts";
 
 /**
  * §V198: the composition order is PUBLISHED (clip = projection × view × world,
@@ -398,5 +398,38 @@ describe("a camera's aimed frame (T1671b)", () => {
     // And composing that direction back gives the world's up: the two are inverse.
     const frame = cameraFrame([0, 0, 0], [1, 2, -3], "aimed");
     near(inCameraFrame(frame, worldUpInCameraFrame(frame) as [number, number, number]), [0, 1, 0]);
+  });
+});
+
+describe("T1915b — a casting spot's one frustum (spotShadowMatrix)", () => {
+  const LIGHT: [number, number, number] = [1, 3, -2];
+  /** Where a point `along` the axis and `across` it (in units of the distance) lands, in NDC. */
+  const ndc = (matrix: Float32Array, axis: [number, number, number], side: [number, number, number], tangent: number): [number, number] => {
+    const clip = transformPoint(matrix, [LIGHT[0] + axis[0] * 2 + side[0] * 2 * tangent, LIGHT[1] + axis[1] * 2 + side[1] * 2 * tangent, LIGHT[2] + axis[2] * 2 + side[2] * 2 * tangent]);
+    return [clip[0] / clip[3], clip[1] / clip[3]];
+  };
+  const rim = Math.tan((30 * Math.PI) / 180);
+
+  it("holds the cone's circle on the map's SHORTER side, the margin of texels inside its edge, whatever the aspect", () => {
+    // Cone 60 along +X: the rim is tan 30 from the axis. 100 texels on the shorter side, 5 of margin: the rim at 0.9 of the half map.
+    const wide = spotShadowMatrix(LIGHT, [3, 0, 0], 60, 10, 16 / 9, 100, 5);
+    expect(ndc(wide, [1, 0, 0], [0, 1, 0], rim)[1]).toBeCloseTo(0.9, 5);
+    expect(Math.abs(ndc(wide, [1, 0, 0], [0, 0, 1], rim)[0])).toBeCloseTo(0.9 / (16 / 9), 5);
+    const tall = spotShadowMatrix(LIGHT, [3, 0, 0], 60, 10, 9 / 16, 100, 5);
+    expect(Math.abs(ndc(tall, [1, 0, 0], [0, 0, 1], rim)[0])).toBeCloseTo(0.9, 5);
+    expect(ndc(tall, [1, 0, 0], [0, 1, 0], rim)[1]).toBeCloseTo(0.9 * (9 / 16), 5);
+    // The axis is the middle of the map, at any length of Direction.
+    expect(ndc(wide, [1, 0, 0], [0, 1, 0], 0).map((value) => Math.abs(value) < 1e-6)).toEqual([true, true]);
+  });
+
+  it("aims straight down without a degenerate basis, and holds no more than the widest cone one map takes", () => {
+    const down = spotShadowMatrix(LIGHT, [0, -1, 0], 60, 10, 1, 100, 0);
+    const [x, y] = ndc(down, [0, -1, 0], [1, 0, 0], rim);
+    expect(Math.hypot(x, y)).toBeCloseTo(1, 5);
+    expect(Number.isFinite(x) && Number.isFinite(y)).toBe(true);
+    // A cone wider than the limit is framed as the limit: the caller sweeps a cube for it.
+    const limit = Math.tan((SPOT_SHADOW_MAX_CONE * Math.PI) / 360);
+    const wide = spotShadowMatrix(LIGHT, [3, 0, 0], 170, 10, 1, 100, 0);
+    expect(ndc(wide, [1, 0, 0], [0, 1, 0], limit)[1]).toBeCloseTo(1, 5);
   });
 });

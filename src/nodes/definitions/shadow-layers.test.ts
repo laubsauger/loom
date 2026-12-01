@@ -62,9 +62,11 @@ const lightsOf = (count: number, mix: ReadonlyArray<Record<string, unknown>>) =>
 describe("T1623b slice 4: a casting light's map is a layer of one of two layered targets", () => {
   it("gives a slot its layer by its place among the slots of its own kind", () => {
     // Slots 0 to 4: a sun, a lamp, a lamp, a sun, a lamp.
-    expect(shadowLayers(5, [1, 2, 4])).toEqual({ layerOf: [0, 0, 1, 1, 2], directional: 2, point: 3 });
-    expect(shadowLayers(0)).toEqual({ layerOf: [], directional: 0, point: 0 });
-    expect(shadowLayers(3)).toEqual({ layerOf: [0, 1, 2], directional: 3, point: 0 });
+    expect(shadowLayers(5, [1, 2, 4])).toEqual({ layerOf: [0, 0, 1, 1, 2], directional: 2, point: 3, spot: 0 });
+    expect(shadowLayers(0)).toEqual({ layerOf: [], directional: 0, point: 0, spot: 0 });
+    expect(shadowLayers(3)).toEqual({ layerOf: [0, 1, 2], directional: 3, point: 0, spot: 0 });
+    // T1915b: a spot with one map is a third kind. Slots 0 to 3: a sun, a spot, a lamp, a spot.
+    expect(shadowLayers(4, [2], [1, 3])).toEqual({ layerOf: [0, 0, 0, 1], directional: 1, point: 1, spot: 2 });
   });
 
   it("declares the two arrays, each with a layer a light of its kind at that kind's size, and no target a light", () => {

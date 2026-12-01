@@ -544,4 +544,32 @@ describe("T1889b slice 6: the lobes beyond the primary", () => {
     const through = Math.exp(-4 * (distance - 1.5 - bias));
     expect(Math.abs(behind(32, ROW)[0] / open(32, ROW)[0] / through - 1)).toBeLessThan(0.04);
   }, 180_000);
+
+  it("T1915b: under a casting SPOT the attenuated shadow is the same law, on its one map's depth, inside its cone", async () => {
+    const screen: ReadonlyArray<Vec3> = [[-1, -1, 0.5], [1, -1, 0.5], [-1, 1, 0.5], [1, 1, 0.5]];
+    const lamp = { kind: "spot", position: [0, LINE_Y, 2], direction: [0, 0, -1], cone: 60, coneSoftness: 0, intensity: 2, shadows: true, shadowExtent: 6, shadowSoftness: 0 };
+    const hair = { specular: 0, shadow: "attenuated", shadowAbsorption: 4 };
+    const open = await shoot({ strips: [STRAIGHT], hair, light: lamp });
+    const behind = await shoot({ strips: [STRAIGHT], hair, light: lamp, screen });
+    const hard = await shoot({ strips: [STRAIGHT], hair: { ...hair, shadow: "hard" }, light: lamp, screen });
+    expect(open(32, ROW)[0]).toBeGreaterThan(0.05);
+    expect(hard(32, ROW)[0]).toBe(0);
+    /* As under the point light, with the spot's texel: its map is 64 texels on its shorter
+       side, which spans the cone of 60 degrees and a texel of margin either side (the hard
+       edge's reach), so a texel at the fragment is 2 × distance × tan 30° × (64 ÷ 62) ÷ 64. */
+    const distance = 2 - HALF_PIXEL;
+    const texel = (2 * distance * Math.tan(Math.PI / 6) * (64 / 62)) / 64;
+    const bias = texel * (1 + 2 * (1 - 1.5 / 2.25)) + 1e-3;
+    const through = Math.exp(-4 * (distance - 1.5 - bias));
+    expect(Math.abs(behind(32, ROW)[0] / open(32, ROW)[0] / through - 1)).toBeLessThan(0.04);
+    /* The spot is the point light inside its cone: the same fragment, the same light. */
+    const point = await shoot({ strips: [STRAIGHT], hair, light: { ...lamp, kind: "point" } });
+    expect(near(open(32, ROW)[0], point(32, ROW)[0])).toBe(true);
+    /* And nothing outside it: at Cone 20 the line is lit to 0.35 either side of the axis, and
+       column 46 is 0.45 from it. The point light lights it there. */
+    const narrow = await shoot({ strips: [STRAIGHT], hair, light: { ...lamp, cone: 20 } });
+    expect(near(narrow(32, ROW)[0], open(32, ROW)[0])).toBe(true);
+    expect(narrow(46, ROW)[0]).toBe(0);
+    expect(point(46, ROW)[0]).toBeGreaterThan(0.05);
+  }, 240_000);
 });
