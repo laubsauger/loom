@@ -43,6 +43,18 @@ Each entry has its date. Arithmetic that was not measured is marked as such.
   attach), T1889b (strands and a hair lighting model), T1890b (guide colliders, in a kernel first),
   T1891b (live mesh input, Phase 2).
 
+## Addendum (owner, 2026-12-01)
+
+- The brief grew: [handoff/materials-addendum/](handoff/materials-addendum/LOOM-MATERIALS-ADDENDUM.md).
+  One network and one operator panel carry several looks. The pom-pom is the first preset and the
+  default. Crumble to Dust is next (T1892b), then the looks that share the attachment path, then the
+  soft bodies (T1893b). [PLAN.md](PLAN.md) has the order.
+- The owner asked for a look at how TouchDesigner builds this from general operators, "so that we don't
+  make too bespoke of a node". Result: no Hair node. The pieces are general operators with
+  TouchDesigner's names where one exists. See the names in [PLAN.md](PLAN.md).
+- The reference sheets of both briefs are kept in the repository for this project. They are published
+  Method Studios stills and have to come out before the repository is made public.
+
 ## Open
 
 - The list of fields HMR Studio does not yet provide has not been sent to that agent.

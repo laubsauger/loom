@@ -44,6 +44,43 @@ and fake the highlight through the tint. None of it would survive into the live 
 
 Engine work runs in worktrees and reaches the main checkout only when the network is saved.
 
+## Addendum of 2026-12-01: one performer, many looks
+
+The owner delivered [handoff/materials-addendum/](handoff/materials-addendum/LOOM-MATERIALS-ADDENDUM.md)
+with [WEBGPU-RESEARCH.md](handoff/materials-addendum/WEBGPU-RESEARCH.md). The pom-pom stays the first
+preset and the default. The same network becomes preset-driven: Look, Colorway, deformation controls and
+Perform cues on one board, with the body input, stage, lights and exposure shared, and each heavy branch
+pruned by a Layer.
+
+Order after the pom-pom:
+
+1. **Crumble to Dust** (T1892b), a scene mode on the same fixture: the body erodes at one front, grains
+   leave the surface with its position, normal and velocity, fall and settle on the floor, and a reset
+   reforms the figure. It uses the existing particle lifecycle (examples E9, E41).
+2. Looks that share the attachment path (T1893b): Combed Fur, Leaves, Satin Ribbons, then Velvet Pile
+   and Scales.
+3. Soft bodies (T1893b): Balloon Cluster, then test shots of Inflated Suit and Marshmallow.
+
+What this changes in the engine work:
+
+- Sprinkle and Lookup Attribute (T1888b) feed every look, so they are built once and stay general.
+- The second pointset (T1582b) must also reach the Advanced Point Kernel, for the dust emitter.
+- The line renderer (T1889b) takes ordered centerlines with width, tangent and colour and knows nothing
+  about the solver. A ribbon with its own orientation is a later option of the same mode.
+- The 30 FPS gate applies to every preset that ships, and a look change is recalled at a frame boundary
+  with the incoming branch seeded at the current pose.
+
+## Names, after the comparison with TouchDesigner, Notch and Houdini
+
+[docs/hair-stack-td-notch-houdini-2026-12-01.md](../../docs/hair-stack-td-notch-houdini-2026-12-01.md)
+found no Hair or Fur node in TouchDesigner or Notch: both reach fur with general operators. Loom follows
+that. Working names: **Sprinkle** (scatter on a surface by area), **Lookup Attribute** (the attach),
+**Copy** (a line on every root, a kernel until the node exists), Geometry mode **Lines** (was
+"Strands"), lighting model **Hair**. "Guide" is the right word everywhere. "Fiber" misleads a Houdini
+user, so the visible ones are hairs or strands. The solver stays a kernel first; the stock answer is the
+Rope gaining colliders, a floor and a bend spring.
+
 ## Not in Phase 1A
 
-The palms-together gesture, the live adapter, the two-player scenes and the painting concepts.
+The palms-together gesture, the live adapter, the two-player scenes and the painting concepts. The looks
+of the addendum follow the pom-pom preset in the order above.

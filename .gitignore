@@ -116,8 +116,8 @@ projects/**/*.blend1
 projects/**/*.glb
 projects/**/reference/
 projects/**/*_bak.json
-# 2026-12-01 (owner): the pom-pom mirror's handoff keeps its one reference sheet, because the brief reads from it
-!projects/pom-pom-mirror/handoff/references/method-studios-stills.jpg
+# 2026-12-01 (owner): the pom-pom mirror's handoff keeps its reference sheets, because the briefs read from them
+!projects/pom-pom-mirror/handoff/**/references/*.jpg
 
 # 2026-11-17 (owner): client work stays out of the public repository
 projects/joy-lisbon/
