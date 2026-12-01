@@ -60,8 +60,12 @@ $B --background --factory-startup --python tools/blender/pom-pom-mirror/attachme
    --out public/media/pom-pom-mirror
 ```
 
-Writes `leaf.glb` (objects `leaf_a`, `leaf_b`, `leaf_c`, 80 triangles each) and `scale.glb`
-(`scale_a` rounded, `scale_b` pointed, 48 triangles each). About 2 s, no inputs, no random numbers.
+Writes `leaf.glb` (objects `leaf_a`, `leaf_b`, `leaf_c`, 180 triangles each) and `scale.glb`
+(`scale_a` rounded, `scale_b` pointed, 160 triangles each). About 2 s, no inputs, no random numbers.
+Every piece is a closed solid: an upper face, an under face and a rounded rim, smooth-shaded. A leaf is
+0.025 of its length thick at the midrib (2.9 mm at 11.5 cm) with a short round stem; a scale is a domed
+lens 0.035 of its length thick at the centre (3.3 mm at 9.5 cm). The hinge kernels' `thick`, `arch` and
+`halfWidth` parameters state these proportions: change the mesh and change them together.
 Every shape has its hinge at the origin, its length 1 along +Z, its width along +X and its upper
 face toward +Y, so a Geometry in Instances mode (Shape: Mesh, a Mesh File In with Select set to
 one object and Frame: Object) draws it with Size as its length in metres and an `orient`
