@@ -1,8 +1,10 @@
-# Strands and Hair: strips drawn as camera-facing fibers, and a lighting model for them (T1889b)
+# Lines and Hair: strips drawn as camera-facing ribbons, and a lighting model for fibers (T1889b)
 
 **Status, 2026-12-01: design only. Nothing is built, and nothing in section 7 is measured.** Every cost below is either a figure another note measured (cited) or arithmetic from one, marked "derived". Section 7.4 says what has to be measured before slice 1 fixes its vertex scheme.
 
 Row T1889b and its neighbours T1887b to T1891b, and the consumer's folder `projects/pom-pom-mirror/`, are uncommitted in the main checkout and are not on this branch. They were read there. The acceptance criteria are the brief's two sections "Lighting and material acceptance" and "Surface attachment, simulation and rendering" (`projects/pom-pom-mirror/handoff/LOOM-POM-POM.md`).
+
+**Revised the same day** for three inputs, all uncommitted in the main checkout and read there: the owner's addendum (`projects/pom-pom-mirror/handoff/materials-addendum/LOOM-MATERIALS-ADDENDUM.md` and `WEBGPU-RESEARCH.md`, with the reference sheet `references/fur-and-cloth.jpg`), and the stack survey `docs/hair-stack-td-notch-houdini-2026-12-01.md`, which this note cites for TouchDesigner, Notch, Houdini and Unreal in place of repeating its sources. The revision renamed the mode from Lines to **Lines**, moved everything hair-specific out of the geometry, and added D0, D19, D20 and D21. The file keeps its first name so the links to it hold.
 
 Read for this: `src/nodes/definitions/scene.ts`, `src/nodes/shaders/scene-render.wgsl.ts`, `src/nodes/shaders/scene-lights.wgsl.ts` (head), `src/nodes/definitions/material-wgsl.ts`, `src/points/topology.ts`, `src/points/packing.ts`, `src/runtime/backend/plan.ts`, the vgpu build in `node_modules/vgpu/dist/draw.js`, and the designs `docs/sweep-design-2026-10-05.md`, `docs/mesh-instancing-design-2026-10-05.md`, `docs/lights-from-pointset-design-2026-10-06.md`, `docs/light-cost-investigation-2026-10-06.md`. TouchDesigner and Notch pages were fetched on 2026-12-01 (section 12). Neither program was run. Shading literature that could not be fetched is marked "from memory".
 
@@ -10,14 +12,16 @@ Line numbers are of this branch at `3628c729`.
 
 ## 0. The design on one page
 
-- **Strands is a fifth Geometry mode over strips topology.** One instanced draw: an instance is a strand, the vertex index is a station and a side, the topology is a triangle strip. The vertex stage pulls the strand's points from the pointset's packed buffer and expands each station across the one axis the viewer can see. No swept copy, no index buffer, no degenerate joins.
+- **The input is a strips pointset and nothing else.** Ordered centerlines with `position`, and by name whatever else the producer wrote: width, colour, tangent, position along the line, an id, a shading normal, a frame. The mode knows no solver, no guide and no groom (D0).
+- **Lines is a fifth Geometry mode, and the only one that draws a strip.** It is the mode the curve family called "Beam draws a strip". Nothing in it is about hair: it draws trails, cables, a wire figure and tensioned threads as it draws a coat. Beam stays the segment-a-point mode it is, untouched, until a later row folds it in (D1). One instanced draw: an instance is a strand, the vertex index is a station and a side, the topology is a triangle strip. The vertex stage pulls the strand's points from the pointset's packed buffer and expands each station across the one axis the viewer can see. No swept copy, no index buffer, no degenerate joins.
 - **It draws through the surface generator**, as a fourth vertex stage beside grid, mesh and mesh instances. Material · WGSL, the Render's light table, received shadows, additive blend and the G-buffer variants are then the surface path's own, which is what the mesh-instancing design ruled for a new kind of draw (its D11, "one generator path").
 - **A strand is a stand-in for a cylinder.** So it faces every viewer, the light included: in a shadow sweep the same vertex chunk faces the light. That is why strands cast shadows where a Beam does not.
 - **Width is in world units with a floor in pixels.** Below the floor the ribbon stays one floor wide and its coverage drops by the ratio. Coverage is a sample mask written by the fragment stage from a per-strand hash: opaque, depth-writing, order-independent, the same every frame, and exact to assert. MSAA 4x on the Render gives it five levels.
 - **Hair is a lighting model**, selected like pbr, phong, lambert and unlit: a new Material · Hair node and a `hair` value in Material · WGSL's Lighting. It is one light block in the generator's one emitter, so the unrolled casting lights and the light table's rows both run it.
 - **`surface()` gains `tangent`, `along`, `across`**; the strand's index is `instanceId`. Per-strand values a kernel wrote reach it through the material's `struct Instance`, read at the strand's root.
-- **Self-shadow in the required set is three terms that cost almost nothing**: the plain shadow map with strands as casters, a body-form diffuse from the root's surface normal, and a kernel-written occlusion scalar. Deep opacity maps are a later slice, gated on a look review and a measurement.
+- **Self-shadow in the required set costs almost nothing beyond the shadow map**: lines as casters, a line receiver that attenuates by its depth behind the map's first surface (one layer, exponential), a body-form diffuse from the root's surface normal, and a kernel-written occlusion scalar. Deep opacity maps are a later slice, gated on a look review and a measurement.
 - **The first useful slice set is 1 to 3**: lit camera-facing strands, casting and receiving shadows, with the tangent highlight.
+- **One render option follows the camera-facing path**: ribbons oriented by the pointset's own frame, so a twist changes the light (D19). Compute rasterisation and a visibility buffer are evaluated as a future architecture with the measured condition that would start a prototype; the split of representation, visibility and shading is made now so that swap would change no input of the node (D20). Shells and fins are a benchmark in a row of their own (D21).
 - **One thing the consumer must know now**: 150,000 fibers of 8 points are 1,200,000 points, and every pointset node refuses above 1,000,000 (section 2.6). 125,000 × 8 or 150,000 × 6 fit.
 
 ## 1. How TouchDesigner, Notch and the real-time literature do it
@@ -26,19 +30,25 @@ Line numbers are of this branch at `3628c729`.
 
 - **Line MAT.** It renders "3D line segments, dots and vectors". "Line Width is a resolution-independent quantity. A line width of 1 will draw a line that is 1/1000 the width of the image." Width Near and Width Far set a fixed width at or inside Distance Near and at or beyond Distance Far. "The width can be set by adding a point attribute `width` on the SOP being rendered." Joints are Round, Miter or Bevel; caps Round, Square, Triangle, Arrow or None. Its common page carries blending, depth test and "Discard Pixels Based on Alpha".
 - "The light model is flat-shaded (no affect from scene lighting)." The page says nothing about casting shadows.
-- So a lit fiber in TouchDesigner is not a stock operator. It is a GLSL MAT on line or ribbon geometry, or instanced ribbons with a custom vertex stage (from memory; the sweep note's survey reached the same conclusion for tubes).
+- So a lit line in TouchDesigner is real geometry with a surface material: Extrude POP turns strips into ribbons with a mapped `distance` and `taper`, Skin POP builds a surface between strips, and neither faces the camera (`docs/hair-stack-td-notch-houdini-2026-12-01.md`, stage F). No hair shading model is documented for any MAT.
+- **Joining points into lines is a different operator from drawing them.** Line Break POP "can split a line strip every N points", or starts a strip where a `LineBreak` attribute is 1, or groups by a `LineStripIndex`; Convert POP changes primitive topology. Line Metrics POP then writes what a line shader reads, as attributes: the normalised vertex index, the normalised distance from the start, the strip's index, tangent, normal, binormal and a quaternion (the stack survey, stage C). Loom's Topology node set to Strips is the first, and Curve Frames the second.
 
 ### 1.2 Notch
 
-- **No hair or fur renderer was found.** Two searches of `manual.notch.one` (2026.1 and 2026.2) returned no Hair or Fur node. The row names a "Notch Hair renderer"; this design could not confirm one exists.
-- **Trail Renderer** is the nearest stock thing: "Renders trails which follow the path of particles." Primitive Type is Lines, Thick Lines, Thick Lines (Simplified), Extruded Geometry or Line Geometry. Line Thickness, Minimum Line Thickness and Thickness Randomness; Line Softness ("the thickness of the gradient along the edge of the line"); Num Trail Vertices; Particle Use Amount ("percentage of particles that can be used by the node"); Cast Shadows; Sort Particles (back to front, for transparent ones). Its material has Lit, Shadows (Cast + Receive, Cast, Receive, Off) and Opacity Mode Solid, Blend or Clip.
+- **Notch has no hair or fur renderer.** The row names a "Notch Hair renderer"; no node named Hair or Fur is in the 2026.2 index. Its line drawing is Thick Lines and Lines To Mesh, and its lit route goes through real tube geometry (the stack survey, "Where the evidence contradicts the plan" and question 5). The lead is correcting the row.
+- **Trail Renderer**, read for this note, shows the same parameters on particles' trails: "Renders trails which follow the path of particles." Primitive Type is Lines, Thick Lines, Thick Lines (Simplified), Extruded Geometry or Line Geometry. Line Thickness, Minimum Line Thickness and Thickness Randomness; Line Softness ("the thickness of the gradient along the edge of the line"); Num Trail Vertices; Particle Use Amount ("percentage of particles that can be used by the node"); Cast Shadows; Sort Particles (back to front, for transparent ones). Its material has Lit, Shadows (Cast + Receive, Cast, Receive, Off) and Opacity Mode Solid, Blend or Clip.
 - Notch therefore has lit, shadow-casting thick lines with a use fraction and a per-line thickness jitter, and no fiber shading model.
+- Both programs have **one** line-drawing primitive, used for grass, wires, trails and rope alike. The survey's conclusion, taken here: the cut is geometry for width, taper and facing, material for lighting; and the mode is named for what it draws.
 
 ### 1.3 Strand rendering in game engines
 
 - **Unreal Groom** (Epic tech blog, 2020; the page refused a fetch, the search summary is quoted): "Imported hair strands are converted into individual polylines and rendered as thin triangle strips facing the camera", with "a mixture of Deep Opacity Maps and a runtime voxelization to evaluate how much light passes through each strand". Its shadow settings expose `HairShadowDensity` ("override the hair shadow density factor") and `bVoxelize`. From memory: strands are rasterised into a visibility buffer with MSAA, the samples are compacted, and shading runs once per visible strand fragment; strand count is reduced by distance with the width raised to keep coverage.
 - **TressFX** (from memory): vertex-shader expansion of line segments into camera-facing quads, a per-pixel linked list for order-independent transparency with thin-strand alpha, Kajiya-Kay with two lobes, and a "shortcut" variant that blends unsorted with a weighted average.
 - **Frostbite** (Tafuri, Advances in Real-Time Rendering 2019, cited in section 12, details from memory): line rasterisation with analytic coverage into a visibility buffer, single scattering from the Marschner family with a precomputed table, and deep opacity maps for the light's transmittance.
+- **SETech Strand Hair** (2026, a WebGPU browser demo, read): "Guide strands run on a GPU solver: a compute pass inside the engine's XPBD framework with one thread per strand", then "expanded on the GPU into tens of thousands of rendered fibres", "each one a camera-facing ribbon built in the vertex shader straight out of the solver's node buffer", "with no vertex data and no CPU work per hair". "The shading is a Marschner fibre model: the R, TT and TRT lobes that give hair its rim light." "An approximate deep shadow, one depth layer with exponential absorption, carries the light through the hair volume." It states no counts, no antialiasing and no timings. It is this design's first path, shipped by someone else on the same API.
+- **Frostbitten Hair WebGPU** (2024, MIT, TypeScript and WGSL, README read): the colour of the hair is rasterised in compute. "The first pass calculates min and max depth for a tile as well as a list of its visible hair segments"; the second blends per tile with "order-independent transparency (OIT) using 2 passes and depth slices". Its reason: hair is "thin and tiny triangles (arranged into quads). This is a nightmare for the hardware rasterizer." It still draws the hair twice more with the hardware rasteriser: "I re-render the hair using a hardware rasterizer just for depth and normals" and "I also use a hardware rasterizer to render hair into shadow maps." Shading is "Kajiya-Kay diffuse, Marschner specular"; the TT lobe is "0 by default". LOD is "a strand% slider". Reported: "stable <10ms (total frame time) on RTX3060 in the default view". Stated faults: "Isolated pixel flickering sometimes", "Hair casts a shadow, but bias is complicated."
+- **Lipp, Jarabo, Wimmer and Bode, High-Performance Graphics 2026** (project page read): "an efficient deferred software rasterization pipeline for real-time rendering of strand-based hair using hair meshes", "combining deferred shading with a strand filtering and reconstruction step", with a level of detail that "adapts hair representation and shading complexity based on viewing distance and screen-space coverage". The page gives no timings. The addendum reports that a Bevy prototype of it uses subgroup operations and a 64-bit atomic visibility buffer; that source was not read here.
+- **Lengyel, Praun, Finkelstein and Hoppe, 2001**, "Real-time fur over arbitrary surfaces" (page read): fur as "a series of concentric shells of semi-transparent medium" over the surface, with "'fins' normal to the surface" for the silhouette, where shells alone are weak. A different representation: no line has a point of its own, so nothing in it can swing.
 
 ### 1.4 Hair shading models
 
@@ -58,6 +68,7 @@ The consumer's reference is a light grey coat under a key and a rim, with a frin
 |---|---|---|
 | Shadow map, percentage-closer filtered | first depth from the light | binary occlusion averaged over a kernel; correct for the floor and for body on coat, harsh strand on strand |
 | Opacity shadow maps (Kim and Neumann 2001, from memory) | opacity summed in fixed slices through the volume | smooth transmittance, visible slice banding |
+| One depth layer with exponential absorption (SETech 2026, quoted in 1.3) | first depth from the light, the map a shadow already has | transmittance `exp(−σ × depth behind the first surface)`: smooth, follows the light and the coat's thickness, assumes one uniform density |
 | Deep opacity maps (Yuksel and Keyser 2008, from memory) | first depth, then opacity summed in three or four layers measured from that depth | smooth transmittance that follows the coat's shape, one extra draw from the light |
 | Voxelised density (Unreal) | a density volume | transmittance and environment occlusion; a compute pass and a 3D texture |
 | A groomed scalar | depth in the coat, written where the fibers are made | root-to-tip darkening that follows density; no light direction |
@@ -66,7 +77,8 @@ The consumer's reference is a light grey coat under a key and a rim, with a frin
 
 | | TouchDesigner | Notch | Unreal Groom | Loom today | This design |
 |---|---|---|---|---|---|
-| Fiber primitive | Line MAT, or instanced ribbons by hand | Trail Renderer, Thick Lines | camera-facing triangle strips | Beam: one segment a point; Sweep: a swept copy | camera-facing strip per strand, vertex-pulled |
+| Line primitive | Line MAT (unlit), or Extrude and Skin POP geometry | Thick Lines, Lines To Mesh | camera-facing triangle strips | Beam: one segment a point; Sweep: a swept copy | Lines: a camera-facing or oriented strip per line, vertex-pulled |
+| What a line shader reads | attributes Line Metrics POP wrote | thickness weightmaps | Tangent, Root UV, Radius attributes | nothing | attributes by name, derived when absent (D0) |
 | Width | 1/1000 of image width, near and far, `width` attribute | Line Thickness, a minimum, randomness | world units, raised as count drops | Beam half-width, mapped | world units, mapped, pixel floor, taper |
 | Lit | no | Lit switch, stock material | Marschner fit, dual scattering | Beam: phong on a facing normal | Hair model, or the stock models on a tube normal |
 | Shadows | not stated | cast and receive | deep opacity and voxels | Beam and Points cast none | cast and receive; deep opacity later |
@@ -133,21 +145,51 @@ The consumer's reference is a light grey coat under a key and a rim, with a frin
 
 ## 3. Geometry
 
-### D1. Strands is a mode of Geometry, drawn by the surface generator
+### D0. The input contract: ordered centerlines and their attributes
 
-A fifth value of Mode, "Strands", over a strips or grid claim. `sceneSurfaceModule` gains `strands?: SceneStrandsOption` and a fourth vertex stage, `strandsVertexWgsl`.
+The mode reads one pointset with a strips claim (or a grid, whose rows are strips). `position` is required. Everything else is optional, read **by name in Map mode**, and derived when nothing is mapped:
+
+| What | Mapped from | Derived when not mapped | Why derive |
+|---|---|---|---|
+| width | Size in Map mode, an `f32` (TouchDesigner's name is `width`) | the Size constant | |
+| colour | Tint in Map mode, `vec4f` | the Tint constant | |
+| tangent | **Tangent** in Map mode, `vec3f` (Curve Frames' `tangent`, or a combed direction) | the derivative of the drawn curve at the station | The expansion needs the drawn curve's own tangent at every subdivided station in any case, so the derived one costs nothing more. A mapped tangent replaces it **for shading only**. |
+| position along | **Along** in Map mode, `f32` (Curve Frames' `curveU`) | station ÷ (stations − 1) | exact for a line of full length; a padded line wants `curveU` |
+| line id | **Id** in Map mode, `u32` or `f32`, read at the line's first point | the line's row in the claim | free from the instance index; a mapped id survives a re-ordered or thinned pointset |
+| shading normal | Shade Normal in Map mode, `vec3f` | the tube normal (D6) | |
+| light multiplier | Occlusion in Map mode, `f32` | 1 | |
+| frame | Orient in Map mode, `vec4f` quaternion (D19) | none: Facing: Camera needs none | |
+
+- This is the survey's refinement: tangent, position and id "arrive as point attributes that any node may write". The renderer invents none of them; it has a default for each.
+- **Why not require Curve Frames.** Its pass over a million points every frame writes at least `tangent`, `distance` and `curveU` (24 bytes a point, 24 MiB) and costs its frame arithmetic per point (the curve-family note gives about 0.6 µs a point on long strips; short strips in parallel are not measured there). The derived tangent is two reads the vertex stage already makes. A network that has run Curve Frames for another reason maps its attributes and pays nothing twice.
+- **Independent of any solver.** A kernel, a Rope, a Curve, a Resample or a file may be the producer. Guides and their expansion into render lines happen before this node (T1890b); the mode cannot tell.
+
+### D1. Lines is a mode of Geometry, the one that draws a strip, drawn by the surface generator
+
+A fifth value of Mode, "Lines", over a strips or grid claim.
+
+**The name.** Lines, as the stack survey recommends: TouchDesigner and Notch each have one line primitive, and this one draws grass, wires, trails and rope. "Lines" is hair's word. The code's vocabulary agrees: Topology's Connectivity already says Strips for the claim, and a mode is named for what it draws (Surface, Instances, Points, Beam). In prose here a **line** is one strip of the claim.
+
+**Beam.** The curve family's D12 planned "Beam draws a strip". This design rules that the strip is drawn by Lines instead, and that item is closed when slice 1 lands. What happens to Beam itself:
+
+| Option | Verdict |
+|---|---|
+| **Keep Beam as it is, the segment-a-point mode with an Endpoint attribute (chosen for this row)** | Seventeen saved documents use it (nine shipped examples, E13, E34, E37, E45, E54, E75, E77, E78, E79, and eight project files). Their bytes, their generated shader text (§V309) and their GPU claims tests stay as they are. Beam is not a second strip mode: it draws no strip. |
+| Fold Beam into Lines now: an Ends parameter (Next Point or Attribute) and a node migration from `mode: "beam"` | The right end state, and one mode in the menu. It cannot be in this row: a Beam is lit on a flat facing normal through the instances generator, has a premultiplied soft profile, an origin-side Taper, a Group predicate and a fixed-axis end-on fallback. Each must match to the pixel on nine examples before a migration is honest. Filed as a follow-up with that parity as its gate (section 9). |
+| Leave both and say nothing | Two overlapping modes with no plan. Refused. | `sceneSurfaceModule` gains `lines?: SceneLinesOption` and a fourth vertex stage, `linesVertexWgsl`.
 
 | Alternative | Why not |
 |---|---|
 | Extend Beam in `sceneInstancesWgsl` | That generator has no Material · WGSL (T1361b), no light table, no G-buffer variants. Adding all three to it is the second path the instancing design refused (D11), and T1592b F15 would still be owed. |
 | A Ribbon node that writes a swept pointset | The swept copy the row rules out: 2 points a station doubles the pointset, the copy lags the camera by its own pass, and the 1,000,000 cap halves the fiber count. Sweep already is this, facing outward. |
-| A separate `renderStrands` node | Outside the Render: no shared depth, lights, shadows or outputs. |
+| A separate `renderLines` node | Outside the Render: no shared depth, lights, shadows or outputs. |
 
 Consequences, all conditional on the option so every existing text is unchanged (§V309):
 
 - Additive blend, the light table walk, received shadows, projectors, Material · WGSL and its textures work as on any surface draw.
 - `litSurfaceDraw` and the environment predicate (`scene.ts:4263`–`4329`) take the new mode by name.
-- The stock models work on strands and are lit as round tubes (D6). Strands with Material · Unlit and Blend: Additive is the lit-or-unlit strip a Beam was going to draw (T1586b D12, the open item of T1587b). This design proposes closing that item when slice 1 lands.
+- The stock models work on lines and are lit as round tubes (D6). Lines with Material · Unlit and Blend: Additive, with Soft, is the strip a Beam was going to draw: a trail, the emissive wire figure, the tensioned threads of the reference sheet.
+- Nothing in the mode names hair. Shade Normal and Occlusion are a normal and a multiplier any lit model reads (D7).
 
 ### D2. One instanced triangle strip; the instance is the strand
 
@@ -190,7 +232,7 @@ Alternative considered: expansion in clip space from the projected tangent (Unre
 ### D4. Width, taper, and the pixel floor
 
 - **Size** is the fiber's radius in scene units, as it is a Beam's half-width (`scene.ts:1077`). In Map mode an `f32` attribute multiplies it per point (the existing `scale` map, the sweep's D6).
-- **Tip Width** (0 to 1, default 0.15): the share of the radius kept at the tip. **Taper From** (0 to 1, default 0.6): the position along the strand where the taper begins. Between them the radius falls by `smoothstep`. Beam's Taper is the share kept at the origin and is the wrong sense for a fiber, so Strands does not reuse the key.
+- **Tip Width** (0 to 1, default 0.15): the share of the radius kept at the tip. **Taper From** (0 to 1, default 0.6): the position along the strand where the taper begins. Between them the radius falls by `smoothstep`. Beam's Taper is the share kept at the origin and is the wrong sense for a fiber, so Lines does not reuse the key.
 - **Min Pixel Width** (default 1, 0 is off): the radius at a vertex is raised until the ribbon is that many pixels wide.
 
 ```
@@ -224,7 +266,7 @@ A floor without the coverage ratio makes a coat coarser and brighter as the came
 
 | Key | Label | Type | Map | Live | Notes |
 |---|---|---|---|---|---|
-| `mode` | Mode | enum, adds `strands` | | compile | |
+| `mode` | Mode | enum, adds `lines` | | compile | |
 | `scale` | Size | number, radius | `f32`, multiplies | live | existing key and map |
 | `tint` | Tint | color | `vec4f` | live | existing key and map |
 | `tipWidth` | Tip Width | number 0–1 | | live | |
@@ -234,37 +276,45 @@ A floor without the coverage ratio makes a coat coarser and brighter as the came
 | `shadowSubdivisions` | Shadow Subdivisions | int 1–4 | | compile | default 1 |
 | `density` | Density | number 0–1 | | live | D17 |
 | `densityWidth` | Keep Coverage | boolean | | live | D17 |
-| `shadeNormal` | Shade Normal | vec3 | `vec3f`, replaces | Map only | D11; constant value is inactive and says so |
-| `occlusion` | Occlusion | number 0–1 | `f32`, multiplies | live | D14 |
+| `shadeNormal` | Shade Normal | vec3 | `vec3f`, replaces | Map only | the normal a lit model shades by in place of the tube normal; constant value is inactive and says so |
+| `occlusion` | Occlusion | number 0–1 | `f32`, multiplies | live | multiplies the light a lit model receives (D14) |
+| `lineTangent` | Tangent | vec3 | `vec3f`, replaces for shading | Map only | D0 |
+| `lineAlong` | Along | number | `f32`, replaces | Map only | D0 |
+| `lineId` | Id | number | `u32` or `f32`, at the first point | Map only | D0 |
+| `facing` | Facing | enum Camera, Oriented | | compile | D19 |
+| `orient` | Orient | | `vec4f` quaternion | Map only | existing key and map; read when Facing is Oriented |
+| `soft` | Soft | number 0–1 | | live | existing key; the edge falloff, for additive lines |
 | `shadowDensity` | Shadow Density | number 0–2 | | live | D12 |
 | `instanceAttributes` | Instance Attributes | text | | compile | existing key; names a strand's root values |
 
-- `MAPPABLE` (`scene.ts:1274`) gains `shadeNormal` and `occlusion`, and each is refused by name on any other mode, as `instanceTranslate` is off mesh instances (`scene.ts:1349`).
-- Each strands-only row carries `inactiveWhen` with the sentence for the other modes (§V146).
+- `MAPPABLE` (`scene.ts:1274`) gains `shadeNormal`, `occlusion`, `lineTangent`, `lineAlong` and `lineId`, and each is refused by name on any other mode, as `instanceTranslate` is off mesh instances (`scene.ts:1349`).
+- Each Lines-only row carries `inactiveWhen` with the sentence for the other modes (§V146).
 - The Group predicate is refused on strands in slice 1 (a predicate is per point; a strand with a hole is not a strand). Density is the count control.
-- A pointset with a live count stays refused (`scene.ts:1511`); the sentence gains "strands".
+- A pointset with a live count stays refused (`scene.ts:1511`); the sentence gains "lines".
 
 ### D8. Bindings: the packed path
 
-The strands draw binds the pointset's buffer whole, as the instanced mesh draw does (`INSTANCED_BINDING_BASE`, `packedAccessorWgsl`), and reads position, width, tint, Shade Normal, Occlusion and every bound `Instance` field by offset.
+The Lines draw binds the pointset's buffer whole, as the instanced mesh draw does (`INSTANCED_BINDING_BASE`, `packedAccessorWgsl`), and reads position, width, tint, Shade Normal, Occlusion and every bound `Instance` field by offset.
 
 - One storage binding for the groom whatever it carries, against §V588's eight. The alternative, a binding per attribute as the grid path has, is five before a material's own fields and the light table's.
-- A material's `struct Instance` on a strands draw is read **at the strand's root slot**, `strand × cols`. It is one value per strand, as it is one per instance. Per-strand seed, colour, length or body region arrive this way with no new mechanism. Values that vary along a strand are the mapped parameters of D7.
+- A material's `struct Instance` on a Lines draw is read **at the strand's root slot**, `strand × cols`. It is one value per strand, as it is one per instance. Per-strand seed, colour, length or body region arrive this way with no new mechanism. Values that vary along a strand are the mapped parameters of D7.
 - 128 MiB: the binding is the producer's buffer, already refused above that at the packer (`packing.ts:135`).
 
 ## 4. Coverage and antialiasing
 
 ### D9. Opaque, depth-writing, with a hashed sample mask
 
-The fragment stage of a strands draw writes `@builtin(sample_mask)`:
+The fragment stage of a Lines draw writes `@builtin(sample_mask)`:
 
 ```
-alpha  = thin × tipFade(along) × edge(across)              // edge is 1 unless Soft Edge > 0
+edge   = levels > 1 ? 1 : saturate((1 − abs(across)) × drawnPx + 0.5)   // analytic: pixels to the edge
+alpha  = thin × tipFade(along) × edge × soft(across)
 levels = sample count of the target (1 or 4)
 kept   = floor(alpha × levels + hash(strandId, pixel.xy))   // 0 … levels, hash in [0,1)
 mask   = the first `kept` bits of a per-strand rotation of the sample order
 ```
 
+- **The signed width is carried across the primitive**: `across` runs −1 to 1 and `drawnPx` is the half-width in pixels, both interpolated, so the fragment knows its distance to the edge in pixels. Under MSAA the rasteriser's own coverage is the edge and the analytic term is 1; at one sample the analytic edge feeds the mask.
 - Colour is written unblended, depth is written, alpha out is 1. Overlaps stay solid and no order is needed.
 - The hash takes the strand's index and the pixel, never the frame. A still strand has a still mask; a thin strand in motion dithers in space, and the 4x resolve averages it.
 - With Antialias: None the mask has one bit: a thin strand is a screen-door. With SSAA each of the four shaded sub-pixels has its own one-bit mask and the box resolve gives the same five levels at four times the fill. **The consumer sets Antialias: MSAA 4x.** The Geometry says so in an info diagnostic when Min Pixel Width is on and the Render has no antialias.
@@ -273,31 +323,41 @@ mask   = the first `kept` bits of a per-strand rotation of the sample order
 | Alternative | Why not, or when |
 |---|---|
 | Opaque, floor, no coverage | Stable and one slice smaller. Slice 1 ships exactly this, and slice 4 adds the mask. It fails the brief at a distance: thin fibers read one pixel thick. |
-| Alpha to coverage (pipeline state) | vgpu has it (`draw.js:774`); Loom would add `multisample` to `DrawPassDescriptor`. The mask a given alpha produces is implementation-defined, so no test could assert a pixel (§V147), and Dawn on Metal and Chromium may differ (§V47). Not chosen. |
+| Alpha to coverage (pipeline state) | The addendum's second candidate. vgpu has it (`draw.js:774`); Loom would add `multisample` to `DrawPassDescriptor`. The mask a given alpha produces is left to the platform (WebGPU, "Alpha to Coverage"; from memory, the section could not be fetched), so no test could assert a pixel (§V147), and Dawn on Metal and Chromium may differ (§V47). It cannot be combined with a fragment sample mask (same section, from memory). **Second choice**, taken only if M5 shows the sample mask does not pass through. |
 | Analytic edge coverage with alpha blend | Needs back-to-front order over 150,000 strands every frame, or it leaves holes in overlaps. The brief asks for overlaps that stay solid. |
 | Per-pixel linked lists, weighted blended OIT | A second render target or a storage list per pixel, a resolve pass, and unbounded memory in a dense coat. Deferred with a row. |
 | Visibility buffer and sample compaction (Unreal) | A different renderer. Out of scale for this engine. |
 | SSAA 2x alone | Four times the lit fill of the densest thing in the picture. Available, not the recommendation. |
 
+**Which first:** the floor with no coverage (slice 1), then the hashed sample mask with the analytic edge (slice 4). Alpha to coverage only on M5's failure.
+
+**How the three things the addendum names are tested** (slice 4, on Dawn, against `src/points/lines.ts`):
+
+| Check | Fixture | Assertion |
+|---|---|---|
+| Tip stability on a turn | 4,096 tapered lines on a sphere; the camera yaws in 16 steps of a tenth of a pixel at the limb | The summed resolved coverage of the tip band changes between steps by no more than the derived bound of the mask's quantisation (one sample a covered pixel). No pixel of the band exceeds the CPU model's brightest value times its coverage: a tip never out-shines the line it ends. The same step rendered twice is identical. |
+| Grazing silhouette | lines tangent to the view along the limb, and lines aimed at the eye | The limb band's coverage equals the CPU reference's. Inside the region the reference calls solid there is no pixel with a sample of the backdrop. No value is NaN. |
+| Depth layering | two crossing lines of different colours at known depths, the near one thin | Every sample the near line's mask keeps holds the near colour and the rest the far colour: the resolved pixel is the exact k-of-4 mix. Swapping the two lines' rows in the pointset gives the same picture. |
+
 Not known, to be measured in slice 0: whether a fragment-written sample mask turns off early depth rejection on Metal. If it does, the lit pass shades every rasterised fragment and D18's prepass moves from "later" to "with slice 4".
 
 ### D10. What the outputs and the screen-space passes see
 
-| Pass | Strands in it | Slice |
+| Pass | Lines in it | Slice |
 |---|---|---|
 | Lit colour | yes, in the opaque phase, before additive and glass | 1 |
 | Depth output (visibility sweep) | yes, same chunk, same mask at one sample | 1 |
 | AO prepass | yes as occluders: floor contact under a foot needs the coat | 1 |
 | AO received | **no**: the Hair model does not read the occlusion map. Screen-space AO over one-pixel fibers is noise at the tap radius, and D14's Occlusion is the coat's own. The stock models on strands read it as they always do. | 3 |
 | Shadow maps | yes (D12) | 2 |
-| Normal output | the body-form normal and roughness | 6 |
-| Albedo output | albedo after the material; metallic 0 | 6 |
-| Shadow matte | yes | 6 |
+| Normal output | the shading normal and roughness | 8 |
+| Albedo output | albedo after the material; metallic 0 | 8 |
+| Shadow matte | yes | 8 |
 | Glass | strands are opaque and are in the pyramid glass reads | 1 |
 
-Until slice 6 the Normal and Albedo outputs hold "no surface" where the coat is, as they do for Points and Beam, and the parameter descriptions (`scene.ts:2170`, `:2178`) say so by name.
+Until slice 8 the Normal and Albedo outputs hold "no surface" where the coat is, as they do for Points and Beam, and the parameter descriptions (`scene.ts:2170`, `:2178`) say so by name.
 
-Required for the acceptance checks: slices 1 to 5. Slice 6 is required only if the network's post chain reads the Normal or Albedo output across the figure.
+Required for the acceptance checks: slices 1 to 6. Slice 8 is required only if the network's post chain reads the Normal or Albedo output across the figure.
 
 ## 5. Shading
 
@@ -341,9 +401,9 @@ lit += (radiance · (R + TRT + diffuse) + radianceUnshadowed · transmit · TT) 
 | Marschner or d'Eon with tables | A table texture a material, root finding or a 3D lookup per light. Not needed at this fidelity; no measured gap asks for it. |
 | The highlight in `surface()` | `surface()` runs before lighting and sees no light. Emissive is not light. This is the "fake the highlight through the tint" the consumer's plan dropped. |
 
-### D12. Strands cast shadows, facing the light
+### D12. Lines cast shadows, facing the light
 
-A new generator `shadowStrandsWgsl` beside `shadowSurfaceWgsl`, sharing `strandsVertexWgsl`; `sweepGeometry` (`scene.ts:2577`) draws it for a strands geometry in every sweep.
+A new generator `shadowLinesWgsl` beside `shadowSurfaceWgsl`, sharing `linesVertexWgsl`; `sweepGeometry` (`scene.ts:2577`) draws it for a Lines geometry in every sweep.
 
 - `viewer` is the light: a direction for a directional light, a point for a spot, a point light's position for each cube face. The ribbon faces the light. A fiber is a cylinder and has the same silhouette from every side; the argument at `scene.ts:2597`–`2602` is true of a Beam of light and of a billboard, and that comment gains the sentence that separates the cases.
 - **Width in the light's view**: the same floor, one shadow texel, from the sweep's own `pixelsPerUnit`. A depth map holds no partial coverage, so a floored strand would cast its full texel. Instead **a strand is drawn into a shadow sweep with probability `thin_light × shadowDensity`**, by the strand's hash: a groom of fibers a third of a texel wide casts a third of its strands, and the receive side's PCF averages them to the right density. The choice is per strand and fixed in time, so the shadow does not boil. Unreal exposes the same knob as Hair Shadow Density.
@@ -373,12 +433,13 @@ A new generator `shadowStrandsWgsl` beside `shadowSurfaceWgsl`, sharing `strands
 | Option | Mechanism | Tracks density | Tracks the light | Cost at 150,000 × 8, derived |
 |---|---|---|---|---|
 | A. Shadow map with PCF | D12, the light's Shadow Softness | by coverage | yes | one sweep: 2.4 M vertices and the light-view fill; `(2r+1)²` loads a lit fragment |
+| A′. One-layer attenuation (SETech's "one depth layer with exponential absorption") | the same map and the same loads; a line receiver replaces the binary compare with `exp(−σ × max(0, depth − stored − bias))`, σ from the model's Shadow Absorption | by one σ for the coat | yes, and by the coat's thickness along the light | nothing beyond A: the same texels, an `exp` a tap |
 | B. Body-form diffuse | `wrapNb` of D11 | no | yes | nothing |
 | C. Groomed occlusion | the mapped Occlusion scalar and `along` | yes, as authored | no | nothing in the Render |
-| D. Deep opacity map | first depth is A's map; one more strands draw from the light, additive, into an `rgba16float` target at output size, three layers behind the first depth; the block reads one texel and takes `exp(−k × opacity)` | yes | yes | one more sweep and its fill; one load a lit fragment in place of A's kernel |
+| D. Deep opacity map | first depth is A's map; one more Lines draw from the light, additive, into an `rgba16float` target at output size, three layers behind the first depth; the block reads one texel and takes `exp(−k × opacity)` | yes | yes | one more sweep and its fill; one load a lit fragment in place of A's kernel |
 | E. Voxel density | a compute pass into a 3D texture | yes | yes | a new resource kind |
 
-**Required set: A + B + C.**
+**Required set: A with A′ on line receivers, + B + C.** A′ is the addendum's first candidate and costs nothing A has not paid: a fiber one millimetre behind the first one is lit almost fully, one four centimetres into the coat is dark, and a body in front of the coat is as dark as it was (the depth behind it is large). It removes the binary strand-on-strand shadow that is A's weakness, so it is the Hair model's default receive (Shadow: Attenuated, or Hard). The floor and every other receiver keep the hard compare.
 
 ```
 occlusionTerm = mix(1, occlusion × mix(rootShade, 1, smoothstep(0, shadeExtent, along)), selfShadow)
@@ -386,7 +447,7 @@ occlusionTerm = mix(1, occlusion × mix(rootShade, 1, smoothstep(0, shadeExtent,
 
 `occlusion` is what the fiber kernel knows and the Render does not: how deep in the coat a point sits and how dense the coat is there. The consumer's kernel writes it as `1 − density × (1 − along)` scaled by the body region's length mask. It multiplies the direct terms and the ambient. With B it reads as a coat with a dark interior that turns from the light, and A puts the arm's shadow on the torso and the figure's on the floor.
 
-**D is slice 8**, built when a look review against the reference stills shows A's strand-on-strand shadow reading as noise at Shadow Softness 2, or when C cannot be authored to follow a pose. It is the brief's "self-shadowing"; A + B + C is its "art-directed approximation that tracks groom density and body form". E is not proposed.
+**D is the addendum's second candidate ("a single key-light density/attenuation pass if the core coat looks flat") and is the last slice**, built when a look review against the reference stills shows the coat flat under A′ (one σ cannot tell a dense shoulder from a sparse forearm), or when C cannot be authored to follow a pose. It is the brief's "self-shadowing"; A + B + C is its "art-directed approximation that tracks groom density and body form". E is not proposed.
 
 The floor's receiver shadow is A alone, on the floor's own stock material, and needs nothing from this design beyond D12.
 
@@ -413,21 +474,23 @@ The floor's receiver shadow is A alone, on the floor's own stock material, and n
 | Backlit | 1 | TT strength (Full only) |
 | Scatter, Wrap | 1, 0.5 | the diffuse stand-in and how far it wraps round the body |
 | Self Shadow, Root Shade, Shade Extent | 1, 0.4, 0.5 | D14 |
+| Shadow, Shadow Absorption | Attenuated, 40 per metre | D14's A′: how a line receives a shadow map. Compile-time, and the absorption live |
+| Flatness | 0 | D19: 0 a round fiber, 1 a flat ribbon lit about its own normal |
 
-On any geometry but Strands the model is refused by name in v1: a surface has no tangent. Hair on mesh cards with a `tangent` attribute is T1444b's neighbour and is filed.
+The node is the only place the word hair appears. On any geometry but Lines the model is refused by name in v1: a surface has no tangent. Hair on mesh cards with a `tangent` attribute is T1444b's neighbour and is filed.
 
 ## 6. What changes where
 
 | File | Change |
 |---|---|
-| `src/nodes/shaders/scene-render.wgsl.ts` | `SceneStrandsOption`; `strandsVertexWgsl`; the fragment head's strand fields and mask; `model: "hair"` in `lightBlock`; `shadowStrandsWgsl`; `SurfaceIn` fields; reserved names |
-| `src/nodes/shaders/scene-strands.wgsl.ts` (new) | the vertex chunk and the coverage functions, if `scene-render.wgsl.ts` (3,227 lines) should not grow; the lead's call |
-| `src/nodes/definitions/scene.ts` | Mode: Strands, its parameters and maps, the payload, the lit draw, `sweepGeometry`, the G-buffer layers, `materialHairNode`, predicates |
-| `src/domain/types/scene.ts` | `MaterialPayload.model` and `hair`; `GeometryPayload` strands fields |
+| `src/nodes/shaders/scene-render.wgsl.ts` | `SceneLinesOption`; `linesVertexWgsl`; the fragment head's strand fields and mask; `model: "hair"` in `lightBlock`; `shadowLinesWgsl`; `SurfaceIn` fields; reserved names |
+| `src/nodes/shaders/scene-lines.wgsl.ts` (new) | D20's representation and visibility texts: `lineStation`, the expansion, the coverage functions |
+| `src/nodes/definitions/scene.ts` | Mode: Lines, its parameters and maps, the payload, the lit draw, `sweepGeometry`, the G-buffer layers, `materialHairNode`, predicates. Beam's parameters, payload and passes are not edited |
+| `src/domain/types/scene.ts` | `MaterialPayload.model` and `hair`; `GeometryPayload` lines fields |
 | `src/nodes/definitions/material-wgsl.ts` | Lighting: Hair; the doc block's `SurfaceIn` list |
 | `src/domain/graph/node-kinds.ts` | `materialHair: "material"` |
-| `src/points/strands.ts` (new) | the CPU reference: station, tangent, side, width, floor, mask, and the BRDF. The test oracle, as `src/points/curve.ts` is the curve family's |
-| `src/nodes/shaders/scene-preview.wgsl.ts` | a strands tile, or the stated stock tile |
+| `src/points/lines.ts` (new) | the CPU reference: station, tangent, side, width, floor, mask, and the BRDF. The test oracle, as `src/points/curve.ts` is the curve family's |
+| `src/nodes/shaders/scene-preview.wgsl.ts` | a Lines tile, or the stated stock tile |
 | `docs/`, `AGENTS.md`, node help | the mode and the model |
 
 `src/nodes/definitions/**` is shared between tracks. A new command, storage key or factory is not needed. A new node type means `pnpm test:gates` once.
@@ -438,7 +501,7 @@ All derived unless a source is named. The target is the brief's 30 fps at 1920 �
 
 ### 7.1 Vertices
 
-| Draw | Strands | Points | Subdivisions | Vertex invocations |
+| Draw | Lines | Points | Subdivisions | Vertex invocations |
 |---|---|---|---|---|
 | Outer coat, lit | 125,000 | 8 | 2 | 3.75 M |
 | Outer coat, one directional shadow | 125,000 | 8 | 1 | 2.0 M |
@@ -480,7 +543,67 @@ Quality levels for the operator are therefore a preset bank of live values (Dens
 
 ### D18. A depth prepass is the fallback, not the plan
 
-If 7.4 shows the lit fill dominating, strands draw twice: depth only with the mask, then lit with a depth-equal test, so each visible sample is shaded once. It costs a second vertex pass (about 3.75 M) and a depth compare state `DrawPassDescriptor` does not have. Filed, not scheduled.
+If 7.4 shows the lit fill dominating, Lines draw twice: depth only with the mask, then lit with a depth-equal test, so each visible sample is shaded once. It costs a second vertex pass (about 3.75 M) and a depth compare state `DrawPassDescriptor` does not have. Filed, not scheduled.
+
+### D19. Oriented ribbons: a Facing parameter and the frame the pointset already has
+
+**Facing: Camera | Oriented**, compile-time. Camera is D3. Oriented takes the ribbon's width axis from the pointset: a twist of the line turns the ribbon's face, and the light changes with it. This is the addendum's satin ribbon, "a distinct render option after the camera-facing path lands".
+
+| Carrier of the orientation | Verdict |
+|---|---|
+| **`orient`, a `vec4f` quaternion, through the existing Orient map (chosen)** | The curve family's frame: +Z tangent, +Y normal, so the width runs along +X. Curve Frames publishes it with twist minimised, a roll and a seed; the Geometry already maps `orient` for instances (`scene.ts:1274`); a kernel that twists a ribbon multiplies one quaternion. Interpolated along a segment by a normalised lerp with the sign fixed by the dot. |
+| a `normal`, `vec3f` | Simpler to write by hand, and one more convention beside the frame. Derivable from `orient`; not a second input. |
+| edge offsets: a `vec3f` from the centerline to one edge | Carries width and orientation in one value and suits a solver that moves the edges. It duplicates Size, and two solved edges are already a `grid:2×N` claim that Surface draws with sheets (T1587b). A ribbon whose edges are simulated is that, not this. |
+
+- An oriented ribbon is two-sided: the normal handed to shading is the frame's +Y turned to face the viewer. It casts its real silhouette in a shadow sweep (it does not turn to the light), and it has no pixel floor on the axis it does not have: edge-on it is thin, as satin is.
+- **The lighting**: the stock models light the flat normal, which already gives a highlight that moves with the twist. Under Hair, a **Flatness** parameter (0 a round fiber, 1 a flat ribbon) replaces the Primary lobe's azimuthal term `0.25·cosHalfPhi` with a lobe about the ribbon's normal in the plane across the tangent, so the tangent highlight brightens and dies as the ribbon turns.
+- Lines oriented and wide are also the reference sheet's "long strand trails" and the wider twisting strands of the Long Pom-Pom preset. The broad metallic drape is cloth and is not this row.
+
+### D20. Representation, visibility and shading are three texts, so the rasteriser can change
+
+The addendum asks for the standard rasteriser first, and for compute rasterisation (Frostbitten) and the deferred software pipeline (Lipp et al.) to be weighed as future architecture "only if profiling shows that opaque/coverage strips miss the quality or cost target". The split that makes the swap possible is made in slice 1:
+
+| Part | Text | Knows | Does not know |
+|---|---|---|---|
+| Representation | `lineStation(line, station) → LineStation { position, tangent, radius, along, id, tint, shadeNormal, occlusion, orient }` in `scene-lines.wgsl.ts`, over the packed pointset | the claim, the maps, subdivision, taper, Density | a camera, a pixel, a light |
+| Visibility | the vertex expansion toward `viewer`, the pixel floor, the sample mask | the target and its samples | the material |
+| Shading | the Hair block and the stock blocks, fed a `LineSample { world, tangent, normal, along, across, id, … }` | lights, shadows, the material | how the sample was found |
+
+- A compute rasteriser would call `lineStation` from a compute pass, write a visibility buffer of (line, segment, parameter, coverage), and a full-screen pass would rebuild `LineSample` and call the same shading text. **The node's inputs, parameters and maps do not change.** The choice would be a Render parameter (Line Raster: Hardware or Compute), beside Antialias.
+- The hardware path stays either way: Frostbitten itself keeps it for depth, normals and shadow maps (1.3), and so would Loom for every sweep.
+- The CPU reference `src/points/lines.ts` has the same three parts and is the oracle for both rasterisers.
+
+**The measured condition that starts a prototype** (all on the fixture camera and lighting of 7.5, slices 1 to 5 landed):
+
+1. *Cost*: the lit Lines pass alone exceeds 8 ms of GPU time at the density that hides skin on the shoulders and crossed forearms, **and** M2 and P2 show the time follows shaded fragments and not vertices, **and** the depth prepass of D18 does not bring it under.
+2. *Quality*: the tip-stability and grazing-silhouette checks of D9 pass, and a motion clip at presentation scale still shows thin-fiber shimmer that five coverage levels cannot hold, **and** SSAA 2x over MSAA does not fit the frame.
+
+Either one, recorded with its numbers in section 11, opens the row. Neither is expected at 125,000 lines; both are plausible at several times that.
+
+**What a prototype would have to settle first** (not designed here):
+
+- Atomics. A visibility buffer needs an atomic minimum per pixel. WGSL has `atomic<u32>` and `atomic<i32>` only; the HPG prototype's 64-bit visibility word and its subgroup operations are not in WebGPU's core, so depth and payload would be two words and a second pass, or a tile list as Frostbitten has. The project's rule against atomics (`plan.ts:587`–`590`, §V45 and §V47) is about order-dependent results; a minimum is commutative, and the proof that the picture is the same on every run would be part of the design.
+- Memory that grows with the coat: Frostbitten's per-tile segment lists and slices are storage sized for the worst tile (its README: "allocate more memory").
+- Exactness: an analytic coverage in compute is a number the test can assert, which is the one thing it does better than the mask by construction.
+
+### D21. Shells and fins are a benchmark for the short pile, in their own row
+
+The addendum asks that Velvet Pile "benchmark shells and silhouette fins against dense short strands at output scale", as a comparison and not a commitment.
+
+- **Not this row.** A shell is the body's mesh drawn K times, pushed out along its normal, with a cut-out texture; a fin is a quad on each silhouette edge. It reads no strips pointset and shares no text with Lines. It needs an alpha-tested surface, which is T1444b's ask, and it is nearly a network: mesh instances of the posed body with a Material · WGSL. It gets a row beside T1444b.
+- **This row's half** is the other contestant: Lines at two or three points a line, very dense, which slices 1 to 5 already are.
+- **A fair comparison**, on the fixture of 7.5 with the whole dancer in frame and one close shot:
+
+| Measure | How |
+|---|---|
+| GPU time of the pile alone | reference-pass rule; Lines at the count that hides skin against shells at K = 8, 16, 32 with fins |
+| Shaded fragments | shells are K times the body's pixels with no depth rejection through a cut-out; lines are 7.2's figure |
+| Layer banding at a grazing edge | count the steps in the limb band of a still |
+| Directional detail | does a raking key show a brushed direction: the tangent highlight exists per line, and on a shell only where a comb texture puts it |
+| Shimmer on a turn | the tip-stability fixture of D9, on both |
+| Shadow | does the pile shadow itself and take the body's shadow |
+
+The pile can move under a hand in neither test; that is not what Velvet Pile asks.
 
 ### 7.4 What to measure first, and how
 
@@ -497,6 +620,18 @@ Slice 0, before any text lands. A scratch harness under the scratchpad (never `s
 
 M1, M2 and M5 can change D2 and D9 and are done before slice 1. The numbers go into section 11 of this note.
 
+### 7.5 The addendum's three costs, on the fixture
+
+"Profile three independent costs against the same fixture camera and lighting." One document, the consumer's fixture loop, its camera and its key, fill and rim; the same harness; each cost a pair or a sweep of variants alternated in one process beside the reference pass.
+
+| # | Cost | Held fixed | Varied | Read |
+|---|---|---|---|---|
+| P1 | Solver | the Lines draw: capacity, Subdivisions, Density, every map | guide count (256, 512, 1,024, 2,048) and substeps | the slope is the solver's; the Lines pass must not move |
+| P2 | Expansion and coverage | guide count and solver settings | render count, two ways: **Density** 0.25, 0.5, 0.75, 1 at one capacity with Keep Coverage off (vertices stay, fragments fall), and the capacity itself (both fall) | the two slopes separate vertex cost from fill; with Keep Coverage on, fill is held and count alone moves |
+| P3 | Shadow | everything | the key's Cast Shadows off and on (two compiled plans; a value cannot switch a pass) | the difference is the sweep and the receive taps together; Shadow Softness 0 against 2 splits them |
+
+**What makes slice 1 measurable this way:** it ships Density (the vertex-stage gate, D17) with the mode, so P2 runs on the first landed slice; and it ships the harness's fixture, a strips pointset on a sphere at the figure's screen size, as a test fixture. P3 becomes possible with slice 2 and P1 with the consumer's network. The plan's pass count and the per-node timings the app reports are recorded beside each run, with the counts of guides and lines, as the brief's log asks.
+
 ## 8. Slices
 
 Each is one commit, path-scoped, with its named tests, `pnpm typecheck`, and `pnpm test:gates` where a node, a parameter shape or a file under `src/` is added. GPU tests run through `tools/heavy.sh`. Tests assert values a consumer reads back, exact or derived (§V147); each driven parameter has an assertion of what differs when its edge is cut; each gate is seen red once.
@@ -504,48 +639,53 @@ Each is one commit, path-scoped, with its named tests, `pnpm typecheck`, and `pn
 | # | Slice | Size | Files | Tests |
 |---|---|---|---|---|
 | 0 | Measurement (7.4) | S | scratchpad only; section 11 of this note | none land |
-| 1 | **Strands mode**: instanced strip, facing, Size and its map, Tint and its map, taper, pixel floor (no coverage yet), packed bindings, stock models on the tube normal, Depth and AO sweeps, refusals, preview | L | `scene-render.wgsl.ts`, `scene.ts`, `domain/types/scene.ts`, `points/strands.ts`, `scene-preview.wgsl.ts` | `scene-strands.gpu.test.ts`: covered pixels of one strand across the view equal width × length from the CPU reference; the same count after the camera orbits the strand's axis by 90° (a fixed ribbon would lose it); a strand aimed at the eye draws finite values inside a width-squared bound; unmapping Size changes the count; a floored strand is exactly the floor wide; byte identity of every existing generator text; `scene-strands.test.ts` for refusals by name |
-| 2 | **Strands cast**: `shadowStrandsWgsl`, light-facing, texel floor, stochastic casters, Shadow Density, received shadow through the existing factor | M | same two, plus `shadow-casters` fixtures | a sheet of strands over a floor: floor luma under it equals the lit luma × (1 − the derived caster fraction) at PCF radius 2; cut the caster, the floor is lit; the shadow's width is the fiber's from a light at 90° to the camera (a camera-facing caster would give zero) |
-| 3 | **Hair, Primary + diffuse**: the model, Material · Hair, `SurfaceIn` fields, Lighting: Hair in Material · WGSL, root and tip colour, variation, Shade Normal, Occlusion, irradiance, the light table | L | `scene-render.wgsl.ts`, `scene.ts`, `material-wgsl.ts`, `domain/types/scene.ts`, `node-kinds.ts`, `points/strands.ts` | one strand, one directional light: pixel values along it equal the CPU BRDF; on an arc the peak sits at the station the shift predicts, and moves by the derived amount when the light turns 10°; reversing the tangent moves it to the mirrored station; cutting Shade Normal changes the unlit side by the derived wrap; cutting Occlusion restores the root; a point-set light lights it (table path); `surface()` reads `tangent`, `along`, `across` back as colours |
+| 1 | **Lines mode**: instanced strip, the three texts of D20, Facing: Camera, Size and its map, Tint and its map, taper, pixel floor (no coverage yet), Soft, Density, packed bindings, stock models on the tube normal, Depth and AO sweeps, refusals, preview, the harness fixture of 7.5 | L | `scene-lines.wgsl.ts`, `scene-render.wgsl.ts`, `scene.ts`, `domain/types/scene.ts`, `points/lines.ts` | `scene-lines.gpu.test.ts`: covered pixels of one line across the view equal width × length from the CPU reference; the same count after the camera orbits the line's axis by 90° (a fixed ribbon would lose it); a line aimed at the eye draws finite values inside a width-squared bound; unmapping Size changes the count; a floored line is exactly the floor wide; Density 0.5 keeps exactly the lines the hash says; an unlit additive 2-point line equals the derived sum where two cross; byte identity of every existing generator text, Beam's included; `scene-lines.test.ts` for refusals by name |
+| 2 | **Lines cast**: `shadowLinesWgsl`, light-facing, texel floor, stochastic casters, Shadow Density, received shadow through the existing factor | M | same, plus `shadow-casters` fixtures | a sheet of lines over a floor: floor luma under it equals the lit luma × (1 − the derived caster fraction) at PCF radius 2; cut the caster, the floor is lit; the shadow's width is the line's from a light at 90° to the camera (a camera-facing caster would give zero) |
+| 3 | **Hair, Primary + diffuse**: the model, Material · Hair, `SurfaceIn` fields, Lighting: Hair in Material · WGSL, root and tip colour, variation, the Tangent, Along, Id, Shade Normal and Occlusion maps, attenuated receive (A′), irradiance, the light table | L | `scene-render.wgsl.ts`, `scene-lines.wgsl.ts`, `scene.ts`, `material-wgsl.ts`, `domain/types/scene.ts`, `node-kinds.ts`, `points/lines.ts` | one line, one directional light: pixel values along it equal the CPU model; on an arc the peak sits at the station the shift predicts, and moves by the derived amount when the light turns 10°; reversing the tangent moves it to the mirrored station; a mapped Tangent moves the peak and leaves the silhouette; a mapped Along moves the root colour; cutting Shade Normal changes the unlit side by the derived wrap; cutting Occlusion restores the root; a slab of lines receives `exp(−σ × depth)` at three depths; a point-set light lights it (table path); `surface()` reads `tangent`, `along`, `across` back as colours |
 | **—** | **First useful for the consumer: 1 + 2 + 3** | | | |
-| 4 | **Coverage**: `thin` to a hashed sample mask, tip fade, lobe widening, the Antialias diagnostic | M | `scene-render.wgsl.ts`, `scene.ts`, `points/strands.ts` | 4,096 strands of 0.25 pixel: resolved mean coverage equals 0.25 × the floored area to the CPU reference's bit; the same frame twice is identical; MSAA against None has the same mean; a strand's mask does not change when another strand is added |
-| 5 | **Subdivision and Density**: Catmull-Rom stations, Shadow Subdivisions, Density, Keep Coverage | M | same | a three-point arc at Subdivisions 4 passes through the CPU spline's stations; Density 0.5 keeps exactly the strands the hash says; with Keep Coverage the covered area at 0.5 equals the area at 1 within the derived bound, without it half |
-| 6 | **Outputs**: Normal, Albedo, Shadow matte from strands | S | `scene.ts`, `scene-render.wgsl.ts` | each layer's pixel on a strand equals the derived value; off, the plan has no extra pass |
-| 7 | **Secondary and transmission lobes**: Lobes enum, Backlit | M | `scene-render.wgsl.ts`, `scene.ts`, `points/strands.ts` | a backlit strand against the CPU BRDF; Lobes: Primary emits slice 3's text to the byte |
-| 8 | **Deep opacity self-shadow** (gated, D14) | L | `scene.ts`, `scene-render.wgsl.ts`, a new target | a slab of strands: transmittance at three depths equals `exp(−k × n)` for the derived strand counts |
+| 4 | **Coverage**: `thin` and the analytic edge to a hashed sample mask, tip fade, lobe widening, the Antialias diagnostic | M | `scene-lines.wgsl.ts`, `scene.ts`, `points/lines.ts` | D9's three checks (tip stability on a turn, grazing silhouette, depth layering); 4,096 lines of 0.25 pixel: resolved mean coverage equals 0.25 × the floored area to the CPU reference's bit; MSAA against None has the same mean |
+| 5 | **Subdivision and Keep Coverage**: Catmull-Rom stations, Shadow Subdivisions, Keep Coverage | M | same | a three-point arc at Subdivisions 4 passes through the CPU spline's stations; with Keep Coverage the covered area at Density 0.5 equals the area at 1 within the derived bound, without it half |
+| 6 | **Secondary and transmission lobes**: Lobes enum, Backlit | M | `scene-render.wgsl.ts`, `scene.ts`, `points/lines.ts` | a backlit line against the CPU model; Lobes: Primary emits slice 3's text to the byte |
+| 7 | **Oriented ribbons** (D19): Facing: Oriented from `orient`, two-sided, real-silhouette shadow, Flatness | M | `scene-lines.wgsl.ts`, `scene-render.wgsl.ts`, `scene.ts`, `points/lines.ts` | a ribbon twisted half a turn: covered width follows the cosine of the twist to the CPU reference; the highlight's pixel value at three twists equals the model; unmapping Orient is refused by name; a quaternion and its negative draw the same picture |
+| 8 | **Outputs**: Normal, Albedo, Shadow matte from lines | S | `scene.ts`, `scene-render.wgsl.ts` | each layer's pixel on a line equals the derived value; off, the plan has no extra pass |
+| 9 | **Deep opacity self-shadow** (gated, D14) | L | `scene.ts`, `scene-render.wgsl.ts`, a new target | a slab of lines of two densities: transmittance at three depths equals `exp(−k × n)` for the derived counts in each |
 
-Slices 4 and 5 are independent of each other and of 6 and 7.
+Slices 4 to 8 are independent of each other. The addendum's order of presets (Combed Fur and satin ribbons before Velvet Pile) puts 6 and 7 ahead of 8.
 
 ### 8.1 Proposed SPEC row text
 
 The lead assigns the numbers.
 
-- **STRANDS SLICE 1: GEOMETRY MODE (from §T1889b, `docs/strands-hair-design-2026-12-01.md` D1–D8).** Mode: Strands over a strips or grid claim: one instanced triangle strip, the instance is the strand, expanded in the vertex stage from the packed pointset toward the pass's viewer; Size is the radius (mapped: multiplies), Tip Width, Taper From, Min Pixel Width; drawn by the surface generator, so Material · WGSL, the light table and received shadows are the surface path's; stock models light a tube normal. in the Depth and AO sweeps. refused by name: closed strips, a Group, a live count, Hair on another mode. gate: covered pixels exact against `src/points/strands.ts`; orbit keeps coverage; end-on bounded; every existing generator text unchanged.
-- **STRANDS SLICE 2: STRANDS CAST SHADOWS (D12).** the same vertex chunk facing the light in every sweep; one-texel floor; a strand drawn with probability width ÷ floor × Shadow Density by its own hash. gate: floor luma under a sheet equals the derived fraction; a light at 90° to the camera still gets the fiber's width.
-- **HAIR SLICE 3: A HAIR LIGHTING MODEL (D11, D13, D15, D16).** `model: "hair"`: Primary lobe (Gaussian on the tangent, shifted) and a wrapped diffuse on the body-form normal; root and tip colour, per-strand variation, mapped Shade Normal and Occlusion; `SurfaceIn.tangent/along/across`; Material · Hair and Lighting: Hair in Material · WGSL; irradiance from an environment; lights of the table. gate: pixels against the CPU BRDF; the peak's station and how far it moves with the light, derived.
-- **STRANDS SLICE 4: THIN-STRAND COVERAGE (D9).** a fragment sample mask from a per-strand hash; tip fade; lobe widening under the floor. gate: mean resolved coverage exact; frame-to-frame identical.
-- **STRANDS SLICE 5: SUBDIVISION AND DENSITY (D5, D17).**
-- **STRANDS SLICE 6: NORMAL, ALBEDO AND SHADOW OUTPUTS (D10).**
-- **HAIR SLICE 7: SECONDARY AND TRANSMISSION LOBES (D11).**
-- **HAIR SLICE 8: DEEP OPACITY SELF-SHADOW (D14 option D); starts only on a recorded look review or measurement.**
+- **LINES SLICE 1: GEOMETRY MODE LINES (from §T1889b, `docs/strands-hair-design-2026-12-01.md` D0–D8, D17, D20; closes "Beam draws a strip", §T1586b D12 and the open item of §T1587b).** Mode: Lines over a strips or grid claim, any producer: one instanced triangle strip, the instance is the line, expanded in the vertex stage from the packed pointset toward the pass's viewer; Size is the radius (mapped: multiplies), Tip Width, Taper From, Min Pixel Width, Soft, Density; drawn by the surface generator, so Material · WGSL, the light table and received shadows are the surface path's; stock models light a tube normal; representation, visibility and shading are three texts. in the Depth and AO sweeps. Beam is untouched. refused by name: closed strips, a Group, a live count. gate: covered pixels exact against `src/points/lines.ts`; orbit keeps coverage; end-on bounded; every existing generator text unchanged.
+- **LINES SLICE 2: LINES CAST SHADOWS (D12).** the same vertex text facing the light in every sweep; one-texel floor; a line drawn with probability width ÷ floor × Shadow Density by its own hash. gate: floor luma under a sheet equals the derived fraction; a light at 90° to the camera still gets the line's width.
+- **HAIR SLICE 3: A HAIR LIGHTING MODEL (D11, D13–D16).** `model: "hair"`: Primary lobe (Gaussian on the tangent, shifted) and a wrapped diffuse on the shading normal; root and tip colour, per-line variation; Tangent, Along and Id read by name in Map mode and derived when absent; mapped Shade Normal and Occlusion; a line receiver attenuates by depth behind the shadow map's first surface; `SurfaceIn.tangent/along/across`; Material · Hair and Lighting: Hair in Material · WGSL; irradiance from an environment; lights of the table. gate: pixels against the CPU model; the peak's station and how far it moves with the light, derived.
+- **LINES SLICE 4: THIN-LINE COVERAGE (D9).** signed width across the primitive; a fragment sample mask from a per-line hash; analytic edge at one sample; tip fade; lobe widening under the floor. gate: tip stability on a turn, grazing silhouette and depth layering, each against the CPU reference; frame-to-frame identical.
+- **LINES SLICE 5: SUBDIVISION AND KEEP COVERAGE (D5, D17).**
+- **HAIR SLICE 6: SECONDARY AND TRANSMISSION LOBES (D11).**
+- **LINES SLICE 7: ORIENTED RIBBONS (D19).** Facing: Oriented by the `orient` quaternion; two-sided; casts its real silhouette; Hair's Flatness.
+- **LINES SLICE 8: NORMAL, ALBEDO AND SHADOW OUTPUTS (D10).**
+- **HAIR SLICE 9: DEEP OPACITY SELF-SHADOW (D14 option D); starts only on a recorded look review or measurement.**
 
 ## 9. Deferred, each a row
 
 | Item | Why it waits |
 |---|---|
+| **Beam folds into Lines**: an Ends parameter (Next Point, Attribute) and a node migration from `mode: "beam"`, `endpoint`, `taper` | D1. Gate: the nine shipped examples and eight project files that use Beam render the same pixels through Lines (flat facing normal, premultiplied Soft, origin taper, Group, end-on behaviour), shown by their own claims tests. Until then both modes stand and every stored document opens as it is |
+| **Shells and fins for a short pile**, with the benchmark of D21 | another representation; needs an alpha-tested surface (beside T1444b) |
+| **A compute rasteriser or visibility buffer for Lines** | D20: opens only on one of its two measured conditions |
 | Closed strips drawn closed | one modular index; no consumer yet |
-| Draw the first `n` strands by a live instance count | needs M6 and a random strand order; the hash gate serves until measured |
+| Draw the first `n` lines by a live instance count | needs M6 and a random line order; the hash gate serves until measured |
 | A depth prepass with a depth-equal lit pass (D18) | only if M2 and M3 say so; needs a depth compare on the pass |
 | Hair on mesh cards with a `tangent` attribute | T1444b's neighbour; a surface has no tangent today |
-| Flat strands: a ribbon with its own facing from an attribute | the brief's "flattened strands that catch the key as they twist"; a camera-facing strip cannot twist. A Facing: Camera or Attribute parameter and a two-sided normal |
 | Per-fragment hair outputs from `surface()` (shift, backlit, scatter) | `SurfaceOut` cannot grow without breaking positional constructors; needs its own design |
 | An environment specular for fibers | a cone about the tangent in the prefiltered atlas |
-| `along` by arc length for padded strands | by station today; a mapped `curveU` would fix it |
-| Order-independent transparency for soft fibers | D9's table |
-| Motion vectors for strands | with T1592b F7 |
+| A line builder beyond a fixed run: strips of unequal length by a break attribute or an index (TouchDesigner's Line Break POP) | the addendum: "generalize the primitive builder when another use such as trails, cables or nonuniform curves needs the same topology". Topology: Strips with padding and `live` serves until then |
+| Beads or instances carried on the same lines | the addendum's later variant; Instances along a strip exists (T1581b) |
+| Order-independent transparency for soft lit lines | D9's table |
+| Motion vectors for lines | with T1592b F7 |
 | The 1,000,000-point cap as one derived constant | section 2.6; it is seven copies of a number and the byte bound is the real limit |
-| A strands preview tile that shows the groom | slice 1 states the stock tile if that is what it ships |
-| Group predicate per strand | a predicate read at the root |
+| A Lines preview tile that shows the lines | slice 1 states the stock tile if that is what it ships |
+| Group predicate per line | a predicate read at the first point |
 | The reference pass as a tool under the test harness | asked for at `light-cost-investigation-2026-10-06.md:68`, still scratch |
 
 ## 10. Open questions
@@ -553,16 +693,17 @@ The lead assigns the numbers.
 | # | Question | Recommendation |
 |---|---|---|
 | Q1 | The brief's scale tops out at 150,000 × 8 = 1.2 M points, over the 1,000,000 a pointset node allows. | Build the network at 125,000 × 8 or 150,000 × 6 and use Keep Coverage. File the cap as its own row; do not raise it under this one. |
-| Q2 | The row says Kajiya-Kay first. This design ships the Gaussian Primary lobe first instead. | Accept. Same cost and picture in slice 3, and slices 7's lobes then add to it without changing a look or a test. |
-| Q3 | Is A + B + C enough for "self-shadowing … that tracks groom density and body form"? | Yes for Phase 1A's gate; the brief allows an art-directed approximation. Hold slice 8 until a look review asks. |
-| Q4 | Strands as a mode of Geometry, or a node? | A mode. One Render, one generator path. |
-| Q5 | Does Strands close "Beam draws a strip" (T1586b D12, T1587b's open item)? | Yes once slice 1 lands: unlit additive strands are that draw. Beam stays the two-point segment. |
-| Q6 | Alpha to coverage would be less text than a sample mask. | Keep the mask: it can be asserted exactly and is the same on every device. Revisit only if M5 fails. |
-| Q7 | Should the Hair model read the Render's AO map? | No. Strands occlude in it and do not receive it. |
-| Q8 | Is Antialias: MSAA 4x acceptable as a requirement of the look? | Yes. It is the only option that gives a thin fiber five coverage levels at one shading cost. Its price is in M3. |
-| Q9 | A new file for the strand shader text, or more of `scene-render.wgsl.ts`? | A new file for the vertex chunk and coverage functions; the model stays in `lightBlock`. |
-| Q10 | The Notch comparison the row asks for names a Hair renderer that this survey could not find. | Take section 1.2 as the comparison, or point at the page. |
-| Q11 | A point light's cube shadow is six sweeps of the groom. | Allow it, price it in the description, and let T1598b's `skip` cull faces the groom is not in. |
+| Q2 | The row says Kajiya-Kay first. This design ships the Gaussian Primary lobe first instead. | Accept. Same cost and picture in slice 3, and slice 6's lobes then add to it without changing a look or a test. SETech and Frostbitten both shade with the Marschner lobes. |
+| Q3 | Is the shadow map with one-layer attenuation, the shading normal and Occlusion enough for "self-shadowing … that tracks groom density and body form"? | Yes for Phase 1A's gate. Hold slice 9 until a look review says the coat is flat. |
+| Q4 | The name: Lines or Lines? | **Lines.** One line primitive, as the other tools have; nothing in the mode is hair's. |
+| Q5 | Beam: fold it into Lines now, later, or never? | Later, as its own row with pixel parity on the seventeen documents as the gate (D1). Lines closes "Beam draws a strip" now. If the lead wants one menu entry sooner, the cheapest honest step is a description on Beam that points at Lines for strips. |
+| Q6 | Alpha to coverage would be less text than a sample mask. | Keep the mask: it can be asserted exactly and is the same on every device. Alpha to coverage only if M5 fails. |
+| Q7 | Should the Hair model read the Render's AO map? | No. Lines occlude in it; the Hair model does not receive it. |
+| Q8 | Is Antialias: MSAA 4x acceptable as a requirement of the look? | Yes. It is the only option that gives a thin line five coverage levels at one shading cost. Its price is in M3. |
+| Q9 | Tangent, Along and Id: derived by default and mapped by name (D0), or required from Curve Frames? | Derived by default. A Curve Frames pass over a million points every frame is unmeasured and at least 24 MiB; mapping stays open to whoever has the attributes. |
+| Q10 | Oriented ribbons read `orient` (a quaternion). Is a plain `normal` wanted as well? | No: one carrier, the family's frame. A kernel that has a normal builds the quaternion with the `quat` module (T1592b F9). |
+| Q11 | A point light's cube shadow is six sweeps of the lines. | Allow it, price it in the description, and let T1598b's `skip` cull faces the lines are not in. |
+| Q12 | Occlusion and Shade Normal sit on the Geometry and are read by every lit model. Should they be the Hair node's alone? | On the Geometry: they are facts about the lines (a cable in a bundle is occluded too), and the mode must carry nothing hair-specific and withhold nothing general. |
 
 ## 11. Measurements
 
@@ -585,5 +726,17 @@ Found by search, summary quoted, page not read (the fetch was refused or not att
 - Marschner et al., "Light Scattering from Human Hair Fibers", 2003: https://w1.graphics.cornell.edu/pubs/2003/MJC+03.pdf
 
 From memory, not checked against a source in this pass: Kajiya and Kay 1989; Scheuermann, "Practical Real-Time Hair Rendering and Shading", 2004; d'Eon et al. 2011; Kim and Neumann, opacity shadow maps, 2001; Yuksel and Keyser, deep opacity maps, 2008; TressFX; the constants of section 5's light block; Unreal's visibility buffer and LOD behaviour.
+
+Added in the revision, fetched 2026-12-01:
+
+- SETech Strand Hair, technical demo: https://split-e.net/demos/hair/ ; write-up: https://split-e.net/blog/webgl-to-webgpu-compute/
+- Frostbitten Hair WebGPU (README): https://github.com/Scthe/frostbitten-hair-webgpu
+- Lipp, Jarabo, Wimmer, Bode, "Deferred Software Rasterization for Efficient Real-time Hair Rendering", HPG 2026 (project page): https://fknfilewalker.github.io/publications/2026_hpg_hair/ ; the Bevy prototype the addendum names was not read: https://github.com/mate-h/bevy_hair
+- Lengyel, Praun, Finkelstein, Hoppe, "Real-time fur over arbitrary surfaces", I3D 2001: https://www.hhoppe.com/proj/fur/
+- TouchDesigner, Line Break POP: https://docs.derivative.ca/Line_Break_POP
+- WebGPU, multisample state and alpha to coverage (the section did not come back from the fetch; what is said of it is from memory): https://www.w3.org/TR/webgpu/#multisample-state
+- TressFX, named by the addendum, not read: https://gpuopen.com/tressfx/
+
+In the main checkout, uncommitted: `docs/hair-stack-td-notch-houdini-2026-12-01.md` (stages C and F, questions 5 and 6, "Where the evidence contradicts the plan"), cited for TouchDesigner, Notch, Houdini and Unreal; `projects/pom-pom-mirror/handoff/materials-addendum/`.
 
 In the repository: the files and lines cited in section 2; `docs/sweep-design-2026-10-05.md`; `docs/mesh-instancing-design-2026-10-05.md`; `docs/curve-family-design-2026-10-05.md` (through its row); `docs/lights-from-pointset-design-2026-10-06.md`; `docs/light-cost-investigation-2026-10-06.md`; rows T1361b, T1444b, T1586b, T1587b, T1592b on this branch and T1887b to T1891b in the main checkout.
