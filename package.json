@@ -29,6 +29,8 @@
     "test:e2e": "playwright test --pass-with-no-tests",
     "helper": "node --import ./src/tooling/alias-hooks.ts ./src/mcp/serve.ts",
     "render": "node --import ./src/tooling/alias-hooks.ts src/tooling/render-project.ts",
+    "body:record": "node --import ./src/tooling/alias-hooks.ts src/tooling/body-record.ts",
+    "body:frames": "node --import ./src/tooling/alias-hooks.ts src/tooling/body-frames.ts",
     "mcp:serve": "node --import ./src/tooling/alias-hooks.ts ./src/mcp/serve.ts"
   },
   "dependencies": {

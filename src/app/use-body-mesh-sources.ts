@@ -5,6 +5,7 @@ import type { GraphDocument } from "@domain/types/graph.ts";
 import type { ChannelResolver } from "@domain/parameters/resolve.ts";
 import type { GraphPatchOperation } from "@domain/types/patch.ts";
 import { enteredThrough } from "@domain/components/addressing.ts";
+import { storedStaticValue } from "@domain/parameters/slots.ts";
 import type { LoomBackend } from "@runtime/backend/index.ts";
 import type { MediaSourceFrame } from "@runtime/backend/backend-types.ts";
 import type { CompiledGraph } from "../compiler/types.ts";
@@ -20,11 +21,13 @@ import {
   type BodyFeed,
   type BodySelection,
   type BodySourceKey,
+  type BodyTopology,
   type HmrStudioClient,
 } from "@devices/hmr-studio.ts";
 import { playoutFromParameters, type PlayoutSettings } from "@devices/body-playout.ts";
+import { bodyTakeRequests, createTakePlayer, readTake, takeFacts, takeTimeAt, type BodyTake, type BodyTakeRequest } from "@devices/body-take.ts";
 import type { AppRuntime } from "./app-runtime.ts";
-import { bodyMeshSessionsFor, registerBodyMeshCommands } from "./body-mesh-sessions.ts";
+import { bodyMeshSessionsFor, registerBodyMeshCommands, type BodyTakeSaved } from "./body-mesh-sessions.ts";
 
 /**
  * T1891b — BODY MESH IN, wired: the app half of `bodyMeshIn`.
@@ -46,6 +49,11 @@ import { bodyMeshSessionsFor, registerBodyMeshCommands } from "./body-mesh-sessi
  *    `op('body_dancer').chan.generation` and the Info port read them;
  *  - reports, per node, why it shows nothing: HMR Studio not answering, a protocol problem.
  *
+ * T1922b — a node whose Source is Take opens no socket: its take is fetched (as a Mesh File
+ * In's file is), measured into the same facts, and played by a take player
+ * (`devices/body-take.ts`) at each rendered frame's absolute clock through the same playout.
+ * Record (a live node's pulse) records the stream and hands the take to the browser's download.
+ *
  * Works the same in a browser tab and in the desktop app: the page dials the bridge itself
  * (no helper), and nothing in either host filters a `ws:` connection to another local port.
  */
@@ -56,20 +64,25 @@ interface BodyMeshRequest {
   readonly url: string;
   readonly selection: BodySelection;
   readonly playout: PlayoutSettings;
+  readonly recordSeconds: number;
 }
 
+/** The LIVE Body Mesh In nodes the compiled plan keeps (Source Take is `bodyTakeRequests`'). */
 export function bodyMeshRequests(graph: GraphDocument, compiled: CompiledGraph | null): BodyMeshRequest[] {
   const kept = new Set(compiled?.order ?? []);
   const requests: BodyMeshRequest[] = [];
   for (const node of Object.values(graph.nodes)) {
     if (node.type !== "bodyMeshIn" || !kept.has(node.id)) continue;
+    if (storedStaticValue(node.parameters["source"]) === "take") continue;
     const url = node.parameters["url"];
+    const seconds = storedStaticValue(node.parameters["recordSeconds"]);
     requests.push({
       nodeId: node.id,
       label: node.label ?? node.id,
       url: typeof url === "string" && url.trim() !== "" ? url.trim() : HMR_STUDIO_BRIDGE_URL,
       selection: selectionFromParameters(node.parameters),
       playout: playoutFromParameters(node.parameters),
+      recordSeconds: typeof seconds === "number" && seconds > 0 ? seconds : 20,
     });
   }
   return requests.sort((a, b) => (a.nodeId < b.nodeId ? -1 : a.nodeId > b.nodeId ? 1 : 0));
@@ -87,6 +100,16 @@ function fedSizes(compiled: CompiledGraph | null): Map<string, number> {
   return sizes;
 }
 
+/** The browser's download of a finished take. */
+function downloadTake(take: BodyTakeSaved): void {
+  const url = URL.createObjectURL(new Blob([take.bytes as BlobPart], { type: "application/octet-stream" }));
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = take.name;
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
 export interface BodyMeshWiring {
   readonly diagnostics: readonly RuntimeDiagnostic[];
   readonly resolver: ChannelResolver;
@@ -101,7 +124,8 @@ export function useBodyMeshSources(
   compiled: CompiledGraph | null,
 ): BodyMeshWiring {
   const bus = runtime.bus;
-  const clients = bodyMeshSessionsFor(bus).clients;
+  const sessions = bodyMeshSessionsFor(bus);
+  const clients = sessions.clients;
   const [tick, changed] = useReducer((count: number) => count + 1, 0);
   const runtimeRef = useRef(runtime);
   runtimeRef.current = runtime;
@@ -113,7 +137,29 @@ export function useBodyMeshSources(
   // Which sockets exist depends on the node and the address only: a person change is a call.
   const key = requests.map((request) => `${request.nodeId}|${request.url}`).join("\n");
 
+  // T1922b: the takes, keyed by node and file; the playout and timing are read per frame.
+  const kept = new Set(compiled?.order ?? []);
+  const takeRequests = bodyTakeRequests(graph.nodes).filter((request) => kept.has(request.nodeId) && request.file !== "");
+  const takeRequestsRef = useRef(takeRequests);
+  takeRequestsRef.current = takeRequests;
+  const takeKey = takeRequests.map((request) => `${request.nodeId}|${request.file}`).join("\n");
+  const takeProblems = useRef(new Map<string, string>());
+  const takeFiles = useRef(new Map<string, Promise<BodyTake>>());
+  /** The facts each take measured, by node. */
+  const measured = useRef(new Map<string, Pick<BodyTopology, "vertices" | "triangles" | "joints">>());
+  const documentIdentity = runtime.documentIdentity;
+
   useEffect(() => registerBodyMeshCommands(bus), [bus]);
+
+  // T1922b: a finished recording goes to the browser's download; its end re-reads the problems.
+  useEffect(() => {
+    sessions.save = downloadTake;
+    sessions.notify = changed;
+    return () => {
+      if (sessions.save === downloadTake) delete sessions.save;
+      if (sessions.notify === changed) delete sessions.notify;
+    };
+  }, [sessions]);
 
   useEffect(() => {
     if (key === "") return;
@@ -144,8 +190,34 @@ export function useBodyMeshSources(
       const session = clients.get(request.nodeId)?.session;
       session?.select(request.selection);
       session?.configure(request.playout);
+      sessions.recordings.set(request.nodeId, { seconds: request.recordSeconds, label: request.label });
+    }
+    for (const request of takeRequests) {
+      const player = sessions.takes.get(request.nodeId);
+      player?.select(request.selection);
+      player?.configure(request.playout);
     }
   });
+
+  /** Registers a node's six sources, each offered only at the size the installed plan allocated. */
+  const registerFeeds = useCallback(
+    (nodeId: string, feeds: Record<BodySourceKey, (frame?: object) => BodyFeed | undefined>): Array<() => void> => {
+      if (backend === null) return [];
+      const ids = bodySourceIdsFor(nodeId);
+      return (Object.keys(feeds) as BodySourceKey[]).map((key) => {
+        const sourceId = ids[key];
+        const read = feeds[key];
+        return backend.registerMediaSource(sourceId, {
+          currentFrame: (rendering): MediaSourceFrame | undefined => {
+            const frame = read(rendering);
+            // Exactly the size the installed plan allocated, or not at all (see the module note).
+            return frame !== undefined && sizesRef.current.get(sourceId) === frame.bytes.byteLength ? frame : undefined;
+          },
+        });
+      });
+    },
+    [backend],
+  );
 
   useEffect(() => {
     if (backend === null || key === "") return;
@@ -153,64 +225,116 @@ export function useBodyMeshSources(
     for (const request of requestsRef.current) {
       const client = clients.get(request.nodeId);
       if (client === undefined) continue;
-      const ids = bodySourceIdsFor(request.nodeId);
-      const feeds = bodySourceFeeds(client.session, liveFrameClock(() => performance.now()));
-      for (const key of Object.keys(feeds) as BodySourceKey[]) {
-        const sourceId = ids[key];
-        const read = feeds[key];
-        unregisters.push(
-          backend.registerMediaSource(sourceId, {
-            currentFrame: (rendering): MediaSourceFrame | undefined => {
-              const frame: BodyFeed | undefined = read(rendering);
-              // Exactly the size the installed plan allocated, or not at all (see the module note).
-              return frame !== undefined && sizesRef.current.get(sourceId) === frame.bytes.byteLength ? frame : undefined;
-            },
-          }),
-        );
-      }
+      unregisters.push(...registerFeeds(request.nodeId, bodySourceFeeds(client.session, liveFrameClock(() => performance.now()))));
     }
     return () => {
       for (const unregister of unregisters) unregister();
     };
     // Runs after the effect above has opened this key's clients (effects run in order).
-  }, [backend, key, clients]);
+  }, [backend, key, clients, registerFeeds]);
 
-  // The measured facts, written when the stream's differ from the node's.
+  // T1922b: each take, fetched once per document and file, played by its own player.
+  useEffect(() => {
+    if (backend === null || takeKey === "") return;
+    let cancelled = false;
+    const unregisters: Array<() => void> = [];
+    const opened: string[] = [];
+    void (async () => {
+      for (const request of takeRequestsRef.current) {
+        let loading = takeFiles.current.get(request.file);
+        if (loading === undefined) {
+          loading = fetch(request.file).then(async (response) => {
+            if (!response.ok) throw new Error(`HTTP ${response.status} reading ${request.file}`);
+            return readTake(new Uint8Array(await response.arrayBuffer()));
+          });
+          takeFiles.current.set(request.file, loading);
+          loading.catch(() => takeFiles.current.delete(request.file));
+        }
+        let take: BodyTake;
+        try {
+          take = await loading;
+        } catch (error) {
+          takeProblems.current.set(request.nodeId, `its take ${request.file} could not be read: ${error instanceof Error ? error.message : String(error)}`);
+          changed();
+          continue;
+        }
+        if (cancelled) return;
+        takeProblems.current.delete(request.nodeId);
+        const player = createTakePlayer(take, { selection: request.selection, playout: request.playout });
+        sessions.takes.set(request.nodeId, player);
+        opened.push(request.nodeId);
+        const timing = (): BodyTakeRequest["timing"] =>
+          takeRequestsRef.current.find((entry) => entry.nodeId === request.nodeId)?.timing ?? request.timing;
+        unregisters.push(...registerFeeds(request.nodeId, player.feeds(timing)));
+        measured.current.set(request.nodeId, takeFacts(take));
+        changed();
+      }
+    })();
+    return () => {
+      cancelled = true;
+      for (const unregister of unregisters) unregister();
+      for (const nodeId of opened) sessions.takes.delete(nodeId);
+    };
+  }, [backend, takeKey, documentIdentity, registerFeeds, sessions]);
+
+  // VNB8: a new document reads its takes again.
+  useEffect(() => {
+    takeFiles.current.clear();
+  }, [documentIdentity]);
+
+  // The measured facts, written when the stream's (or the take's) differ from the node's.
   const written = useRef(new Map<string, string>());
   useEffect(() => {
+    const facts: Array<[string, Pick<BodyTopology, "vertices" | "triangles" | "joints">]> = [];
     for (const request of requestsRef.current) {
       const topology = clients.get(request.nodeId)?.session.topology();
-      if (topology === undefined) continue;
-      const stored = runtimeRef.current.flattened.current().graph.nodes[request.nodeId]?.parameters;
+      if (topology !== undefined) facts.push([request.nodeId, topology]);
+    }
+    for (const request of takeRequestsRef.current) {
+      const fromTake = measured.current.get(request.nodeId);
+      if (fromTake !== undefined) facts.push([request.nodeId, fromTake]);
+    }
+    for (const [nodeId, topology] of facts) {
+      const stored = runtimeRef.current.flattened.current().graph.nodes[nodeId]?.parameters;
       if (stored === undefined) continue;
       if (stored["vertices"] === topology.vertices && stored["triangles"] === topology.triangles && stored["joints"] === topology.joints) {
-        written.current.delete(request.nodeId);
+        written.current.delete(nodeId);
         continue;
       }
       const signature = [topology.vertices, topology.triangles, topology.joints].join("|");
-      if (written.current.get(request.nodeId) === signature) continue;
-      written.current.set(request.nodeId, signature);
-      const address = enteredThrough(request.nodeId);
+      if (written.current.get(nodeId) === signature) continue;
+      written.current.set(nodeId, signature);
+      const address = enteredThrough(nodeId);
       const operation: GraphPatchOperation = {
         op: "setParameters",
-        nodeId: address?.instance ?? request.nodeId,
+        nodeId: address?.instance ?? nodeId,
         parameters: { vertices: topology.vertices, triangles: topology.triangles, joints: topology.joints },
         ...(address === undefined ? {} : { internalNodeId: address.rest }),
       };
       void bus.execute("graph.applyPatch", { baseRevision: bus.store.getRevision(), label: "Measure body mesh", operations: [operation] }, runtimeRef.current.invocation);
     }
-  }, [tick, key, clients, bus, compiled]);
+  }, [tick, key, takeKey, clients, bus, compiled]);
 
-  const resolver = useCallback<ChannelResolver>((channel) => {
+  const resolver = useCallback<ChannelResolver>((channel, context) => {
     const at = channel.lastIndexOf(":");
     if (at <= 0) return undefined;
     const field = channel.slice(at + 1) as keyof BodyChannels;
     if (!BODY_CHANNEL_NAMES.includes(field)) return undefined;
     const label = channel.slice(0, at);
-    const request = requestsRef.current.find((entry) => entry.label === label);
-    if (request === undefined) return undefined;
-    const client = bodyMeshSessionsFor(runtimeRef.current.bus).clients.get(request.nodeId);
-    return client === undefined ? undefined : client.session.channels()[field];
+    const live = requestsRef.current.find((entry) => entry.label === label);
+    const held = bodyMeshSessionsFor(runtimeRef.current.bus);
+    if (live !== undefined) return held.clients.get(live.nodeId)?.session.channels()[field];
+    const take = takeRequestsRef.current.find((entry) => entry.label === label);
+    const player = take === undefined ? undefined : held.takes.get(take.nodeId);
+    if (take === undefined || player === undefined) return undefined;
+    // The take at this frame's clock: the value graph reads it before the frame renders.
+    const absTime = context.frame?.absTimeSeconds;
+    if (absTime !== undefined) {
+      const time = takeTimeAt(absTime, take.timing, player.take.header.durationMs);
+      player.seek(time.lap, time.ms);
+      player.session().present(time.ms);
+    }
+    return player.channels()[field];
   }, []);
 
   const diagnostics = useMemo((): readonly RuntimeDiagnostic[] => {
@@ -231,11 +355,22 @@ export function useBodyMeshSources(
       } else if (problem !== undefined) {
         found.push({ severity: "warning", code: "bodyMesh.stream", message: `Body Mesh In "${request.label}": ${problem}`, nodeId: request.nodeId });
       }
+      if (sessions.recording.has(request.nodeId)) {
+        found.push({ severity: "info", code: "bodyMesh.record", message: `Body Mesh In "${request.label}" is recording ${request.recordSeconds} s of the stream.`, nodeId: request.nodeId });
+      }
+      const failure = sessions.failures.get(request.nodeId);
+      if (failure !== undefined) {
+        found.push({ severity: "warning", code: "bodyMesh.record", message: `Body Mesh In "${request.label}" recorded no take: ${failure}.`, nodeId: request.nodeId });
+      }
+    }
+    for (const request of takeRequests) {
+      const problem = takeProblems.current.get(request.nodeId);
+      if (problem !== undefined) found.push({ severity: "warning", code: "bodyMesh.take", message: `Body Mesh In "${request.label}": ${problem}.`, nodeId: request.nodeId });
     }
     return found.length === 0 ? NO_DIAGNOSTICS : found;
     // `tick` is how a client's change reaches this list; `requests` is derived per render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tick, key, clients]);
+  }, [tick, key, takeKey, clients]);
 
   return { diagnostics, resolver };
 }

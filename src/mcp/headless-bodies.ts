@@ -1,0 +1,182 @@
+import { readFile } from "node:fs/promises";
+
+import { enteredThrough } from "../domain/components/addressing.ts";
+import { storedStaticValue } from "../domain/parameters/slots.ts";
+import type { RuntimeDiagnostic } from "../domain/types/diagnostics.ts";
+import type { GraphDocument, GraphNode } from "../domain/types/graph.ts";
+import type { GraphPatchOperation } from "../domain/types/patch.ts";
+import { bodyTakeRequests, createTakePlayer, readTake, takeFacts } from "../devices/body-take.ts";
+import { playoutFromParameters } from "../devices/body-playout.ts";
+import { HMR_STUDIO_BRIDGE_URL } from "../devices/hmr-studio-protocol.ts";
+import {
+  bodySourceFeeds,
+  createHmrStudioClient,
+  liveFrameClock,
+  selectionFromParameters,
+  type BodyFeed,
+  type BodySourceKey,
+  type HmrStudioClient,
+} from "../devices/hmr-studio.ts";
+import type { MediaSource } from "../runtime/backend/backend-types.ts";
+import { bodySourceIdsFor } from "../points/body-stream.ts";
+import { localMediaFile } from "../tooling/local-media-file.ts";
+
+/**
+ * T1922b — BODY MESH IN IN THE HEADLESS HELPER: the app's two halves of the node
+ * (`app/use-body-mesh-sources.ts`), for a process with no page.
+ *
+ *  - Source Take: the take is read from disk where the offline render looks for it
+ *    (`localMediaFile`), its facts written through the bus as the app writes them, and its six
+ *    sources played at each rendered frame's absolute clock (`devices/body-take.ts`).
+ *  - Source Live: the helper dials HMR Studio itself (Node has a WebSocket), as the page does,
+ *    and answers each rendered frame with the playout at that moment (`performance.now()`, the
+ *    clock its arrivals are stamped on). This process renders one frame per change, so a
+ *    `step` (or a seek) shows the body as it is then.
+ *
+ * Only the document's own nodes are read (a Body Mesh In inside a component is not), as the
+ * helper's mesh loader does.
+ */
+
+export interface HeadlessBodyTarget {
+  readonly graph: GraphDocument;
+  /** Applies one "Measure body mesh" patch through the bus; the diagnostics of one that did not apply. */
+  applyPatch(operation: GraphPatchOperation): Promise<readonly RuntimeDiagnostic[]>;
+}
+
+export interface HeadlessBodies {
+  /** Opens, closes, measures and registers what the document's Body Mesh In nodes ask for now. */
+  sync(target: HeadlessBodyTarget, backend: { registerMediaSource(sourceId: string, source: MediaSource): () => void }): Promise<void>;
+  problems(): readonly RuntimeDiagnostic[];
+  /** Closes every socket and takes every source back (a new document, a disposed engine). */
+  forget(): void;
+}
+
+interface Fact {
+  readonly vertices: number;
+  readonly triangles: number;
+  readonly joints: string;
+}
+
+const sizedFor = (node: GraphNode | undefined, facts: Fact): boolean =>
+  node !== undefined && node.parameters["vertices"] === facts.vertices && node.parameters["triangles"] === facts.triangles && node.parameters["joints"] === facts.joints;
+
+const measure = (nodeId: string, facts: Fact): GraphPatchOperation => {
+  const address = enteredThrough(nodeId);
+  return {
+    op: "setParameters",
+    nodeId: address?.instance ?? nodeId,
+    parameters: { vertices: facts.vertices, triangles: facts.triangles, joints: facts.joints },
+    ...(address === undefined ? {} : { internalNodeId: address.rest }),
+  };
+};
+
+export function createHeadlessBodies(options: { readonly directory: string; readonly onChange: () => void }): HeadlessBodies {
+  const clients = new Map<string, HmrStudioClient>();
+  const registered: Array<() => void> = [];
+  let registeredKey: string | null = null;
+  /** What the last registration found (a take that would not read), kept until it runs again. */
+  let registeredProblems: RuntimeDiagnostic[] = [];
+  let found: RuntimeDiagnostic[] = [];
+
+  const unregister = (): void => {
+    for (const take of registered.splice(0)) take();
+    registeredKey = null;
+  };
+
+  return {
+    async sync(target, backend) {
+      const nodes = target.graph.nodes;
+      const takes = bodyTakeRequests(nodes);
+      const live = Object.values(nodes).filter((node) => node.type === "bodyMeshIn" && storedStaticValue(node.parameters["source"]) !== "take");
+      const problems: RuntimeDiagnostic[] = [];
+
+      // Live: one client per node and address, kept across syncs (a socket is not a recompile).
+      const wanted = new Map<string, GraphNode>(live.map((node) => {
+        const url = storedStaticValue(node.parameters["url"]);
+        return [`${node.id}|${typeof url === "string" && url.trim() !== "" ? url.trim() : HMR_STUDIO_BRIDGE_URL}`, node];
+      }));
+      for (const [key, client] of clients) {
+        if (wanted.has(key)) continue;
+        client.close();
+        clients.delete(key);
+      }
+      for (const [key, node] of wanted) {
+        let client = clients.get(key);
+        if (client === undefined) {
+          client = createHmrStudioClient({ url: key.slice(key.indexOf("|") + 1), now: () => performance.now(), onChange: options.onChange });
+          clients.set(key, client);
+        }
+        client.session.select(selectionFromParameters(node.parameters));
+        client.session.configure(playoutFromParameters(node.parameters));
+        const topology = client.session.topology();
+        if (topology !== undefined && !sizedFor(node, topology)) problems.push(...(await target.applyPatch(measure(node.id, topology))));
+        const error = client.error();
+        if (client.state() !== "open" && error !== undefined) {
+          problems.push({ severity: "warning", code: "bodyMesh.unreachable", message: `Body Mesh In "${node.label ?? node.id}": ${error} This helper dials again every second.`, nodeId: node.id });
+        }
+      }
+
+      // What is registered follows the requests and the facts they are sized for.
+      const sized = (node: GraphNode | undefined): string => `${String(node?.parameters["vertices"])}/${String(node?.parameters["triangles"])}/${String(node?.parameters["joints"])}`;
+      const key = [
+        ...takes.map((request) => `take|${request.nodeId}|${request.file}|${sized(nodes[request.nodeId])}`),
+        ...[...wanted].map(([liveKey, node]) => `live|${liveKey}|${sized(node)}`),
+      ].join("\n");
+      if (key !== registeredKey) {
+        unregister();
+        registeredKey = key;
+        const liveProblems = problems.splice(0);
+        const feed = (nodeId: string, feeds: Record<BodySourceKey, (frame?: object) => BodyFeed | undefined>, ready: () => boolean): void => {
+          const ids = bodySourceIdsFor(nodeId);
+          for (const source of Object.keys(feeds) as BodySourceKey[]) {
+            registered.push(backend.registerMediaSource(ids[source], { currentFrame: (frame) => (ready() ? feeds[source](frame) : undefined) }));
+          }
+        };
+        for (const request of takes) {
+          if (request.file === "") {
+            problems.push({ severity: "warning", code: "bodyMesh.take", message: `Body Mesh In "${request.label}" is set to Take and names no take.`, nodeId: request.nodeId });
+            continue;
+          }
+          const local = localMediaFile(request.file, options.directory);
+          if ("reason" in local) {
+            problems.push({ severity: "warning", code: "bodyMesh.take", message: `Body Mesh In "${request.label}"'s take ${local.reason}.`, nodeId: request.nodeId });
+            continue;
+          }
+          try {
+            const take = readTake(new Uint8Array(await readFile(local.path)));
+            const facts = takeFacts(take);
+            if (!sizedFor(nodes[request.nodeId], facts)) {
+              // The write changes the key: the next sync registers at the take's size.
+              problems.push(...(await target.applyPatch(measure(request.nodeId, facts))));
+              continue;
+            }
+            feed(request.nodeId, createTakePlayer(take, { selection: request.selection, playout: request.playout }).feeds(() => request.timing), () => true);
+          } catch (error) {
+            problems.push({ severity: "warning", code: "bodyMesh.take", message: `Body Mesh In "${request.label}": ${local.path} could not be read (${error instanceof Error ? error.message : String(error)}).`, nodeId: request.nodeId });
+          }
+        }
+        for (const [liveKey, node] of wanted) {
+          const client = clients.get(liveKey) as HmrStudioClient;
+          const facts = node.parameters;
+          // Fed only at the size the plan allocated: a sample of a topology not yet measured is held back.
+          const ready = (): boolean => {
+            const topology = client.session.topology();
+            return topology !== undefined && facts["vertices"] === topology.vertices && facts["triangles"] === topology.triangles && facts["joints"] === topology.joints;
+          };
+          feed(node.id, bodySourceFeeds(client.session, liveFrameClock(() => performance.now())), ready);
+        }
+        registeredProblems = problems.splice(0);
+        problems.push(...liveProblems);
+      }
+      found = [...problems, ...registeredProblems];
+    },
+    problems: () => found,
+    forget() {
+      unregister();
+      registeredProblems = [];
+      for (const client of clients.values()) client.close();
+      clients.clear();
+      found = [];
+    },
+  };
+}

@@ -6,6 +6,7 @@ import {
 } from "../points/body-stream.ts";
 import {
   DEFAULT_PLAYOUT,
+  GAP_PERIODS,
   PLAYOUT_NONE,
   choosePlayout,
   createCadence,
@@ -154,7 +155,7 @@ const sameIndices = (a: Uint32Array | undefined, b: Uint32Array): boolean => {
   return true;
 };
 
-function createHmrBodySession(options: { readonly now: () => number; readonly selection?: BodySelection; readonly playout?: PlayoutSettings }): HmrBodySession {
+export function createHmrBodySession(options: { readonly now: () => number; readonly selection?: BodySelection; readonly playout?: PlayoutSettings }): HmrBodySession {
   const now = options.now;
   let selection: BodySelection = options.selection ?? { by: "index", index: 0 };
   let settings: PlayoutSettings = options.playout ?? DEFAULT_PLAYOUT;
@@ -182,6 +183,8 @@ function createHmrBodySession(options: { readonly now: () => number; readonly se
   let frames = 0;
   let open = false;
   let lastSampleAt: number | undefined;
+  /** HMR Studio's frame number of the last frame that carried the chosen person. */
+  let lastFrameId: number | undefined;
   let problem: string | undefined;
   const cadence = createCadence();
   const slots = createGpuSlots();
@@ -268,10 +271,16 @@ function createHmrBodySession(options: { readonly now: () => number; readonly se
       if (person.vertices !== vertices || person.joints !== joints || adjacency === undefined) {
         if (!retopologize(person.vertices, person.joints)) return;
       }
-      const discontinuous = mustSnap || !tracked || person.trackId !== lastTrackId;
+      // A frame number that went back or leapt (HMR Studio's replay looped, or it restarted) is a cut.
+      const leapt = frame.frameId !== undefined && lastFrameId !== undefined && (frame.frameId <= lastFrameId || frame.frameId - lastFrameId > GAP_PERIODS);
+      lastFrameId = frame.frameId;
+      const discontinuous = mustSnap || !tracked || person.trackId !== lastTrackId || leapt;
       mustSnap = false;
       if (discontinuous) cadence.restart();
-      const stamp = cadence.stamp(at);
+      const stamp = cadence.stamp(at, {
+        ...(frame.frameId === undefined ? {} : { frameId: frame.frameId }),
+        ...(frame.sourceTs === undefined ? {} : { sourceMs: frame.sourceTs * 1000 }),
+      });
       lastSampleAt = at;
       tracked = true;
       lastTrackId = person.trackId;
@@ -409,6 +418,19 @@ export function bodySourceFeeds(session: HmrBodySession, clock: BodyFrameClock):
   };
 }
 
+
+/**
+ * T1922b — what the stream did, in the order it did it, with the time each arrived on the
+ * client's clock: what a recording (`body-take.ts`) keeps. `frame` is HMR Studio's frame as it
+ * came, every person in it, the picture with it when one was asked for.
+ */
+export type BodyStreamEvent =
+  | { readonly kind: "open"; readonly at: number }
+  | { readonly kind: "closed"; readonly at: number }
+  | { readonly kind: "empty"; readonly at: number }
+  | { readonly kind: "ready"; readonly at: number; readonly ready: HmrReady }
+  | { readonly kind: "frame"; readonly at: number; readonly frame: HmrMeshFrame };
+
 export type HmrClientState = "connecting" | "open" | "closed";
 
 export interface HmrStudioClient {
@@ -417,6 +439,12 @@ export interface HmrStudioClient {
   state(): HmrClientState;
   /** Why the socket is not open, when it is not: the last failure, as a sentence. */
   error(): string | undefined;
+  /** The model's `ready` as it last came (its triangles), for a recording that starts mid-stream. */
+  model(): HmrReady | undefined;
+  /** Hears every event of the stream until the returned function is called. */
+  listen(listener: (event: BodyStreamEvent) => void): () => void;
+  /** T1922b: ask for the camera picture with every frame (it costs HMR Studio a JPEG encode a frame). */
+  setPreview(on: boolean): void;
   close(): void;
 }
 
@@ -433,6 +461,8 @@ export function createHmrStudioClient(options: {
   readonly now: () => number;
   readonly selection?: BodySelection;
   readonly playout?: PlayoutSettings;
+  /** T1922b: ask for the camera picture with every frame from the start. */
+  readonly preview?: boolean;
   readonly onChange?: () => void;
   readonly WebSocket?: WebSocketConstructor;
 }): HmrStudioClient {
@@ -447,7 +477,13 @@ export function createHmrStudioClient(options: {
   let error: string | undefined;
   let closed = false;
   let retry: ReturnType<typeof setTimeout> | undefined;
+  let preview = options.preview === true;
+  let model: HmrReady | undefined;
+  const listeners = new Set<(event: BodyStreamEvent) => void>();
   const changed = (): void => options.onChange?.();
+  const emit = (event: BodyStreamEvent): void => {
+    for (const listener of listeners) listener(event);
+  };
 
   const schedule = (): void => {
     if (closed || retry !== undefined) return;
@@ -479,28 +515,36 @@ export function createHmrStudioClient(options: {
     socket = ws;
     ws.binaryType = "arraybuffer";
     const pull = (): void => {
-      if (socket === ws && ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: "depth-step", coordinates: HMR_STUDIO_COORDINATES }));
+      if (socket === ws && ws.readyState === ws.OPEN) {
+        ws.send(JSON.stringify({ type: "depth-step", coordinates: HMR_STUDIO_COORDINATES, ...(preview ? { preview: true } : {}) }));
+      }
     };
     ws.onopen = () => {
       if (socket !== ws) return;
       state = "open";
       error = undefined;
       session.connected(true);
+      emit({ kind: "open", at: options.now() });
       ws.send(JSON.stringify({ type: "model" }));
       changed();
     };
     ws.onmessage = (event: MessageEvent) => {
       if (socket !== ws) return;
+      const at = options.now();
       const before = session.topology();
       const hadProblem = session.problem();
       try {
         if (typeof event.data === "string") {
           const { type, message } = parseHmrText(event.data);
           if (type === "ready") {
-            session.ready(readHmrReady(message));
+            const ready = readHmrReady(message);
+            model = ready;
+            session.ready(ready);
+            emit({ kind: "ready", at, ready });
             pull();
           } else if (type === "depth-empty") {
             session.empty();
+            emit({ kind: "empty", at });
             pull();
           } else if (type === "error") {
             session.report(`HMR Studio answered with an error: ${String(message["message"] ?? "(no message)")}`);
@@ -508,7 +552,9 @@ export function createHmrStudioClient(options: {
             setTimeout(pull, HMR_RETRY_MS);
           }
         } else if (event.data instanceof ArrayBuffer) {
-          session.frame(parseHmrMeshFrame(event.data));
+          const frame = parseHmrMeshFrame(event.data);
+          session.frame(frame, at);
+          emit({ kind: "frame", at, frame });
           pull();
         }
       } catch (thrown) {
@@ -529,6 +575,7 @@ export function createHmrStudioClient(options: {
       state = "closed";
       error ??= `HMR Studio closed the connection at ${options.url}.`;
       session.connected(false);
+      emit({ kind: "closed", at: options.now() });
       changed();
       schedule();
     };
@@ -541,6 +588,16 @@ export function createHmrStudioClient(options: {
     session,
     state: () => state,
     error: () => error,
+    model: () => model,
+    listen(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    setPreview(on) {
+      preview = on;
+    },
     close() {
       closed = true;
       if (retry !== undefined) clearTimeout(retry);

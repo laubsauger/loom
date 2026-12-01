@@ -35,6 +35,9 @@ import { offlineTransport } from "../../runtime/execution/offline-transport.ts";
 import { documentTempo } from "../../domain/tempo/project-tempo.ts";
 import { createPointerSource, type PointerState } from "../../runtime/execution/pointer.ts";
 import { OUTPUT_NODE_ID, paritySettings } from "../fixtures/parity-graphs.ts";
+import { bodyTakeRequests, createTakePlayer, readTake, takeFacts, type BodyTake } from "../../devices/body-take.ts";
+import type { BodySourceKey } from "../../devices/hmr-studio.ts";
+import { bodySourceIdsFor } from "../../points/body-stream.ts";
 
 /**
  * One graph, one device, N deterministic frames, pixels out.
@@ -280,6 +283,15 @@ export interface HeadlessRenderRequest {
    * map is fed nothing and draws nothing.
    */
   readonly meshes?: Readonly<Record<string, Uint8Array>>;
+  /**
+   * T1922b — TAKE BYTES per Body Mesh In node id (Source: Take, a `.loomtake`). Each is read
+   * with `readTake`, its facts (Vertices, Triangles, Joints) written onto the node before the
+   * first compile as the app's measurement writes them (a node inside a component must carry
+   * them already, or this throws), and its six sources are fed by a take player at each
+   * rendered frame's absolute clock (`devices/body-take.ts`): the same playout the live body
+   * runs. A take node absent from this map draws nothing.
+   */
+  readonly bodyTakes?: Readonly<Record<string, Uint8Array>>;
   /**
    * T1407b — REAL PICTURES for Movie File In nodes, by node id, in place of the T650 test card:
    * given the texture's size, return its RGBA8 bytes (row-major, top row first). A still: one
@@ -930,8 +942,29 @@ function measureMeshes(request: HeadlessRenderRequest): { request: HeadlessRende
   return { request: { ...request, graph: { ...request.graph, nodes } }, prepared };
 }
 
+/**
+ * T1922b — each take the request feeds, read, and its facts written onto a copy of the graph
+ * (top-level nodes; a node inside a component is checked at the feed).
+ */
+function measureBodyTakes(request: HeadlessRenderRequest): { request: HeadlessRenderRequest; takes: Map<string, BodyTake> } {
+  const takes = new Map<string, BodyTake>();
+  if (request.bodyTakes === undefined) return { request, takes };
+  const nodes: Record<string, GraphNode> = { ...request.graph.nodes };
+  for (const [nodeId, bytes] of Object.entries(request.bodyTakes)) {
+    const take = readTake(bytes);
+    takes.set(nodeId, take);
+    const node = nodes[nodeId];
+    if (node === undefined) continue;
+    if (node.type !== "bodyMeshIn") throw new Error(`bodyTakes: "${nodeId}" is not a Body Mesh In node.`);
+    nodes[nodeId] = { ...node, parameters: { ...node.parameters, ...takeFacts(take) } };
+  }
+  return { request: { ...request, graph: { ...request.graph, nodes } }, takes };
+}
+
 export async function renderHeadless(unmeasured: HeadlessRenderRequest): Promise<HeadlessRenderResult> {
-  const { request, prepared: preparedMeshes } = measureMeshes(unmeasured);
+  const measuredMeshes = measureMeshes(unmeasured);
+  const preparedMeshes = measuredMeshes.prepared;
+  const { request, takes: bodyTakes } = measureBodyTakes(measuredMeshes.request);
   const settings = request.settings ?? paritySettings();
   const frameCount = request.frames ?? 1;
   const capture = [...(request.capture ?? [frameCount - 1])].sort((a, b) => a - b);
@@ -1241,6 +1274,22 @@ export async function renderHeadless(unmeasured: HeadlessRenderRequest): Promise
       // T1410b: a chosen clip's baked poses, the node's third fed buffer.
       const pose = prepared.pose;
       if (pose !== undefined) backend.registerMediaSource(ids.pose, { currentFrame: () => ({ frameId: 1, bytes: pose }) });
+    }
+    // T1922b: a take's six sources, played at each rendered frame's absolute clock.
+    for (const [nodeId, take] of bodyTakes) {
+      const node = logicalGraph.nodes[nodeId as keyof typeof logicalGraph.nodes];
+      if (node?.type !== "bodyMeshIn") throw new Error(`bodyTakes: "${nodeId}" is not a Body Mesh In node.`);
+      const facts = takeFacts(take);
+      if (node.parameters["vertices"] !== facts.vertices || node.parameters["triangles"] !== facts.triangles || node.parameters["joints"] !== facts.joints) {
+        throw new Error(`bodyTakes: "${nodeId}" is sized for ${String(node.parameters["vertices"])} vertices / ${String(node.parameters["triangles"])} triangles and the take holds ${facts.vertices} / ${facts.triangles}. Set its facts from takeFacts(readTake(...)).`);
+      }
+      const asked = bodyTakeRequests({ [nodeId]: node })[0];
+      if (asked === undefined) throw new Error(`bodyTakes: "${nodeId}" is fed a take and its Source is not Take.`);
+      const feeds = createTakePlayer(take, { selection: asked.selection, playout: asked.playout }).feeds(() => asked.timing);
+      const ids = bodySourceIdsFor(nodeId);
+      for (const key of Object.keys(feeds) as BodySourceKey[]) {
+        backend.registerMediaSource(ids[key], { currentFrame: (frame) => feeds[key](frame) });
+      }
     }
     // T715: the inference feed, beside the media one and claiming a different prefix.
     const registerInference = (segmentPlan: CompiledGraph): void =>
