@@ -1,0 +1,1190 @@
+{
+  "assets": [],
+  "createdAt": "2026-12-01T15:09:06.443Z",
+  "graph": {
+    "edges": {
+      "ed_00_body_out_sprinkle_points": {
+        "id": "ed_00_body_out_sprinkle_points",
+        "source": {
+          "nodeId": "nd_body",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_sprinkle",
+          "portId": "points"
+        }
+      },
+      "ed_01_sprinkle_out_roots_in": {
+        "id": "ed_01_sprinkle_out_roots_in",
+        "source": {
+          "nodeId": "nd_sprinkle",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_roots",
+          "portId": "in"
+        }
+      },
+      "ed_02_body_out_roots_lookup": {
+        "id": "ed_02_body_out_roots_lookup",
+        "source": {
+          "nodeId": "nd_body",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_roots",
+          "portId": "lookup"
+        }
+      },
+      "ed_03_anchors_out_hinge_lookup": {
+        "id": "ed_03_anchors_out_hinge_lookup",
+        "source": {
+          "nodeId": "nd_roots",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_hinge",
+          "portId": "lookup"
+        }
+      },
+      "ed_04_hinge_out_ga_points": {
+        "id": "ed_04_hinge_out_ga_points",
+        "source": {
+          "nodeId": "nd_hinge",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_ga",
+          "portId": "points"
+        }
+      },
+      "ed_04_hinge_out_gb_points": {
+        "id": "ed_04_hinge_out_gb_points",
+        "source": {
+          "nodeId": "nd_hinge",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_gb",
+          "portId": "points"
+        }
+      },
+      "ed_05_shapea_out_ga_mesh": {
+        "id": "ed_05_shapea_out_ga_mesh",
+        "source": {
+          "nodeId": "nd_shapea",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_ga",
+          "portId": "mesh"
+        }
+      },
+      "ed_05_shapeb_out_gb_mesh": {
+        "id": "ed_05_shapeb_out_gb_mesh",
+        "source": {
+          "nodeId": "nd_shapeb",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_gb",
+          "portId": "mesh"
+        }
+      },
+      "ed_06_body_out_gbody_points": {
+        "id": "ed_06_body_out_gbody_points",
+        "source": {
+          "nodeId": "nd_body",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_gbody",
+          "portId": "points"
+        }
+      },
+      "ed_07_fgrid_out_flay_in": {
+        "id": "ed_07_fgrid_out_flay_in",
+        "source": {
+          "nodeId": "nd_fgrid",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_flay",
+          "portId": "in"
+        }
+      },
+      "ed_08_flay_out_gfloor_points": {
+        "id": "ed_08_flay_out_gfloor_points",
+        "source": {
+          "nodeId": "nd_flay",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_gfloor",
+          "portId": "points"
+        }
+      },
+      "ed_09_wgrid_out_wlay_in": {
+        "id": "ed_09_wgrid_out_wlay_in",
+        "source": {
+          "nodeId": "nd_wgrid",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_wlay",
+          "portId": "in"
+        }
+      },
+      "ed_10_wlay_out_gwall_points": {
+        "id": "ed_10_wlay_out_gwall_points",
+        "source": {
+          "nodeId": "nd_wlay",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_gwall",
+          "portId": "points"
+        }
+      },
+      "ed_11_body_out_gbshadow_points": {
+        "id": "ed_11_body_out_gbshadow_points",
+        "source": {
+          "nodeId": "nd_body",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_gbshadow",
+          "portId": "points"
+        }
+      },
+      "ed_12_hinge_out_gpshadow_points": {
+        "id": "ed_12_hinge_out_gpshadow_points",
+        "source": {
+          "nodeId": "nd_hinge",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_gpshadow",
+          "portId": "points"
+        }
+      },
+      "ed_12_shapea_out_gpshadow_mesh": {
+        "id": "ed_12_shapea_out_gpshadow_mesh",
+        "source": {
+          "nodeId": "nd_shapea",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_gpshadow",
+          "portId": "mesh"
+        }
+      },
+      "ed_13_shot_out_comp_input": {
+        "id": "ed_13_shot_out_comp_input",
+        "source": {
+          "nodeId": "nd_shot",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_comp",
+          "portId": "input"
+        }
+      },
+      "ed_14_shadowshot_shadow_sblur_input": {
+        "id": "ed_14_shadowshot_shadow_sblur_input",
+        "source": {
+          "nodeId": "nd_shadowshot",
+          "portId": "shadow"
+        },
+        "target": {
+          "nodeId": "nd_sblur",
+          "portId": "input"
+        }
+      },
+      "ed_15_sblur_out_comp_more": {
+        "id": "ed_15_sblur_out_comp_more",
+        "source": {
+          "nodeId": "nd_sblur",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_comp",
+          "portId": "more"
+        }
+      },
+      "ed_16_shot_depth_comp_more": {
+        "id": "ed_16_shot_depth_comp_more",
+        "source": {
+          "nodeId": "nd_shot",
+          "portId": "depth"
+        },
+        "target": {
+          "nodeId": "nd_comp",
+          "portId": "more"
+        }
+      },
+      "ed_17_shadowshot_depth_comp_more": {
+        "id": "ed_17_shadowshot_depth_comp_more",
+        "source": {
+          "nodeId": "nd_shadowshot",
+          "portId": "depth"
+        },
+        "target": {
+          "nodeId": "nd_comp",
+          "portId": "more"
+        }
+      },
+      "ed_18_env_out_shot_environment": {
+        "id": "ed_18_env_out_shot_environment",
+        "source": {
+          "nodeId": "nd_env",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_shot",
+          "portId": "environment"
+        }
+      },
+      "ed_19_comp_out_out_input": {
+        "id": "ed_19_comp_out_out_input",
+        "source": {
+          "nodeId": "nd_comp",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_out",
+          "portId": "input"
+        }
+      }
+    },
+    "groups": {},
+    "nodes": {
+      "nd_body": {
+        "definitionVersion": 1,
+        "id": "nd_body",
+        "label": "mesh_body",
+        "parameters": {
+          "bounds": "0,0.875,0.1409,0.9099",
+          "clip": "loop",
+          "clipFrames": 481,
+          "clipLoop": true,
+          "clipRate": 30,
+          "clips": "loop",
+          "file": "media/pom-pom-mirror/fixture.glb",
+          "frameOrigin": "",
+          "joints": "0:Root@0,0.0002,0 1:pelvis<0@0,0.9412,0.0047 2:spine_01<1@0,1.0281,-0.027 3:spine_02<2@0,1.0987,-0.0176 4:spine_03<3@0,1.1608,-0.0258 5:clavicle_l<4@0.0229,1.4303,0.0253 6:upperarm_l<5@0.1865,1.401,0.0192 7:lowerarm_l<6@0.3554,1.2074,0.018 8:hand_l<7@0.4896,1.0792,0.2089 9:index_01_l<8@0.5199,1.0384,0.3147 10:index_02_l<9@0.5235,1.0225,0.3382 11:index_03_l<10@0.5229,1.0051,0.3571 12:middle_01_l<8@0.5379,1.0255,0.2958 13:middle_02_l<12@0.5459,0.9976,0.3195 14:middle_03_l<13@0.5488,0.9749,0.339 15:pinky_01_l<8@0.5478,1.006,0.2559 16:pinky_02_l<15@0.5544,0.9855,0.2651 17:pinky_03_l<16@0.5565,0.9699,0.272 18:ring_01_l<8@0.5463,1.0166,0.277 19:ring_02_l<18@0.5564,0.99,0.2935 20:ring_03_l<19@0.5613,0.9676,0.3084 21:thumb_01_l<8@0.491,1.0726,0.258 22:thumb_02_l<21@0.4679,1.0638,0.2813 23:thumb_03_l<22@0.4541,1.05,0.3165 24:clavicle_r<4@-0.0229,1.4303,0.0253 25:upperarm_r<24@-0.1865,1.401,0.0192 26:lowerarm_r<25@-0.3554,1.2074,0.018 27:hand_r<26@-0.4896,1.0792,0.2089 28:index_01_r<27@-0.5199,1.0384,0.3147 29:index_02_r<28@-0.5235,1.0225,0.3382 30:index_03_r<29@-0.5229,1.0051,0.3571 31:middle_01_r<27@-0.5379,1.0255,0.2958 32:middle_02_r<31@-0.5459,0.9976,0.3195 33:middle_03_r<32@-0.5488,0.9749,0.339 34:pinky_01_r<27@-0.5478,1.006,0.2559 35:pinky_02_r<34@-0.5544,0.9855,0.2651 36:pinky_03_r<35@-0.5565,0.9699,0.272 37:ring_01_r<27@-0.5463,1.0166,0.277 38:ring_02_r<37@-0.5564,0.99,0.2935 39:ring_03_r<38@-0.5613,0.9676,0.3084 40:thumb_01_r<27@-0.491,1.0726,0.258 41:thumb_02_r<40@-0.4679,1.0638,0.2813 42:thumb_03_r<41@-0.4541,1.05,0.3165 43:neck_01<4@0,1.5048,0.0128 44:head<43@0,1.6016,0.0463 45:thigh_l<1@0.1089,0.9357,-0.0057 46:calf_l<45@0.1516,0.506,0.0285 47:foot_l<46@0.1972,0.0723,0.0151 48:ball_l<47@0.2007,0.0082,0.1426 49:thigh_r<1@-0.1089,0.9357,-0.0057 50:calf_r<49@-0.1516,0.506,0.0285 51:foot_r<50@-0.1972,0.0723,0.0151 52:ball_r<51@-0.2007,0.0082,0.1426",
+          "parts": "",
+          "triangles": 36784,
+          "vertices": 18394
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "type": "meshFileIn"
+      },
+      "nd_cam": {
+        "definitionVersion": 1,
+        "id": "nd_cam",
+        "label": "camera_stage",
+        "parameters": {
+          "eye": [
+            0,
+            1.0,
+            4.3
+          ],
+          "fov": 34,
+          "lookAt": [
+            0,
+            0.92,
+            0
+          ]
+        },
+        "position": {
+          "x": 960,
+          "y": -200
+        },
+        "type": "camera"
+      },
+      "nd_comp": {
+        "definitionVersion": 1,
+        "id": "nd_comp",
+        "label": "wgsl_floorshadow",
+        "parameters": {
+          "shadowTint": [
+            0.16,
+            0.17,
+            0.24
+          ],
+          "source": "// The floor's soft shadow. Input: the lit picture. More: 1 the shadow matte, blurred by a Blur upstream of the\n// floor-only pass, 2 the picture's depth, 3 the floor-only pass's depth. A pixel takes the\n// shadow only where the picture shows the floor itself (both depths agree).\nstruct Params {\n  amount: f32,\n  strength: f32,    // @default 0.6  How dark the shadow is at its core.\n  debug: f32,       // @default 0 @choice  1 shows the matte (red), the floor mask (green) and the depth difference (blue).\n  shadowTint: vec3f, // @default 0.3  Colour the floor falls to inside the shadow.\n};\n@group(0) @binding(0) var inputSampler: sampler;\n@group(0) @binding(1) var inputTexture: texture_2d<f32>;\n@group(0) @binding(3) var<uniform> params: Params;\n@group(0) @binding(4) var inputTexture1: texture_2d<f32>;\n@group(0) @binding(5) var inputTexture2: texture_2d<f32>;\n@group(0) @binding(6) var inputTexture3: texture_2d<f32>;\n\nfn texel(t: texture_2d<f32>, uv: vec2f) -> vec4f {\n  let size = vec2i(textureDimensions(t));\n  return textureLoad(t, clamp(vec2i(uv * vec2f(size)), vec2i(0), size - vec2i(1)), 0);\n}\n\n@fragment\nfn fs(@location(0) uv: vec2f) -> @location(0) vec4f {\n  let color = textureSampleLevel(inputTexture, inputSampler, uv, 0.0);\n  let matte = textureSampleLevel(inputTexture1, inputSampler, uv, 0.0).r;\n  let seen = texel(inputTexture2, uv).r;\n  let floorDepth = texel(inputTexture3, uv).r;\n  let onFloor = step(abs(seen - floorDepth), 0.002 * max(floorDepth, 1.0)) * step(0.0001, floorDepth);\n  let shade = clamp(matte * params.strength * params.amount, 0.0, 1.0) * onFloor;\n  if (params.debug > 0.5) { return vec4f(matte, onFloor, abs(seen - floorDepth) * 10.0, 1.0); }\n  return vec4f(mix(color.rgb, color.rgb * params.shadowTint, shade), color.a);\n}\n",
+          "strength": 0.55
+        },
+        "position": {
+          "x": 1600,
+          "y": 0
+        },
+        "type": "customWgslMulti"
+      },
+      "nd_env": {
+        "definitionVersion": 1,
+        "id": "nd_env",
+        "label": "ramp_studio",
+        "parameters": {
+          "interp": "linear",
+          "period": 1,
+          "phase": 0,
+          "stops": [
+            {
+              "color": [
+                1.5,
+                1.5,
+                1.55,
+                1
+              ],
+              "position": 0
+            },
+            {
+              "color": [
+                1.1,
+                1.1,
+                1.15,
+                1
+              ],
+              "position": 0.3
+            },
+            {
+              "color": [
+                0.5,
+                0.52,
+                0.56,
+                1
+              ],
+              "position": 0.5
+            },
+            {
+              "color": [
+                0.28,
+                0.28,
+                0.3,
+                1
+              ],
+              "position": 0.62
+            },
+            {
+              "color": [
+                0.16,
+                0.16,
+                0.17,
+                1
+              ],
+              "position": 1
+            }
+          ],
+          "type": "vertical"
+        },
+        "position": {
+          "x": 960,
+          "y": -400
+        },
+        "type": "ramp"
+      },
+      "nd_fgrid": {
+        "definitionVersion": 1,
+        "id": "nd_fgrid",
+        "label": "grid_floor",
+        "parameters": {
+          "cols": 16,
+          "count": 256,
+          "rows": 16,
+          "sizeX": 14,
+          "sizeY": 10
+        },
+        "position": {
+          "x": 0,
+          "y": 600
+        },
+        "type": "pointGrid"
+      },
+      "nd_fill": {
+        "definitionVersion": 1,
+        "id": "nd_fill",
+        "label": "light_fill",
+        "parameters": {
+          "color": [
+            0.7,
+            0.8,
+            1,
+            1
+          ],
+          "direction": [
+            0.8,
+            -0.2,
+            -0.5
+          ],
+          "intensity": 0.08,
+          "kind": "directional"
+        },
+        "position": {
+          "x": 960,
+          "y": 600
+        },
+        "type": "light"
+      },
+      "nd_flay": {
+        "definitionVersion": 1,
+        "id": "nd_flay",
+        "label": "kernel_floorlay",
+        "parameters": {
+          "attributes": "[{\"name\":\"position\",\"type\":\"vec3f\",\"semantic\":\"position\",\"default\":[0,0,0]}]",
+          "capacity": 256,
+          "kernel": "fn process(p: Point, ctx: PointCtx) -> Point {\n  var q = p;\n  q.position = vec3f(p.position.x, 0.0, p.position.y);\n  return q;\n}"
+        },
+        "position": {
+          "x": 320,
+          "y": 600
+        },
+        "type": "pointKernel"
+      },
+      "nd_ga": {
+        "definitionVersion": 1,
+        "id": "nd_ga",
+        "label": "geometry_scalea",
+        "parameters": {
+          "group": "abs(p.variant - 0.0) < 0.5",
+          "material": "material_scale",
+          "mode": "instances",
+          "orient": {
+            "bindings": {
+              "map": {
+                "attribute": "orient",
+                "kind": "map"
+              },
+              "static": {
+                "kind": "static",
+                "value": [
+                  0,
+                  0,
+                  0,
+                  1
+                ]
+              }
+            },
+            "mode": "map"
+          },
+          "scale": {
+            "bindings": {
+              "map": {
+                "attribute": "size",
+                "kind": "map"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1
+              }
+            },
+            "mode": "map"
+          },
+          "shape": "mesh",
+          "tint": {
+            "bindings": {
+              "map": {
+                "attribute": "tint",
+                "kind": "map"
+              },
+              "static": {
+                "kind": "static",
+                "value": [
+                  1,
+                  1,
+                  1,
+                  1
+                ]
+              }
+            },
+            "mode": "map"
+          }
+        },
+        "position": {
+          "x": 640,
+          "y": 0
+        },
+        "type": "geometry"
+      },
+      "nd_gb": {
+        "definitionVersion": 1,
+        "id": "nd_gb",
+        "label": "geometry_scaleb",
+        "parameters": {
+          "group": "abs(p.variant - 1.0) < 0.5",
+          "material": "material_scale",
+          "mode": "instances",
+          "orient": {
+            "bindings": {
+              "map": {
+                "attribute": "orient",
+                "kind": "map"
+              },
+              "static": {
+                "kind": "static",
+                "value": [
+                  0,
+                  0,
+                  0,
+                  1
+                ]
+              }
+            },
+            "mode": "map"
+          },
+          "scale": {
+            "bindings": {
+              "map": {
+                "attribute": "size",
+                "kind": "map"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1
+              }
+            },
+            "mode": "map"
+          },
+          "shape": "mesh",
+          "tint": {
+            "bindings": {
+              "map": {
+                "attribute": "tint",
+                "kind": "map"
+              },
+              "static": {
+                "kind": "static",
+                "value": [
+                  1,
+                  1,
+                  1,
+                  1
+                ]
+              }
+            },
+            "mode": "map"
+          }
+        },
+        "position": {
+          "x": 640,
+          "y": -160
+        },
+        "type": "geometry"
+      },
+      "nd_gbody": {
+        "definitionVersion": 1,
+        "id": "nd_gbody",
+        "label": "geometry_body",
+        "parameters": {
+          "material": "material_skin",
+          "mode": "surface"
+        },
+        "position": {
+          "x": 640,
+          "y": 200
+        },
+        "type": "geometry"
+      },
+      "nd_gbshadow": {
+        "definitionVersion": 1,
+        "id": "nd_gbshadow",
+        "label": "geometry_bodyshadow",
+        "parameters": {
+          "mode": "surface",
+          "shadowOnly": true
+        },
+        "position": {
+          "x": 960,
+          "y": 1000
+        },
+        "type": "geometry"
+      },
+      "nd_gfloor": {
+        "definitionVersion": 1,
+        "id": "nd_gfloor",
+        "label": "geometry_floor",
+        "parameters": {
+          "material": "material_floor",
+          "mode": "surface"
+        },
+        "position": {
+          "x": 640,
+          "y": 600
+        },
+        "type": "geometry"
+      },
+      "nd_gpshadow": {
+        "definitionVersion": 1,
+        "id": "nd_gpshadow",
+        "label": "geometry_scaleshadow",
+        "parameters": {
+          "group": "p.variant > -0.5",
+          "mode": "instances",
+          "orient": {
+            "bindings": {
+              "map": {
+                "attribute": "orient",
+                "kind": "map"
+              },
+              "static": {
+                "kind": "static",
+                "value": [
+                  0,
+                  0,
+                  0,
+                  1
+                ]
+              }
+            },
+            "mode": "map"
+          },
+          "scale": {
+            "bindings": {
+              "map": {
+                "attribute": "size",
+                "kind": "map"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1
+              }
+            },
+            "mode": "map"
+          },
+          "shadowOnly": true,
+          "shape": "mesh"
+        },
+        "position": {
+          "x": 960,
+          "y": 1200
+        },
+        "type": "geometry"
+      },
+      "nd_gwall": {
+        "definitionVersion": 1,
+        "id": "nd_gwall",
+        "label": "geometry_wall",
+        "parameters": {
+          "material": "material_wall",
+          "mode": "surface"
+        },
+        "position": {
+          "x": 640,
+          "y": 1000
+        },
+        "type": "geometry"
+      },
+      "nd_hinge": {
+        "definitionVersion": 1,
+        "id": "nd_hinge",
+        "label": "kernel_scales",
+        "parameters": {
+          "accent": [
+            0.95,
+            0.6,
+            0.2
+          ],
+          "accentShare": 0.05,
+          "attributes": "[{\"name\":\"position\",\"type\":\"vec3f\",\"default\":[0,0,0],\"semantic\":\"position\"},{\"name\":\"orient\",\"type\":\"vec4f\",\"default\":[0,0,0,1]},{\"name\":\"tint\",\"type\":\"vec4f\",\"default\":[1,1,1,1]},{\"name\":\"flow\",\"type\":\"vec3f\",\"default\":[0,0,0]},{\"name\":\"near\",\"type\":\"vec4u\",\"default\":[0,0,0,0]},{\"name\":\"size\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"variant\",\"type\":\"f32\",\"default\":[-1]},{\"name\":\"pitch\",\"type\":\"f32\",\"default\":[0.4]},{\"name\":\"yaw\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"pitchVel\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"yawVel\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"restPitch\",\"type\":\"f32\",\"default\":[0.4]},{\"name\":\"restYaw\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"stage\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"alive\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"shade\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"second\",\"type\":\"f32\",\"default\":[0]}]",
+          "capacity": 9000,
+          "carry": 0.75,
+          "colorA": [
+            0.02,
+            0.06,
+            0.42
+          ],
+          "colorB": [
+            0.05,
+            0.3,
+            0.8
+          ],
+          "couple": 300,
+          "damping": 14,
+          "drag": 22,
+          "gravity": 12,
+          "group": "",
+          "gust": 0.15,
+          "gustDir": [
+            0.8,
+            0.1,
+            0.55
+          ],
+          "heft": 10,
+          "iterations": 1,
+          "kernel": "// @use quat\n// One attached piece per anchor (a leaf, a scale), on a hinge at its base.\n// The state is two angles and their rates in the skin's own frame: PITCH lifts the blade\n// off the skin about the hinge line (0 lies along the comb, a quarter turn stands straight\n// out) and YAW swings it sideways about the skin's normal. Each step:\n//   1. the skin turned since the last frame: a share of that turn is NOT given to the blade\n//      (it stays where it pointed in the world and is pulled round after), the rest carries it;\n//   2. torques about the hinge: its spring to the rest angle, gravity, the throw of the skin\n//      speeding up or stopping under it, and the air on the face of the blade (the skin's own\n//      travel, the blade's swing and a gust shared by the whole body all count as wind);\n//   3. the four pieces round it (found once, in the reference pose) pull its angles and its\n//      rates toward theirs, one frame late: a push at the shoulder runs on as a ripple;\n//   4. limits: it cannot fold into the body or past upright, and a stop there is dead.\nstruct Params {\n  size: f32,       // @default 0.085  Length of a piece in metres, before the variation.\n  sizeVary: f32,   // @default 0.35  How much lengths differ from piece to piece, as a share.\n  smallSize: f32,  // @default 0.55  Size on hands, feet and head, as a share.\n  shapes: f32,     // @default 3  How many outlines the pieces are dealt from.\n  restLift: f32,   // @default 0.5  Rest angle off the skin, in radians.\n  liftVary: f32,   // @default 0.35  How much rest angles differ, as a share.\n  openLift: f32,   // @default 0.35  Extra rest angle on skin that faces up, where nothing lies over the base.\n  yawVary: f32,    // @default 0.45  How far a piece is set to one side of the comb at rest, in radians.\n  rollVary: f32,   // @default 0.4  How far a piece is rolled about its own length at rest, in radians.\n  standoff: f32,   // @default 0.003  How far above the skin the hinge sits, in metres.\n  spring: f32,     // @default 90  The hinge's pull to its rest angle, per second squared.\n  yawSpring: f32,  // @default 160  The same for the sideways swing: a leaf hinges more easily up and down.\n  damping: f32,    // @default 5  How fast a swing dies in the hinge, per second.\n  gravity: f32,    // @default 22  Pull of a level blade toward the floor, in radians per second squared.\n  heft: f32,       // @default 14  How hard the skin's speeding up or stopping throws the blade, radians per second squared for each metre per second squared.\n  drag: f32,       // @default 30  Air on the face of the blade, radians per second squared for each metre per second through it.\n  carry: f32,      // @default 0.45  Share of the skin's turn the blade is given at once: 0 leaves all of it to lag, 1 is a rigid coat.\n  couple: f32,     // @default 260  How hard a piece is pulled to the angle of the four round it, per second squared: the speed of the ripple.\n  together: f32,   // @default 7  How fast it takes their rate of swing, per second: the coat moves as a mass.\n  speedLift: f32,  // @default 0  Extra rest angle for each metre per second the skin travels: scales bristle on a fast move.\n  minLift: f32,    // @default 0.1  Lowest angle off the skin, in radians: the body is under it.\n  maxLift: f32,    // @default 1.45  Highest angle off the skin.\n  maxYaw: f32,     // @default 0.8  Furthest swing to either side.\n  gust: f32,       // @default 0.5  Speed of the shared gust, in metres per second.\n  gustDir: vec3f,  // @default [0.8, 0.1, 0.55]  Where the gust blows to.\n  colorA: vec3f,   // @default [0.16, 0.42, 0.07]  One end of the main colour.\n  colorB: vec3f,   // @default [0.42, 0.62, 0.12]  The other end.\n  accent: vec3f,   // @default [0.85, 0.12, 0.38]  The second colour.\n  accentShare: f32, // @default 0.1  Share of pieces in the second colour.\n  patches: f32,      // @default 0.5  How much the colour runs in patches over the body rather than piece by piece.\n}\n\nstruct Lookup {\n  position: vec3f,\n  normal: vec3f,\n  groom: vec3f,\n  prevNormal: vec3f,\n  prevGroom: vec3f,\n  rootVel: vec3f,\n  rest: vec3f,\n  site: vec4u,\n  small: f32,\n  open: f32,\n  alive: f32,\n  off: f32,\n}\n\nfn hash1(n: u32) -> f32 {\n  var h = (n + 1u) * 2654435761u;\n  h = (h ^ (h >> 15u)) * 2246822519u;\n  h = (h ^ (h >> 13u)) * 3266489917u;\n  return f32((h ^ (h >> 16u)) >> 8u) * (1.0 / 16777216.0);\n}\n\nfn blade(pitch: f32, yaw: f32, s: vec3f, n: vec3f, g: vec3f) -> vec3f {\n  return cos(pitch) * (cos(yaw) * g + sin(yaw) * s) + sin(pitch) * n;\n}\n\nfn process(p: Point, ctx: PointCtx) -> Point {\n  var q = p;\n  let i = ctx.index;\n  let a = lookupAt(i);\n  let r1 = hash1(i * 5u + 1u);\n  let r2 = hash1(i * 5u + 2u);\n  let r3 = hash1(i * 5u + 3u);\n  let r4 = hash1(i * 5u + 4u);\n  let r5 = hash1(i * 5u + 5u);\n\n  let n = a.normal;\n  let g = a.groom;\n  let s = cross(n, g);\n  let length0 = ctx.params.size * mix(1.0, ctx.params.smallSize, a.small) * (1.0 + ctx.params.sizeVary * (r1 * 2.0 - 1.0));\n  let restYaw = (r2 * 2.0 - 1.0) * ctx.params.yawVary;\n  let restPitch0 = ctx.params.restLift * (1.0 + ctx.params.liftVary * (r3 * 2.0 - 1.0)) + a.open * ctx.params.openLift;\n\n  // Found once: which anchors share a place (rows only; the one nearest it keeps it), then the\n  // four pieces nearest in the reference pose, where limbs are apart.\n  if (p.stage < 0.5) {\n    var alive = a.alive;\n    if (alive > 0.5 && a.site.x != 0xffffffffu) {\n      for (var k = 0u; k < ctx.lookup.count; k += 1u) {\n        let o = lookupAt(k);\n        if (k != i && o.alive > 0.5 && all(o.site == a.site) && (o.off < a.off || (o.off == a.off && k < i))) { alive = 0.0; break; }\n      }\n    }\n    q.alive = alive;\n    q.pitch = restPitch0;\n    q.yaw = restYaw;\n    q.pitchVel = 0.0;\n    q.yawVel = 0.0;\n    q.flow = vec3f(0.0);\n    q.stage = 1.0;\n  } else if (p.stage < 1.5) {\n    var best4 = vec4f(1e9);\n    var slot4 = vec4u(i);\n    for (var k = 0u; k < ctx.lookup.count; k += 1u) {\n      if (k == i || pointAt(k).alive < 0.5) { continue; }\n      let other = lookupAt(k).rest - a.rest;\n      let dist = dot(other, other);\n      if (dist < best4.x) { best4 = vec4f(dist, best4.xyz); slot4 = vec4u(k, slot4.xyz); }\n      else if (dist < best4.y) { best4 = vec4f(best4.x, dist, best4.yz); slot4 = vec4u(slot4.x, k, slot4.yz); }\n      else if (dist < best4.z) { best4 = vec4f(best4.xy, dist, best4.z); slot4 = vec4u(slot4.xy, k, slot4.z); }\n      else if (dist < best4.w) { best4.w = dist; slot4.w = k; }\n    }\n    q.near = slot4;\n    q.stage = 2.0;\n  }\n\n  var pitch = q.pitch;\n  var yaw = q.yaw;\n  var pitchVel = q.pitchVel;\n  var yawVel = q.yawVel;\n  let dt = min(ctx.delta, 1.0 / 30.0);\n  let speed = length(a.rootVel);\n  let restPitch = min(restPitch0 + ctx.params.speedLift * min(speed, 3.0), ctx.params.maxLift);\n  if (dt > 0.0 && p.stage > 1.5) {\n    // 1. The skin's turn since last frame, once a frame.\n    if (ctx.substep == 0u) {\n      let n0 = a.prevNormal;\n      let g0 = a.prevGroom;\n      let stayed = blade(pitch, yaw, cross(n0, g0), n0, g0);\n      let carried = blade(pitch, yaw, s, n, g);\n      let start = normalize(mix(stayed, carried, ctx.params.carry));\n      pitch = asin(clamp(dot(start, n), -1.0, 1.0));\n      yaw = atan2(dot(start, s), dot(start, g));\n    }\n    // 2. Torques about the hinge.\n    let along = cos(yaw) * g + sin(yaw) * s;\n    let ePitch = -sin(pitch) * along + cos(pitch) * n; // also the blade's face\n    let eYaw = -sin(yaw) * g + cos(yaw) * s;\n    let t = ctx.absTime;\n    let here = a.position;\n    let gustDir = normalize(ctx.params.gustDir);\n    let swell = 0.55 + 0.45 * sin(dot(here, vec3f(1.9, 0.7, 1.3)) * 2.2 - t * 2.1) * sin(t * 0.7 + 1.0);\n    let flutter = cross(gustDir, vec3f(0.0, 1.0, 0.0)) * sin(dot(here, vec3f(7.0, 4.0, 5.0)) + t * 6.3 + r4 * 6.28) * 0.35;\n    let wind = (gustDir * swell + flutter) * ctx.params.gust;\n    let middle = a.rootVel + (pitchVel * ePitch + yawVel * cos(pitch) * eYaw) * (length0 * 0.5);\n    let air = wind - middle;\n    let tau = 0.06;\n    let thrown = (a.rootVel - q.flow) / tau;\n    let push = vec3f(0.0, -ctx.params.gravity, 0.0) - thrown * ctx.params.heft + ePitch * (dot(air, ePitch) * ctx.params.drag) + air * (ctx.params.drag * 0.15);\n    var pitchAcc = dot(push, ePitch) - ctx.params.spring * (pitch - restPitch);\n    var yawAcc = dot(push, eYaw) / max(cos(pitch), 0.35) - ctx.params.yawSpring * (yaw - restYaw);\n    // 3. The pieces round it, as they were a run ago.\n    var meanPitch = 0.0;\n    var meanYaw = 0.0;\n    var meanPitchVel = 0.0;\n    var meanYawVel = 0.0;\n    for (var k = 0u; k < 4u; k += 1u) {\n      let o = pointAt(q.near[k]);\n      meanPitch += o.pitch - o.restPitch;\n      meanYaw += o.yaw - o.restYaw;\n      meanPitchVel += o.pitchVel;\n      meanYawVel += o.yawVel;\n    }\n    pitchAcc += ctx.params.couple * (meanPitch * 0.25 - (pitch - restPitch));\n    yawAcc += ctx.params.couple * (meanYaw * 0.25 - (yaw - restYaw));\n    let share = 1.0 - exp(-ctx.params.together * dt);\n    pitchVel = mix(pitchVel, meanPitchVel * 0.25, share);\n    yawVel = mix(yawVel, meanYawVel * 0.25, share);\n    let decay = exp(-ctx.params.damping * dt);\n    pitchVel = (pitchVel + pitchAcc * dt) * decay;\n    yawVel = (yawVel + yawAcc * dt) * decay;\n    pitch += pitchVel * dt;\n    yaw += yawVel * dt;\n    // 4. Limits.\n    if (pitch < ctx.params.minLift) { pitch = ctx.params.minLift; pitchVel = max(pitchVel, 0.0); }\n    if (pitch > ctx.params.maxLift) { pitch = ctx.params.maxLift; pitchVel = min(pitchVel, 0.0); }\n    if (abs(yaw) > ctx.params.maxYaw) { yaw = sign(yaw) * ctx.params.maxYaw; yawVel = 0.0; }\n    q.flow = q.flow + (a.rootVel - q.flow) * (1.0 - exp(-dt / tau));\n  }\n  q.pitch = pitch;\n  q.yaw = yaw;\n  q.pitchVel = pitchVel;\n  q.yawVel = yawVel;\n  q.restPitch = restPitch;\n  q.restYaw = restYaw;\n\n  // What is drawn: the hinge's place, the blade's frame as a quaternion, its size and colour.\n  let z = blade(pitch, yaw, s, n, g);\n  let x0 = -sin(yaw) * g + cos(yaw) * s;\n  let y0 = cross(z, x0);\n  let roll = (r5 * 2.0 - 1.0) * ctx.params.rollVary + (yaw - restYaw) * 0.6;\n  let x = cos(roll) * x0 + sin(roll) * y0;\n  q.orient = quatFromFrame(x, cross(z, x), z);\n  q.position = a.position + n * ctx.params.standoff;\n  let living = q.alive > 0.5;\n  q.size = select(0.0, length0, living);\n  q.variant = select(-1.0, floor(r4 * ctx.params.shapes * 0.9999), living);\n  let wave = 0.5 + 0.5 * sin(a.rest.y * 9.0 + a.rest.x * 6.0 + sin(a.rest.z * 11.0 + a.rest.y * 4.0) * 1.5);\n  let lot = mix(r2, wave, ctx.params.patches);\n  let isAccent = hash1(i * 13u + 7u) < ctx.params.accentShare * mix(0.4, 1.8, wave);\n  var colour = mix(ctx.params.colorA, ctx.params.colorB, lot);\n  if (isAccent) { colour = ctx.params.accent * (0.75 + 0.5 * r3); }\n  q.tint = vec4f(colour, 1.0);\n  q.shade = r1;\n  q.second = select(0.0, 1.0, isAccent);\n  return q;\n}\n",
+          "liftVary": 0.12,
+          "maxLift": 1.1,
+          "maxYaw": 0.3,
+          "minLift": 0.1,
+          "openLift": 0.0,
+          "patches": 0.35,
+          "restLift": 0.55,
+          "rollVary": 0.05,
+          "seed": 7,
+          "shapes": 2,
+          "size": 0.11,
+          "sizeVary": 0.08,
+          "smallSize": 0.6,
+          "speedLift": 0.16,
+          "spring": 520,
+          "standoff": 0.002,
+          "substeps": 2,
+          "together": 10,
+          "yawSpring": 900,
+          "yawVary": 0.04
+        },
+        "position": {
+          "x": 320,
+          "y": 0
+        },
+        "type": "pointKernel"
+      },
+      "nd_key": {
+        "definitionVersion": 1,
+        "id": "nd_key",
+        "label": "light_key",
+        "parameters": {
+          "color": [
+            1,
+            0.97,
+            0.92,
+            1
+          ],
+          "direction": [
+            -0.55,
+            -0.75,
+            -0.45
+          ],
+          "intensity": 1.5,
+          "kind": "directional",
+          "shadowCenter": [
+            0,
+            1,
+            0
+          ],
+          "shadowExtent": 2.6,
+          "shadowSoftness": 4,
+          "shadows": true
+        },
+        "position": {
+          "x": 960,
+          "y": 400
+        },
+        "type": "light"
+      },
+      "nd_mfloor": {
+        "definitionVersion": 1,
+        "id": "nd_mfloor",
+        "label": "material_floor",
+        "parameters": {
+          "color": [
+            0.6,
+            0.6,
+            0.62,
+            1
+          ],
+          "metallic": 0,
+          "roughness": 0.62
+        },
+        "position": {
+          "x": 640,
+          "y": 800
+        },
+        "type": "materialPbr"
+      },
+      "nd_mpiece": {
+        "definitionVersion": 1,
+        "id": "nd_mpiece",
+        "label": "material_scale",
+        "parameters": {
+          "bands": 1.0,
+          "color": [
+            1,
+            1,
+            1,
+            1
+          ],
+          "gloss": 0.22,
+          "irid": 0.8,
+          "metal": 0.5,
+          "metallic": 0,
+          "model": "pbr",
+          "rim": 0.4,
+          "roughness": 0.6,
+          "second": [
+            0.05,
+            0.7,
+            0.85
+          ],
+          "source": "// A scale: lacquered and iridescent. Its colour turns with the angle it is seen at, so\n// as the body turns a band of colour and the key's highlight roll across the rows.\n// Painted in the scale's own frame (s.local: root at the origin, length 1 along +Z).\nstruct Params {\n  irid: f32,       // @default 0.55  How much of the colour comes from the angle of view rather than the scale's own paint.\n  bands: f32,      // @default 1  How soon the colour turns as a scale turns from the eye: 1 reaches the third colour edge-on.\n  second: vec3f,   // @default [0.05, 0.7, 0.85]  The colour of a scale half turned away.\n  third: vec3f,    // @default [0.5, 0.12, 0.8]  The colour of a scale seen edge-on.\n  spread: f32,     // @default 0.25  How far scales differ from each other in that.\n  metal: f32,      // @default 0.55  How metallic the lacquer is.\n  gloss: f32,      // @default 0.2  Roughness of the lacquer.\n  rim: f32,        // @default 0.35  How much darker the free edge and the root of each scale are: what draws the rows.\n};\n\nstruct Instance {\n  shade: f32,   // @default 0.5\n  second: f32,  // @default 0\n};\n\nfn surface(s: SurfaceIn, p: Params) -> SurfaceOut {\n  var o = surfaceDefaults(s);\n  let view = normalize(s.eye - s.world);\n  let facing = abs(dot(s.normal, view));\n  // Face-on a scale shows its own paint; turned away it runs to the second colour and,\n  // edge-on, to the third. Scales differ a little in how soon.\n  let turn = (1.0 - facing) * p.bands + (s.instance.shade - 0.5) * p.spread;\n  var sheen = mix(s.albedo.rgb, p.second, smoothstep(0.12, 0.5, turn));\n  sheen = mix(sheen, p.third, smoothstep(0.5, 0.95, turn));\n  var c = mix(s.albedo.rgb, sheen, p.irid * (1.0 - 0.7 * s.instance.second));\n  // The root sits in the shade of the row above; the free edge has a thin dark lip.\n  let z = s.local.z;\n  c *= mix(1.0 - p.rim, 1.0, smoothstep(0.1, 0.55, z));\n  c *= mix(1.0 - p.rim * 0.6, 1.0, 1.0 - smoothstep(0.9, 1.0, z));\n  // A faint centre ridge, as on a feather or a petal.\n  c *= 1.0 + 0.12 * (1.0 - smoothstep(0.0, 0.03 + s.footprint, abs(s.local.x)));\n  o.albedo = vec4f(c, 1.0);\n  o.metallic = p.metal;\n  o.roughness = p.gloss + 0.12 * s.instance.shade;\n  return o;\n}\n",
+          "spread": 0.25,
+          "third": [
+            0.5,
+            0.12,
+            0.8
+          ]
+        },
+        "position": {
+          "x": 640,
+          "y": -520
+        },
+        "type": "materialWgsl"
+      },
+      "nd_mskin": {
+        "definitionVersion": 1,
+        "id": "nd_mskin",
+        "label": "material_skin",
+        "parameters": {
+          "color": [
+            0.02,
+            0.06,
+            0.2,
+            1
+          ],
+          "roughness": 0.9,
+          "shininess": 8,
+          "specular": [
+            0.1,
+            0.1,
+            0.1,
+            1
+          ]
+        },
+        "position": {
+          "x": 640,
+          "y": 400
+        },
+        "type": "materialPhong"
+      },
+      "nd_mwall": {
+        "definitionVersion": 1,
+        "id": "nd_mwall",
+        "label": "material_wall",
+        "parameters": {
+          "band": [
+            0.05,
+            0.38,
+            0.6
+          ],
+          "base": [
+            0.1,
+            0.5,
+            0.72
+          ],
+          "disc": [
+            0.3,
+            0.68,
+            0.85
+          ],
+          "model": "pbr",
+          "roughness": 0.88,
+          "source": "// The backdrop: painted panels in a restrained palette, laid out in world metres so the\n// figure stands in front of the same place whatever the camera does. The panels are lit\n// like the rest of the set, and each throws a thin soft shadow on the one behind it.\nstruct Params {\n  base: vec3f,   // @default 0.2  The wall's own colour.\n  disc: vec3f,   // @default 0.3  The large disc behind the figure.\n  band: vec3f,   // @default 0.1  The arc that sweeps in from one side.\n  discX: f32,    // @default -0.9  Centre of the disc across the stage, in metres.\n  discY: f32,    // @default 1.9  Height of the disc's centre, in metres.\n  discR: f32,    // @default 1.9  Radius of the disc, in metres.\n  relief: f32,   // @default 0.35  Depth of the shadow a panel throws on the one behind it.\n};\n\nfn edge(d: f32, s: SurfaceIn) -> f32 {\n  let w = max(s.footprint, 0.002);\n  return clamp(0.5 - d / w, 0.0, 1.0);\n}\n\nfn surface(s: SurfaceIn, p: Params) -> SurfaceOut {\n  var o = surfaceDefaults(s);\n  let q = s.world.xy;\n  // The light comes from the upper left, so a panel's shadow falls to the lower right.\n  let throwBy = vec2f(0.045, -0.06);\n  var c = p.base;\n  let arc = length(q - vec2f(9.5, -1.5)) - 8.6;\n  let arcShade = (1.0 - smoothstep(-0.02, 0.09, length(q - throwBy - vec2f(9.5, -1.5)) - 8.6)) * (1.0 - edge(arc, s));\n  c = mix(c * (1.0 - arcShade * p.relief), p.band, edge(arc, s));\n  let disc = length(q - vec2f(p.discX, p.discY)) - p.discR;\n  let discShade = (1.0 - smoothstep(-0.02, 0.09, length(q - throwBy - vec2f(p.discX, p.discY)) - p.discR)) * (1.0 - edge(disc, s));\n  c = mix(c * (1.0 - discShade * p.relief), p.disc, edge(disc, s));\n  // Where the wall meets the floor it stands in the floor's shade.\n  c *= mix(0.72, 1.0, smoothstep(0.0, 0.045, s.world.y));\n  // The wall's own light: a soft pool from the upper left that falls away to the corners.\n  c *= mix(0.62, 1.12, 1.0 - smoothstep(0.5, 7.5, length(q - vec2f(-1.6, 3.4))));\n  o.albedo = vec4f(c, 1.0);\n  o.roughness = 0.88;\n  o.metallic = 0.0;\n  return o;\n}\n"
+        },
+        "position": {
+          "x": 640,
+          "y": 1200
+        },
+        "type": "materialWgsl"
+      },
+      "nd_out": {
+        "definitionVersion": 1,
+        "id": "nd_out",
+        "label": "output_stage",
+        "parameters": {
+          "toneMap": "filmic"
+        },
+        "position": {
+          "x": 1920,
+          "y": 0
+        },
+        "type": "output"
+      },
+      "nd_rim": {
+        "definitionVersion": 1,
+        "id": "nd_rim",
+        "label": "light_rim",
+        "parameters": {
+          "color": [
+            1,
+            1,
+            1,
+            1
+          ],
+          "direction": [
+            0.35,
+            -0.35,
+            0.9
+          ],
+          "intensity": 0.9,
+          "kind": "directional"
+        },
+        "position": {
+          "x": 960,
+          "y": 800
+        },
+        "type": "light"
+      },
+      "nd_roots": {
+        "definitionVersion": 1,
+        "id": "nd_roots",
+        "label": "kernel_anchors",
+        "parameters": {
+          "along": 1,
+          "attributes": "[{\"name\":\"position\",\"type\":\"vec3f\",\"default\":[0,0,0],\"semantic\":\"position\"},{\"name\":\"normal\",\"type\":\"vec3f\",\"default\":[0,1,0]},{\"name\":\"groom\",\"type\":\"vec3f\",\"default\":[0,-1,0]},{\"name\":\"primuv\",\"type\":\"vec3f\",\"default\":[1,0,0]},{\"name\":\"prim\",\"type\":\"vec4u\",\"default\":[0,0,0,0]},{\"name\":\"rest\",\"type\":\"vec3f\",\"default\":[0,0,0]},{\"name\":\"prevNormal\",\"type\":\"vec3f\",\"default\":[0,1,0]},{\"name\":\"prevGroom\",\"type\":\"vec3f\",\"default\":[0,-1,0]},{\"name\":\"last\",\"type\":\"vec3f\",\"default\":[0,0,0]},{\"name\":\"lastNormal\",\"type\":\"vec3f\",\"default\":[0,1,0]},{\"name\":\"lastGroom\",\"type\":\"vec3f\",\"default\":[0,-1,0]},{\"name\":\"rootVel\",\"type\":\"vec3f\",\"default\":[0,0,0]},{\"name\":\"site\",\"type\":\"vec4u\",\"default\":[0,0,0,0]},{\"name\":\"small\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"open\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"alive\",\"type\":\"f32\",\"default\":[1]},{\"name\":\"off\",\"type\":\"f32\",\"default\":[0]}]",
+          "capacity": 9000,
+          "cols": 0.048,
+          "keep": 1,
+          "keepSmall": 1,
+          "kernel": "// Anchors ride the posed body. Each is bound to a triangle by the Sprinkle upstream\n// (prim = three vertex slots, primuv = their weights) and reads those vertices this frame.\n// The comb (the way an attached piece points) is authored in the reference pose and carried\n// into the pose by the triangle's own frame, so a piece combed down the forearm stays combed\n// down the forearm when the arm lifts. With Rows above 0 the anchors are also drawn onto a\n// lattice of rows round each body part (torso, head, upper arm, forearm, thigh, shin), every\n// second row shifted by half a step, which is what lays scales like roof tiles.\n// The landmarks are the fixture's rest pose (fixture-joints.json), in metres.\nstruct Params {\n  outward: f32,   // @default 0.3  How much the comb runs away from the body's axis rather than straight down.\n  along: f32,     // @default 0  0 combs down the surface toward the floor; 1 combs along each body part, shoulder to hand, hip to foot.\n  rows: f32,      // @default 0  Distance between rows along a body part, in metres. 0 leaves the anchors where the Sprinkle put them.\n  cols: f32,      // @default 0.022  Distance between anchors along a row, in metres.\n  keep: f32,      // @default 0.6  Share of the Sprinkle's points kept on the torso and limbs when there are no rows.\n  keepSmall: f32, // @default 1  Share kept on hands, feet and head, where pieces are smaller and closer.\n}\n\nstruct Lookup {\n  position: vec3f,\n  normal: vec3f,\n  rest: vec3f,\n}\n\nfn toSegment(p: vec3f, a: vec3f, b: vec3f) -> f32 {\n  let ab = b - a;\n  let t = clamp(dot(p - a, ab) / dot(ab, ab), 0.0, 1.0);\n  return length(p - (a + ab * t));\n}\n\nfn hash1(n: u32) -> f32 {\n  var h = (n + 1u) * 2654435761u;\n  h = (h ^ (h >> 15u)) * 2246822519u;\n  h = (h ^ (h >> 13u)) * 3266489917u;\n  return f32((h ^ (h >> 16u)) >> 8u) * (1.0 / 16777216.0);\n}\n\nfn process(p: Point, ctx: PointCtx) -> Point {\n  var q = p;\n  let restPos = p.position;\n  let side = select(-1.0, 1.0, restPos.x >= 0.0);\n  let mirrored = vec3f(abs(restPos.x), restPos.y, restPos.z);\n\n  // Where pieces are small and close: hands, feet, head.\n  let hand = 1.0 - smoothstep(0.1, 0.17, length(mirrored - vec3f(0.52, 1.02, 0.27)));\n  let foot = 1.0 - smoothstep(0.07, 0.15, restPos.y);\n  let head = smoothstep(1.5, 1.58, restPos.y);\n  q.small = max(max(hand, foot), head);\n\n  let a = lookupAt(p.prim.x);\n  let b = lookupAt(p.prim.y);\n  let c = lookupAt(p.prim.z);\n  let w = p.primuv;\n  let e1 = b.rest - a.rest;\n  let e2 = c.rest - a.rest;\n  let restNormal = normalize(cross(e1, e2) + vec3f(0.0, 1e-9, 0.0));\n\n  // The body part under the anchor, as a segment in the reference pose, with a nominal radius.\n  var partId = 0u;\n  var endA = vec3f(0.0, 1.47, 0.01);\n  var endB = vec3f(0.0, 0.9, 0.0);\n  var radius = 0.15;\n  var best = toSegment(mirrored, vec3f(0.0, 1.4, 0.02), vec3f(0.0, 0.94, 0.0)) - 0.15;\n  let dHead = toSegment(mirrored, vec3f(0.0, 1.61, 0.035), vec3f(0.0, 1.66, 0.04)) - 0.1;\n  if (dHead < best) { best = dHead; partId = 1u; endA = vec3f(0.0, 1.8, 0.04); endB = vec3f(0.0, 1.48, 0.02); radius = 0.1; }\n  let dUpper = toSegment(mirrored, vec3f(0.187, 1.401, 0.019), vec3f(0.355, 1.207, 0.018)) - 0.055;\n  if (dUpper < best) { best = dUpper; partId = 2u; endA = vec3f(0.187, 1.401, 0.019); endB = vec3f(0.355, 1.207, 0.018); radius = 0.052; }\n  let dFore = toSegment(mirrored, vec3f(0.355, 1.207, 0.018), vec3f(0.53, 1.03, 0.27)) - 0.045;\n  if (dFore < best) { best = dFore; partId = 3u; endA = vec3f(0.355, 1.207, 0.018); endB = vec3f(0.53, 1.03, 0.27); radius = 0.042; }\n  let dThigh = toSegment(mirrored, vec3f(0.109, 0.936, -0.006), vec3f(0.152, 0.506, 0.028)) - 0.085;\n  if (dThigh < best) { best = dThigh; partId = 4u; endA = vec3f(0.109, 0.936, -0.006); endB = vec3f(0.152, 0.506, 0.028); radius = 0.08; }\n  let dShin = toSegment(mirrored, vec3f(0.152, 0.506, 0.028), vec3f(0.197, 0.072, 0.015)) - 0.055;\n  if (dShin < best) { best = dShin; partId = 5u; endA = vec3f(0.152, 0.506, 0.028); endB = vec3f(0.197, 0.072, 0.015); radius = 0.055; }\n  endA.x *= side;\n  endB.x *= side;\n  if (side < 0.0 && partId >= 2u) { partId += 8u; }\n  let axis = normalize(endB - endA);\n\n  // The comb in the reference pose.\n  let away = vec3f(restPos.x, 0.0, restPos.z);\n  let down = vec3f(0.0, -1.0, 0.0) + away / max(length(away), 0.05) * ctx.params.outward;\n  let want = mix(down, axis, ctx.params.along);\n  var comb = want - restNormal * dot(want, restNormal);\n  if (length(comb) < 0.05) { comb = away - restNormal * dot(away, restNormal) + vec3f(1e-4, 0.0, 0.0); }\n  comb = normalize(comb);\n\n  // The lattice: rows along the part's axis, columns round it.\n  let rel = restPos - endA;\n  let h = dot(rel, axis);\n  let radial = rel - axis * h;\n  let rho = max(length(radial), 1e-4);\n  var bx = cross(axis, vec3f(0.0, 0.0, 1.0));\n  bx = normalize(bx);\n  let by = cross(axis, bx);\n  let phi = atan2(dot(radial, by), dot(radial, bx));\n  var shift = vec3f(0.0);\n  q.off = 0.0; // its rank among the points that share a place: the lowest keeps it\n  var site = vec4u(0xffffffffu, ctx.index, 0u, 0u);\n  var keep = mix(ctx.params.keep, ctx.params.keepSmall, q.small);\n  var tRow = axis - restNormal * dot(axis, restNormal);\n  let ca = length(tRow);\n  let free = hand > 0.5 || foot > 0.5 || ca < 0.4 || ctx.params.rows <= 0.0;\n  if (!free) {\n    tRow = tRow / ca;\n    let circ = cross(axis, radial / rho);\n    var tCirc = circ - restNormal * dot(circ, restNormal);\n    let cc = max(length(tCirc), 0.4);\n    tCirc = normalize(tCirc);\n    let row = i32(round(h / ctx.params.rows));\n    let around = max(3.0, round(6.2831853 * radius / ctx.params.cols));\n    let stagger = 0.5 * f32(row & 1);\n    let colAt = phi / 6.2831853 * around - stagger;\n    let col = round(colAt);\n    shift = tRow * ((f32(row) * ctx.params.rows - h) / ca) + tCirc * ((col - colAt) / around * 6.2831853 * rho / cc);\n    // How far the Sprinkle's point is from its place on the lattice: of the points that\n    // share a place the nearest one keeps it (the reader decides), so the step is short.\n    // The body has surfaces inside it too (mouth, eyes): the outermost point comes first.\n    let far = length(shift);\n    q.off = far - 1.5 * rho;\n    if (far > 0.012) { shift *= 0.012 / far; }\n    let wrapped = (i32(col) + i32(around) * 4) % i32(around);\n    site = vec4u(partId, u32(row + 4096), u32(wrapped), 0u);\n    keep = 1.0;\n  }\n  q.site = site;\n  q.alive = select(0.0, 1.0, hash1(ctx.index * 7u + 3u) < keep);\n\n  // A direction in the reference triangle, as two coordinates in its edges, is the same\n  // two in the posed one: that carries the comb, and the step onto the lattice.\n  let d11 = dot(e1, e1);\n  let d12 = dot(e1, e2);\n  let d22 = dot(e2, e2);\n  let det = max(d11 * d22 - d12 * d12, 1e-24); // the face has triangles a millimetre across\n  let c1 = dot(comb, e1);\n  let c2 = dot(comb, e2);\n  let u = (d22 * c1 - d12 * c2) / det;\n  let v = (d11 * c2 - d12 * c1) / det;\n  let p1 = b.position - a.position;\n  let p2 = c.position - a.position;\n  let posed = p1 * u + p2 * v;\n  let s1 = dot(shift, e1);\n  let s2 = dot(shift, e2);\n  let su = (d22 * s1 - d12 * s2) / det;\n  let sv = (d11 * s2 - d12 * s1) / det;\n\n  q.rest = restPos + shift;\n  q.position = a.position * w.x + b.position * w.y + c.position * w.z + p1 * su + p2 * sv;\n  q.normal = normalize(a.normal * w.x + b.normal * w.y + c.normal * w.z + vec3f(0.0, 1e-6, 0.0));\n  q.groom = normalize(posed - q.normal * dot(posed, q.normal) + q.normal * 1e-4);\n\n  // Last frame's frame is handed on beside this frame's, so a piece can be carried by the\n  // turn of the skin it grows from and not only by its travel.\n  let cold = ctx.firstRun == 1u || ctx.delta <= 0.0;\n  q.prevNormal = p.lastNormal;\n  q.prevGroom = p.lastGroom;\n  if (cold) {\n    q.prevNormal = q.normal;\n    q.prevGroom = q.groom;\n    q.rootVel = vec3f(0.0);\n  } else {\n    q.rootVel = (q.position - p.last) / ctx.delta;\n  }\n  q.last = q.position;\n  q.lastNormal = q.normal;\n  q.lastGroom = q.groom;\n  // Skin that faces up in the reference pose: nothing lies over an anchor there.\n  q.open = smoothstep(0.25, 0.85, restNormal.y);\n  return q;\n}\n",
+          "outward": 0.15,
+          "rows": 0.036
+        },
+        "position": {
+          "x": 320,
+          "y": -200
+        },
+        "type": "pointKernel"
+      },
+      "nd_sblur": {
+        "definitionVersion": 1,
+        "id": "nd_sblur",
+        "label": "blur_shadow",
+        "parameters": {
+          "extend": "hold",
+          "filter": "gaussian",
+          "size": 38
+        },
+        "position": {
+          "x": 1600,
+          "y": 600
+        },
+        "type": "blur"
+      },
+      "nd_shadowshot": {
+        "definitionVersion": 1,
+        "id": "nd_shadowshot",
+        "label": "render_shadow",
+        "parameters": {
+          "background": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "camera": "camera_stage",
+          "depthOutput": true,
+          "lights": "light_shadow",
+          "scenes": "geometry_floor geometry_bodyshadow geometry_scaleshadow",
+          "shadowOutput": true
+        },
+        "position": {
+          "x": 1280,
+          "y": 600
+        },
+        "type": "render"
+      },
+      "nd_shapea": {
+        "definitionVersion": 1,
+        "id": "nd_shapea",
+        "label": "mesh_scalea",
+        "parameters": {
+          "bounds": "0,-0.0089,0.5,0.5347",
+          "clipFrames": 0,
+          "clips": "",
+          "file": "media/pom-pom-mirror/scale.glb",
+          "frame": "object",
+          "frameOrigin": "scale_a@0,0,0",
+          "joints": "",
+          "parts": "",
+          "select": "scale_a",
+          "triangles": 48,
+          "vertices": 35
+        },
+        "position": {
+          "x": 320,
+          "y": -400
+        },
+        "type": "meshFileIn"
+      },
+      "nd_shapeb": {
+        "definitionVersion": 1,
+        "id": "nd_shapeb",
+        "label": "mesh_scaleb",
+        "parameters": {
+          "bounds": "0,-0.0404,0.5,0.5173",
+          "clipFrames": 0,
+          "clips": "",
+          "file": "media/pom-pom-mirror/scale.glb",
+          "frame": "object",
+          "frameOrigin": "scale_b@0,0,0",
+          "joints": "",
+          "parts": "",
+          "select": "scale_b",
+          "triangles": 48,
+          "vertices": 35
+        },
+        "position": {
+          "x": 320,
+          "y": -560
+        },
+        "type": "meshFileIn"
+      },
+      "nd_shot": {
+        "definitionVersion": 1,
+        "id": "nd_shot",
+        "label": "render_stage",
+        "parameters": {
+          "ambientColor": [
+            0.9,
+            0.92,
+            1,
+            1
+          ],
+          "ambientIntensity": 0.02,
+          "ambientOcclusion": true,
+          "antialias": "msaa",
+          "aoIntensity": 1.4,
+          "aoQuality": "high",
+          "aoRadius": 0.6,
+          "background": [
+            0.05,
+            0.05,
+            0.06,
+            1
+          ],
+          "camera": "camera_stage",
+          "depthOutput": true,
+          "environmentIntensity": 0.22,
+          "environmentTaps": 16,
+          "lights": "light_key light_fill light_rim light_wall",
+          "scenes": "geometry_wall geometry_floor geometry_body geometry_scalea geometry_scaleb"
+        },
+        "position": {
+          "x": 1280,
+          "y": 0
+        },
+        "type": "render"
+      },
+      "nd_sprinkle": {
+        "definitionVersion": 1,
+        "id": "nd_sprinkle",
+        "label": "sprinkle_anchors",
+        "parameters": {
+          "count": 9000,
+          "seed": 11
+        },
+        "position": {
+          "x": 160,
+          "y": -200
+        },
+        "type": "pointSprinkle"
+      },
+      "nd_sun": {
+        "definitionVersion": 1,
+        "id": "nd_sun",
+        "label": "light_shadow",
+        "parameters": {
+          "direction": [
+            -0.35,
+            -1,
+            -0.3
+          ],
+          "intensity": 1,
+          "kind": "directional",
+          "shadowExtent": 3.4,
+          "shadowSoftness": 4,
+          "shadows": true
+        },
+        "position": {
+          "x": 1280,
+          "y": 1000
+        },
+        "type": "light"
+      },
+      "nd_wgrid": {
+        "definitionVersion": 1,
+        "id": "nd_wgrid",
+        "label": "grid_wall",
+        "parameters": {
+          "cols": 4,
+          "count": 16,
+          "rows": 4,
+          "sizeX": 18,
+          "sizeY": 9
+        },
+        "position": {
+          "x": 0,
+          "y": 1000
+        },
+        "type": "pointGrid"
+      },
+      "nd_wlay": {
+        "definitionVersion": 1,
+        "id": "nd_wlay",
+        "label": "kernel_walllay",
+        "parameters": {
+          "attributes": "[{\"name\":\"position\",\"type\":\"vec3f\",\"semantic\":\"position\",\"default\":[0,0,0]}]",
+          "capacity": 16,
+          "kernel": "fn process(p: Point, ctx: PointCtx) -> Point {\n  var q = p;\n  q.position = vec3f(p.position.x, p.position.y + 4.5, -3.2);\n  return q;\n}"
+        },
+        "position": {
+          "x": 320,
+          "y": 1000
+        },
+        "type": "pointKernel"
+      },
+      "nd_wlight": {
+        "definitionVersion": 1,
+        "id": "nd_wlight",
+        "label": "light_wall",
+        "parameters": {
+          "color": [
+            1,
+            0.98,
+            0.95,
+            1
+          ],
+          "intensity": 1.1,
+          "kind": "point",
+          "position": [
+            -2.2,
+            3.4,
+            -0.6
+          ],
+          "range": 9
+        },
+        "position": {
+          "x": 960,
+          "y": 1000
+        },
+        "type": "light"
+      }
+    },
+    "revision": 2
+  },
+  "name": "pom-pom-mirror-scales",
+  "projectId": "pom-pom-mirror-scales",
+  "schemaVersion": 5,
+  "settings": {
+    "fps": 60,
+    "limits": {
+      "maxBufferBytes": 268435456,
+      "maxDispatch": 65535,
+      "maxResolution": 4096,
+      "memoryBudgetBytes": 1073741824
+    },
+    "outputResolution": {
+      "height": 1080,
+      "width": 1920
+    },
+    "previewFps": 20,
+    "previewLongEdge": 192,
+    "randomSeed": 1,
+    "workingFormat": "rgba16float"
+  },
+  "updatedAt": "2026-12-01T15:10:14.962Z"
+}

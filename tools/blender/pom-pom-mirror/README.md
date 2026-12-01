@@ -52,3 +52,17 @@ runs on `u^1.7`, so the body is at its fastest on the last step and still on the
 landmark, the index of the nearest vertex as exported (`vertex`), and `across`: a second
 vertex whose midpoint with the first is the joint centre (`acrossMidError` says how close),
 with `radius` half their distance. `planted` lists the frame spans in which each foot is down.
+
+## Attached shapes: leaves and scales (T1893b)
+
+```bash
+$B --background --factory-startup --python tools/blender/pom-pom-mirror/attachments.py -- \
+   --out public/media/pom-pom-mirror
+```
+
+Writes `leaf.glb` (objects `leaf_a`, `leaf_b`, `leaf_c`, 80 triangles each) and `scale.glb`
+(`scale_a` rounded, `scale_b` pointed, 48 triangles each). About 2 s, no inputs, no random numbers.
+Every shape has its hinge at the origin, its length 1 along +Z, its width along +X and its upper
+face toward +Y, so a Geometry in Instances mode (Shape: Mesh, a Mesh File In with Select set to
+one object and Frame: Object) draws it with Size as its length in metres and an `orient`
+quaternion built from the frame (width, face, length). The outline is the mesh's own edge.
