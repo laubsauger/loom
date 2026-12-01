@@ -214,6 +214,8 @@ export const NODE_SIDE_EFFECTS: Readonly<Record<string, SideEffect>> = {
   pointTopology: "none",
   // T1353b: a file decode inside the page; nothing leaves the process.
   meshFileIn: "none",
+  // T1891b: READS a local socket (HMR Studio's bridge) and sends it nothing but pull requests.
+  bodyMeshIn: "none",
   pointProximity: "none",
   pointGather: "none",
   pointRange: "none",

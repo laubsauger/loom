@@ -67,6 +67,7 @@ import { renderInstancesNode } from "./render-instances.ts";
 import { renderSurfaceNode } from "./render-surface.ts";
 import { pointTopologyNode } from "./point-topology.ts";
 import { meshFileInNode } from "./mesh-file-in.ts";
+import { bodyMeshInNode } from "./body-mesh-in.ts";
 import { materialWgslNode } from "./material-wgsl.ts";
 import { pointGatherNode } from "./point-gather.ts";
 import { pointProximityNode } from "./point-proximity.ts";
@@ -120,6 +121,7 @@ export { renderInstancesNode, INSTANCE_SHAPES } from "./render-instances.ts";
 export { renderSurfaceNode } from "./render-surface.ts";
 export { pointTopologyNode } from "./point-topology.ts";
 export { meshFileInNode } from "./mesh-file-in.ts";
+export { bodyMeshInNode } from "./body-mesh-in.ts";
 export { materialWgslNode } from "./material-wgsl.ts";
 export { pointGatherNode } from "./point-gather.ts";
 export { pointProximityNode } from "./point-proximity.ts";
@@ -375,6 +377,7 @@ export const coreNodeDefinitions: readonly NodeDefinition[] = [
   renderSurfaceNode,
   pointTopologyNode,
   meshFileInNode,
+  bodyMeshInNode,
   pointGatherNode,
   pointProximityNode,
   pointRangeNode,

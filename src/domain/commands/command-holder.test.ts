@@ -89,6 +89,8 @@ const MODULES: readonly HolderEntry[] = [
   { label: "parameter.copy#clipboard", path: "src/domain/commands/parameter-commands.ts", load: () => import("./parameter-commands.ts"), accessor: "parameterClipboardFor" },
   // T1505b: the component catalogue the preset commands read, attached by `registerComponentCommands`.
   { label: "preset.recall#catalogue", path: "src/domain/presets/bank-view.ts", load: () => import("@domain/presets/bank-view.ts"), accessor: "presetCatalogueHolderFor" },
+  // T1891b: the open HMR Studio clients the Capture Reference command reaches.
+  { label: "bodyMesh.captureReference", path: "src/app/body-mesh-sessions.ts", load: () => import("@/app/body-mesh-sessions.ts"), accessor: "bodyMeshSessionsFor" },
 ];
 
 type Accessor = (bus: LoomBus) => object;

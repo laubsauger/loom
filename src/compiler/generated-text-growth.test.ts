@@ -1180,6 +1180,10 @@ const LEDGER: Readonly<Record<string, Row>> = {
   "meshFileIn.clip": notACount("one clip's name."),
   "meshFileIn.clips": notACount(FROM_THE_FILE),
   "meshFileIn.joints": notACount(`${FROM_THE_FILE} The clip pass's text is a constant: joints are rows of a fed buffer and their count a uniform.`),
+  /* T1891b: the stream's sizes, measured by the app's client; the joints are rows of a fed buffer and their count a uniform. */
+  "bodyMeshIn.vertices": flat("measured from HMR Studio's stream by the app's client: a fact about one topology. The passes walk it as a uniform."),
+  "bodyMeshIn.triangles": flat("measured from HMR Studio's stream by the app's client: a fact about one topology. The normals pass walks a fed table of them."),
+  "bodyMeshIn.joints": notACount("measured from HMR Studio's stream by the app's client. The pose pass's text is a constant: joints are rows of a fed buffer and their count a uniform."),
   "meshFileIn.lamps": flat("up to eight lamp groups: eight gain slots in a constant text, and the group of each vertex in a fed buffer.", {
     counts: [1, 2, 4, 7, 8],
     build: (count) => {

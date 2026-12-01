@@ -291,6 +291,7 @@ describe("core catalogue (T70, T40)", () => {
       "renderSurface",
       "pointTopology",
       "meshFileIn",
+      "bodyMeshIn",
       "pointGather",
       "pointProximity",
       "pointRange",

@@ -108,6 +108,9 @@ export const DIAGNOSTIC_CLASSES: Readonly<Record<string, DiagnosticClassRow>> = 
   "bridge/page-error": { class: "act" },
   "bridge/proxy-lost": { class: "act" },
   "bridge/timeout": { class: "act" },
+  "bodyMesh.notConnected": { class: "act" },
+  "bodyMesh.stream": { class: "elsewhereHost" },
+  "bodyMesh.unreachable": { class: "elsewhereHost" },
   "capability.denied": { class: "act" },
   "capability.unobtainable": { class: "act" },
   // §T1871b: the picture was bounded to a thumb; the person at the keyboard holds the remedy.
@@ -410,6 +413,7 @@ export const DIAGNOSTIC_CLASSES: Readonly<Record<string, DiagnosticClassRow>> = 
   "native.input": { class: "elsewhereHost" },
   "native.output": { class: "elsewhereHost" },
   "node.ambiguous": { class: "act" },
+  "node.body.size": { class: "elsewhereHost" },
   "node.camera.reference": { class: "notYet" },
   "node.channelMask.boundaryMissing": { class: "build" },
   "node.channelMask.invalid": { class: "act" },

@@ -120,6 +120,7 @@ import { useFileReferences } from "./use-file-references.ts";
 import { useArrivingFiles } from "./use-arriving-files.ts";
 import { useScreenSources } from "./use-screen-sources.ts";
 import { useMeshSources } from "./use-mesh-sources.ts";
+import { useBodyMeshSources } from "./use-body-mesh-sources.ts";
 import { useNativeInputs } from "./use-native-inputs.ts";
 import { usePhoneCameras } from "./use-phone-cameras.ts";
 import { useNativeOutputs } from "./use-native-outputs.ts";
@@ -561,6 +562,7 @@ export function App({
    * Stated rather than relied on: a resolver that answered for everything would silently
    * shadow the others, which is why each is written to refuse first.
    */
+  const bodyResolverRef = useRef<ChannelResolver>(() => undefined);
   const externalChannels = useCallback<ChannelResolver>(
     (channel, context) =>
       midi.resolver(channel, context) ??
@@ -575,7 +577,11 @@ export function App({
       // T1067: the vision seam's channels (`mask1:coverage`), same shape as depth's and
       // equally shadow-proof. Absent from this chain, E52's spent coverage was a
       // PARAMETER ERROR on every machine without a paired helper instead of a dim room.
-      vision.resolver(channel, context),
+      vision.resolver(channel, context) ??
+      // T1891b: a Body Mesh In's stream (`body_dancer:generation`): a colon, a tracked node
+      // name and one of its nine channel names, so it shadows nothing. Through a ref: the
+      // hook that answers is built below, from the compile this resolver feeds.
+      bodyResolverRef.current(channel, context),
     [analyze.resolver, depth.resolver, midi.resolver, osc.resolver, vision.resolver],
   );
 
@@ -936,6 +942,9 @@ export function App({
   const screenCapture = useScreenSources(runtime, backend ?? null, compile.flatGraph);
   // T1353b: Mesh File In — reads the file, feeds its buffers, writes its measured size.
   const meshes = useMeshSources(runtime, backend ?? null, fileReferences.graph);
+  // T1891b: Body Mesh In — HMR Studio's live body, fed into its buffers, its facts measured.
+  const bodies = useBodyMeshSources(runtime, backend ?? null, compile.flatGraph, compile.compiled);
+  bodyResolverRef.current = bodies.resolver;
 
   // T214/§V125: an expression on a pulse parameter fires it on its rising edge. The
   // watcher needs a frame, so it rides the frame loop's observer seam.
@@ -1791,6 +1800,7 @@ export function App({
       { id: "floatMaps", read: () => floatMaps.diagnostics },
       { id: "screenCapture", read: () => screenCapture.diagnostics },
       { id: "meshes", read: () => meshes.diagnostics },
+      { id: "bodies", read: () => bodies.diagnostics },
       { id: "nativeInputs", read: () => nativeInputs.diagnostics },
       { id: "phoneCameras", read: () => phoneCameras.diagnostics },
       { id: "nativeOutputs", read: () => nativeOutputs.diagnostics },
