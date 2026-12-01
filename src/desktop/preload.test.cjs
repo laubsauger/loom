@@ -80,6 +80,24 @@ test('active inputs block unload until explicit preparation and native-drain com
   h.api.lifecycle.commitUnload();
   assert.equal(h.beforeunload().prevented, false);
 });
+test('unsaved work blocks unload for main to ask, until main commits the leave it was given', async () => {
+  for (const video of [true, false]) {
+    const h = harness({ video });
+    assert.equal(h.api.lifecycle.hasUnsaved(), false);
+    assert.equal(h.beforeunload().prevented, false, 'a clean document leaves at once');
+    h.api.lifecycle.setUnsaved(true);
+    assert.equal(h.api.lifecycle.hasUnsaved(), true);
+    assert.equal(h.beforeunload().prevented, true);
+    h.api.lifecycle.setUnsaved(false);
+    assert.equal(h.beforeunload().prevented, false, 'saved again: nothing to ask about');
+    h.api.lifecycle.setUnsaved(true);
+    await h.api.lifecycle.prepareForUnload();
+    assert.equal(h.beforeunload().prevented, true, 'preparation is not the leave');
+    h.api.lifecycle.commitUnload();
+    assert.equal(h.beforeunload().prevented, false, 'the resumed close or reload must not be stopped again');
+    assert.equal(h.calls.length, 0, 'the flag stays in the preload: no IPC');
+  }
+});
 test('terminal poll result forgets the retired preload session without another IPC close', async () => {
   const h = harness(), id = await h.api.input.open('uuid', () => {});
   h.handle(async () => ({ kind: 'closed' }));
