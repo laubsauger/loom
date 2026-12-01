@@ -106,6 +106,20 @@ export interface SceneShadingOptions {
    */
   readonly pointShadows?: ReadonlyArray<number>;
   /**
+   * T1915b: the shadow SLOTS whose light is a SPOT with one perspective map. Such a slot owns
+   * `shadow{s}Light` (xyz position, w range) and `shadow{s}Matrix` (the spot's frustum), and
+   * its map holds radial distance ÷ range, as a cube face does.
+   */
+  readonly spotShadows?: ReadonlyArray<number>;
+  /**
+   * T1915b: the light BLOCKS (indices as `shadows` holds them) that are a casting Spot. Such a
+   * block owns `light{i}Aim` (xyz the unit axis, w the cosine of the cone's outer half-angle)
+   * and `light{i}Cone` (x the cosine of the inner one) and its light is multiplied by the
+   * share the cone leaves, the light table's own arithmetic for a row. Whichever map the
+   * spot has: one, or a cube when its cone is wider than one map holds.
+   */
+  readonly spotLights?: ReadonlyArray<number>;
+  /**
    * T482: an equirect ENVIRONMENT is wired on the render. Phong (and pbr-through-
    * phong) adds its reflection — sampled along R, scaled by (1−roughness), the
    * specular tint and (T632) a SCHLICK FRESNEL factor, per T428's preserved IBL-lite
@@ -1637,6 +1651,62 @@ ${faceCases}
 `;
 }
 
+/**
+ * T1915b — the shadow term of a SPOT's slot: ONE perspective map along its axis. What is
+ * stored and compared is a cube face's (radial distance ÷ range, the bias in map texels at
+ * the fragment, T1362b), so a line under the Hair model reads its depth behind the first
+ * surface the same way; there is one matrix and no face to pick. A texel spans
+ * 2·d ÷ (f × height) at distance d, where f is the length of the matrix's y row (1 over the
+ * tangent of half the vertical field of view). Outside the map or beyond the range is
+ * unshadowed: the map holds the whole cone, so the light is nothing there.
+ */
+function spotShadowFactorWgsl(slot: number, radius: number, extraBias = 0, absorption?: string): EmittedWgsl {
+  const r = Math.max(0, Math.min(4, Math.floor(radius)));
+  const through = absorption === undefined ? undefined : `exp(-${absorption} * max(current - bias - stored, 0.0) * params.shadow${slot}Light.w)`;
+  const extra = extraBias > 0 ? ` + ${biasLiteral(extraBias)}` : "";
+  const taps = (2 * r + 1) * (2 * r + 1);
+  return wgsl`    var shadow = 1.0;
+    {
+      let lightToFragment = input.world - params.shadow${slot}Light.xyz;
+      let current = length(lightToFragment) / max(params.shadow${slot}Light.w, 1e-4);
+      let sc = params.shadow${slot}Matrix * vec4f(input.world, 1.0);
+      if (current < 1.0 && sc.w > 0.0 && abs(sc.x) <= sc.w && abs(sc.y) <= sc.w) {
+        let suv = vec2f(sc.x / sc.w * 0.5 + 0.5, 0.5 - sc.y / sc.w * 0.5);
+        let sdims = vec2f(textureDimensions(shadowMap${slot}, 0));
+        let last = vec2i(sdims) - vec2i(1);
+        let centre = vec2i(suv * (sdims - vec2f(1.0)));
+        let focal = length(vec3f(params.shadow${slot}Matrix[0].y, params.shadow${slot}Matrix[1].y, params.shadow${slot}Matrix[2].y));
+        let texelWorld = 2.0 * length(lightToFragment) / max(focal * sdims.y, 1.0);
+        let bias = (texelWorld * (1.0 + 2.0 * (1.0 - lambert) * ${r + 1}.0) + 1e-3${extra}) / max(params.shadow${slot}Light.w, 1e-4);
+        var lit = 0.0;
+        for (var oy = -${r}; oy <= ${r}; oy = oy + 1) {
+          for (var ox = -${r}; ox <= ${r}; ox = ox + 1) {
+            let stored = textureLoad(shadowMap${slot}, clamp(centre + vec2i(ox, oy), vec2i(0), last), 0).r;
+            lit = lit + ${through === undefined ? "select(1.0, 0.0, current - bias > stored)" : through};
+          }
+        }
+        shadow = lit / ${taps}.0;
+      }
+    }
+`;
+}
+
+/** T1915b: the two rows a casting Spot's block reads its cone from. */
+const spotLightFields = (index: number): string => `  light${index}Aim: vec4f,\n  light${index}Cone: vec4f,\n`;
+/**
+ * T1915b — what a casting Spot's cone leaves of its light, in its block: the light table's
+ * arithmetic for a row (`lightTableWalkWgsl`: 0 at the outer cosine, 1 from the inner one,
+ * a smoothstep written out because equal edges have no defined value), on the block's own
+ * `toLight`. A Light that casts with no caster in its way is the picture of the same Light
+ * as a row (`spot-shadow.gpu.test.ts` holds the two to each other).
+ */
+const spotConeWgsl = (index: number): string => `      {
+        let coneOff = dot(-toLight, params.light${index}Aim.xyz);
+        let coneFade = clamp((coneOff - params.light${index}Aim.w) / max(params.light${index}Cone.x - params.light${index}Aim.w, 1.0e-6), 0.0, 1.0);
+        attenuation = attenuation * coneFade * coneFade * (3.0 - 2.0 * coneFade);
+      }
+`;
+
 function shadowFactorWgsl(slot: number, radius: number, extraBias = 0, absorption?: string): EmittedWgsl {
   const r = Math.max(0, Math.floor(radius));
   /* T1889b: a line under the Hair model takes a tap as light that came THROUGH what the map
@@ -1771,11 +1841,13 @@ function buildSceneSurfaceModule(asked: SceneShadingOptions): SceneSurfaceModule
   const shadows = options.shadows ?? [];
   const shadowSlotOf = (index: number): number => shadows.indexOf(index);
   const pointSlots = new Set(options.pointShadows ?? []);
+  const spotSlots = new Set(options.spotShadows ?? []);
+  const spotLights = new Set(options.spotLights ?? []);
   const shadowFields = shadows
-    .map((_, slot) =>
-      pointSlots.has(slot)
+    .map((index, slot) =>
+      (pointSlots.has(slot)
         ? `  shadow${slot}Light: vec4f,\n${[0, 1, 2, 3, 4, 5].map((face) => `  shadow${slot}Face${face}: mat4x4f,\n`).join("")}`
-        : `  shadow${slot}Matrix: mat4x4f,\n`,
+        : `${spotSlots.has(slot) ? `  shadow${slot}Light: vec4f,\n` : ""}  shadow${slot}Matrix: mat4x4f,\n`) + (spotLights.has(index) ? spotLightFields(index) : ""),
     )
     .join("");
   const shadowBindings = shadows
@@ -1787,6 +1859,8 @@ function buildSceneSurfaceModule(asked: SceneShadingOptions): SceneSurfaceModule
     if (slot < 0) return "";
     return pointSlots.has(slot)
       ? pointShadowFactorWgsl(slot, options.shadowSoftness?.[slot] ?? 0, options.shadowBias?.[slot] ?? 0, hair && options.hair?.attenuate === true ? "params.hairShade.w" : undefined)
+      : spotSlots.has(slot)
+      ? spotShadowFactorWgsl(slot, options.shadowSoftness?.[slot] ?? 0, options.shadowBias?.[slot] ?? 0, hair && options.hair?.attenuate === true ? "params.hairShade.w" : undefined)
       : shadowFactorWgsl(slot, options.shadowSoftness?.[slot] ?? 0, options.shadowBias?.[slot] ?? 0, hair && options.hair?.attenuate === true ? "params.hairShade.w" : undefined);
   };
   const environment = options.environment === true && lit(options.model);
@@ -1921,7 +1995,7 @@ ${guard.open}    var toLight: vec3f;
       let offset = lightVector.xyz - input.world;
       let distance = max(length(offset), 1e-4);
       toLight = offset / distance;
-${POINT_FALLOFF_WGSL}    }
+${POINT_FALLOFF_WGSL}${spotLights.has(index) ? spotConeWgsl(index) : ""}    }
 ${
   hair
     ? `    /* T1889b: the body-form term. The coat turns from the light as the body under it
@@ -2397,6 +2471,10 @@ function buildSceneInstancesWgsl(options: {
   shadowBias?: ReadonlyArray<number>;
   /** T1362b: shadow slots that are point lights (see SceneShadingOptions.pointShadows). */
   pointShadows?: ReadonlyArray<number>;
+  /** T1915b: shadow slots that are a spot's one map (see SceneShadingOptions.spotShadows). */
+  spotShadows?: ReadonlyArray<number>;
+  /** T1915b: light blocks that are a casting spot (see SceneShadingOptions.spotLights). */
+  spotLights?: ReadonlyArray<number>;
   /** T482: equirect environment wired — see SceneShadingOptions.environment. */
   environment?: boolean;
   /**
@@ -2486,11 +2564,13 @@ function buildSceneInstancesWgsl(options: {
   const shadows = options.shadows ?? [];
   const shadowSlotOf = (index: number): number => shadows.indexOf(index);
   const pointSlots = new Set(options.pointShadows ?? []);
+  const spotSlots = new Set(options.spotShadows ?? []);
+  const spotLights = new Set(options.spotLights ?? []);
   const shadowFields = shadows
-    .map((_, slot) =>
-      pointSlots.has(slot)
+    .map((index, slot) =>
+      (pointSlots.has(slot)
         ? `  shadow${slot}Light: vec4f,\n${[0, 1, 2, 3, 4, 5].map((face) => `  shadow${slot}Face${face}: mat4x4f,\n`).join("")}`
-        : `  shadow${slot}Matrix: mat4x4f,\n`,
+        : `${spotSlots.has(slot) ? `  shadow${slot}Light: vec4f,\n` : ""}  shadow${slot}Matrix: mat4x4f,\n`) + (spotLights.has(index) ? spotLightFields(index) : ""),
     )
     .join("");
   const shadowBindings = shadows
@@ -2567,6 +2647,8 @@ ${prefiltered ? IRRADIANCE_PREFILTERED_WGSL : IRRADIANCE_WGSL}  lit += irradianc
     if (slot < 0) return "";
     return pointSlots.has(slot)
       ? pointShadowFactorWgsl(slot, options.shadowSoftness?.[slot] ?? 0, options.shadowBias?.[slot] ?? 0)
+      : spotSlots.has(slot)
+      ? spotShadowFactorWgsl(slot, options.shadowSoftness?.[slot] ?? 0, options.shadowBias?.[slot] ?? 0)
       : shadowFactorWgsl(slot, options.shadowSoftness?.[slot] ?? 0, options.shadowBias?.[slot] ?? 0);
   };
   const lightField = Array.from({ length: lightCount }, (_, index) =>
@@ -2585,7 +2667,7 @@ ${lightGuard.open}    var toLight: vec3f;
       let offset = lightVector.xyz - input.world;
       let distance = max(length(offset), 1e-4);
       toLight = offset / distance;
-${POINT_FALLOFF_WGSL}    }
+${POINT_FALLOFF_WGSL}${spotLights.has(index) ? spotConeWgsl(index) : ""}    }
     let lambert = abs(dot(normal, toLight));
 ${shadowFactor(index)}    let radiance = lightColor.rgb * lightMeta.y * attenuation${shadowSlotOf(index) >= 0 ? " * shadow" : ""};
 ${

@@ -539,6 +539,44 @@ export function pointShadowFaceReaches(
   return along + sphere.radius * Math.SQRT2 >= aside;
 }
 
+/**
+ * T1915b — the widest Cone, in degrees, a casting Spot holds in ONE map. A perspective map
+ * spends its texels evenly over the TANGENT of the angle, so the axis of a wide one is
+ * coarse and its rim is spent on a sliver: a spot's map (the output's own size) has a cube
+ * face's texels on its axis at 106°, three quarters of them at 120°, and about a third at
+ * 150°. A wider casting Spot sweeps the cube.
+ */
+export const SPOT_SHADOW_MAX_CONE = 120;
+
+/**
+ * T1915b — the ONE frustum of a casting Spot: from its Position along its Direction, wide
+ * enough that the cone's circle fits the map's SHORTER side with `margin` texels to spare
+ * (the PCF kernel's reach, so no tap of a lit fragment reads past the map), near and far as
+ * a point light's cube (`pointShadowFaceMatrices`). `side` is that shorter side in texels.
+ * The cone is clamped to what one map holds; a direction of no length looks down.
+ */
+export function spotShadowMatrix(
+  position: readonly [number, number, number],
+  direction: readonly [number, number, number],
+  coneDegrees: number,
+  range: number,
+  aspect: number,
+  side: number,
+  margin: number,
+): Mat4 {
+  const length = Math.hypot(direction[0], direction[1], direction[2]);
+  const d: [number, number, number] = length > 0 ? [direction[0] / length, direction[1] / length, direction[2] / length] : [0, -1, 0];
+  const up: [number, number, number] = Math.abs(d[1]) > 0.999 ? [0, 0, 1] : [0, 1, 0];
+  const far = Math.max(0.1, range);
+  const near = Math.max(0.01, far * 0.002);
+  const half = (Math.min(SPOT_SHADOW_MAX_CONE, Math.max(1, coneDegrees)) * Math.PI) / 360;
+  const safeAspect = Math.max(aspect, 1e-6);
+  const texels = Math.max(side, 4 * (margin + 1));
+  // The tangent the SHORTER side spans; the vertical one is that over the aspect when the map is upright.
+  const tangent = Math.tan(half) * (texels / (texels - 2 * margin)) * Math.max(1, 1 / safeAspect);
+  return multiply(perspective(2 * Math.atan(tangent), safeAspect, near, far), lookAt(position, [position[0] + d[0], position[1] + d[1], position[2] + d[2]], up));
+}
+
 export function pointShadowFaceMatrices(position: readonly [number, number, number], range: number): Mat4[] {
   const far = Math.max(0.1, range);
   const near = Math.max(0.01, far * 0.002);

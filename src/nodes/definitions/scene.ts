@@ -9,7 +9,7 @@ import type { CameraMotion, CameraPose } from "../../domain/types/scene.ts";
 import type { CameraPayload, GeometryPayload, LightPayload, MapExtend, MaterialPayload, ProjectorPayload, ScenePairRef, ScenePayload } from "../../domain/types/scene.ts";
 import { resolveGroupPredicate } from "./points.ts";
 import { DEFAULT_MATERIAL } from "../../domain/types/scene.ts";
-import { cameraBasis, cameraFrame, cameraPayloadMatrix, directionalShadowMatrix, inCameraFrame, lookAt, pointShadowFaceMatrices, pointShadowFaceReaches, projectorDepthRange, projectorMatrix } from "../../domain/geometry/camera.ts";
+import { cameraBasis, cameraFrame, cameraPayloadMatrix, directionalShadowMatrix, inCameraFrame, lookAt, pointShadowFaceMatrices, pointShadowFaceReaches, projectorDepthRange, projectorMatrix, SPOT_SHADOW_MAX_CONE, spotShadowMatrix } from "../../domain/geometry/camera.ts";
 import { identityMatrix, normalMatrix, objectMatrix } from "../../domain/geometry/transform.ts";
 import { gridPointCount, gridSheets, gridVertexCount, parseTopology, stripsOf, stripsPointCount, type StripSet } from "../../points/topology.ts";
 import { missingCompileResource, readCompileInputs, readValueInputs } from "./compile-context.ts";
@@ -24,7 +24,8 @@ import { instanceRecordStorage, isPackedType, packedGroups } from "./instance-re
 import { instanceResolveWgsl, RESOLVE_ARGS_BINDING, RESOLVE_LIVE_BINDING, RESOLVE_RECORDS_BINDING, RESOLVE_SHADOW_ARGS_BINDING, RESOLVE_SOURCE_PREFIX, resolveWorkgroups, type InstanceResolveOptions } from "../shaders/instance-resolve.wgsl.ts";
 import { bindInstanceAttributes } from "./instance-attributes.ts";
 import { applyMaterialOverrides } from "./material-overrides.ts";
-import { compileLightPoints, lightMapRefusal, lightSpotDraw, lightSpotUnbuilt, lightTablePlan, type LightTablePlan, type NamedLight, type PointLightSource } from "./light-points.ts";
+import { compileLightPoints, lightMapRefusal, lightSpotDraw, lightSpotWide, lightTablePlan, type LightTablePlan, type NamedLight, type PointLightSource } from "./light-points.ts";
+import { LIGHT_CONE_EVERYWHERE, LIGHT_NO_CONE } from "../shaders/scene-lights.wgsl.ts";
 import {
   GLASS_BLIT_WGSL,
   SSAA_RESOLVE_WGSL,
@@ -485,16 +486,10 @@ export const projectorNode: NodeDefinition = {
 const pointsCastNothing = (values: Readonly<Record<string, unknown>>): string | null =>
   values["mode"] === "points" ? "A shadow map belongs to one light: a Light in Single mode casts, the lights of a pointset do not." : null;
 
-/**
- * T1623b slice 3: a spot is a kind of ROW of a Render's light table, and a CASTING Light in
- * Single mode is not a row yet (slices 4 and 5): it shines as a point light, its two cone
- * rows say so, and the Light says so by name (`lightSpotUnbuilt`).
- */
-const CASTING_SPOT = "A casting Light has no cone yet: with Cast Shadows on this light shines as a Point light, in every direction.";
 /** A point light and a spot stand at a place: they have a Position, a Falloff and a Range. */
 const lightIsPlaced = (values: Readonly<Record<string, unknown>>): boolean => values["kind"] === "point" || values["kind"] === "spot";
 const spotInactive = (values: Readonly<Record<string, unknown>>): string | null =>
-  values["kind"] !== "spot" ? "Only a Spot has a cone." : values["mode"] !== "points" && values["shadows"] === true ? CASTING_SPOT : null;
+  values["kind"] !== "spot" ? "Only a Spot has a cone." : null;
 
 /**
  * The Light's DECLARED parameters, hoisted (T1589b) so `parametersFor` can derive the schema
@@ -512,7 +507,7 @@ const LIGHT_PARAMETERS: ParameterSchema = {
       { value: "spot", label: "Spot" },
     ],
     description:
-      "Directional travels along Direction from infinitely far. Point sits at Position and shines every way. Spot (T1589b) sits there and shines along Direction inside its Cone. A VALUE: changing it rebuilds nothing. A Spot that casts shadows has no cone yet: it shines as a Point light and the Light says so, until casting Lights become rows of the Render's light table (T1623b).",
+      "Directional travels along Direction from infinitely far. Point sits at Position and shines every way. Spot (T1589b) sits there and shines along Direction inside its Cone. A VALUE on a light that does not cast: changing it rebuilds nothing. On a CASTING light the Type decides its shadow passes (T1915b): a Directional light sweeps one orthographic map, a Spot ONE perspective map along its Direction that holds its Cone, a Point light six cube faces, so changing it rebuilds the Render.",
   },
   /*
    * T1589b — ONE LIGHT, OR ONE AT EVERY POINT (docs/lights-from-pointset-design-2026-10-06.md).
@@ -570,7 +565,7 @@ const LIGHT_PARAMETERS: ParameterSchema = {
     max: 360,
     range: "bounded",
     description:
-      "T1589b: a Spot's cone, in degrees: the FULL angle at which its light reaches zero. 359 or more is every direction, so a set can mix spots and bare lamps by one attribute. In Map mode an f32 (or one channel of a float vector) multiplies it per point. A Render culls a spot by its Range, not by its cone: a narrow spot is still walked by every pixel in its range (T1625b).",
+      "T1589b: a Spot's cone, in degrees: the FULL angle at which its light reaches zero. 359 or more is every direction, so a set can mix spots and bare lamps by one attribute. In Map mode an f32 (or one channel of a float vector) multiplies it per point. A Render culls a spot by its Range, not by its cone: a narrow spot is still walked by every pixel in its range (T1625b). A CASTING Spot (T1915b) keeps its cone, and its one shadow map is framed to it: a narrower cone puts the map's texels on less of the scene, so its shadow is finer. A casting Spot wider than 120 degrees is swept as a cube, six passes, and the Light says so.",
     inactiveWhen: (values) => spotInactive(values),
   },
   coneSoftness: {
@@ -624,7 +619,7 @@ const LIGHT_PARAMETERS: ParameterSchema = {
     default: false,
     compileTime: true,
     description:
-      "T481: this light casts — ADDS ONE FULL SCENE PASS per render that lists it (a directional light), or SIX (a point light: one per cube face, T1362b). The passes are named per light in the performance panel so their cost is visible. Shadow Casters and Shadow Exclude choose which geometries those passes draw (T1598b). Changing it rebuilds the Render: to put a shadow out and bring it back while playing, use Shadow On.",
+      "T481: this light casts — ADDS ONE FULL SCENE PASS per render that lists it (a directional light, and a Spot with a Cone of 120 degrees or less: one perspective map along its Direction, T1915b), or SIX (a point light, and a wider Spot: one per cube face, T1362b). The passes are named per light in the performance panel so their cost is visible. Shadow Casters and Shadow Exclude choose which geometries those passes draw (T1598b). Changing it rebuilds the Render: to put a shadow out and bring it back while playing, use Shadow On.",
     inactiveWhen: pointsCastNothing,
   },
   shadowOn: {
@@ -642,7 +637,7 @@ const LIGHT_PARAMETERS: ParameterSchema = {
     min: 0.1,
     range: "floor",
     description:
-      "Directional: world-units half-extent of the shadow volume around its Shadow Centre (the origin by default). Point (T1362b): the shadow RANGE in world units — casters and receivers beyond it are unshadowed, and depth precision is spread over it, so keep it close to how far the light visibly reaches. Explicit on purpose: nothing knows your scene's bounds, and a guessed box would crop shadows plausibly-wrong (V426).",
+      "Directional: world-units half-extent of the shadow volume around its Shadow Centre (the origin by default). Point and Spot (T1362b, T1915b): the shadow RANGE in world units — casters and receivers beyond it are unshadowed, and depth precision is spread over it, so keep it close to how far the light visibly reaches. Explicit on purpose: nothing knows your scene's bounds, and a guessed box would crop shadows plausibly-wrong (V426).",
     inactiveWhen: (values) => pointsCastNothing(values) ?? (values["shadows"] === true ? null : "Only a casting light frames a shadow volume."),
   },
   shadowCenter: {
@@ -653,7 +648,7 @@ const LIGHT_PARAMETERS: ParameterSchema = {
     description:
       "T1405b: the world point a directional light's shadow volume is framed around — Shadow Extent either side of it. Put it on the set (a set away from the origin otherwise gets no sun shadows at all), or drive it by expression to follow the camera or the subject. Moving it does not rebuild anything.",
     inactiveWhen: (values) =>
-      pointsCastNothing(values) ?? (lightIsPlaced(values) ? "A point light's shadow is centred on the light." : values["shadows"] === true ? null : "Only a casting light frames a shadow volume."),
+      pointsCastNothing(values) ?? (lightIsPlaced(values) ? "A point light's and a spot's shadow is centred on the light." : values["shadows"] === true ? null : "Only a casting light frames a shadow volume."),
   },
   shadowSoftness: {
     type: "number",
@@ -684,7 +679,7 @@ const LIGHT_PARAMETERS: ParameterSchema = {
     label: "Shadow Casters",
     default: "",
     description:
-      "T1598b: space-separated geometry names — the ONLY geometries that cast this light's shadow. Empty: every geometry the Render draws casts. A geometry left out is still lit by this light, still receives its shadows and still casts for other lights. A casting light draws each caster again (a point light six times), so leave out what only ever receives: a floor, a wall, a tunnel.",
+      "T1598b: space-separated geometry names — the ONLY geometries that cast this light's shadow. Empty: every geometry the Render draws casts. A geometry left out is still lit by this light, still receives its shadows and still casts for other lights. A casting light draws each caster again (a point light six times, a spot once), so leave out what only ever receives: a floor, a wall, a tunnel.",
     inactiveWhen: (values) => pointsCastNothing(values) ?? (values["shadows"] === true ? null : "Only a casting light has casters."),
   },
   shadowExclude: {
@@ -718,7 +713,7 @@ export const lightNode: NodeDefinition = {
   title: "Light",
   category: "render",
   description:
-    "A light other nodes reference by NAME: a Render lists any number in its lights parameter (list order is light order). Directional lights travel along Direction; Point lights sit at Position with distance falloff (soft or inverse-square, and an optional range); Spot lights sit there and shine along Direction inside Cone. Mode: POINTS repeats the light at every point of the Points input, N lights from ONE node, never N nodes: each stands at its point's position, and Color, Intensity, Range, Direction, Orient and Cone take a per-point attribute in Map mode. A Render culls such lights by their Range on the GPU, so a lamp every few metres of a long set costs what the lamps near each pixel cost; give them a Range. A Spot that casts shadows has no cone yet: it shines as a Point light and says so. Colour, intensity and placement are all drivable. Only a light in Single mode casts shadows.",
+    "A light other nodes reference by NAME: a Render lists any number in its lights parameter (list order is light order). Directional lights travel along Direction; Point lights sit at Position with distance falloff (soft or inverse-square, and an optional range); Spot lights sit there and shine along Direction inside Cone. Mode: POINTS repeats the light at every point of the Points input, N lights from ONE node, never N nodes: each stands at its point's position, and Color, Intensity, Range, Direction, Orient and Cone take a per-point attribute in Map mode. A Render culls such lights by their Range on the GPU, so a lamp every few metres of a long set costs what the lamps near each pixel cost; give them a Range. A Spot that casts shadows (T1915b) keeps its cone and sweeps ONE shadow map along its Direction, where a casting Point light sweeps six: light a figure with casting Spots aimed at it, not with casting Point lamps. Colour, intensity and placement are all drivable. Only a light in Single mode casts shadows.",
   tags: ["3d", "scene", "light", "shading", "points", "lamps"],
   inputs: [
     {
@@ -771,12 +766,10 @@ export const lightNode: NodeDefinition = {
       scene: { out: payload },
       values: (next: NodeCompileContext) => ({ passes: [], scene: { out: singleLightPayload(next, readValueInputs(next).parameters) } }),
     } as CompiledNodeDescription;
-    /* T1623b slice 3: a Light in Single mode that does not cast is a row of each Render's
-       light table, and a spot is a kind of row. A CASTING one is still a block of the lit
-       shader, which takes no cone: it shines as a point light and SAYS so. A warning and
-       never a refusal: Type is a value, and a value does not decide what compiles. Goes with
-       the last block (T1623b slice 5). */
-    return parameters["kind"] === "spot" && payload.light.shadows ? { ...single, diagnostics: [lightSpotUnbuilt(nodeId)] } : single;
+    /* T1915b: a casting Spot wider than one map holds sweeps a point light's cube, and SAYS
+       so: six passes where a narrower one has one. A warning, never a refusal. */
+    const cone = payload.light.spot?.cone ?? 0;
+    return payload.light.shadows && cone > SPOT_SHADOW_MAX_CONE ? { ...single, diagnostics: [lightSpotWide(nodeId, cone)] } : single;
   },
 };
 
@@ -2324,7 +2317,7 @@ export const renderNode: NodeDefinition = {
       label: "Light Depth",
       type: DATA_TEXTURE,
       description:
-        "The first CASTING light's shadow map as data, at this Render's resolution: a point light's 3×2 cube atlas (+X, −X, +Y, −Y, +Z, −Z; r = radial distance ÷ Shadow Extent), a directional light's ortho map (r = depth through its volume). Read it with `// @use light-depth` in a Custom WGSL — lightDepthPointVisible / lightDepthDirectionalVisible — for haze and shafts shadowed by what the light sees, not what the camera sees. Enable with Light Depth Output.",
+        "The first CASTING light's shadow map as data, at this Render's resolution: a point light's 3×2 cube atlas (+X, −X, +Y, −Y, +Z, −Z; r = radial distance ÷ Shadow Extent), a spot's one perspective map along its Direction (the same r; T1915b), a directional light's ortho map (r = depth through its volume). Read it with `// @use light-depth` in a Custom WGSL — lightDepthPointVisible / lightDepthDirectionalVisible — for haze and shafts shadowed by what the light sees, not what the camera sees. Enable with Light Depth Output.",
     },
     {
       /* T1414b — the SHADOW MATTE: where the casting lights are blocked, per camera pixel. */
@@ -2491,7 +2484,7 @@ export const renderNode: NodeDefinition = {
       default: false,
       compileTime: true,
       description:
-        "T1417b: renders the first casting light's shadow map into the Light Depth output at this Render's resolution — its sweeps again (one for a directional light, six for a point light), into a map a Custom WGSL can read. Needs a light with Cast Shadows in Lights.",
+        "T1417b: renders the first casting light's shadow map into the Light Depth output at this Render's resolution — its sweeps again (one for a directional light or a spot, six for a point light), into a map a Custom WGSL can read. Needs a light with Cast Shadows in Lights.",
     },
     depthOutput: {
       type: "boolean",
@@ -2645,22 +2638,57 @@ export const renderNode: NodeDefinition = {
     /* T1362b: a casting POINT light renders a cube — six 90° sweeps into one 3×2 atlas —
        and its slot carries a position, a range and six face matrices where a directional
        slot carries one matrix. */
+    /* T1915b: a casting SPOT whose cone one map holds is a slot of a third kind: ONE
+       perspective sweep along its axis into a layer of the spots' own array, which stores
+       what a cube face stores. A wider one keeps the cube. Either way it is a block with a
+       cone (`spotBlocks`). */
+    const spotMapped = (light: LightPayload["light"]): boolean => light.type === "point" && light.spot !== undefined && light.spot.cone <= SPOT_SHADOW_MAX_CONE;
+    const spotSlots = casting.flatMap(({ light }, slot) => (spotMapped(light) ? [slot] : []));
+    const pointSlots = casting.flatMap(({ light }, slot) => (light.type === "point" && !spotMapped(light) ? [slot] : []));
+    const pointFaces = casting.map(({ light }, slot) =>
+      pointSlots.includes(slot) ? pointShadowFaceMatrices(light.position, Math.max(0.1, light.shadowExtent)) : [],
+    );
+    /* A spot's frustum keeps its cone the PCF kernel's reach (T1285) inside its map. */
+    const spotMatrixOf = (light: LightPayload["light"]): Float32Array =>
+      spotShadowMatrix(
+        light.position,
+        light.direction,
+        light.spot?.cone ?? SPOT_SHADOW_MAX_CONE,
+        Math.max(0.1, light.shadowExtent),
+        aspect,
+        Math.min(resolution[0], resolution[1]) * SHADOW_SPOT_SCALE,
+        Math.min(4, Math.max(0, Math.round(light.shadowSoftness))) + 1,
+      );
+    /** The two rows a casting Spot's block reads its cone from: the light table's cosines for a row (`namedLightRecord`). */
+    const spotConeRows = (light: LightPayload["light"], block: number): Array<[string, number[]]> => {
+      if (light.type !== "point" || light.spot === undefined || !light.shadows) return [];
+      const length = Math.hypot(light.direction[0], light.direction[1], light.direction[2]);
+      const scale = length > 0 ? 1 / length : 0;
+      const every = light.spot.cone >= LIGHT_CONE_EVERYWHERE;
+      const half = (light.spot.cone * Math.PI) / 360;
+      const softness = Math.min(1, Math.max(0, light.spot.softness));
+      return [
+        [`light${block}Aim`, [light.direction[0] * scale, light.direction[1] * scale, light.direction[2] * scale, every ? LIGHT_NO_CONE.outer : Math.cos(half)]],
+        [`light${block}Cone`, [every ? LIGHT_NO_CONE.inner : Math.cos(half * (1 - softness)), 0, 0, 0]],
+      ];
+    };
     const shadowMatrices = casting.map(({ light }) =>
-      directionalShadowMatrix(light.direction, Math.max(0.1, light.shadowExtent), aspect, light.shadowCenter),
+      spotMapped(light) ? spotMatrixOf(light) : directionalShadowMatrix(light.direction, Math.max(0.1, light.shadowExtent), aspect, light.shadowCenter),
     );
-    const pointSlots = casting.flatMap(({ light }, slot) => (light.type === "point" ? [slot] : []));
-    const pointFaces = casting.map(({ light }) =>
-      light.type === "point" ? pointShadowFaceMatrices(light.position, Math.max(0.1, light.shadowExtent)) : [],
-    );
-    /** The uniforms every lit draw writes for the shadow slots, directional or point. */
+    /** The uniforms every lit draw writes for the shadow slots: directional, point or spot. */
     const shadowUniforms = (): Array<[string, number[]]> =>
       casting.flatMap(({ light }, slot): Array<[string, number[]]> =>
-        light.type === "point"
+        pointSlots.includes(slot)
           ? [
               [`shadow${slot}Light`, [light.position[0], light.position[1], light.position[2], Math.max(0.1, light.shadowExtent)]],
               ...(pointFaces[slot] ?? []).map((matrix, face): [string, number[]] => [`shadow${slot}Face${face}`, Array.from(matrix)]),
             ]
-          : [[`shadow${slot}Matrix`, Array.from(shadowMatrices[slot] ?? [])]],
+          : spotSlots.includes(slot)
+            ? [
+                [`shadow${slot}Light`, [light.position[0], light.position[1], light.position[2], Math.max(0.1, light.shadowExtent)]],
+                [`shadow${slot}Matrix`, Array.from(shadowMatrices[slot] ?? [])],
+              ]
+            : [[`shadow${slot}Matrix`, Array.from(shadowMatrices[slot] ?? [])]],
       );
     /*
      * T1623b slice 4 — THE SHADOW MAPS ARE LAYERS. Two layered targets a Render, one for its
@@ -2682,9 +2710,9 @@ export const renderNode: NodeDefinition = {
      * texture costs (docs/light-cost-investigation-2026-10-06.md, section 15). How a row
      * reads a map without that cost is slice 5's first question.
      */
-    const shadowSlots = shadowLayers(casting.length, pointSlots);
-    const SHADOW_KEYS = { maps: "shadowMaps", cubes: "shadowCubes" } as const;
-    const shadowTargetOf = (slot: number): string => `scratch:${nodeId}:${pointSlots.includes(slot) ? SHADOW_KEYS.cubes : SHADOW_KEYS.maps}`;
+    const shadowSlots = shadowLayers(casting.length, pointSlots, spotSlots);
+    const SHADOW_KEYS = { maps: "shadowMaps", cubes: "shadowCubes", spots: "shadowSpots" } as const;
+    const shadowTargetOf = (slot: number): string => `scratch:${nodeId}:${pointSlots.includes(slot) ? SHADOW_KEYS.cubes : spotSlots.includes(slot) ? SHADOW_KEYS.spots : SHADOW_KEYS.maps}`;
     const shadowLayerOf = (slot: number): number => shadowSlots.layerOf[slot] ?? 0;
     /** What a lit draw binds for its casting lights: for each, the one layer that is its map. */
     const shadowTextures = (): Array<{ binding: string; resourceId: string; sampled: "unfiltered"; layer: number }> =>
@@ -2712,8 +2740,15 @@ export const renderNode: NodeDefinition = {
         [`light${lightIndex}Meta`, lightMetaUniform(light)],
         [`light${lightIndex}Color`, [...light.color, 0]],
         [`light${lightIndex}Vector`, [...(light.type === "point" ? light.position : light.direction), 0]],
+        ...spotConeRows(light, lightIndex),
       ]),
     );
+    /* T1915b: what the two lit generators are told of the slots' kinds. The Surface generator's
+       blocks are the casting slots; the Instances generator's are every Light in Single mode. */
+    const spotBlocks = casting.flatMap(({ light }, slot) => (light.spot !== undefined && light.type === "point" ? [slot] : []));
+    const slotKinds = { ...(pointSlots.length === 0 ? {} : { pointShadows: pointSlots }), ...(spotSlots.length === 0 ? {} : { spotShadows: spotSlots }) };
+    const blockSlotKinds = { ...slotKinds, ...(spotBlocks.length === 0 ? {} : { spotLights: spotBlocks }) };
+    const listSlotKinds = { ...slotKinds, ...(spotBlocks.length === 0 ? {} : { spotLights: spotBlocks.map((slot) => castingIndices[slot] ?? 0) }) };
     const shadowSlotUniforms = Object.fromEntries(shadowUniforms());
     const named: NamedLight[] = lights.flatMap((light, index) => (light.shadows ? [] : [{ nodeId: lightSources[index] ?? "?", light, number: lightNumbers[index] ?? index }]));
     /** The spots among them, by name: what a draw with no cone says (`lightSpotDraw`). */
@@ -3555,8 +3590,9 @@ export const renderNode: NodeDefinition = {
          lights need, in steps (`shadowLayerStep`). */
       if (shadowSlots.directional > 0) scratch.push({ kind: "layers", key: SHADOW_KEYS.maps, layers: shadowLayerStep(shadowSlots.directional), scale: SHADOW_MAP_SCALE, format: "r32float", depth: true });
       if (shadowSlots.point > 0) scratch.push({ kind: "layers", key: SHADOW_KEYS.cubes, layers: shadowLayerStep(shadowSlots.point), scale: SHADOW_CUBE_SCALE, format: "r32float", depth: true });
+      if (shadowSlots.spot > 0) scratch.push({ kind: "layers", key: SHADOW_KEYS.spots, layers: shadowLayerStep(shadowSlots.spot), scale: SHADOW_SPOT_SCALE, format: "r32float", depth: true });
       casting.forEach(({ index: lightIndex, light }, slot) => {
-        if (light.type === "point") {
+        if (pointSlots.includes(slot)) {
           /* T1362b: the cube — one atlas (3×2 tiles, each face's frustum squeezed into its
              tile) cleared once, then six sweeps, one per face, each storing radial distance
              ÷ range. 1.5× the output keeps a tile near the output's own texel density. */
@@ -3593,8 +3629,10 @@ export const renderNode: NodeDefinition = {
           matrix: shadowMatrices[slot],
           linearDepth: false,
           viewer: lightViewer(light),
-          height: resolution[1] * SHADOW_MAP_SCALE,
+          height: resolution[1] * (spotSlots.includes(slot) ? SHADOW_SPOT_SCALE : SHADOW_MAP_SCALE),
           extraUniforms: {},
+          /* T1915b: a spot's ONE sweep is a cube face's text over the whole map: radial distance ÷ range. */
+          ...(spotSlots.includes(slot) ? { cube: spotSweep(light) } : {}),
         });
       });
     };
@@ -3645,7 +3683,7 @@ export const renderNode: NodeDefinition = {
           nodeId,
           suggestion: "Turn Cast Shadows on for a light this Render lists (a zero-intensity copy lights nothing and still casts).",
         });
-      } else if (first.light.type === "point") {
+      } else if (pointSlots.includes(0)) {
         const range = Math.max(0.1, first.light.shadowExtent);
         (pointFaces[0] ?? []).forEach((matrix, face) => {
           emitDepthSweep({
@@ -3666,7 +3704,7 @@ export const renderNode: NodeDefinition = {
           });
         });
       } else {
-        emitDepthSweep({ prefix: "lightDepth", target: lightDepthTarget, casters: castersBySlot[0] ?? [], ...sweepReachOf(first.light), matrix: shadowMatrices[0], linearDepth: false, viewer: lightViewer(first.light), height: resolution[1], extraUniforms: {} });
+        emitDepthSweep({ prefix: "lightDepth", target: lightDepthTarget, casters: castersBySlot[0] ?? [], ...sweepReachOf(first.light), matrix: shadowMatrices[0], linearDepth: false, viewer: lightViewer(first.light), height: resolution[1], extraUniforms: {}, ...(spotSlots.includes(0) ? { cube: spotSweep(first.light) } : {}) });
       }
     }
 
@@ -4141,7 +4179,7 @@ export const renderNode: NodeDefinition = {
                     ...(payload.scaleAttribute.channel === undefined ? {} : { channel: payload.scaleAttribute.channel }),
                   },
                 }),
-            ...(castingIndices.length === 0 ? {} : { shadows: castingIndices, shadowSoftness, shadowBias, ...(pointSlots.length === 0 ? {} : { pointShadows: pointSlots }) }),
+            ...(castingIndices.length === 0 ? {} : { shadows: castingIndices, shadowSoftness, shadowBias, ...listSlotKinds }),
             ...(environmentResource === undefined ? {} : { environment: true, environmentTaps, ...(environmentPrefiltered ? { environmentPrefiltered: true } : {}) }),
             ...(aoActive ? { ambientOcclusion: true } : {}),
             ...(projActive ? { projectors: projectorOptions } : {}),
@@ -4209,6 +4247,7 @@ export const renderNode: NodeDefinition = {
                 [`light${lightIndex}Meta`, lightMetaUniform(light)],
                 [`light${lightIndex}Color`, [...light.color, 0]],
                 [`light${lightIndex}Vector`, [...(light.type === "point" ? light.position : light.direction), 0]],
+                ...spotConeRows(light, lightIndex),
               ]),
             ),
             ...Object.fromEntries(
@@ -4321,7 +4360,7 @@ export const renderNode: NodeDefinition = {
           ...sheetsOption,
           ...linesOption,
           ...gridUvOption,
-          ...(blockShadows.length === 0 ? {} : { shadows: blockShadows, shadowSoftness, shadowBias, ...(pointSlots.length === 0 ? {} : { pointShadows: pointSlots }) }),
+          ...(blockShadows.length === 0 ? {} : { shadows: blockShadows, shadowSoftness, shadowBias, ...blockSlotKinds }),
           ...(environmentResource === undefined ? {} : { environment: true, environmentTaps, ...(environmentPrefiltered ? { environmentPrefiltered: true } : {}) }),
           ...(aoActive ? { ambientOcclusion: true } : {}),
           ...(projActive ? { projectors: projectorOptions } : {}),
@@ -4443,7 +4482,7 @@ export const renderNode: NodeDefinition = {
               ...surfaceMaterialOptions,
               lightCount: blockLights.length,
               gbuffer: "shadow",
-              ...(blockShadows.length === 0 ? {} : { shadows: blockShadows, shadowSoftness, ...(pointSlots.length === 0 ? {} : { pointShadows: pointSlots }) }),
+              ...(blockShadows.length === 0 ? {} : { shadows: blockShadows, shadowSoftness, ...blockSlotKinds }),
             }),
             target,
             textures: [...mapTextures, ...shadowTextures()],
@@ -4840,6 +4879,20 @@ const additiveSurface = (payload: GeometryPayload): boolean =>
 const SHADOW_MAP_SCALE = 2;
 const SHADOW_CUBE_SCALE = 1.5;
 /**
+ * T1915b: a spot's map, as a share of the Render's output: the output's own size, its cone
+ * across the shorter side. A directional map holds a whole set at twice the output; a spot's
+ * holds its cone, which its author frames to what it lights, so this is already more texels
+ * on the subject than a cube face has (a 55 degree cone on 1,080 texels against 90 degrees
+ * on 810: 2.5 times), at under half a cube atlas's memory (7.9 MiB a layer at 1920 x 1080
+ * against 17.8).
+ *
+ * MEASURED on the pom-pom stage (three casting lamps on 110,000 hair lines, 1920 x 1080,
+ * Dawn/Metal, every variant alternated in one process, quiet rounds): the three lamps'
+ * shadows cost 7.4 ms as Point lights, and as Spots 4.4 ms at this size, 4.8 at one and a
+ * half times and 5.0 at twice. The lookups are 1.5 ms of each; the rest is the sweeps.
+ */
+const SHADOW_SPOT_SCALE = 1;
+/**
  * T1623b slice 4 — HOW MANY LAYERS AN ARRAY IS GIVEN for `count` casting lights of its kind:
  * 1, 2, 4, 8, then eights. The layer count is the array's structure (another count is
  * another texture), so turning Cast Shadows on for one more light rebuilds the array only
@@ -4856,15 +4909,21 @@ export const shadowLayerStep = (count: number): number => (count <= 0 ? 0 : coun
 /**
  * T1623b slice 4 — WHICH LAYER A SHADOW SLOT IS: its place among the slots of its own kind,
  * in slot order (the directional lights' maps are one layered target, the point lights' cube
- * atlases another). The ONE answer: a light's sweep draws into it and its block's texture is
- * a view of it.
+ * atlases another, the spots' maps a third, T1915b). The ONE answer: a light's sweep draws
+ * into it and its block's texture is a view of it.
  */
-export function shadowLayers(slots: number, pointSlots: Iterable<number> = []): { readonly layerOf: ReadonlyArray<number>; readonly directional: number; readonly point: number } {
+export function shadowLayers(
+  slots: number,
+  pointSlots: Iterable<number> = [],
+  spotSlots: Iterable<number> = [],
+): { readonly layerOf: ReadonlyArray<number>; readonly directional: number; readonly point: number; readonly spot: number } {
   const points = new Set(pointSlots);
+  const spots = new Set(spotSlots);
   let directional = 0;
   let point = 0;
-  const layerOf = Array.from({ length: Math.max(0, slots) }, (_, slot) => (points.has(slot) ? point++ : directional++));
-  return { layerOf, directional, point };
+  let spot = 0;
+  const layerOf = Array.from({ length: Math.max(0, slots) }, (_, slot) => (points.has(slot) ? point++ : spots.has(slot) ? spot++ : directional++));
+  return { layerOf, directional, point, spot };
 }
 
 /**
@@ -4876,6 +4935,12 @@ export function shadowLayers(slots: number, pointSlots: Iterable<number> = []): 
  * T1889b — who looks in a light's own depth sweep: the light. A point (or spot) light is a
  * place; a directional light is the direction TOWARD it, the reverse of the way it travels.
  */
+/** T1915b: a casting spot's sweep as `emitDepthSweep`'s cube face: the light and its range, and a tile that is the whole map. */
+const spotSweep = (light: LightPayload["light"]): { readonly light: readonly number[]; readonly tile: readonly number[] } => ({
+  light: [light.position[0], light.position[1], light.position[2], Math.max(0.1, light.shadowExtent)],
+  tile: [1, 1, 0, 0],
+});
+
 const lightViewer = (light: LightPayload["light"]): number[] =>
   light.type === "point" ? [light.position[0], light.position[1], light.position[2], 1] : [-light.direction[0], -light.direction[1], -light.direction[2], 0];
 

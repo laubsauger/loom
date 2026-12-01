@@ -1,5 +1,6 @@
 import type { RuntimeDiagnostic } from "../../domain/types/diagnostics.ts";
 import type { CompiledNodeDescription, NodeCompileContext } from "../../domain/types/node-definition.ts";
+import { SPOT_SHADOW_MAX_CONE } from "../../domain/geometry/camera.ts";
 import type { CameraPayload, LightPayload } from "../../domain/types/scene.ts";
 import type { BufferBindingDescriptor, BufferWritePassDescriptor, DispatchPassDescriptor } from "../../runtime/backend/plan.ts";
 import {
@@ -90,16 +91,15 @@ export function lightMapRefusal(
  * A SPOT THAT SHINES AS A POINT LIGHT SAYS SO (T1589b slice 2, T1623b slice 3).
  *
  * A spot is a kind of ROW of a Render's light table: a Light in Points mode, and a Light in
- * Single mode that does not cast, are rows, and their cone is the walk's. Two things are not
- * rows yet, and take no cone:
+ * Single mode that does not cast, are rows, and their cone is the walk's. A CASTING Spot is
+ * a block of the lit shader with its cone (T1915b). One thing takes no cone yet:
  *
- *  - A CASTING Light in Single mode is still a block of the lit shader (it goes with T1623b
- *    slices 4 and 5): `lightSpotUnbuilt`, said by the Light.
  *  - A draw of primitive instances, points or beams has no table yet (slice 7) and still
  *    reads every Light in Single mode as a block: `lightSpotDraw`, said by the Render, for
- *    each such draw a spot lights.
+ *    each such draw a spot that does not cast lights. There the spot shines as a point light
+ *    from its Position, in every direction.
  *
- * In both the spot shines as a point light from its Position, in every direction.
+ * And a casting Spot too wide for one shadow map says what it costs (`lightSpotWide`).
  *
  * A WARNING, never a refusal. Type is a value: the plan and every text are the same whichever
  * it says, so nothing here is decided by it. It is in the compile's diagnostics, which the
@@ -108,13 +108,18 @@ export function lightMapRefusal(
  * DRIVEN to Spot between revisions is not, because a values-only frame keeps no node's
  * diagnostics (`frame-compile.ts`, T1646b).
  */
-export function lightSpotUnbuilt(nodeId: string): RuntimeDiagnostic {
+/**
+ * T1915b: a casting Spot whose Cone is wider than one shadow map holds
+ * (`SPOT_SHADOW_MAX_CONE`). It keeps its cone and its shadow; it is swept as a point light's
+ * cube, six passes where a narrower spot has one.
+ */
+export function lightSpotWide(nodeId: string, cone: number): RuntimeDiagnostic {
   return {
     severity: "warning",
     code: "node.scene.lightSpot",
-    message: `Node "${nodeId}": Type is Spot and Cast Shadows is on, and a casting Light has no cone yet. It shines as a Point light from Position, in every direction: Cone, Cone Softness and Direction are not read.`,
+    message: `Node "${nodeId}": a casting Spot with a Cone of ${String(Math.round(cone))} degrees is wider than one shadow map holds (${String(SPOT_SHADOW_MAX_CONE)}). Its shadow is swept as a Point light's cube: six passes over its casters where a narrower Spot has one. Its cone still shapes its light.`,
     nodeId,
-    suggestion: "Turn Cast Shadows off (a spot that does not cast has its cone), or set Type to Point. A casting spot takes its cone when casting Lights become rows of the Render's light table.",
+    suggestion: `Narrow the Cone to ${String(SPOT_SHADOW_MAX_CONE)} degrees or less for one shadow pass, or leave it: the picture is right, the cost is a point light's.`,
   };
 }
 export function lightSpotDraw(nodeId: string, geometry: string, mode: string, spots: ReadonlyArray<string>): RuntimeDiagnostic {

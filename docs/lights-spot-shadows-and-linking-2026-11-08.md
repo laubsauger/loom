@@ -1,6 +1,11 @@
 # Lights: a spot that casts in one pass, and light linking (T1742b, T1743b)
 
-**Date:** 2026-11-08. **Status:** DESIGN ONLY, nothing built; the build waits for the owner's review (section 9).
+**Date:** 2026-11-08. **Status:** section 4 (the casting Spot) BUILT 2026-12-01 under T1915b, with these differences
+from the text below: the spots' array (`shadowSpots`) is the output's own size with the cone across its shorter
+side, not a square with an absolute side (no change to the scratch request); a Cone over 120 degrees sweeps the
+cube and keeps its cone and shadow (D2's alternative), with a warning; the cone's rows are `light{i}Aim` and
+`light{i}Cone` and the Instances generator's casting blocks read them too; not built: Shadow Resolution, reach
+culling by cone. Sections 5 on (Lit Sides, linking) are still DESIGN ONLY and wait for the owner's review (section 9).
 **Rows:** T1742b (a casting Spot is a Point light today), T1743b (generated surfaces are lit from both sides; no
 light linking). **Cited:** V640, V426, V309, T301, B227, T481, T1285, T1362b, T1598b, T1623b, T1688b, T1589b
 (`docs/lights-from-pointset-design-2026-10-06.md` section 3.4, ruling L3), T1622b.
