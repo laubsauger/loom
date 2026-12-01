@@ -371,7 +371,7 @@
               },
               "static": {
                 "kind": "static",
-                "value": 0.0011
+                "value": 0.0016
               }
             },
             "mode": "map"
@@ -393,7 +393,9 @@
             },
             "mode": "map"
           },
+          "subdivisions": 3,
           "taperFrom": 0.5,
+          "thinLines": "coverage",
           "tint": {
             "bindings": {
               "map": {
@@ -538,7 +540,7 @@
             -0.75,
             -0.45
           ],
-          "intensity": 1.25,
+          "intensity": 1.0,
           "kind": "directional",
           "shadowCenter": [
             0,
@@ -587,6 +589,7 @@
             1,
             1
           ],
+          "lobes": "full",
           "rootColor": [
             1,
             1,
@@ -698,7 +701,7 @@
             -0.35,
             0.9
           ],
-          "intensity": 0.9,
+          "intensity": 0.7,
           "kind": "directional"
         },
         "position": {
@@ -810,7 +813,7 @@
             -1,
             0.12
           ],
-          "intensity": 0.7,
+          "intensity": 0.55,
           "kind": "directional",
           "shadowCenter": [
             0,
