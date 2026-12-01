@@ -1,0 +1,54 @@
+# Pom-pom mirror fixture (T1887b)
+
+A rigged, animated stand-in for the live tracked body: the bare CC0 MakeHuman body (MPFB, the
+on-nothing human, see `tools/blender/on-nothing/README.md`), one mesh, one skin, one 16 s clip
+named `loop`. Nothing is downloaded and MPFB is not needed at build time: the script reads
+`renders/on-nothing/assets/mpfb-male-casual.blend`.
+
+## Build
+
+```bash
+B=/Applications/Blender.app/Contents/MacOS/Blender
+$B --background --factory-startup --python tools/blender/pom-pom-mirror/build.py -- \
+   --human renders/on-nothing/assets/mpfb-male-casual.blend \
+   --out public/media/pom-pom-mirror/fixture.glb \
+   --sheet renders/pom-pom-mirror/fixture
+```
+
+Writes `fixture.glb`, `fixture-joints.json` beside it and, with `--sheet`, the contact sheet
+(`sheet.png`, `row1..5.png`, `tiles/`). About 20 s. `--verts N` changes the vertex target
+(default 18400). The build is deterministic: the same inputs give the same bytes.
+
+## Verify
+
+```bash
+$B --background --factory-startup --python tools/blender/pom-pom-mirror/verify.py -- \
+   public/media/pom-pom-mirror/fixture.glb
+```
+
+Reads the GLB alone and skins it with numpy (Blender only lends its Python): counts, clip
+name and key rate, lowest vertex over the clip, planted soles, the hard stop, the loop seam,
+the landmark indices. Prints PASS or FAIL per line.
+
+## What the file holds
+
+- Metres, +Y up, the figure faces +Z, its left is +X, soles on y = 0, height 1.75 m.
+- POSITION, NORMAL, JOINTS_0, WEIGHTS_0 (four influences). No UVs, no colours, no material,
+  so no vertex is split: the GLB's vertex order is the mesh's.
+- 53 joints, the MPFB `game_engine` rig. Yaw is on `Root`, translation on `pelvis`.
+- `loop`: 481 keys at 30 fps, key 480 repeats key 0.
+
+## The loop
+
+Beats, frames and seconds are in `fixture-joints.json` under `beats`, and in `BEATS` in
+`build.py`. The motion is authored in `KEYS` as channels (pelvis, spine, head, wrist targets,
+foot stances), interpolated with a monotone cubic that is flat across a hold, and solved to
+bones by two-bone IK in `Rig.pose`. Frames 180 to 190 are the quick half-turn: every channel
+runs on `u^1.7`, so the body is at its fastest on the last step and still on the next.
+
+## fixture-joints.json
+
+`joints` is the skin's joint table (index, name, parent, rest head). `landmarks` gives, per
+landmark, the index of the nearest vertex as exported (`vertex`), and `across`: a second
+vertex whose midpoint with the first is the joint centre (`acrossMidError` says how close),
+with `radius` half their distance. `planted` lists the frame spans in which each foot is down.
