@@ -382,9 +382,21 @@ from both pins) → `topology_cables` (Strips, Columns 64, Rows 80) → `geometr
 Coverage) → `material_cables` (Material · Hair). The pay-out is §4's, driven by the thread's stretch instead
 of the root's speed.
 
-**Alternative (decision 4):** heavy cables that hang: about 40 cables, radius 8 to 12 mm, 1.2 to 1.8 m,
-stiff bend, heavy and slow, dragging on the floor with high friction, rubber gloss, optional beads. Same
-solver, one pin.
+**Both modes, an operator toggle (owner, 2026-12-01, after the decisions: "maybe there should be a toggle:
+cables just hanging down, a little longer or shorter, touching the ground or not, or attached somewhere ...
+I think heavy hanging could definitely look good").** HANGING is the default mode:
+
+| | Hanging (default) | Tethered |
+|---|---|---|
+| What | About 40 heavy cables hanging from roots on shoulders, upper arms, chest and back, free at the lower end | The threads above, both ends pinned (body and set) |
+| Scale | Radius 8 to 12 mm; length a panel slider from 0.4 m (swinging clear of the floor) to 2.2 m (the lower part lying and dragging on the floor) | As above |
+| Motion | Heavy and slow: stiff bend, high mass, low drag on the cable, strong friction on the floor; a fast arm swings them out in a slow arc, a turn wraps them round the body and they swing back, a hard stop lets them keep swinging and knock against the legs; resting ends pool on the floor and slide | As above |
+| Material | Rubber or braided cable, gloss 0.3 to 0.5, optional beads or plugs on the ends | Yarn |
+
+Same cloth strip solver for both (W 1): one pin in Hanging, two in Tethered. The mode changes the solver's
+constraints and the geometry's thickness and material, so it is two bank-switched branches (`presets_cables`:
+Hanging, Tethered) under the one Cables look, never a uniform: the branch not shown costs no pass. Length is a
+plain slider (it changes rest length, not structure); "touching the ground or not" follows from it.
 
 **Engine:** none.
 
@@ -833,7 +845,7 @@ mirror and the lit draw); every one is confirmed with `compile_project` per pres
 
 The owner accepted every recommendation above ("let's keep going, sounds good"): Spheres move by Jostle (M1;
 Throw kept as a later cue), Box Voxels are world-grid voxels with lag and decay (V1), Silk pays out with
-speed and reels back in at rest (8 panels, 30 cm), Cables are tethered threads, the Inflated Suit and the
+speed and reels back in at rest (8 panels, 30 cm), Cables come in two bank-switched modes with Hanging as the default and Tethered as the other (owner's follow-up), with a length slider from clear of the floor to dragging on it, the Inflated Suit and the
 Marshmallow use one continuous skin from the fixture body, the build order of section 12 stands, and the
 sheen lobe (T1928b) and per-axis instance scale (T1929b) start in engine worktrees when a builder is free.
 Engine rows of section 11 are filed as T1928b to T1932b.
