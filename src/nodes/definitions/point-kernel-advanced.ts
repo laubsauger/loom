@@ -21,6 +21,7 @@ import { RGBA_TEXTURE } from "./common-ports.ts";
 import { codeParametersLast } from "../../domain/parameters/code.ts";
 import { readNumber } from "./parameter-readers.ts";
 import {
+  KERNEL_LOOKUP_INPUT,
   kernelBodyOf,
   kernelSharedModules,
   kernelSourceMap,
@@ -29,6 +30,7 @@ import {
   kernelParamsFor,
   legacyValueParametersFor,
   parseAttributes,
+  resolveKernelLookup,
   pointKernelNoticeDiagnostics,
   pointKernelValueParameters,
   pointKernelValueUniforms,
@@ -90,7 +92,7 @@ export const pointKernelAdvancedNode: NodeDefinition = {
   title: "Point Kernel (Advanced)",
   category: "points",
   description:
-    "A per-point kernel that may kill points — survivors are compacted deterministically and the live count stays on the GPU.",
+    "A per-point kernel that may kill points — survivors are compacted deterministically and the live count stays on the GPU. The kernel and the spawn hook can read a second point set of any size by slot (the Lookup input, lookupAt).",
   tags: ["points", "particles", "compute", "kernel", "lifecycle", "advanced"],
   inputs: [
     {
@@ -106,6 +108,10 @@ export const pointKernelAdvancedNode: NodeDefinition = {
       description:
         "Optional texture the kernel samples with fieldAt(position) — clip-space xy mapped to uv, exactly as Texture To Attribute maps it. Read with textureLoad, so data fields work on Tier B (§V57). The kernel reads it; the spawn hook does not (a child arrives as its parent's copy — stash what it needs in an attribute).",
     },
+    /* T1582b: the same lookup the plain kernel has, and here it reaches BOTH modules — a
+       grain born on a posed body has to read where the body is now, in the kernel that
+       decides the birth and in the hook that shapes the newborn. */
+    KERNEL_LOOKUP_INPUT,
   ],
   outputs: [
     {
@@ -144,7 +150,7 @@ export const pointKernelAdvancedNode: NodeDefinition = {
       default: DEFAULT_POINT_KERNEL,
       compileTime: true,
       description:
-        "fn process(p: Point, ctx: PointCtx) -> Point. q.alive = 0u kills; q.spawnCount = n emits n children this frame (capped per parent). Clocks first: ctx.absTime (f32 seconds) and ctx.absFrame (u32 — a texture shader's frameU.absFrame is f32) keep counting across a timeline loop, so reach for these for anything that should simply keep going. ctx.time and ctx.frameIndex are timeline readings and reset to the in point at every lap — take them only when where you are IN the piece is the point, and write \"timeline-anchored\" in a comment when you do. ctx.pointer (vec4f: x, y, buttons) is available to a kernel that names it. YOUR OWN KNOBS (T900): the kernel this node ships with ALREADY declares a `struct Params`, with a `// @default <literal>` and a describing comment per field (T1210) — keep the block and add to it. Every field becomes a named, typed, drivable control on this node, read as ctx.params.<name> here AND in the spawn hook — a uniform write, never a rebuild. A kernel with no such block has no knobs at all. That replaces ctx.value1..value4, which still work for kernels that already read them. pointRand(pointId, salt) is available, and fieldAt(position) samples the field input when one is wired (T744) — which is what lets a kernel SPAWN where a video moves. SHARED CODE (T1581b): a line `// @use quat` pulls in unit-quaternion helpers for a per-instance orient — quatAxisAngle(axis, angle), quatMul(a, b) (b first, then a), quatRotate(q, v), quatFromFrame(x, y, z), quatLookAt(forward, up), quatFromTo(a, b), quatSlerp(a, b, t); right-handed, (x, y, z, w). A module that does not exist is refused by name.",
+        "fn process(p: Point, ctx: PointCtx) -> Point. q.alive = 0u kills; q.spawnCount = n emits n children this frame (capped per parent). Clocks first: ctx.absTime (f32 seconds) and ctx.absFrame (u32 — a texture shader's frameU.absFrame is f32) keep counting across a timeline loop, so reach for these for anything that should simply keep going. ctx.time and ctx.frameIndex are timeline readings and reset to the in point at every lap — take them only when where you are IN the piece is the point, and write \"timeline-anchored\" in a comment when you do. ctx.pointer (vec4f: x, y, buttons) is available to a kernel that names it. YOUR OWN KNOBS (T900): the kernel this node ships with ALREADY declares a `struct Params`, with a `// @default <literal>` and a describing comment per field (T1210) — keep the block and add to it. Every field becomes a named, typed, drivable control on this node, read as ctx.params.<name> here AND in the spawn hook — a uniform write, never a rebuild. A kernel with no such block has no knobs at all. That replaces ctx.value1..value4, which still work for kernels that already read them. pointRand(pointId, salt) is available, and fieldAt(position) samples the field input when one is wired (T744) — which is what lets a kernel SPAWN where a video moves. A SECOND POINT SET (T1582b): with the Lookup input wired, declare `struct Lookup { position: vec3f }` (members are that point set's attributes, by name and type) and call lookupAt(slot) for this frame's point in that slot — a slot past the end reads the last point. ctx.lookup.count, and .cols/.rows or .triangles with lookupTriangle(t) -> vec3u where that point set has a grid, strips or a mesh. pointAt (this kernel's own points) is not offered here. SHARED CODE (T1581b): a line `// @use quat` pulls in unit-quaternion helpers for a per-instance orient — quatAxisAngle(axis, angle), quatMul(a, b) (b first, then a), quatRotate(q, v), quatFromFrame(x, y, z), quatLookAt(forward, up), quatFromTo(a, b), quatSlerp(a, b, t); right-handed, (x, y, z, w). A module that does not exist is refused by name.",
     },
     group: {
       type: "code",
@@ -162,7 +168,7 @@ export const pointKernelAdvancedNode: NodeDefinition = {
       default: "",
       compileTime: true,
       description:
-        "T339: fn spawn(child: Point, ctx: PointCtx) -> Point. Runs once on each NEWBORN, which arrives as its parent's copy — shape its attributes here. No alive/spawnCount: lifecycle belongs to the kernel. Empty = children stay copies. Same ctx as the kernel: ctx.absTime is the clock that does not restart at a loop, so newborns after a lap do not repeat the phases of the ones before it (T489), and ctx.params carries the kernel's declared struct Params (T900) — one declaration, both passes. `// @use quat` works here too, written on a line of the hook's own (T1581b): the hook is a separate module and is not handed what the kernel asked for.",
+        "T339: fn spawn(child: Point, ctx: PointCtx) -> Point. Runs once on each NEWBORN, which arrives as its parent's copy — shape its attributes here. No alive/spawnCount: lifecycle belongs to the kernel. Empty = children stay copies. Same ctx as the kernel: ctx.absTime is the clock that does not restart at a loop, so newborns after a lap do not repeat the phases of the ones before it (T489), and ctx.params carries the kernel's declared struct Params (T900) — one declaration, both passes. The Lookup input reaches the hook too (T1582b): lookupAt(slot), lookupTriangle(t) and ctx.lookup work as in the kernel, with a `struct Lookup` declared in the hook's own text — the hook is a separate module. `// @use quat` works here too, written on a line of the hook's own (T1581b): the hook is a separate module and is not handed what the kernel asked for.",
     },
     // T479/T900: the legacy slots stay in the STATIC schema for type-only contexts; a placed
     // node's slots come from `parametersFor` below — parse forever, emit never.
@@ -270,9 +276,12 @@ export const pointKernelAdvancedNode: NodeDefinition = {
         })),
       };
     }
+    // T1582b: the lookup edge against the kernel's `struct Lookup`.
+    const lookup = resolveKernelLookup(nodeId, inputs["lookup"]?.pointset, kernelSource);
+    if (lookup !== undefined && "refusal" in lookup) return lookup.refusal;
     /* The KERNEL reads pre-frame values from the read half and writes to the write half;
        the lifecycle passes below invert that (§V231), which is why they map their own. */
-    const kernelPlan = kernelStorage({ own: storage, touched: names, written: names });
+    const kernelPlan = kernelStorage({ own: storage, touched: names, written: names, lookup: lookup?.refs });
 
     /* T1581b (F9): the shared modules the kernel asked for (`// @use`), in front of its body. */
     const shared = kernelSharedModules(nodeId, kernelSource);
@@ -284,6 +293,7 @@ export const pointKernelAdvancedNode: NodeDefinition = {
       storage: kernelPlan.storage,
       kernel: `${shared.prelude}${kernelBodyOf(kernelSource)}`,
       lifecycle: { flagsAttribute: FLAGS },
+      ...(lookup === undefined ? {} : { lookup: lookup.request(kernelPlan.lookup) }),
       ...(groupSource.trim() === "" ? {} : { group: groupSource }),
       ...(fieldTexture === undefined ? {} : { field: true }),
       ...(params.fields.length === 0 ? {} : { params }),
@@ -327,6 +337,9 @@ export const pointKernelAdvancedNode: NodeDefinition = {
     /* T1581b (F9): the hook is a module of its own, and asks for its own shared modules. */
     const hookShared = kernelSharedModules(nodeId, hookSource, "spawn hook");
     if ("refusal" in hookShared) return hookShared.refusal;
+    // T1582b: the same edge against the HOOK's own `struct Lookup` — a module of its own.
+    const hookLookup = hookSource === "" ? undefined : resolveKernelLookup(nodeId, inputs["lookup"]?.pointset, hookSource);
+    if (hookLookup !== undefined && "refusal" in hookLookup) return hookLookup.refusal;
     if (hookSource !== "") {
       hookPlan = kernelStorage({
         own: storage,
@@ -335,6 +348,7 @@ export const pointKernelAdvancedNode: NodeDefinition = {
         // T339: the hook edits the READ halves in place, where the copy passes left the
         // newborns — so its reads and writes are ONE `read_write` binding (T1076).
         inPlace: "read",
+        lookup: hookLookup?.refs,
       });
       hookModule = generateSpawnHookModule({
         attributes,
@@ -342,6 +356,7 @@ export const pointKernelAdvancedNode: NodeDefinition = {
         storage: hookPlan.storage,
         hook: `${hookShared.prelude}${hookSource}`,
         ...(params.fields.length === 0 ? {} : { params }),
+        ...(hookLookup === undefined ? {} : { lookup: hookLookup.request(hookPlan.lookup) }),
       });
       if (!hookModule.ok) {
         return {
@@ -432,7 +447,7 @@ export const pointKernelAdvancedNode: NodeDefinition = {
         shader: module.wgsl,
         entryPoint: "main",
         workgroups: [Math.ceil(capacity / module.workgroupSize), 1, 1],
-        buffers: kernelBufferBindings(module.buffers, kernelPlan, counts),
+        buffers: kernelBufferBindings(module.buffers, kernelPlan, counts, lookup?.indexBuffer),
         /* T744: a texture binding, not a storage buffer — the §V588 attribute budget is
            untouched, which is why this input was always affordable. */
         ...(module.usesField && fieldTexture !== undefined
@@ -503,7 +518,7 @@ export const pointKernelAdvancedNode: NodeDefinition = {
               workgroups: [Math.ceil(capacity / hookModule.workgroupSize), 1, 1] as [number, number, number],
               // In place, on the READ halves — where the copy passes left the newborns
               // and where consumers bind (§V231).
-              buffers: kernelBufferBindings(hookModule.buffers, hookPlan as KernelStoragePlan, counts),
+              buffers: kernelBufferBindings(hookModule.buffers, hookPlan as KernelStoragePlan, counts, hookLookup?.indexBuffer),
               uniforms: {
                 ...frameUniforms,
                 seed: readNumber(parameters, "seed", 7) >>> 0,

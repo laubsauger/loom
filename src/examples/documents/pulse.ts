@@ -164,7 +164,7 @@ export const pulseDocument = document(
          glitch rather than a faint strobe of one. The slam stays a slam (§T749); it
          just stops being ambient. */
       node("gth", "valueMath", [-1400, 820], { operation: "add", operand: -0.03 }, { label: "math_glitchthreshold" }),
-      node("hglitch", "valueMath", [-1700, 820], { operation: "multiply", operand: 8 }, { label: "math_glitchgain" }),
+      node("hglitch", "valueMath", [-1700, 840], { operation: "multiply", operand: 8 }, { label: "math_glitchgain" }),
       node("glim", "valueLimit", [-1100, 820], { minimum: 0, maximum: 1 }, { label: "limit_glitch" }),
       /* T828 — DOWNTIME floor: base radius 0.12 (a trace of a web, not a web) with the
          band's gain raised so full music still reaches ~0.55. Quiet is now a state the

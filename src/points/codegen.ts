@@ -127,8 +127,11 @@ export interface PointBufferBinding {
   readonly variable: string;
   readonly binding: number;
   readonly access: "read" | "read_write";
-  /** "storage" = a packed point group; "live" = the lifecycle count buffer (T322). */
-  readonly role: "storage" | "live";
+  /**
+   * "storage" = a packed point group; "live" = the lifecycle count buffer (T322);
+   * "indices" = the triangle list of the lookup input's mesh (T1582b).
+   */
+  readonly role: "storage" | "live" | "indices";
   /** The group key the emitting node supplied. Absent on "live". */
   readonly group?: string;
 }
@@ -210,6 +213,39 @@ export interface KernelModuleRequest {
     readonly declaration: string;
     readonly fields: ReadonlyArray<{ readonly name: string; readonly wgsl: string }>;
   };
+  /**
+   * T1582b: a SECOND pointset is wired to the kernel node's lookup input. Supplied by the
+   * emitting node from the EDGE, already checked against it. See `KernelLookupRequest`.
+   */
+  readonly lookup?: KernelLookupRequest;
+}
+
+/**
+ * T1582b — THE LOOKUP: a second pointset a kernel reads BY SLOT, of any capacity.
+ *
+ * `fields` are the members of the kernel's own `struct Lookup { … }`, which stays in the
+ * kernel text where its author wrote it (a WGSL module-scope declaration may follow its
+ * use): what the kernel asks of each lookup point, the way a Material · WGSL's
+ * `struct Instance` says what it asks of each instance (T1581b). The NODE reflects the
+ * struct and resolves each member against the edge, so by the time a field is here it
+ * exists upstream at that type and has a region. Only these are bound.
+ *
+ * The capacity, the grid and the triangle count are BAKED as literals for the reason
+ * `ctx.dim` is (T472): they are structural facts of the edge, so a uniform would buy
+ * nothing and would cost the by-name mirroring hazard.
+ */
+export interface KernelLookupRequest {
+  /** Slots the lookup pointset has. `lookupAt` clamps to the last of them. */
+  readonly capacity: number;
+  readonly fields: ReadonlyArray<{
+    readonly name: string;
+    readonly type: PointAttributeType;
+    readonly region: KernelStorageRegion;
+  }>;
+  /** The lookup edge's grid or strips (one sheet's columns and rows), when it claims one. */
+  readonly dim?: { readonly cols: number; readonly rows: number };
+  /** The lookup edge's mesh, when it claims one: `triangles × 3` vertex slots in a u32 buffer. */
+  readonly triangles?: number;
 }
 
 /**
@@ -394,6 +430,158 @@ const FIELD_REFERENCE = /\bfieldAt\s*\(/;
  * wants a lean O(N²) inner loop declares a lean schema.
  */
 const NEIGHBOR_REFERENCE = /\bpointAt\s*\(/;
+
+/**
+ * T1582b — `lookupAt(slot)`: A POINT OF ANOTHER POPULATION. `pointAt` reads the kernel's
+ * own points and could not read anything else, so a root could not read the mesh it sits
+ * on, a fiber its guide, a strand the joints it collides with: every rig was closed-form
+ * from uniforms or baked. This is TouchDesigner's Lookup Attribute POP and the second
+ * input of its GLSL POP, and what Notch's Parent To Vertex does for one transform.
+ *
+ * WHAT DIFFERS FROM `pointAt`, and each difference is the design:
+ *  - it returns `Lookup`, the kernel's OWN struct, not `Point`. The other population has
+ *    another schema, and only the members the kernel declares are bound and loaded.
+ *  - it reads THIS FRAME's values. The producer is another node, ordered before this one,
+ *    and the edge names the half that holds this frame (§V231), so there is no Jacobi
+ *    question: nothing this kernel writes is in that buffer. Under steps every run reads
+ *    the same data, because the producer ran once.
+ *  - the slot is CLAMPED to the last one. `pointAt` never needed a rule (its buffer is
+ *    this kernel's own size); this buffer is not, and a slot computed from another
+ *    population's attributes can be anything. A clamp is the rule a texture read has.
+ *
+ * `lookupTriangle(t)` is the three vertex slots of triangle `t` when the edge is a mesh,
+ * and `ctx.lookup` carries the counts. All of it is detected by use (§V309): a wired
+ * lookup an incurious kernel never reads binds nothing.
+ */
+const LOOKUP_AT_REFERENCE = /\blookupAt\s*\(/;
+const LOOKUP_TRIANGLE_REFERENCE = /\blookupTriangle\s*\(/;
+/** Over-detection is harmless and only ever acted on with a lookup wired: one baked struct. */
+const LOOKUP_CTX_REFERENCE = /\.\s*lookup\b/;
+const LOOKUP_GRID_REFERENCE = /\.\s*lookup\s*\.\s*(?:cols|rows)\b/;
+const LOOKUP_TRIANGLES_REFERENCE = /\.\s*lookup\s*\.\s*triangles\b/;
+
+/** What one generated module reads of the lookup input, decided from its own text. */
+interface LookupUse {
+  readonly errors: ReadonlyArray<string>;
+  /** The `struct Lookup` members to bind and load: empty unless `lookupAt` is called. */
+  readonly fields: KernelLookupRequest["fields"];
+  /** The mesh's triangle count when `lookupTriangle` is called, else undefined. */
+  readonly triangles: number | undefined;
+  /** The module names `ctx.lookup` with a lookup wired. */
+  readonly ctx: boolean;
+}
+
+/**
+ * T1582b: ONE answer for the kernel and the spawn hook to "what does this text read of the
+ * lookup, and can the edge answer it". `uses` tests a pattern against the module's own
+ * code, comments stripped; `subject` is the word the message opens with. Every read the
+ * edge cannot answer is refused BY NAME (§V288).
+ */
+function lookupUse(
+  lookup: KernelLookupRequest | undefined,
+  uses: (pattern: RegExp) => boolean,
+  subject: string,
+): LookupUse {
+  const errors: string[] = [];
+  const callsLookupAt = uses(LOOKUP_AT_REFERENCE);
+  const callsLookupTriangle = uses(LOOKUP_TRIANGLE_REFERENCE);
+  if (lookup === undefined) {
+    if (callsLookupAt || callsLookupTriangle) {
+      errors.push(
+        `${subject} calls lookupAt(...) or lookupTriangle(...), but nothing is wired to the lookup input — ` +
+          "they read a SECOND point set by slot (T1582b). Wire the point set to read to the lookup input.",
+      );
+    }
+    return { errors, fields: [], triangles: undefined, ctx: false };
+  }
+  if (!Number.isInteger(lookup.capacity) || lookup.capacity < 1) {
+    errors.push(`the lookup input needs a whole positive capacity; the edge published ${lookup.capacity}`);
+  }
+  if (callsLookupAt && lookup.fields.length === 0) {
+    errors.push(
+      `${subject} calls lookupAt(...), but declares no \`struct Lookup { … }\` — lookupAt returns that struct, ` +
+        "and its members are the attributes read from the lookup input, by name and type " +
+        "(T1582b). Declare, for example, `struct Lookup { position: vec3f }`.",
+    );
+  }
+  if ((callsLookupTriangle || uses(LOOKUP_TRIANGLES_REFERENCE)) && lookup.triangles === undefined) {
+    errors.push(
+      `${subject} reads lookupTriangle(...) or ctx.lookup.triangles, but the point set on the lookup input ` +
+        "claims no mesh — only a mesh carries triangles (T1582b). Wire a Mesh File In, or a node that " +
+        "passes its topology through.",
+    );
+  }
+  if (uses(LOOKUP_GRID_REFERENCE) && lookup.dim === undefined) {
+    errors.push(
+      `${subject} reads ctx.lookup.cols or ctx.lookup.rows, but the point set on the lookup input publishes ` +
+        "no grid topology and no strips (T1582b). ctx.lookup.count is always there.",
+    );
+  }
+  return {
+    errors,
+    fields: callsLookupAt ? lookup.fields : [],
+    triangles: callsLookupTriangle ? lookup.triangles : undefined,
+    ctx: uses(LOOKUP_CTX_REFERENCE),
+  };
+}
+
+/**
+ * T1582b: the WGSL one module needs for what `lookupUse` found — written once, so the
+ * kernel's `lookupAt` and the spawn hook's cannot come to differ. `variableOf` maps a
+ * region's group to the storage variable the module bound it as. Every string is empty
+ * when the module reads nothing (§V309).
+ */
+function lookupWgsl(
+  lookup: KernelLookupRequest | undefined,
+  use: LookupUse,
+  variableOf: (group: string) => string,
+): { accessors: ReadonlyArray<string>; functions: string; struct: string; ctxMember: string; ctxArgument: string } {
+  if (lookup === undefined) return { accessors: [], functions: "", struct: "", ctxMember: "", ctxArgument: "" };
+  const accessors = use.fields.map((field) =>
+    regionAccessorWgsl(`lookupLoad_${field.name}`, variableOf(field.region.group), {
+      type: field.type,
+      offset: field.region.offset,
+      stride: ATTRIBUTE_STRIDES[field.type],
+    }),
+  );
+  const at =
+    use.fields.length > 0
+      ? `/* T1582b: the point in a SLOT of the lookup input, THIS frame's values, the same for
+   every run of a stepped frame. A slot past the end reads the last point. */
+fn lookupAt(slot: u32) -> Lookup {
+  let s = min(slot, ${lookup.capacity - 1}u);
+  var n: Lookup;
+${use.fields.map((field) => `  n.${field.name} = lookupLoad_${field.name}(s);`).join("\n")}
+  return n;
+}
+
+`
+      : "";
+  const triangle =
+    use.triangles !== undefined
+      ? `/* T1582b: the three vertex slots of a triangle of the lookup input's mesh. A triangle
+   past the end reads the last one. */
+fn lookupTriangle(triangle: u32) -> vec3u {
+  let o = min(triangle, ${use.triangles - 1}u) * 3u;
+  return vec3u(lookupIndices[o], lookupIndices[o + 1u], lookupIndices[o + 2u]);
+}
+
+`
+      : "";
+  if (!use.ctx) return { accessors, functions: `${at}${triangle}`, struct: "", ctxMember: "", ctxArgument: "" };
+  return {
+    accessors,
+    functions: `${at}${triangle}`,
+    struct: `struct PointLookup {
+  /* T1582b: how many points the lookup input has. */
+  count: u32,${lookup.dim === undefined ? "" : "\n  /* Its grid or strips: slot = row * cols + column. */\n  cols: u32,\n  rows: u32,"}${lookup.triangles === undefined ? "" : "\n  /* Its mesh: lookupTriangle takes 0 to triangles-1. */\n  triangles: u32,"}
+};
+
+`,
+    ctxMember: "\n  /* T1582b: the point set on the lookup input. */\n  lookup: PointLookup,",
+    ctxArgument: `, PointLookup(${lookup.capacity}u${lookup.dim === undefined ? "" : `, ${lookup.dim.cols}u, ${lookup.dim.rows}u`}${lookup.triangles === undefined ? "" : `, ${lookup.triangles}u`})`,
+  };
+}
 
 /**
  * T472 (§V309, §V349): the GRID, detected exactly the way the pointer is, for exactly
@@ -861,6 +1049,12 @@ function buildGenerateKernelModule(request: KernelModuleRequest): KernelModuleRe
     );
   }
 
+  /* T1582b: what this module reads of the lookup input, refused by name where the edge
+     cannot answer. The lifecycle kernel reads it exactly as the plain one does. */
+  const lookup = request.lookup;
+  const lookupRead = lookupUse(lookup, (pattern) => pattern.test(kernelCode) || pattern.test(groupCode), "kernel");
+  errors.push(...lookupRead.errors);
+
   /* T479: an ordinal outside the declared slots is refused BY NAME here rather than left
      to arrive as Dawn's "struct PointCtx has no member named 'value9'" (§V288). */
   const valueSlots = referencedValueSlots(kernel, groupSource);
@@ -934,6 +1128,10 @@ function buildGenerateKernelModule(request: KernelModuleRequest): KernelModuleRe
   };
   for (const attribute of touched) noteGroup(readAt(attribute.name), false);
   for (const attribute of written) noteGroup(writeAt(attribute.name), true);
+  /* T1582b: the lookup's regions, only when the kernel reads them (§V309). A lookup that
+     shares a producer and a half with the processor input shares its binding. */
+  const lookupFields = lookupRead.fields;
+  for (const field of lookupFields) noteGroup(field.region, false);
 
   const groupVariable = new Map<string, string>();
   const bindings: PointBufferBinding[] = [];
@@ -942,6 +1140,11 @@ function buildGenerateKernelModule(request: KernelModuleRequest): KernelModuleRe
     const variable = `pk_${groupVariable.size}`;
     groupVariable.set(group, variable);
     bindings.push({ variable, binding: nextBinding, access, role: "storage", group });
+    nextBinding += 1;
+  }
+  const lookupTriangles = lookupRead.triangles;
+  if (lookupTriangles !== undefined) {
+    bindings.push({ variable: "lookupIndices", binding: nextBinding, access: "read", role: "indices" });
     nextBinding += 1;
   }
   if (lifecycle !== undefined) {
@@ -968,10 +1171,11 @@ function buildGenerateKernelModule(request: KernelModuleRequest): KernelModuleRe
       ok: false,
       errors: [
         `this kernel binds ${bindings.length} storage buffers — ${producers} packed point ` +
-          `${producers === 1 ? "buffer" : "buffers"}${lifecycle === undefined ? "" : " plus the live count"} — ` +
+          `${producers === 1 ? "buffer" : "buffers"}${lifecycle === undefined ? "" : " plus the live count"}` +
+          `${lookupTriangles === undefined ? "" : " plus the lookup's triangle list"} — ` +
           `and the WebGPU baseline maxStorageBuffersPerShaderStage is ${MAX_KERNEL_STORAGE_BINDINGS} (§V588). ` +
           `Attribute COUNT is no longer the limit (T1076); this many buffers means the attributes ` +
-          `arrive from ${producers} different upstream producers by reference. Collapse the chain — ` +
+          `arrive from ${producers} different upstream producers by reference${lookupFields.length === 0 ? "" : ", the lookup input's included"}. Collapse the chain — ` +
           `a kernel that WRITES an attribute owns it, and owned attributes share one buffer.`,
       ],
     };
@@ -1024,6 +1228,7 @@ fn fieldAt(position: vec3f) -> vec4f {
     const type = byName.get(name)?.type as PointAttributeType;
     return { type, offset: region.offset, stride: ATTRIBUTE_STRIDES[type] };
   };
+  const lookupText = lookupWgsl(lookup, lookupRead, (group) => groupVariable.get(group) as string);
   const accessorDeclarations = [
     ...touched
       .filter((attribute) => attribute.name !== lifecycle?.flagsAttribute)
@@ -1043,6 +1248,7 @@ fn fieldAt(position: vec3f) -> vec4f {
         regionOfAttribute(attribute.name, region),
       );
     }),
+    ...lookupText.accessors,
   ].join("\n\n");
 
   const loads = touched
@@ -1254,18 +1460,18 @@ ${accessorDeclarations}
 ${structFields}
 };
 
-${dimStruct}struct PointCtx {
+${dimStruct}${lookupText.struct}struct PointCtx {
   /* Slot in the buffers — addressing, never identity (§V73). */
   index: u32,
   count: u32,
   time: f32,
   delta: f32,
-  frameIndex: u32,${ctxPointer}${ctxDim}${ctxValues}${ctxAbs}${ctxFirstRun}${ctxParams}${ctxSteps}
+  frameIndex: u32,${ctxPointer}${ctxDim}${ctxValues}${ctxAbs}${ctxFirstRun}${ctxParams}${ctxSteps}${lookupText.ctxMember}
 };
 
 ${RNG_WGSL}
 
-${fieldDeclarations}${neighborDeclaration}`;
+${fieldDeclarations}${neighborDeclaration}${lookupText.functions}`;
   const text = wgsl`${head}${kernel}
 ${groupFunction}
 @compute @workgroup_size(${workgroupSize})
@@ -1274,7 +1480,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
 ${guard}
   var p: Point;
 ${loads}
-  let ctx = PointCtx(index, ${lifecycle === undefined ? "kernelFrame.count" : "live"}, kernelFrame.timeSeconds, kernelFrame.deltaSeconds, kernelFrame.frameIndex${usesPointer ? ", kernelFrame.pointer" : ""}${dimArgument}${valueArguments}${absArguments}${firstRunArgument}${paramsArgument}${stepArguments});
+  let ctx = PointCtx(index, ${lifecycle === undefined ? "kernelFrame.count" : "live"}, kernelFrame.timeSeconds, kernelFrame.deltaSeconds, kernelFrame.frameIndex${usesPointer ? ", kernelFrame.pointer" : ""}${dimArgument}${valueArguments}${absArguments}${firstRunArgument}${paramsArgument}${stepArguments}${lookupText.ctxArgument});
 ${invoke}
 ${stores}
 }
@@ -1351,6 +1557,8 @@ export interface SpawnHookRequest {
    * modules, exactly as the value slots already work.
    */
   readonly params?: KernelModuleRequest["params"];
+  /** T1582b: the lookup input, with the members of the HOOK's own `struct Lookup`. */
+  readonly lookup?: KernelLookupRequest;
 }
 
 export const generateSpawnHookModule = generatedOnce("generateSpawnHookModule", buildGenerateSpawnHookModule);
@@ -1396,6 +1604,12 @@ function buildGenerateSpawnHookModule(request: SpawnHookRequest): KernelModuleRe
         "attribute; the child arrives as its parent's copy.",
     );
   }
+  /* T1582b: the lookup input DOES reach the hook, unlike the two reads refused above, and
+     the difference is whose buffer it is: another node's, finished for this frame before
+     this node ran, never written here. A newborn on a posed body reads where the body is
+     NOW. The hook is its own module, so it declares its own `struct Lookup`. */
+  const hookLookup = lookupUse(request.lookup, (pattern) => pattern.test(hookCode), "spawn hook");
+  errors.push(...hookLookup.errors);
   /* T1583b: the hook belongs to the lifecycle kernel, which does not step — refused HERE by
      name, like `ctx.dim` above, rather than left to Dawn's "no member named 'substep'". */
   if (readsStepMemberOfCtx(hookCode)) {
@@ -1470,6 +1684,34 @@ function buildGenerateSpawnHookModule(request: SpawnHookRequest): KernelModuleRe
     })),
     { variable: "counts", binding: hookGroups.length + 1, access: "read" as const, role: "live" as const },
   ];
+  /* T1582b: the lookup's buffers AFTER `counts`, so a hook that reads no lookup keeps the
+     bindings and the text it had. Never one of the hook's own groups: those are this
+     node's read halves, and a lookup is another node's buffer. */
+  const hookLookupVariable = new Map<string, string>();
+  for (const field of hookLookup.fields) {
+    if (hookLookupVariable.has(field.region.group)) continue;
+    const variable = `lk_${hookLookupVariable.size}`;
+    hookLookupVariable.set(field.region.group, variable);
+    bindings.push({ variable, binding: bindings.length + 1, access: "read", role: "storage", group: field.region.group });
+  }
+  if (hookLookup.triangles !== undefined) {
+    bindings.push({ variable: "lookupIndices", binding: bindings.length + 1, access: "read", role: "indices" });
+  }
+  if (bindings.length > MAX_KERNEL_STORAGE_BINDINGS) {
+    return {
+      ok: false,
+      errors: [
+        `this spawn hook binds ${bindings.length} storage buffers and the WebGPU baseline ` +
+          `maxStorageBuffersPerShaderStage is ${MAX_KERNEL_STORAGE_BINDINGS} (§V588). The struct Lookup members ` +
+          `arrive from ${hookLookupVariable.size} different producers by reference; read fewer of them here.`,
+      ],
+    };
+  }
+  const hookLookupText = lookupWgsl(request.lookup, hookLookup, (group) => hookLookupVariable.get(group) as string);
+  const hookLookupBindings = bindings
+    .slice(hookGroups.length + 1)
+    .map((binding) => `\n@group(0) @binding(${binding.binding}) var<storage, read> ${binding.variable}: array<u32>;`)
+    .join("");
   const hookRegion = (attribute: PointAttributeSchema): { type: PointAttributeType; offset: number; stride: number } => ({
     type: attribute.type,
     offset: (request.storage.writes[attribute.name] as KernelStorageRegion).offset,
@@ -1490,6 +1732,7 @@ function buildGenerateSpawnHookModule(request: SpawnHookRequest): KernelModuleRe
         hookRegion(attribute),
       ),
     ),
+    ...hookLookupText.accessors,
   ].join("\n\n");
 
   /* T1523b: split where the author texts are pasted, byte-identical to the one template. */
@@ -1505,7 +1748,7 @@ struct KernelFrame {
 @group(0) @binding(0) var<uniform> kernelFrame: KernelFrame;
 
 ${hookGroups.map((group, index) => `@group(0) @binding(${index + 1}) var<storage, read_write> ${hookVariable.get(group) as string}: array<u32>;`).join("\n")}
-@group(0) @binding(${hookGroups.length + 1}) var<storage, read> counts: array<u32>;
+@group(0) @binding(${hookGroups.length + 1}) var<storage, read> counts: array<u32>;${hookLookupBindings}
 
 ${hookAccessors}
 
@@ -1514,18 +1757,18 @@ ${hookAccessors}
 ${shaped.map((attribute) => `  ${attribute.name}: ${attribute.type},`).join("\n")}
 };
 
-struct PointCtx {
+${hookLookupText.struct}struct PointCtx {
   /* Slot in the buffers — addressing, never identity (§V73). */
   index: u32,
   count: u32,
   time: f32,
   delta: f32,
-  frameIndex: u32,${usesPointer ? "\n  /* T367: the same four numbers the shared frame block carries (§V182). */\n  pointer: vec4f," : ""}${hookValueSlots.length === 0 ? "" : `\n  /* T479: the same live value slots the kernel reads, on the same node. */${hookValueSlots.map((slot) => `\n  value${slot}: f32,`).join("")}`}${hookCtxAbs}${hookCtxParams}
+  frameIndex: u32,${usesPointer ? "\n  /* T367: the same four numbers the shared frame block carries (§V182). */\n  pointer: vec4f," : ""}${hookValueSlots.length === 0 ? "" : `\n  /* T479: the same live value slots the kernel reads, on the same node. */${hookValueSlots.map((slot) => `\n  value${slot}: f32,`).join("")}`}${hookCtxAbs}${hookCtxParams}${hookLookupText.ctxMember}
 };
 
 ${RNG_WGSL}
 
-`;
+${hookLookupText.functions}`;
   const text = wgsl`${hookHead}${request.hook}
 
 @compute @workgroup_size(${workgroupSize})
@@ -1540,7 +1783,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   }
   var p: Point;
 ${shaped.map((attribute) => `  p.${attribute.name} = pointLoad_${attribute.name}(index);`).join("\n")}
-  let ctx = PointCtx(index, live, kernelFrame.timeSeconds, kernelFrame.deltaSeconds, kernelFrame.frameIndex${usesPointer ? ", kernelFrame.pointer" : ""}${hookValueSlots.map((slot) => `, kernelFrame.value${slot}`).join("")}${hookAbsArguments}${hookParamsArgument});
+  let ctx = PointCtx(index, live, kernelFrame.timeSeconds, kernelFrame.deltaSeconds, kernelFrame.frameIndex${usesPointer ? ", kernelFrame.pointer" : ""}${hookValueSlots.map((slot) => `, kernelFrame.value${slot}`).join("")}${hookAbsArguments}${hookParamsArgument}${hookLookupText.ctxArgument});
   let q = spawn(p, ctx);
 ${shaped.map((attribute) => `  pointStore_${attribute.name}(index, q.${attribute.name});`).join("\n")}
 }

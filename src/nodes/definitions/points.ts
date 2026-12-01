@@ -7,8 +7,10 @@ import type { AuthoredSpan, WgslSourceMap } from "../../runtime/backend/wgsl-sou
 import { advance, endOf, placed, placedAroundCut } from "../../runtime/backend/wgsl-source-map.ts";
 import { declaredNames, resolveSharedModules, SHARED_WGSL_MODULES } from "../shaders/shared-modules.ts";
 import {
+  COMPONENT_COUNTS,
   validateAttributes,
   type PointAttributeSchema,
+  type PointAttributeType,
 } from "../../points/attributes.ts";
 import {
   POINT_KERNEL_CONTRACT_VERSION,
@@ -17,7 +19,9 @@ import {
   KERNEL_PARAM_PREFIX,
   kernelReadsValueSlot,
   pointKernelValueKey,
+  type KernelLookupRequest,
   type KernelNotice,
+  type KernelStorageRegion,
 } from "../../points/codegen.ts";
 import {
   attributeBinding,
@@ -36,6 +40,7 @@ import type { Params } from "./parameter-readers.ts";
 import {
   REFLECTED_PARAMETER_KEYS_NOTE,
   extractParamsStruct,
+  reflectLookupStruct,
   reflectParamsStruct,
   reflectedParamCollisions,
   reflectedParamSchema,
@@ -478,13 +483,101 @@ export function pointKernelNoticeDiagnostics(
   }));
 }
 
+/**
+ * T1582b — the LOOKUP input both kernel nodes carry: a second pointset, read by slot.
+ * Optional and use-detected like the field: unwired or unread it binds nothing, and no
+ * kernel that shipped changes a byte (§V309). ONE declaration, so the two nodes cannot come
+ * to describe it differently (§V349).
+ */
+export const KERNEL_LOOKUP_INPUT = {
+  id: "lookup",
+  label: "Lookup",
+  optional: true,
+  type: { kind: "pointset" as const, requires: [] },
+  description:
+    "Optional second point set the kernel READS BY SLOT with lookupAt(slot): a mesh the points sit on, guide strands, joints. Any capacity, never written, and it does not set this node's Capacity. The kernel declares `struct Lookup { position: vec3f, normal: vec3f }` naming the attributes it reads; a name the point set does not carry, or a different type, is refused and the message lists what it carries. lookupAt reads THIS frame's values (the producer runs first) and the same values on every run of a stepped frame. A slot past the end reads the last point. ctx.lookup.count is its point count; ctx.lookup.cols and .rows its grid or strips (slot = row * cols + column); for a mesh, lookupTriangle(t) is the three vertex slots (vec3u) of triangle t and ctx.lookup.triangles how many. A point set with a live count (an advanced kernel's) is refused.",
+};
+
+/** The pointset payload an input binding resolves to (the compile context's own shape). */
+type IncomingPointset = NonNullable<ReturnType<typeof readCompileInputs>["inputs"][string]["pointset"]>;
+
+export interface ResolvedKernelLookup {
+  /** The edge's regions for the declared members, for `kernelStorage({ lookup })`. */
+  readonly refs: Readonly<Record<string, PointsetAttributeRef>>;
+  /** The codegen request, once the node's storage plan has given each member a region. */
+  request(regions: Readonly<Record<string, KernelStorageRegion>>): KernelLookupRequest;
+  /** The mesh's triangle list, when the edge claims a mesh. */
+  readonly indexBuffer: string | undefined;
+}
+
+/**
+ * T1582b: the lookup edge, resolved against ONE module's `struct Lookup` (`source` is that
+ * module's text — the kernel, or the spawn hook, which declares its own). Nothing about
+ * the edge constrains the node's capacity. Each member is checked here, where the edge is:
+ * a name it does not carry or a type that differs is refused, listing what it does carry
+ * (§V288). A COUNTED pointset is refused for the reason the processor port refuses one:
+ * slots past its live count hold dead points, and a slot read cannot tell.
+ */
+export function resolveKernelLookup(
+  nodeId: string,
+  input: IncomingPointset | undefined,
+  source: string,
+): ResolvedKernelLookup | { readonly refusal: CompiledNodeDescription } | undefined {
+  if (input === undefined) return undefined;
+  const refuse = (message: string, suggestion: string): { readonly refusal: CompiledNodeDescription } => ({
+    refusal: {
+      passes: [],
+      diagnostics: [{ severity: "error", code: "node.points.input", message: `Node "${nodeId}": ${message}`, nodeId, suggestion }],
+    },
+  });
+  const carried = Object.entries(input.pairs)
+    .map(([name, entry]) => `${name}: ${entry.type ?? "untyped"}`)
+    .sort()
+    .join(", ");
+  if (input.count !== undefined) {
+    return refuse(
+      `the point set on the lookup input carries a GPU live count, and lookupAt reads by slot — slots past the live count hold dead points (carries: ${carried}).`,
+      "Read a static producer, or a kernel of fixed capacity.",
+    );
+  }
+  const refs: Record<string, PointsetAttributeRef> = {};
+  for (const field of reflectLookupStruct(source)) {
+    const upstream = input.pairs[field.name];
+    if (upstream === undefined) {
+      return refuse(
+        `struct Lookup declares "${field.name}", which the point set on the lookup input does not carry (carries: ${carried}).`,
+        "Name an attribute it carries, or add the attribute upstream.",
+      );
+    }
+    if (upstream.type !== field.wgsl || COMPONENT_COUNTS[field.wgsl as PointAttributeType] === undefined) {
+      return refuse(
+        `struct Lookup declares "${field.name}" as ${field.wgsl}, but it is ${upstream.type ?? "untyped"} on the lookup input (carries: ${carried}).`,
+        "Match the attribute's type.",
+      );
+    }
+    refs[field.name] = upstream;
+  }
+  const topology = parseTopology(input.topology);
+  const dim = kernelDimOf(topology);
+  return {
+    refs,
+    request: (regions) => ({
+      capacity: input.capacity,
+      fields: Object.entries(regions).map(([name, region]) => ({ name, type: refs[name]?.type as PointAttributeType, region })),
+      ...(dim === undefined ? {} : { dim: { cols: dim.cols, rows: dim.rows } }),
+      ...(topology?.kind === "mesh" ? { triangles: topology.triangles } : {}),
+    }),
+    indexBuffer: topology?.kind === "mesh" ? topology.indexBuffer : undefined,
+  };
+}
+
 export const pointKernelNode: NodeDefinition = {
   type: "pointKernel",
   version: 1,
   title: "Point Kernel",
   category: "points",
   description:
-    "Runs a per-point WGSL kernel over a GPU point set every frame. The POP-style custom operator. For a lot in 0..n-1 from a hash, `// @use lot` and hashLot(h, n): never divide a hash's high half (h >> 16u) by a constant, which Apple GPUs get wrong.",
+    "Runs a per-point WGSL kernel over a GPU point set every frame. The POP-style custom operator. It can read a second point set of any size by slot (the Lookup input, lookupAt). For a lot in 0..n-1 from a hash, `// @use lot` and hashLot(h, n): never divide a hash's high half (h >> 16u) by a constant, which Apple GPUs get wrong.",
   tags: ["points", "particles", "compute", "simulation"],
   inputs: [
     {
@@ -510,6 +603,7 @@ export const pointKernelNode: NodeDefinition = {
       description:
         "Optional texture the kernel samples with fieldAt(position) — clip-space xy mapped to uv, exactly as Texture To Attribute maps it. Read with textureLoad, so data fields work on Tier B (§V57).",
     },
+    KERNEL_LOOKUP_INPUT,
   ],
   outputs: [
     {
@@ -596,7 +690,7 @@ export const pointKernelNode: NodeDefinition = {
       default: DEFAULT_POINT_KERNEL,
       compileTime: true,
       description:
-        "fn process(p: Point, ctx: PointCtx) -> Point. Clocks first: ctx.absTime (f32 seconds) and ctx.absFrame (u32 — a texture shader's frameU.absFrame is f32) keep counting across a timeline loop, so reach for these for anything that should simply keep going. ctx.time and ctx.frameIndex are timeline readings and reset to the in point at every lap — take them only when where you are IN the piece is the point (a sweep, a scrubbed envelope), and write \"timeline-anchored\" in a comment when you do. ctx also carries index, count and delta — plus pointer (vec4f: x, y, buttons) and dim (cols, rows, i, j — the grid off the incoming edge, T472) for a kernel that names them, and substep, substeps, iteration and iterations (u32: which run of this frame it is, when Substeps or Iterations is above 1; delta is already divided by substeps). YOUR OWN KNOBS (T900): the kernel this node ships with ALREADY declares a `struct Params`, with a `// @default <literal>` and a describing comment per field (T1210) — keep the block and add to it. Every field becomes a named, typed, drivable control on this node, read as ctx.params.<name> — a uniform write, never a rebuild. A kernel with no such block has no knobs at all. A field that PICKS one of N (a scene, a mode) is a choice, not an amount: declare it `i32` or `u32`, or write `@choice` after the `@default` of an `f32` (`kind: f32, // @default 0 @choice  Which scene.`). A preset morph or a timed cue then cuts it at its start instead of fading through every value in between. That replaces ctx.value1..value4, which still work for kernels that already read them. pointRand(pointId, salt) is available, and fieldAt(position) samples the field input when one is wired (T477). SHARED CODE (T1581b): a line `// @use quat` pulls in unit-quaternion helpers for a per-instance orient — quatAxisAngle(axis, angle), quatMul(a, b) (b first, then a), quatRotate(q, v), quatFromFrame(x, y, z), quatLookAt(forward, up), quatFromTo(a, b), quatSlerp(a, b, t); right-handed, (x, y, z, w). A module that does not exist is refused by name.",
+        "fn process(p: Point, ctx: PointCtx) -> Point. Clocks first: ctx.absTime (f32 seconds) and ctx.absFrame (u32 — a texture shader's frameU.absFrame is f32) keep counting across a timeline loop, so reach for these for anything that should simply keep going. ctx.time and ctx.frameIndex are timeline readings and reset to the in point at every lap — take them only when where you are IN the piece is the point (a sweep, a scrubbed envelope), and write \"timeline-anchored\" in a comment when you do. ctx also carries index, count and delta — plus pointer (vec4f: x, y, buttons) and dim (cols, rows, i, j — the grid off the incoming edge, T472) for a kernel that names them, and substep, substeps, iteration and iterations (u32: which run of this frame it is, when Substeps or Iterations is above 1; delta is already divided by substeps). YOUR OWN KNOBS (T900): the kernel this node ships with ALREADY declares a `struct Params`, with a `// @default <literal>` and a describing comment per field (T1210) — keep the block and add to it. Every field becomes a named, typed, drivable control on this node, read as ctx.params.<name> — a uniform write, never a rebuild. A kernel with no such block has no knobs at all. A field that PICKS one of N (a scene, a mode) is a choice, not an amount: declare it `i32` or `u32`, or write `@choice` after the `@default` of an `f32` (`kind: f32, // @default 0 @choice  Which scene.`). A preset morph or a timed cue then cuts it at its start instead of fading through every value in between. That replaces ctx.value1..value4, which still work for kernels that already read them. pointRand(pointId, salt) is available, and fieldAt(position) samples the field input when one is wired (T477). A SECOND POINT SET (T1582b): with the Lookup input wired, declare `struct Lookup { position: vec3f }` (members are that point set's attributes, by name and type) and call lookupAt(slot) for this frame's point in that slot — a slot past the end reads the last point; pointAt(slot) is this kernel's OWN points from the previous run. ctx.lookup.count, and .cols/.rows or .triangles with lookupTriangle(t) -> vec3u where that point set has a grid, strips or a mesh. SHARED CODE (T1581b): a line `// @use quat` pulls in unit-quaternion helpers for a per-instance orient — quatAxisAngle(axis, angle), quatMul(a, b) (b first, then a), quatRotate(q, v), quatFromFrame(x, y, z), quatLookAt(forward, up), quatFromTo(a, b), quatSlerp(a, b, t); right-handed, (x, y, z, w). A module that does not exist is refused by name.",
     },
     group: {
       type: "code",
@@ -713,6 +807,10 @@ export const pointKernelNode: NodeDefinition = {
     }
 
     const kernelSource = typeof parameters["kernel"] === "string" ? parameters["kernel"] : DEFAULT_POINT_KERNEL;
+
+    // T1582b: the lookup edge against this kernel's `struct Lookup`.
+    const lookup = resolveKernelLookup(nodeId, inputs["lookup"]?.pointset, kernelSource);
+    if (lookup !== undefined && "refusal" in lookup) return lookup.refusal;
     /* T900: the kernel's own `struct Params`, reflected ONCE and used three ways — hoisted
        above the generated `PointCtx`, mirrored into `kernelFrame` as uniform members, and
        already resolved into `parameters` by the compiler through `parametersFor`, so a driven
@@ -759,12 +857,14 @@ export const pointKernelNode: NodeDefinition = {
       touched: names,
       written: names,
       upstream: incoming?.pairs,
+      lookup: lookup?.refs,
     });
 
     /* T1581b (F9): the shared modules the kernel asked for, in front of its body. */
     const shared = kernelSharedModules(nodeId, kernelSource);
     if ("refusal" in shared) return shared.refusal;
     const module = generateKernelModule({
+      ...(lookup === undefined ? {} : { lookup: lookup.request(plan.lookup) }),
       attributes,
       reads: names,
       writes: names,
@@ -837,7 +937,7 @@ export const pointKernelNode: NodeDefinition = {
          buffer also makes this pass one of its consumers, so the §V22 swap lands after it
          (T297). Writes stay on this node's own pair, whose swap makes this frame's writes
          next frame's reads. */
-      buffers: kernelBufferBindings(module.buffers, plan),
+      buffers: kernelBufferBindings(module.buffers, plan, undefined, lookup?.indexBuffer),
       uniforms: uniformsAt(parameters),
       // T477: exactly when the module declared the texture (§V288's mirror hazard —
       // vgpu binds by name, and a declared texture with no binding fails loudly).

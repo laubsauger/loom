@@ -147,6 +147,8 @@ export interface KernelStoragePlan {
   readonly storage: KernelStorageMap;
   /** Handed back by codegen as `PointBufferBinding.group`; resolved here to a resource. */
   readonly groups: ReadonlyMap<string, KernelStorageBinding>;
+  /** T1582b: where each requested lookup attribute is read from. Empty with no lookup. */
+  readonly lookup: Readonly<Record<string, KernelStorageRegion>>;
 }
 
 /**
@@ -174,6 +176,12 @@ export function kernelStorage(options: {
    * group and codegen emits one `read_write` binding. Absent = the ordinary in/out split.
    */
   readonly inPlace?: "read" | "write";
+  /**
+   * T1582b: the regions of the LOOKUP input the kernel reads, by attribute name. Each
+   * resolves to a group the way an upstream region does, at the half the edge names, so a
+   * lookup that shares a producer with the processor input shares its binding.
+   */
+  readonly lookup?: Readonly<Record<string, Readonly<PointsetAttributeRef>>> | undefined;
 }): KernelStoragePlan {
   const groups = new Map<string, KernelStorageBinding>();
   const key = (resourceId: string, half: "read" | "write"): string => `${resourceId}:${half}`;
@@ -202,7 +210,11 @@ export function kernelStorage(options: {
     if (region === undefined) continue;
     writes[name] = { group: groupFor(options.own.resourceId, ownHalf("out")), offset: region.offset };
   }
-  return { storage: { reads, writes }, groups };
+  const lookup: Record<string, KernelStorageRegion> = {};
+  for (const [name, ref] of Object.entries(options.lookup ?? {})) {
+    lookup[name] = { group: groupFor(ref.buffer, ref.half), offset: ref.offset };
+  }
+  return { storage: { reads, writes }, groups, lookup };
 }
 
 /**
@@ -213,8 +225,16 @@ export function kernelBufferBindings(
   buffers: ReadonlyArray<PointBufferBinding>,
   plan: KernelStoragePlan,
   liveResourceId?: string,
+  indicesResourceId?: string,
 ): BufferBindingDescriptor[] {
   return buffers.map((binding) => {
+    if (binding.role === "indices") {
+      // T1582b: the lookup mesh's triangle list, a plain fed buffer the producer owns.
+      if (indicesResourceId === undefined) {
+        throw new Error(`point kernel binding "${binding.variable}" needs the lookup mesh's index buffer.`);
+      }
+      return { binding: binding.variable, resourceId: indicesResourceId };
+    }
     if (binding.role === "live") {
       if (liveResourceId === undefined) {
         throw new Error(`point kernel binding "${binding.variable}" needs a live-count buffer.`);
