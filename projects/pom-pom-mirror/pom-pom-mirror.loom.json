@@ -399,7 +399,7 @@
             -0.2,
             -0.5
           ],
-          "intensity": 0.18,
+          "intensity": 0.08,
           "kind": "directional"
         },
         "position": {
@@ -611,7 +611,7 @@
           "colorful": 1,
           "group": "",
           "iterations": 1,
-          "kernel": "// The hairs that are drawn. Nothing here is simulated and nothing is kept: every hair is\n// placed off one guide strand, spread round it at the root and gathered toward it at the\n// tip, so a guide and its hairs are one tuft (TressFX's follow hair, with the spread\n// turned into a gather). Hair = index / STATIONS; the lookup is the guides.\nstruct Params {\n  radius: f32,     // @default 1.3  How far round its guide a hair's root may sit, in units of the spacing between guides.\n  clump: f32,      // @default 0.8  How much a tuft gathers toward its guide by the tip: 0 keeps hairs parallel, 1 brings them to a point.\n  clumpShape: f32, // @default 1.4  Where along the hair the gathering happens: above 1 it waits for the tip.\n  frizz: f32,      // @default 0.012  How far a hair strays from its place by the tip, in metres.\n  strays: f32,     // @default 0.07  Share of hairs that do not gather at all.\n  lengthVary: f32, // @default 0.3  How much shorter than its guide a hair may be, as a share.\n  rootColor: vec3f, // @default 0.2  Colour at the root.\n  tipColor: vec3f,  // @default 0.6  Colour at the tip, where a hair has no tuft colour.\n  rootTint: f32,   // @default 0.6  How much of the tip's own colour the root keeps.\n  vary: f32,       // @default 0.2  How much hairs differ in brightness from one another.\n  colorful: f32,   // @default 0  How much of the tip takes its tuft's colour from the four below.\n  colorA: vec3f,   // @default 0.8  First tuft colour.\n  colorB: vec3f,   // @default 0.6  Second tuft colour.\n  colorC: vec3f,   // @default 0.4  Third tuft colour.\n  colorD: vec3f,   // @default 0.2  Fourth tuft colour.\n}\n\nstruct Lookup {\n  position: vec3f,\n  normal: vec3f,\n  groom: vec3f,\n  tuft: f32,\n  spacing: f32,\n}\n\nconst STATIONS: u32 = 8u;\n\nfn pcg(v: u32) -> u32 {\n  let state = v * 747796405u + 2891336453u;\n  let word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;\n  return (word >> 22u) ^ word;\n}\n\nfn unit(h: u32) -> f32 {\n  return f32(pcg(h) >> 8u) * (1.0 / 16777216.0);\n}\n\nfn process(p: Point, ctx: PointCtx) -> Point {\n  var q = p;\n  let hair = ctx.index / STATIONS;\n  let station = ctx.index % STATIONS;\n  let guides = ctx.lookup.count / STATIONS;\n  // Guides lie evenly on the body, so a hair on a guide chosen evenly is a hair placed evenly.\n  let guide = min(u32(unit(hair * 5u + 1u) * f32(guides)), guides - 1u);\n  let own = unit(hair * 5u + 2u);\n  let reach = 1.0 - ctx.params.lengthVary * unit(hair * 5u + 3u);\n  let t = f32(station) / f32(STATIONS - 1u);\n\n  // Where along the guide this point sits: a shorter hair uses less of it.\n  let along = t * reach * f32(STATIONS - 1u);\n  let lower = min(u32(floor(along)), STATIONS - 2u);\n  let g0 = lookupAt(guide * STATIONS);\n  let ga = lookupAt(guide * STATIONS + lower);\n  let gb = lookupAt(guide * STATIONS + lower + 1u);\n  let onGuide = mix(ga.position, gb.position, along - f32(lower));\n\n  // Its place round the guide: a disc on the skin at the root, gathered toward the tip.\n  let turn = unit(hair * 5u + 4u) * 6.2831853;\n  let out = sqrt(unit(hair * 5u + 5u)) * ctx.params.radius * g0.spacing;\n  let side = cross(g0.normal, g0.groom);\n  let offset = (g0.groom * cos(turn) + side * sin(turn)) * out;\n  var gather = 1.0 - ctx.params.clump * pow(t * reach, ctx.params.clumpShape);\n  if (own < ctx.params.strays) { gather = 1.0; }\n  let wander = vec3f(unit(hair * 7u + 11u), unit(hair * 7u + 12u), unit(hair * 7u + 13u)) - 0.5;\n  q.position = onGuide + offset * gather + wander * (ctx.params.frizz * 2.0 * t);\n\n  // Colour: its tuft's lot at the tip, darker and nearer the root colour below.\n  let lot = g0.tuft * 4.0;\n  var tuftColor = ctx.params.colorA;\n  if (lot >= 3.0) { tuftColor = ctx.params.colorD; } else if (lot >= 2.0) { tuftColor = ctx.params.colorC; } else if (lot >= 1.0) { tuftColor = ctx.params.colorB; }\n  let tip = mix(ctx.params.tipColor, tuftColor, ctx.params.colorful);\n  let rootHue = mix(ctx.params.rootColor, tip * 0.6, ctx.params.rootTint);\n  let shade = 1.0 + (own - 0.5) * 2.0 * ctx.params.vary;\n  q.tint = vec4f(mix(rootHue, tip, pow(t, 0.7)) * shade, 1.0);\n  q.width = mix(1.0, 0.3, t);\n  q.shadeNormal = g0.normal;\n  return q;\n}\n",
+          "kernel": "// The hairs that are drawn. Nothing here is simulated and nothing is kept: every hair is\n// placed off one guide strand, spread round it at the root and gathered toward it at the\n// tip, so a guide and its hairs are one tuft (TressFX's follow hair, with the spread\n// turned into a gather). Hair = index / STATIONS; the lookup is the guides.\nstruct Params {\n  radius: f32,     // @default 1.3  How far round its guide a hair's root may sit, in units of the spacing between guides.\n  clump: f32,      // @default 0.8  How much a tuft gathers toward its guide by the tip: 0 keeps hairs parallel, 1 brings them to a point.\n  clumpShape: f32, // @default 1.4  Where along the hair the gathering happens: above 1 it waits for the tip.\n  frizz: f32,      // @default 0.012  How far a hair strays from its place by the tip, in metres.\n  strays: f32,     // @default 0.07  Share of hairs that do not gather at all.\n  lengthVary: f32, // @default 0.3  How much shorter than its guide a hair may be, as a share.\n  under: f32,      // @default 0.4  Share of the hairs that are undercoat: short, spread wide and not gathered, so no skin shows between tufts.\n  underLength: f32, // @default 0.3  Length of the undercoat, as a share of its guide.\n  underDark: f32,  // @default 0.55  Brightness of the undercoat against the coat over it.\n  rootColor: vec3f, // @default 0.2  Colour at the root.\n  tipColor: vec3f,  // @default 0.6  Colour at the tip, where a hair has no tuft colour.\n  rootTint: f32,   // @default 0.6  How much of the tip's own colour the root keeps.\n  vary: f32,       // @default 0.2  How much hairs differ in brightness from one another.\n  colorful: f32,   // @default 0  How much of the tip takes its tuft's colour from the four below.\n  colorA: vec3f,   // @default 0.8  First tuft colour.\n  colorB: vec3f,   // @default 0.6  Second tuft colour.\n  colorC: vec3f,   // @default 0.4  Third tuft colour.\n  colorD: vec3f,   // @default 0.2  Fourth tuft colour.\n}\n\nstruct Lookup {\n  position: vec3f,\n  normal: vec3f,\n  groom: vec3f,\n  tuft: f32,\n  spacing: f32,\n}\n\nconst STATIONS: u32 = 8u;\n\nfn pcg(v: u32) -> u32 {\n  let state = v * 747796405u + 2891336453u;\n  let word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;\n  return (word >> 22u) ^ word;\n}\n\nfn unit(h: u32) -> f32 {\n  return f32(pcg(h) >> 8u) * (1.0 / 16777216.0);\n}\n\nfn process(p: Point, ctx: PointCtx) -> Point {\n  var q = p;\n  let hair = ctx.index / STATIONS;\n  let station = ctx.index % STATIONS;\n  let guides = ctx.lookup.count / STATIONS;\n  // Guides lie evenly on the body, so a hair on a guide chosen evenly is a hair placed evenly.\n  let guide = min(u32(unit(hair * 5u + 1u) * f32(guides)), guides - 1u);\n  let own = unit(hair * 5u + 2u);\n  let isUnder = unit(hair * 5u + 6u) < ctx.params.under;\n  var reach = 1.0 - ctx.params.lengthVary * unit(hair * 5u + 3u);\n  if (isUnder) { reach *= ctx.params.underLength; }\n  let t = f32(station) / f32(STATIONS - 1u);\n\n  // Where along the guide this point sits: a shorter hair uses less of it.\n  let along = t * reach * f32(STATIONS - 1u);\n  let lower = min(u32(floor(along)), STATIONS - 2u);\n  let g0 = lookupAt(guide * STATIONS);\n  let ga = lookupAt(guide * STATIONS + lower);\n  let gb = lookupAt(guide * STATIONS + lower + 1u);\n  let onGuide = mix(ga.position, gb.position, along - f32(lower));\n\n  // Its place round the guide: a disc on the skin at the root, gathered toward the tip.\n  let turn = unit(hair * 5u + 4u) * 6.2831853;\n  var out = sqrt(unit(hair * 5u + 5u)) * ctx.params.radius * g0.spacing;\n  if (isUnder) { out *= 1.5; }\n  let side = cross(g0.normal, g0.groom);\n  let offset = (g0.groom * cos(turn) + side * sin(turn)) * out;\n  var gather = 1.0 - ctx.params.clump * pow(t * reach, ctx.params.clumpShape);\n  if (own < ctx.params.strays || isUnder) { gather = 1.0; }\n  let wander = vec3f(unit(hair * 7u + 11u), unit(hair * 7u + 12u), unit(hair * 7u + 13u)) - 0.5;\n  q.position = onGuide + offset * gather + wander * (ctx.params.frizz * 2.0 * t);\n\n  // Colour: its tuft's lot at the tip, darker and nearer the root colour below.\n  let lot = g0.tuft * 4.0;\n  var tuftColor = ctx.params.colorA;\n  if (lot >= 3.0) { tuftColor = ctx.params.colorD; } else if (lot >= 2.0) { tuftColor = ctx.params.colorC; } else if (lot >= 1.0) { tuftColor = ctx.params.colorB; }\n  let tip = mix(ctx.params.tipColor, tuftColor, ctx.params.colorful);\n  let rootHue = mix(ctx.params.rootColor, tip * 0.6, ctx.params.rootTint);\n  var shade = 1.0 + (own - 0.5) * 2.0 * ctx.params.vary;\n  if (isUnder) { shade *= ctx.params.underDark; }\n  q.tint = vec4f(mix(rootHue, tip, pow(t, 0.7)) * shade, 1.0);\n  q.width = mix(1.0, 0.3, t);\n  q.shadeNormal = g0.normal;\n  return q;\n}\n",
           "radius": 1.5,
           "rootColor": [
             0.25,
@@ -648,7 +648,7 @@
             -0.75,
             -0.45
           ],
-          "intensity": 1.05,
+          "intensity": 1.5,
           "kind": "directional",
           "shadowCenter": [
             0,
@@ -706,15 +706,15 @@
           "roughness": 0.42,
           "scatter": 1,
           "selfShadow": 1,
-          "shadowAbsorption": 25,
-          "specular": 0.55,
+          "shadowAbsorption": 40,
+          "specular": 0.7,
           "tipColor": [
             1,
             1,
             1,
             1
           ],
-          "wrap": 0.35
+          "wrap": 0.25
         },
         "position": {
           "x": 640,
@@ -807,7 +807,7 @@
             -0.35,
             0.9
           ],
-          "intensity": 0.7,
+          "intensity": 0.9,
           "kind": "directional"
         },
         "position": {
@@ -887,7 +887,7 @@
             1,
             1
           ],
-          "ambientIntensity": 0.04,
+          "ambientIntensity": 0.02,
           "ambientOcclusion": true,
           "antialias": "msaa",
           "aoIntensity": 1.4,
@@ -901,7 +901,7 @@
           ],
           "camera": "camera_stage",
           "depthOutput": true,
-          "environmentIntensity": 0.35,
+          "environmentIntensity": 0.22,
           "environmentTaps": 16,
           "lights": "light_key light_fill light_rim light_wall",
           "scenes": "geometry_wall geometry_floor geometry_body geometry_coat"
