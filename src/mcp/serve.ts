@@ -1,8 +1,11 @@
 import { execFileSync } from "node:child_process";
+import { statSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { userInfo } from "node:os";
 import { dirname } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
+import { z } from "zod";
 
 import { createGraphStore } from "../domain/graph/store.ts";
 import { createDomainBus } from "../domain/commands/index.ts";
@@ -17,13 +20,18 @@ import { SCHEMA_VERSION } from "../domain/types/schemas.ts";
 import { attachStateSources } from "../domain/commands/index.ts";
 import { registerCompileCommand } from "../app/compile-command.ts";
 import { registerResetFeedbackCommand } from "../app/runtime-commands.ts";
+import { registerTransportCommands, type TransportHandlers } from "../app/transport-commands.ts";
+import { loadMeshes, meshRequests, meshRequestsKey } from "../app/mesh-loader.ts";
+import type { PreparedMesh } from "../points/mesh.ts";
+import { localMediaFile } from "../tooling/local-media-file.ts";
+import { defaultWarmupFrames, temporalStateOf } from "../runtime/execution/temporal-state.ts";
 import { readProblemSources, type ProblemSource } from "../app/problem-sources.ts";
 import { retainDiagnostic } from "../app/diagnostic-buffer.ts";
 import type { RuntimeDiagnostic } from "../domain/types/diagnostics.ts";
-import { compileGraph, timelineStructureRequest, type CompileRequest } from "../compiler/index.ts";
+import { compileGraph, flattenComponents, timelineStructureRequest, type CompileRequest } from "../compiler/index.ts";
 import { buildTimelineStructure } from "../domain/presets/timeline-cues.ts";
 import type { BackendCapabilities } from "../domain/types/backend.ts";
-import { frameFromClock } from "../domain/types/frame.ts";
+import { frameFromClock, type FrameEvaluationInput } from "../domain/types/frame.ts";
 import { DEFAULT_PROJECT_SETTINGS, type ProjectDocument, type ProjectSettings } from "../domain/types/graph.ts";
 import { createVgpuBackend } from "../runtime/backend/vgpu/vgpu-backend.ts";
 import { nodeGpuHost, probeDawn } from "../runtime/backend/vgpu/node-gpu-host.ts";
@@ -240,6 +248,8 @@ interface HeadlessSession {
   /** The project minus its graph and live settings, which the store holds. */
   readonly project: Omit<ProjectDocument, "graph">;
   readonly compileHolder: ReturnType<typeof registerCompileCommand>;
+  /** T1900b: `transport.seek` and `transport.stepFrame`, live once a device exists. */
+  readonly transportHolder: ReturnType<typeof registerTransportCommands>;
   /**
    * The revision at which this project's text last left the process (`serialize_project`),
    * or at which it was opened. This process writes no file, so that is its only save;
@@ -285,6 +295,24 @@ export function createHeadlessMcpServer(options: HeadlessMcpServerOptions): Head
   let backendProblems: readonly RuntimeDiagnostic[] = [];
   let frameIndex = 0;
   let disposed = false;
+  /*
+   * T1899b: the mesh loader's state, for the open document. `meshKey` is the request set the
+   * registered sources answer (null: none loaded yet); the prepared cache lives as long as
+   * one document (VNB8), and an entry is dropped when its file changed on disk since it was
+   * read, so a rebuilt export is measured again the next time the loader runs.
+   */
+  let meshProblems: readonly RuntimeDiagnostic[] = [];
+  let meshKey: string | null = null;
+  const meshUnregisters: Array<() => void> = [];
+  const meshPrepared = new Map<string, PreparedMesh | null>();
+  const meshFileTimes = new Map<string, number>();
+  const forgetMeshes = (): void => {
+    for (const unregister of meshUnregisters.splice(0)) unregister();
+    meshKey = null;
+    meshProblems = [];
+    meshPrepared.clear();
+    meshFileTimes.clear();
+  };
   /** T1858b: the project's own rate when it states one. */
   const fps = (): number => session.store.view.getSettings().fps ?? HEADLESS_FPS;
   /**
@@ -362,10 +390,11 @@ export function createHeadlessMcpServer(options: HeadlessMcpServerOptions): Head
    * below (T1555b); `runtime.metrics` counts the offline frames this server rendered.
    * `project.compile` and `runtime.resetFeedback` come from the same registration
    * modules the app uses, never a re-implementation. What is NOT registered is waived
-   * BY NAME in the T597 parity gates: transport.play/pause (there is no frame loop —
-   * this server renders one offline frame per change), graph.setOutput (a deliberate stub
-   * on every surface, see mutate.ts), and component.import/export (T1494b: this twin has
-   * no component catalogue at all).
+   * BY NAME in the T597 parity gates: graph.setOutput (a deliberate stub on every surface,
+   * see mutate.ts), and component.import/export (T1494b: this twin has no component
+   * catalogue at all). T1900b: the transport IS registered (`registerHeadlessTransport`
+   * below): seek and stepFrame render here, and play/pause refuse by name, because there is
+   * no frame loop — this server renders one offline frame per change.
    *
    * T1856b/T1858b: the project commands ARE registered here now (`registerProjectCommands`,
    * the app's own module): `project.serialize`, `project.open {text}` and `project.new`
@@ -382,6 +411,8 @@ export function createHeadlessMcpServer(options: HeadlessMcpServerOptions): Head
   const problemSources: readonly ProblemSource[] = [
     { id: "gpu", read: () => gpuProblems },
     { id: "compile", read: () => attempted?.diagnostics ?? [] },
+    // T1899b: what the mesh loader found (a file it could not read, a Select that matches nothing).
+    { id: "meshes", read: () => meshProblems },
     { id: "backend", read: () => backendProblems },
   ];
 
@@ -405,6 +436,57 @@ export function createHeadlessMcpServer(options: HeadlessMcpServerOptions): Head
     };
   };
 
+  /*
+   * T1900b — THE HELPER'S TRANSPORT. `transport.seek` and `transport.stepFrame` are the app's
+   * own commands (`registerTransportCommands`: the frame-or-time rule, the range cap), over
+   * handlers that render here. There is no frame loop, so the three verbs that start or stop
+   * one are registered FIRST, refusing by name with what to use instead; the shared module
+   * then leaves them alone.
+   */
+  const NO_PLAYBACK = {
+    severity: "warning" as const,
+    code: "transport.noPlayback",
+    message: "This helper has no frame loop, so nothing plays or pauses: it renders one frame per change to the document.",
+    suggestion: "Call seek (a frame or a time) to render one frame and step to render the frames after it; `pnpm render <file> --clip S` renders a clip.",
+  };
+  const registerHeadlessTransport = (bus: HeadlessSession["bus"]): HeadlessSession["transportHolder"] => {
+    for (const name of ["transport.togglePlay", "transport.play", "transport.pause"] as const) {
+      bus.registerCommand<"transport.play">({
+        name: name as "transport.play",
+        inSession: "app",
+        inputSchema: z.object({}).strict(),
+        description: "Refused here: this helper has no frame loop. Use transport.seek and transport.stepFrame.",
+        handler: (_input, context) => ({ status: "rejected", revision: context.store.getRevision(), diagnostics: [NO_PLAYBACK], output: { playing: false } }),
+        rejectionOutput: () => ({ playing: false }),
+      });
+    }
+    return registerTransportCommands(bus);
+  };
+  /** The transport for one session, live once a device exists (as `attachCompile`). */
+  const attachTransport = (target: HeadlessSession): void => {
+    if (backend === undefined) return;
+    const handlers: TransportHandlers = {
+      isPlaying: () => false,
+      togglePlay: () => undefined,
+      // The command has answered by the time the frames land; `receive` waits for them.
+      stepFrame: (frames) => {
+        const last = frameIndex + frames - 1;
+        enqueue(() => stepFrames(frames));
+        return last;
+      },
+      stepOnce: () => null,
+      seek: (target) => {
+        enqueue(() => seekTo(target));
+        return target;
+      },
+      resetState: () => backend?.resetTemporalHistory(undefined, { buffers: true, silent: true }),
+      resetAbsoluteClock: () => undefined,
+      isLooping: () => false,
+      toggleLoop: () => undefined,
+    };
+    target.transportHolder.current = handlers;
+  };
+
   /**
    * Builds the store, bus and surface for one document (T1856b): the empty one this server
    * starts with, the one `project.new` asks for, or a loaded file.
@@ -424,6 +506,7 @@ export function createHeadlessMcpServer(options: HeadlessMcpServerOptions): Head
       surface: buildSurface(bus, project.projectId),
       project,
       compileHolder: registerCompileCommand(bus),
+      transportHolder: registerHeadlessTransport(bus),
       savedRevision: store.view.getRevision(),
     };
     /** The project as a save would write it: settings and assets as they are NOW (§V177). */
@@ -469,6 +552,7 @@ export function createHeadlessMcpServer(options: HeadlessMcpServerOptions): Head
       },
     });
     attachCompile(next);
+    attachTransport(next);
 
     /*
      * T1856b: the project lifecycle, through the app's own commands. Open and New replace
@@ -599,6 +683,7 @@ export function createHeadlessMcpServer(options: HeadlessMcpServerOptions): Head
     compiled = null;
     attempted = null;
     backendProblems = [];
+    forgetMeshes();
     backend?.resetTemporalHistory(undefined, { buffers: true, silent: true });
     connection.notifyRevision(next.store.view.getGraph().revision);
     connection.refreshTools();
@@ -694,48 +779,170 @@ export function createHeadlessMcpServer(options: HeadlessMcpServerOptions): Head
     ...(bridge === null ? {} : { instructions: () => bridge.instructions() }),
   });
 
-  /** Compile the current document and render ONE offline frame (§V44). */
-  const compileAndRender = async (): Promise<void> => {
-    const live = backend;
-    if (live === undefined || disposed) return;
-    const capabilities = live.capabilities;
-    if (capabilities === null || capabilities === undefined) return;
-    // §T1544b: in the timeline's structure at the frame this renders.
-    const plan = compileGraph(requestAt(frameIndex, capabilities));
+  /** The frame inputs of timeline frame `index` at the document's rate (§V44). */
+  const frameAt = (index: number): FrameEvaluationInput => {
+    const settings = session.store.view.getSettings();
+    // T1554b: the rate is stated, so `fps` reads the session's rate rather than agreeing with
+    // the default by coincidence. This frame index never wraps, so the absolute pair the
+    // constructor fills from the timeline is the absolute clock; and the server mints no
+    // epoch (no app attaches a frame clock here, so a morph commits as a cut, T1497b).
+    return frameFromClock({
+      timeSeconds: index / fps(),
+      deltaSeconds: 1 / fps(),
+      frameIndex: index,
+      mode: "offline",
+      randomSeed: settings.randomSeed,
+      fps: fps(),
+    });
+  };
+
+  type LiveBackend = NonNullable<typeof backend>;
+
+  /**
+   * T1899b — the app loader's loop (`loadMeshes`, what `useMeshSources` runs), for this
+   * process: every Mesh File In's file is read from disk where the offline render looks for
+   * it (`localMediaFile`: the working directory, the repo's `public/`), measured, its facts
+   * written through the bus as the app writes them, and its sources registered. A facts write
+   * changes the request set, so the loop runs until the set it loaded is the set that stands.
+   */
+  const syncMeshes = async (live: LiveBackend): Promise<void> => {
+    for (let round = 0; round < 4; round += 1) {
+      const target = session;
+      const requests = meshRequests(target.store.view.getGraph());
+      const key = meshRequestsKey(requests);
+      if (key === meshKey) return;
+      for (const unregister of meshUnregisters.splice(0)) unregister();
+      meshKey = key;
+      const found = await loadMeshes(requests, {
+        readFile: async (file) => {
+          const local = localMediaFile(file, process.cwd());
+          if ("reason" in local) throw new Error(`its file ${local.reason}.`);
+          // A file rebuilt since it was last measured is measured again.
+          const modified = statSync(local.path).mtimeMs;
+          meshFileTimes.set(file, modified);
+          return new Uint8Array(await readFile(local.path));
+        },
+        prepared: meshPrepared,
+        storedNode: (nodeId) => target.store.view.getGraph().nodes[nodeId],
+        applyPatch: async (operation) => {
+          const result = await target.bus.execute(
+            "graph.applyPatch",
+            { baseRevision: target.store.view.getRevision(), label: "Measure mesh", operations: [operation] },
+            { actor: { kind: "system", id: "mesh-loader", label: "Loom" }, projectId: target.project.projectId, capabilities: [] },
+          );
+          return result.status !== "applied" ? result.diagnostics : [];
+        },
+        register: (sourceId, bytes) => {
+          meshUnregisters.push(live.registerMediaSource(sourceId, { currentFrame: () => ({ frameId: 1, bytes }) }));
+        },
+        cancelled: () => disposed || session !== target,
+      });
+      if (found === null) return;
+      meshProblems = found;
+    }
+  };
+
+  /** Drops what was prepared from a file that has changed on disk since (see `meshPrepared`). */
+  const dropRebuiltMeshes = (): void => {
+    for (const [file, modified] of meshFileTimes) {
+      const local = localMediaFile(file, process.cwd());
+      if ("path" in local && statSync(local.path).mtimeMs === modified) continue;
+      meshFileTimes.delete(file);
+      for (const key of [...meshPrepared.keys()]) if (key.startsWith(`${file}|`)) meshPrepared.delete(key);
+    }
+  };
+
+  /** Compiles the document in the timeline's structure at `index` (§T1544b) and renders that frame. False when it does not compile. */
+  const renderFrame = async (live: LiveBackend, capabilities: BackendCapabilities, index: number): Promise<boolean> => {
+    const plan = compileGraph(requestAt(index, capabilities));
     attempted = plan;
     if (!plan.ok) {
       compiled = plan;
-      return;
+      return false;
     }
     const built = await live.compile(plan);
     compiled = plan;
     // T1858b: the store's settings, read with the document this frame renders.
     const settings = session.store.view.getSettings();
     live.render(built, {
-      // T1554b: the rate is stated, so `fps` reads the session's rate rather than agreeing with
-      // the default by coincidence. This frame index never wraps, so the absolute pair the
-      // constructor fills from the timeline is the absolute clock; and the server mints no
-      // epoch (no app attaches a frame clock here, so a morph commits as a cut, T1497b).
-      frame: frameFromClock({
-        timeSeconds: frameIndex / fps(),
-        deltaSeconds: 1 / fps(),
-        frameIndex,
-        mode: "offline",
-        randomSeed: settings.randomSeed,
-        fps: fps(),
-      }),
+      frame: frameAt(index),
       pointer: { x: 0, y: 0, buttons: 0 },
       resolution: [settings.outputResolution.width, settings.outputResolution.height],
     });
-    frameIndex += 1;
+    return true;
+  };
+
+  /** Compile the current document and render ONE offline frame (§V44). */
+  const compileAndRender = async (): Promise<void> => {
+    const live = backend;
+    if (live === undefined || disposed) return;
+    const capabilities = live.capabilities;
+    if (capabilities === null || capabilities === undefined) return;
+    dropRebuiltMeshes();
+    await syncMeshes(live);
+    if (await renderFrame(live, capabilities, frameIndex)) frameIndex += 1;
+  };
+
+  /** T1900b: `frames` frames from where the clock stands, one after another, state carried. */
+  const stepFrames = async (frames: number): Promise<void> => {
+    const live = backend;
+    if (live === undefined || disposed) return;
+    const capabilities = live.capabilities;
+    if (capabilities === null || capabilities === undefined) return;
+    await syncMeshes(live);
+    for (let step = 0; step < frames; step += 1) {
+      if (!(await renderFrame(live, capabilities, frameIndex))) return;
+      frameIndex += 1;
+    }
+  };
+
+  /**
+   * T1900b: timeline frame `target`, as `pnpm render --at` makes it. The warm-up is the offline
+   * render's own decision (`temporalStateOf`, `defaultWarmupFrames`): a plan that carries state
+   * is cleared and stepped unseen from frame 0, so the frame shown is the frame a render from 0
+   * makes; a plan that carries none renders the one frame. The clock stands after `target`, so
+   * the next change to the document renders the frame after it.
+   */
+  const seekTo = async (target: number): Promise<void> => {
+    const live = backend;
+    if (live === undefined || disposed) return;
+    const capabilities = live.capabilities;
+    if (capabilities === null || capabilities === undefined) return;
+    await syncMeshes(live);
+    const plan = compileGraph(requestAt(target, capabilities));
+    let first = target;
+    if (plan.ok) {
+      // No component catalogue exists in this process (T1494b): an empty one flattens the document as it stands.
+      const flattened = flattenComponents({ graph: session.store.view.getGraph(), registry, components: createComponentSystem(registry).components.view() }).graph;
+      const state = temporalStateOf(plan, flattened, registry);
+      const warmup = defaultWarmupFrames(target, state);
+      if (warmup > 0) {
+        live.resetTemporalHistory(undefined, { buffers: true, silent: true });
+        first = target - warmup;
+        connection.notifyDiagnostics([
+          {
+            severity: "info",
+            code: "transport.warmup",
+            message: `seek: frames ${first} to ${target - 1} were stepped unseen before frame ${target}, because ${state.slice(0, 3).join(", ")}${state.length > 3 ? ` and ${state.length - 3} more` : ""} carr${state.length === 1 ? "ies" : "y"} state from frame to frame. Frame ${target} is the frame a render from 0 makes.`,
+          },
+        ]);
+      }
+    }
+    for (let index = first; index <= target; index += 1) {
+      if (!(await renderFrame(live, capabilities, index))) return;
+      // A long run-up must not starve the event loop the stdio transport reads on.
+      if ((index - first) % 64 === 63) await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    }
+    frameIndex = target + 1;
   };
 
   let pending: Promise<void> = Promise.resolve();
-  const scheduleCompile = (): void => {
-    // Serialized, never concurrent: compile N+1 waits for N. A failed compile reports
-    // through the backend's own diagnostics; the chain must not break on it.
-    pending = pending.then(compileAndRender).catch(() => undefined);
+  // Serialized, never concurrent: job N+1 waits for N. A failed compile reports
+  // through the backend's own diagnostics; the chain must not break on it.
+  const enqueue = (job: () => Promise<void>): void => {
+    pending = pending.then(job).catch(() => undefined);
   };
+  const scheduleCompile = (): void => enqueue(compileAndRender);
 
   const ready = (async () => {
     const probe = await probeDawn();
@@ -779,6 +986,7 @@ export function createHeadlessMcpServer(options: HeadlessMcpServerOptions): Head
     // capabilities, no compile; before this point the command is registered and
     // rejects with its own reason, exactly as the page does before its first compile).
     attachCompile(session);
+    attachTransport(session);
     Object.assign(
       ports,
       createAgentPorts({
@@ -799,9 +1007,18 @@ export function createHeadlessMcpServer(options: HeadlessMcpServerOptions): Head
 
   return {
     async receive(message) {
-      // Pixel reads must see the latest document rendered, not race the compile chain.
-      await pending;
+      // Pixel reads must see the latest document rendered, not race the compile chain. A
+      // render can itself change the document (T1899b: the mesh loader's facts) and so queue
+      // another, and a seek lands after its command returns (T1900b): wait until none is left.
+      const settle = async (): Promise<void> => {
+        for (let waited: Promise<void> | undefined; waited !== pending; ) {
+          waited = pending;
+          await waited;
+        }
+      };
+      await settle();
       await connection.receive(message);
+      await settle();
     },
     ready,
     bridgeStatus: () => bridge?.status() ?? null,
