@@ -470,29 +470,71 @@ describe("T1889b slice 4: a line thinner than a pixel covers its share of the pi
   /* Columns well inside the line and before its tip's fade: along is under 0.9 up to column 44. */
   const COLUMNS = Array.from({ length: 28 }, (_, k) => 17 + k);
 
-  it("under MSAA each pixel keeps the samples the reference names: three tenths of them, taken together", async () => {
-    await render({ strips: [THIN], geometry: covered, render: { antialias: "msaa" } }, (image) => {
-      const measured = COLUMNS.map((x) => quarters(red(image, x, 31)));
-      const reference = COLUMNS.map((x) => popcount(lineMask(0, x, 31, SHARE, 4)));
-      expect(measured).toEqual(reference);
-      /* Three tenths of four samples is 1.2: a pixel keeps one, and one in five keeps two; their mean is the line's width. */
-      expect([...new Set(reference)].sort()).toEqual([1, 2]);
-      expect(Math.abs(reference.reduce((sum, value) => sum + value, 0) / (4 * reference.length) - SHARE)).toBeLessThan(0.04);
-      /* It is drawn in its one row. */
-      expect(COLUMNS.every((x) => red(image, x, 30) === 0 && red(image, x, 32) === 0)).toBe(true);
+  /* Twelve lines, each with its own number, five rows apart; `shift` moves them off the row's centre (in pixels) and `rise` tilts them. */
+  const IDS = Array.from({ length: 12 }, (_, k) => k);
+  const rowOf = (k: number): number => 4 + 5 * k;
+  const lay = (shift: number, rise: number): Vec3[][] =>
+    IDS.map((k) => {
+      const y = (SIZE / 2 - (rowOf(k) + 0.5 + shift)) / PIXELS_PER_UNIT;
+      return [[-0.5, y - rise / PIXELS_PER_UNIT, 0], [0.5, y + rise / PIXELS_PER_UNIT, 0]];
     });
-    /* The edge cut: Solid, the same line is every sample of its row. */
-    await render({ strips: [THIN], geometry: { ...covered, thinLines: "solid" }, render: { antialias: "msaa" } }, (image) => {
-      expect(COLUMNS.map((x) => red(image, x, 31))).toEqual(COLUMNS.map(() => 255));
-    });
-  }, 120_000);
+  const numbers: AuthoredAttribute[] = [{ name: "number", type: "f32", values: IDS.flatMap((k) => [k, k]) }];
+  const thin = (share: number): Record<string, unknown> => ({ scale: (share * 0.5) / PIXELS_PER_UNIT, minPixelWidth: 1, thinLines: "coverage", lineId: mappedTo("number", 0) });
+  /** The samples a line holds in one column: its own row and two either side. */
+  const held = (image: Image, k: number, x: number): number => [-2, -1, 0, 1, 2].reduce((sum, dy) => sum + quarters(red(image, x, rowOf(k) + dy)), 0);
 
-  it("with one sample a pixel it is in or out, by the same numbers, and the same on every frame", async () => {
-    await onDawn(linesGraph({ strips: [THIN], geometry: covered }), async (session) => {
+  it("a thin line keeps ONE count of samples from end to end, wherever it lies in the pixel grid: a line, never dots", async () => {
+    /* The owner's fringe, 2026-12-01: the count was drawn anew in every pixel, so a line an
+       eighth of a pixel wide was a sample here and nothing there (measured on this fixture:
+       1001101110111110110000011111 down one line), and a coat's edge was sand. */
+    for (const share of [0.3, 0.12]) {
+      const kept = IDS.map((k) => popcount(lineMask(k, share, 4)));
+      /* Of these twelve some are drawn with one sample more than others, and at an eighth of a pixel some are not drawn. */
+      expect(new Set(kept).size).toBeGreaterThan(1);
+      if (share < 0.25) expect(kept.includes(0) && kept.includes(1)).toBe(true);
+      /* On the row's centre, across the boundary of two rows, a quarter of a pixel off: the count is the line's, in every column. */
+      for (const shift of [0, 0.5, 0.25]) {
+        await render({ strips: lay(shift, 0), extras: numbers, geometry: thin(share), render: { antialias: "msaa" } }, (image) => {
+          IDS.forEach((k) => expect([share, shift, k, COLUMNS.map((x) => held(image, k, x)).join("")]).toEqual([share, shift, k, COLUMNS.map(() => kept[k]).join("")]));
+        });
+      }
+      /* Tilted, 2.4 pixels over its length: the line runs on, and a line that is not drawn is in no column. */
+      await render({ strips: lay(0, 1.2), extras: numbers, geometry: thin(share), render: { antialias: "msaa" } }, (image) => {
+        IDS.forEach((k) => {
+          const columns = COLUMNS.map((x) => held(image, k, x));
+          /* The rasteriser places a vertex on a grid of its own, so where a sample passes from one row to the next
+             a column can be one sample short: at most one such column in these 28, and the line is in all the others. */
+          const total = columns.reduce((sum, value) => sum + value, 0);
+          expect([share, k, Math.abs(total - (kept[k] as number) * columns.length) <= 1, columns.filter((value) => value !== kept[k]).length <= 1]).toEqual([share, k, true, true]);
+        });
+      });
+      /* The share is met over the lines of a coat: the mean count of four thousand of them. */
+      const mean = Array.from({ length: 4000 }, (_, k) => popcount(lineMask(k, share, 4))).reduce((sum, value) => sum + value, 0) / (4 * 4000);
+      expect(Math.abs(mean - share)).toBeLessThan(0.01);
+    }
+    /* The edge cut: Solid, the same lines are every sample of their rows. */
+    await render({ strips: lay(0, 0), extras: numbers, geometry: { ...thin(0.3), thinLines: "solid" }, render: { antialias: "msaa" } }, (image) => {
+      IDS.forEach((k) => expect(COLUMNS.map((x) => held(image, k, x))).toEqual(COLUMNS.map(() => 4)));
+    });
+  }, 300_000);
+
+  it("a line that tapers under a sample ends there: its count only falls along it, and nothing is drawn past its end", async () => {
+    /* One pixel wide at its root, tapering to nothing from its first point: four samples, three, two, one, and then none. */
+    await render({ strips: [THIN], geometry: { scale: 0.5 / PIXELS_PER_UNIT, tipWidth: 0, taperFrom: 0, minPixelWidth: 1, thinLines: "coverage" }, render: { antialias: "msaa" } }, (image) => {
+      const counts = Array.from({ length: 32 }, (_, k) => quarters(red(image, 16 + k, 31)));
+      expect(counts[0]).toBe(4);
+      expect(counts[31]).toBe(0);
+      expect(counts.every((value, k) => k === 0 || value <= (counts[k - 1] as number))).toBe(true);
+      expect([...new Set(counts)].sort()).toEqual([0, 1, 2, 3, 4]);
+    });
+  }, 60_000);
+
+  it("with one sample a pixel a thin line is whole or not drawn, by the same numbers, and the same on every frame", async () => {
+    await onDawn(linesGraph({ strips: lay(0, 0), extras: numbers, geometry: thin(SHARE) }), async (session) => {
       const first = await session.readOutput();
-      const measured = COLUMNS.map((x) => (red(first, x, 31) > 0 ? 1 : 0));
-      expect(measured).toEqual(COLUMNS.map((x) => lineMask(0, x, 31, SHARE, 1)));
-      expect(measured.includes(1) && measured.includes(0)).toBe(true);
+      const drawn = IDS.map((k) => lineMask(k, SHARE, 1));
+      IDS.forEach((k) => expect([k, COLUMNS.map((x) => (red(first, x, rowOf(k)) > 0 ? 1 : 0)).join("")]).toEqual([k, COLUMNS.map(() => drawn[k]).join("")]));
+      expect(drawn.includes(1) && drawn.includes(0)).toBe(true);
       session.renderFrame(1);
       session.renderFrame(2);
       expect(Array.from((await session.readOutput()).bytes)).toEqual(Array.from(first.bytes));
@@ -504,7 +546,7 @@ describe("T1889b slice 4: a line thinner than a pixel covers its share of the pi
       /* The line runs from column 16 to 47: the centre of column x is (x + 0.5 − 16) ÷ 32 along it. */
       const along = (x: number): number => (x + 0.5 - 16) / 32;
       for (const y of [29, 31, 33]) {
-        for (let x = 17; x < 48; x += 1) expect([x, y, quarters(red(image, x, y))]).toEqual([x, y, popcount(lineMask(0, x, y, lineAlpha(1, along(x)), 4))]);
+        for (let x = 17; x < 48; x += 1) expect([x, y, quarters(red(image, x, y))]).toEqual([x, y, popcount(lineMask(0, lineAlpha(1, along(x)), 4))]);
       }
       expect(quarters(red(image, 40, 31))).toBe(4);
       /* The last pixel is 0.98 of the way along: about a fifth of it is left. */
@@ -533,7 +575,7 @@ describe("T1889b slice 4: a line thinner than a pixel covers its share of the pi
     const one = await shot("far first");
     for (const y of [29, 31, 33]) {
       /* The red line is 1 ÷ 128 of a unit in radius, a quarter of a pixel: half the pixel it is floored to. */
-      const kept = popcount(lineMask(1, 32, y, 0.5, 4));
+      const kept = popcount(lineMask(1, 0.5, 4));
       expect([y, quarters(one.bytes[y * one.rowStride + 32 * 4] as number), quarters(one.bytes[y * one.rowStride + 32 * 4 + 1] as number)]).toEqual([y, kept, 4 - kept]);
     }
     /* Beside the red line the green one is whole. */

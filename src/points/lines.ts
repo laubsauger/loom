@@ -193,13 +193,12 @@ export function lineRibbon(points: ReadonlyArray<Vec3>, shape: LineShape, view: 
  * THE COVERAGE MASK of a line's fragment at one pixel (`linesMaskWgsl`): which of the
  * target's `samples` samples (4 or 1) a line of this number keeps there when it covers
  * `alpha` of the ribbon it is drawn as. The count kept is `floor(alpha × samples + d)`, d a
- * number in [0, 1) of the line's and the pixel's; which ones, a run turned by the line's own.
- * Nothing in it is the frame's.
+ * number in [0, 1) of the line's own, the same in every pixel of it; which ones, a run turned
+ * by the line's own. Nothing in it is the frame's or the pixel's.
  */
-export function lineMask(id: number, pixelX: number, pixelY: number, alpha: number, samples: number): number {
+export function lineMask(id: number, alpha: number, samples: number): number {
   const count = samples > 1 ? 4 : 1;
-  const where = ((Math.imul(pixelX, 1973) + Math.imul(pixelY, 9277) + 26699) >>> 0) ^ (id >>> 0);
-  const dither = lineHash(where >>> 0);
+  const dither = lineHash((id + 26699) >>> 0);
   const kept = Math.min(Math.floor(Math.fround(Math.fround(Math.fround(alpha) * count) + dither)), count);
   const turn = Math.min(Math.floor(Math.fround(lineHash((id + 15485863) >>> 0) * count)), count - 1);
   const run = ((1 << kept) - 1) >>> 0;
