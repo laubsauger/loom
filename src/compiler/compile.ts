@@ -43,7 +43,14 @@ import { colorPolicyOf, sinkTargetSpace } from "../domain/color/display.ts";
 import { CompilerDiagnosticCode, compilerDiagnostic, hasError } from "./diagnostics.ts";
 import { synthesizeSourceReferenceEdges } from "./source-reference-edges.ts";
 import { lookCameraInputs, lookCloneId, withLookClones, type LookClone } from "./look.ts";
-import { bindingOverflows, describeOverflow } from "./bindings.ts";
+import {
+  bindingOverflows,
+  describeDispatchOverflow,
+  describeOverflow,
+  dispatchOverflows,
+  storageVerdicts,
+  type StorageClaim,
+} from "./bindings.ts";
 import { compiledWithoutCatalogue, flattenComponents, redirectSink, withSourcePath } from "./flatten.ts";
 import type { ComponentSource } from "./flatten.ts";
 import { wgsl } from "../runtime/backend/wgsl.ts";
@@ -1308,6 +1315,8 @@ export function compileGraphRetaining(request: CompileRequest): CompileGraphResu
   const scratchPairIds: string[] = [];
   /** Ring scratch ids (T237); each gets its rotation placed after its last reader. */
   const scratchRingIds: string[] = [];
+  /** T1894b: every storage buffer a node declared, for the one byte budget below. */
+  const storageClaims: StorageClaim[] = [];
   /** T296: what each pointset OUTPUT resolved to, published by the producing node's compile. */
   const pointsetInfoByOutput = new Map<string, PointsetEdgeInfo>();
   /** T373: synthesized preview targets, later swapped into the outputs projection. */
@@ -1568,11 +1577,16 @@ export function compileGraphRetaining(request: CompileRequest): CompileGraphResu
     // T296: the node's pointset OUTPUT map, published for downstream edges. Read
     // structurally like scratch, so the frozen contract needs no change to carry it.
     const pointsetsRaw = (description as { pointsets?: unknown }).pointsets;
+    /* T1894b: the regions this node PUBLISHES, so the byte budget can name the schema of the
+       buffer it owns (a region of an upstream buffer is passed by, below, by its buffer id). */
+    const ownRegions: Array<{ buffer: string; name: string; stride: number; offset: number }> = [];
+    let publishedCapacity = 0;
     if (isRecord(pointsetsRaw)) {
       for (const [portId, rawInfo] of Object.entries(pointsetsRaw)) {
         if (!isRecord(rawInfo) || !isRecord(rawInfo["pairs"])) continue;
         const capacity = rawInfo["capacity"];
         if (!(Number.isInteger(capacity) && (capacity as number) >= 1)) continue;
+        publishedCapacity = Math.max(publishedCapacity, capacity as number);
         /* T322 (§V231): each entry names the half holding this frame's data. T1076: and
            the REGION — which packed buffer, at what byte offset, for how many bytes. An
            entry missing any of the three is DROPPED rather than defaulted: an offset
@@ -1611,6 +1625,9 @@ export function compileGraphRetaining(request: CompileRequest): CompileGraphResu
           typeof radius === "number" && Number.isFinite(radius) && radius >= 0
             ? { center: [center[0], center[1], center[2]] as [number, number, number], radius }
             : undefined;
+        for (const [attribute, pair] of Object.entries(pairs)) {
+          ownRegions.push({ buffer: pair.buffer, name: attribute, stride: pair.bytes / (capacity as number), offset: pair.offset });
+        }
         pointsetInfoByOutput.set(outputKey(nodeId, portId), {
           pairs,
           capacity: capacity as number,
@@ -1680,6 +1697,17 @@ export function compileGraphRetaining(request: CompileRequest): CompileGraphResu
           seenScratch.add(key);
           const pairId = scratchResourceId(nodeId, key);
           resources.push({ kind: "bufferPair", id: pairId, stride, capacity: bufferCapacity, label: `${nodeId} points ${key}` });
+          {
+            // The schema, in packing order and once per attribute (two outputs may publish one region).
+            const regions = new Map(ownRegions.filter((region) => region.buffer === pairId).map((region) => [region.name, region]));
+            const attributes = [...regions.values()].sort((a, b) => a.offset - b.offset).map(({ name, stride: bytes }) => ({ name, stride: bytes }));
+            storageClaims.push({
+              resourceId: pairId,
+              nodeId,
+              bytes: (stride as number) * (bufferCapacity as number),
+              ...(attributes.length === 0 ? {} : { points: { capacity: publishedCapacity, attributes } }),
+            });
+          }
           // T322 (§V231): a compacted pair declares swap:false — this frame's data
           // lands in the READ half by scatter, so the appended swap would hand next
           // frame the stale half. The edge map names the half consumers bind.
@@ -1836,6 +1864,7 @@ export function compileGraphRetaining(request: CompileRequest): CompileGraphResu
             continue;
           }
           seenScratch.add(key);
+          storageClaims.push({ resourceId: scratchResourceId(nodeId, key), nodeId, bytes: (stride as number) * (bufferCapacity as number) });
           resources.push({
             kind: "buffer",
             id: scratchResourceId(nodeId, key),
@@ -2781,7 +2810,32 @@ export function compileGraphRetaining(request: CompileRequest): CompileGraphResu
    * silently no-op, and the plan compiles clean while frames keep "rendering". So this is
    * an ERROR: a plan the GPU will decline is not a plan.
    */
+  /* T1894b: one storage buffer against the bytes this device GRANTS — the pointset's real
+     ceiling, refused once for every producer; inside the grant and over the WebGPU baseline
+     it is a warning that the project is not portable. A region of a refused buffer is not
+     reported a second time by the per-binding row below. */
+  const storage = storageVerdicts(storageClaims, request.capabilities);
+  const storageRefused = new Set(storage.filter((verdict) => verdict.severity === "error").map((verdict) => verdict.resourceId));
+  for (const verdict of storage) {
+    diagnostics.push(
+      compilerDiagnostic(verdict.severity, verdict.severity === "error" ? CompilerDiagnosticCode.storageBudget : CompilerDiagnosticCode.storageNotPortable, verdict.message, {
+        ...(verdict.nodeId === undefined ? {} : { nodeId: verdict.nodeId as NodeId }),
+        suggestion: verdict.suggestion,
+      }),
+    );
+  }
+  /* T1894b: a dispatch wider than one dimension allows does not run. Refused by the limit's name. */
+  for (const overflow of dispatchOverflows(read.passes, request.capabilities)) {
+    const refusal = describeDispatchOverflow(overflow);
+    diagnostics.push(
+      compilerDiagnostic("error", CompilerDiagnosticCode.dispatchBudget, refusal.message, {
+        ...(overflow.nodeId === undefined ? {} : { nodeId: overflow.nodeId as NodeId }),
+        suggestion: refusal.suggestion,
+      }),
+    );
+  }
   for (const overflow of bindingOverflows(read.passes, request.capabilities)) {
+    if (overflow.resourceId !== undefined && storageRefused.has(overflow.resourceId)) continue;
     diagnostics.push(
       compilerDiagnostic("error", CompilerDiagnosticCode.bindingBudget, describeOverflow(overflow), {
         ...(overflow.nodeId === undefined ? {} : { nodeId: overflow.nodeId as NodeId }),

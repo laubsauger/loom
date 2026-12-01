@@ -9,6 +9,7 @@ import {
   type PointAttributeType,
 } from "../../points/attributes.ts";
 import { STRIP_WALK_BLOCK, resampleTurnPerPoint } from "../../points/curve.ts";
+import { MAX_POINT_COUNT, overPointCeiling } from "../../points/packing.ts";
 import { formatTopology } from "../../points/topology.ts";
 import {
   resampleBlockAddWgsl,
@@ -24,7 +25,7 @@ import {
 } from "../shaders/curve-resample.wgsl.ts";
 import { missingCompileResource, readCompileInputs } from "./compile-context.ts";
 import { readNumber } from "./parameter-readers.ts";
-import { attributeBinding, packedPointStorage } from "./point-storage.ts";
+import { attributeBinding, packedPointStorage, POINT_COUNT_RANGE } from "./point-storage.ts";
 import { stripsOnEdge } from "./point-strips.ts";
 
 /**
@@ -75,8 +76,6 @@ import { stripsOnEdge } from "./point-strips.ts";
  */
 
 const CODE = "node.points.resample";
-/** The engine's pointset ceiling, as every producer's Capacity states it. */
-const MAX_POINTS = 1_000_000;
 
 const LIVE_ATTRIBUTE: PointAttributeSchema = { name: "live", type: "f32", default: [1] };
 
@@ -156,8 +155,7 @@ export const pointResampleNode: NodeDefinition = {
       label: "Count",
       default: 64,
       min: 1,
-      max: MAX_POINTS,
-      range: "bounded",
+      ...POINT_COUNT_RANGE,
       step: 1,
       compileTime: true,
       inactiveWhen: (values) => (intoSlots(values) ? "By Distance and by Curvature the number of points follows the curve." : null),
@@ -234,8 +232,7 @@ export const pointResampleNode: NodeDefinition = {
       label: "Max Points",
       default: 256,
       min: 2,
-      max: MAX_POINTS,
-      range: "bounded",
+      ...POINT_COUNT_RANGE,
       step: 1,
       compileTime: true,
       inactiveWhen: (values) => (intoSlots(values) ? null : "Count already says how many slots a strip has."),
@@ -383,10 +380,10 @@ export const pointResampleNode: NodeDefinition = {
 
     const colsOut = Math.max(method === "count" ? 1 : 2, Math.round(readNumber(parameters, method === "count" ? "count" : "maxPoints", method === "count" ? 64 : 256)));
     const capacity = colsOut * strips.rows;
-    if (capacity > MAX_POINTS) {
+    if (capacity > MAX_POINT_COUNT) {
       return refuse(
-        `${strips.rows} strips of ${colsOut} points are ${capacity} points, over the ${MAX_POINTS} a pointset holds.`,
-        `Lower ${method === "count" ? "Count" : "Max Points"} to ${Math.floor(MAX_POINTS / strips.rows)} or fewer.`,
+        `${strips.rows} strips of ${colsOut} points are ${capacity} points, ${overPointCeiling()}.`,
+        `Lower ${method === "count" ? "Count" : "Max Points"} to ${Math.floor(MAX_POINT_COUNT / strips.rows)} or fewer.`,
         "node.points.capacity",
       );
     }

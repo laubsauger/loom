@@ -58,38 +58,41 @@ export function probeDawn(): Promise<DawnProbe> {
  * creation happens at init and device-loss recovery, so re-laddering would only
  * re-pay rejections we have already learned about.
  */
-let provenStorageLimit: number | undefined | null = null; // null = not yet probed
+let provenLimits: Readonly<Record<string, number>> | undefined | null = null; // null = not yet probed
 
 /** Dawn's rejection names the offer: "Required limit (64) is greater than the supported limit (10)." */
 const SUPPORTED_LIMIT = /supported limit \((\d+)\)/;
+/** …and the limit it is about: " - While validating maxStorageBuffersPerShaderStage". */
+const REFUSED_LIMIT = /While validating (max\w+)/;
 
+/**
+ * T1894b: the ask is several limits now (`DESIRED_LIMITS`), and a rejection is about ONE of
+ * them, so each rejection lowers the limit it names to the offer it names and asks again:
+ * at most one round a limit. A rejection that names no limit is not about limits (a
+ * feature the adapter lacks) and is thrown on as it is, with nothing learned from it.
+ */
 async function initWithLimitLadder(base: Parameters<typeof init>[0]): Promise<Awaited<ReturnType<typeof init>>> {
-  const desired = DESIRED_LIMITS["maxStorageBuffersPerShaderStage"] ?? 64;
-  const rungs = provenStorageLimit === null ? [desired] : provenStorageLimit === undefined ? [] : [provenStorageLimit];
-  for (const rung of rungs) {
+  if (provenLimits === undefined) return init(base);
+  let ask: Record<string, number> = { ...(provenLimits ?? DESIRED_LIMITS) };
+  for (let round = Object.keys(ask).length; round >= 0; round -= 1) {
     try {
-      const gpu = await init({ ...base, requiredLimits: { maxStorageBuffersPerShaderStage: rung } });
-      provenStorageLimit = rung;
+      const gpu = await init({ ...base, requiredLimits: ask });
+      provenLimits = ask;
       return gpu;
     } catch (error) {
-      // The verdict NAMES the adapter's actual offer — retry with exactly that, once.
+      // The verdict NAMES the adapter's actual offer — retry with exactly that.
       // No blind halving ladder: one rejection teaches the true ceiling.
-      const supported = Number(SUPPORTED_LIMIT.exec(String(error))?.[1]);
-      if (Number.isFinite(supported) && supported > 0 && supported < rung) {
-        try {
-          const gpu = await init({
-            ...base,
-            requiredLimits: { maxStorageBuffersPerShaderStage: supported },
-          });
-          provenStorageLimit = supported;
-          return gpu;
-        } catch {
-          // The named offer ALSO failed (driver oddity): baseline gets the last word.
-        }
-      }
+      const text = String(error);
+      const supported = Number(SUPPORTED_LIMIT.exec(text)?.[1]);
+      const key = REFUSED_LIMIT.exec(text)?.[1];
+      if (key === undefined || !Number.isFinite(supported)) throw error;
+      const asked = ask[key];
+      // The named offer is not below the ask (driver oddity): baseline gets the last word.
+      if (asked === undefined || !(supported > 0 && supported < asked)) break;
+      ask = { ...ask, [key]: supported };
     }
   }
-  provenStorageLimit = undefined;
+  provenLimits = undefined;
   return init(base);
 }
 

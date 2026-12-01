@@ -13,6 +13,19 @@ describe("clampedLimits (T338)", () => {
     });
   });
 
+  it("takes the WHOLE offer of the two limits that bound a pointset (T1894b)", () => {
+    // Chrome on this class of device offers these; whatever the adapter says is the ask,
+    // with no number of ours in between. Before T1894b neither was asked for, and a device
+    // offering 4 GiB granted the 128 MiB baseline.
+    const offer = { maxStorageBuffersPerShaderStage: 10, maxStorageBufferBindingSize: 4_294_967_292, maxBufferSize: 8_589_934_592 };
+    expect(clampedLimits(offer)).toEqual(offer);
+    // An adapter that offers only the baseline is asked for only the baseline.
+    expect(clampedLimits({ maxStorageBufferBindingSize: 134_217_728, maxBufferSize: 268_435_456 })).toEqual({
+      maxStorageBufferBindingSize: 134_217_728,
+      maxBufferSize: 268_435_456,
+    });
+  });
+
   it("asks for nothing it cannot read — no offer, no request", () => {
     expect(clampedLimits(undefined)).toBeUndefined();
     expect(clampedLimits({})).toBeUndefined();

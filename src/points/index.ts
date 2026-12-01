@@ -13,9 +13,14 @@ export {
   type PointSemantic,
 } from "./attributes.ts";
 export {
+  MAX_POINT_COUNT,
   MAX_STORAGE_BUFFER_BINDING_BYTES,
+  POINT_COUNT_SLIDER_TRAVEL,
   STORAGE_OFFSET_ALIGNMENT,
+  fittingPointCount,
+  overPointCeiling,
   packAttributes,
+  packedBytes,
   regionAccessorWgsl,
   regionStoreWgsl,
   type PackedLayout,

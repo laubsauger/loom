@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MAX_POINT_COUNT } from "../../points/packing.ts";
 
 import { ARC_CHAIN_SECTIONS, CURVE_TABLE_LIMIT, evaluateCurve } from "../../points/curve.ts";
 import { authoredCurve, curveAttributes, pointCurveNode } from "./point-curve.ts";
@@ -275,10 +276,12 @@ describe("Curve — refusals, each by name (§V288)", () => {
     const short = errorOf(wired("strips:3x10", { basis: "bspline", clamped: false }, { pairs: three }));
     expect(short.message).toContain("needs four control points");
     expect(short.suggestion).toContain("Clamped");
-    // 100 strips of 99 spans at 1024 points a span are over ten million points.
-    const many = fixturePairs("kernel_control", [{ name: "position", type: "vec3f" }], 10_000);
-    const big = errorOf(wired("strips:100x100", { segments: 1024 }, { pairs: many, capacity: 10_000 }));
+    // 200 strips of 99 spans at 1024 points a span are over twenty million points (T1894b:
+    // the ceiling is MAX_POINT_COUNT; 100 strips, ten million, were refused before it).
+    const many = fixturePairs("kernel_control", [{ name: "position", type: "vec3f" }], 20_000);
+    const big = errorOf(wired("strips:100x200", { segments: 1024 }, { pairs: many, capacity: 20_000 }));
     expect(big.code).toBe("node.points.capacity");
+    expect(big.message).toContain(`over the ${MAX_POINT_COUNT} points one pointset may hold (the sanity ceiling, MAX_POINT_COUNT)`);
     expect(big.suggestion).toContain("Segments");
   });
 

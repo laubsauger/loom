@@ -64,9 +64,23 @@ export function neverLost(): Promise<DeviceLossInfo> {
  * and `describeCapabilities` reads the NEGOTIATED device limits, so the capability
  * report and the compiler's validation widen automatically and can never promise
  * headroom the device refused.
+ *
+ * T1894b: the two limits that bound a POINTSET are asked for too, and for everything the
+ * adapter offers. One packed buffer per half is bound whole, so its bytes are capped by
+ * `maxStorageBufferBindingSize` (baseline 128 MiB) and `maxBufferSize` (256 MiB), and a
+ * device was held to that floor only because nobody asked: Dawn on Metal (M3 Max,
+ * 2026-12-01) offers 4,294,967,295 bytes for each, and granting the ask allocates nothing.
+ * `OFFERED` is not a number we chose, it is "whatever you have", clamped like the rest.
+ * The compiler budgets against the GRANTED value (`compiler/bindings.ts`) and warns when a
+ * document needs more than the baseline, which stays the floor a portable document may
+ * rely on (§V12, §V588).
  */
+const OFFERED = Number.MAX_SAFE_INTEGER;
+
 export const DESIRED_LIMITS: Readonly<Record<string, number>> = {
   maxStorageBuffersPerShaderStage: 64,
+  maxStorageBufferBindingSize: OFFERED,
+  maxBufferSize: OFFERED,
 };
 
 /**

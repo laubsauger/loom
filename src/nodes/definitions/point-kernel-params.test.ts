@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MAX_POINT_COUNT, packedBytes } from "../../points/packing.ts";
 import { createHash } from "node:crypto";
 
 import { classifyEdit } from "../../compiler/recompile.ts";
@@ -285,10 +286,11 @@ describe("T1076 — §V588's budget is a SIZE now, and it is still LOUD", () => 
     expect(pass.buffers.map((binding) => binding.half)).toEqual(["read", "write"]);
   });
 
-  it("refuses a schema that does not FIT one storage binding, in MiB and in points", () => {
-    /* 30 × vec4f = 480 bytes per point; at a million points that is 457.8 MiB per half
-       against the baseline's 128, so the refusal has to say both the size and the
-       capacity that would fit — "too many attributes" would be false as well as useless. */
+  it("the layout no longer refuses bytes: the byte budget is the compiler's, against the device (T1894b)", () => {
+    /* 30 × vec4f at a million points is 457.8 MiB per half. Until T1894b the NODE refused it
+       at the WebGPU baseline, before anything that knows the device was asked; a device that
+       grants 4 GiB was held to 128 MiB. The refusal, with the attribute and the fitting
+       count, is asserted where it is made now: `point-budget.test.ts`. */
     const wide = JSON.stringify([
       { name: "position", type: "vec3f", semantic: "position", default: [0, 0, 0] },
       ...Array.from({ length: 29 }, (_unused, index) => ({
@@ -297,17 +299,23 @@ describe("T1076 — §V588's budget is a SIZE now, and it is still LOUD", () => 
         default: [0, 0, 0, 0],
       })),
     ]);
-    const message = errorsOf(
-      pointKernelNode.compile(
-        compileContext({ nodeId: "sim", outputs: [], parameters: { attributes: wide, capacity: 1_000_000 } }),
-      ),
+    const compiled = pointKernelNode.compile(
+      compileContext({ nodeId: "sim", outputs: [], parameters: { attributes: wide, capacity: 1_000_000 } }),
     );
-    expect(message).toContain("30 attributes at capacity 1000000");
-    expect(message).toContain("maxStorageBufferBindingSize");
-    expect(message).toContain("128.0 MiB");
-    // The actionable half: how many points this schema DOES fit (464 B/point → 289 262).
-    expect(message).toContain("bytes per point");
-    expect(message).toContain("points — lower the capacity");
+    expect(errorsOf(compiled)).toBe("");
+    // 464 bytes a point (vec3f strides 16), in one packed pair: 4-byte words.
+    const scratch = (compiled as { scratch?: ReadonlyArray<{ stride: number; capacity: number }> }).scratch?.[0];
+    expect((scratch?.stride ?? 0) * (scratch?.capacity ?? 0)).toBe(packedBytes(Array.from({ length: 30 }, () => 16), 1_000_000));
+  });
+
+  it("refuses a count over the sanity ceiling, by its name (T1894b)", () => {
+    const message = errorsOf(
+      pointKernelNode.compile(compileContext({ nodeId: "sim", outputs: [], parameters: { capacity: MAX_POINT_COUNT + 1 } })),
+    );
+    expect(message).toBe(
+      `Node "sim": ${MAX_POINT_COUNT + 1} points are over the ${MAX_POINT_COUNT} points one pointset may hold (the sanity ceiling, MAX_POINT_COUNT). Lower the count.`,
+    );
+    expect(errorsOf(pointKernelNode.compile(compileContext({ nodeId: "sim", outputs: [], parameters: { capacity: MAX_POINT_COUNT } })))).toBe("");
   });
 
   it("the SAME schema fits at a capacity that keeps every region inside one binding", () => {

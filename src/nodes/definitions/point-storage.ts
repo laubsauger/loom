@@ -1,6 +1,6 @@
 import { scratchResourceId } from "../../compiler/resources.ts";
 import type { PointsetAttributeRef, ScratchBufferPairRequest } from "../../domain/types/node-definition.ts";
-import { packAttributes, type PackedLayout, type PointRegion } from "../../points/packing.ts";
+import { POINT_COUNT_SLIDER_TRAVEL, packAttributes, type PackedLayout, type PointRegion } from "../../points/packing.ts";
 import type { PointAttributeSchema } from "../../points/attributes.ts";
 import type {
   KernelStorageMap,
@@ -25,6 +25,15 @@ import type { BufferBindingDescriptor } from "../../runtime/backend/plan.ts";
  * `pointPairId(nodeId, name)` in another, and nothing checked that the two agreed. Here
  * both come out of one call, off one layout.
  */
+
+/**
+ * The range of every parameter that IS a point count: a Capacity, a Count, a Max Points
+ * (T1894b). `floor`, so only the minimum is a limit: the maximum is how far the slider
+ * travels, a typed value above it is stored, and what bounds a pointset is refused at
+ * compile by name (the sanity ceiling in `points/packing.ts`, the device's byte budget in
+ * `compiler/bindings.ts`). Spread it; do not write the two fields again.
+ */
+export const POINT_COUNT_RANGE = { max: POINT_COUNT_SLIDER_TRAVEL, range: "floor" } as const;
 
 /**
  * The scratch key of a producer's packed point buffer.

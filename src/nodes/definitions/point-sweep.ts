@@ -19,6 +19,7 @@ import {
   type SweepProfile,
   type SweepUvAlong,
 } from "../../points/sweep.ts";
+import { MAX_POINT_COUNT, overPointCeiling } from "../../points/packing.ts";
 import { formatTopology } from "../../points/topology.ts";
 import { sweepWgsl, type SweepCarriedAttribute, type SweepRegion, type SweepShaderOptions } from "../shaders/sweep.wgsl.ts";
 import { missingCompileResource, readCompileInputs } from "./compile-context.ts";
@@ -69,8 +70,6 @@ import { resolveScalarMap } from "./points.ts";
  */
 
 const CODE = "node.points.sweep";
-/** The engine's pointset ceiling, as every producer's Capacity states it. */
-const MAX_POINTS = 1_000_000;
 
 const PROFILE_OPTIONS: ReadonlyArray<{ readonly value: SweepProfile; readonly label: string }> = [
   { value: "ring", label: "Ring" },
@@ -384,9 +383,9 @@ export const pointSweepNode: NodeDefinition = {
     const cols = sweepColumnCount({ points: { length: outline.points }, closed: outline.closed, flat: outline.flat });
     const rows = capRows.start + strips.cols + capRows.end;
     const capacity = cols * rows * sheets;
-    if (capacity > MAX_POINTS) {
+    if (capacity > MAX_POINT_COUNT) {
       return refuse(
-        `${cols} columns round the profile by ${rows} rows along the path${sheets === 1 ? "" : `, for each of ${sheets} strips,`} are ${capacity} vertices, over the ${MAX_POINTS} a pointset holds.`,
+        `${cols} columns round the profile by ${rows} rows along the path${sheets === 1 ? "" : `, for each of ${sheets} strips,`} are ${capacity} vertices, ${overPointCeiling()}.`,
         `Lower ${profile === "custom" ? "the Profile's point count" : "Sides"}, or the path's points (a Resample with a wider Distance).`,
         "node.points.capacity",
       );

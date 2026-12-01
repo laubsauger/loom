@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MAX_POINT_COUNT } from "../../points/packing.ts";
 
 import { scratchResourceId } from "../../compiler/resources.ts";
 import { pointResampleNode, resampleAttributes } from "./point-resample.ts";
@@ -362,10 +363,14 @@ describe("Resample — refusals, each by name (§V288)", () => {
   });
 
   it("more points than a pointset holds, with the count that fits", () => {
-    const refused = errorOf(compile("strips:6x10", { method: "count", count: 200_000 }));
+    // T1894b: ten strips of two million are over MAX_POINT_COUNT, and the count that fits is
+    // the ceiling over the strips. (Ten of 200,000, two million points, were refused before.)
+    const refused = errorOf(compile("strips:6x10", { method: "count", count: 2_000_000 }));
     expect(refused.code).toBe("node.points.capacity");
-    expect(refused.message).toContain("2000000");
-    expect(refused.suggestion).toContain("100000");
+    expect(refused.message).toContain(`10 strips of 2000000 points are 20000000 points, over the ${MAX_POINT_COUNT} points one pointset may hold`);
+    expect(refused.suggestion).toBe(`Lower Count to ${MAX_POINT_COUNT / 10} or fewer.`);
+    // What the old million refused: two million points, compiled.
+    expect(compile("strips:6x10", { method: "count", count: 200_000 }).diagnostics ?? []).toEqual([]);
   });
 
   it("a parameter in map mode, and an attribute with no type to interpolate by", () => {

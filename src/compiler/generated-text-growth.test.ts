@@ -865,8 +865,8 @@ const kernelOfParams = (count: number): string =>
 const predicate = (count: number): string => named("a", count).map((name) => `p.${name}.x >= 0.0`).join(" && ");
 /** Sixteen attributes beside `position`, for a predicate or a binding list to name some of. */
 const SIXTEEN = schema(17);
-/** At the largest capacity a kernel may ask for, every 16-byte attribute is 16 MB of the 128 MiB a binding holds. */
-const AT_FULL_CAPACITY = 1_000_000;
+/** At a million points every 16-byte attribute is 16 MB of the 128 MiB a baseline binding holds (T1894b: the byte budget is the compiler's, against the device's grant; this fixture reports none, so the baseline). */
+const AT_A_MILLION = 1_000_000;
 
 /** A Custom WGSL whose own `struct Params` has `count` fields. */
 const customOfParams = (count: number): string =>
@@ -1039,7 +1039,7 @@ const LEDGER: Readonly<Record<string, Row>> = {
     grows: { "kernel/main": 64 },
     functions: 2,
     build: kernelAlone("pointKernel", (count) => ({ capacity: 16, attributes: schema(count), kernel: PASS_THROUGH })),
-    bound: { count: 8, code: "node.points.capacity", build: kernelAlone("pointKernel", (count) => ({ capacity: AT_FULL_CAPACITY, attributes: schema(count), kernel: PASS_THROUGH })) },
+    bound: { count: 8, code: "compiler/storage-budget", build: kernelAlone("pointKernel", (count) => ({ capacity: AT_A_MILLION, attributes: schema(count), kernel: PASS_THROUGH })) },
   },
   "pointKernel.kernel": {
     law: "statements",
@@ -1064,7 +1064,7 @@ const LEDGER: Readonly<Record<string, Row>> = {
     grows: { "kernel/main": 64, "scatter/main": 310, "spawnCopy/main": 326 },
     functions: 2,
     build: kernelAlone("pointKernelAdvanced", (count) => ({ capacity: 16, attributes: livingSchema(count), kernel: PASS_THROUGH })),
-    bound: { count: 7, code: "node.points.capacity", build: kernelAlone("pointKernelAdvanced", (count) => ({ capacity: AT_FULL_CAPACITY, attributes: livingSchema(count), kernel: PASS_THROUGH })) },
+    bound: { count: 7, code: "compiler/storage-budget", build: kernelAlone("pointKernelAdvanced", (count) => ({ capacity: AT_A_MILLION, attributes: livingSchema(count), kernel: PASS_THROUGH })) },
   },
   "pointKernelAdvanced.attributes/with a spawn hook": {
     law: "statements",
