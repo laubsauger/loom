@@ -1251,9 +1251,16 @@
             1,
             1
           ],
+          "cone": 110,
+          "coneSoftness": 0.5,
+          "direction": [
+            0.94,
+            -0.153,
+            0.306
+          ],
           "falloff": "inverseSquare",
           "intensity": 30,
-          "kind": "point",
+          "kind": "spot",
           "position": [
             -4.3,
             1.7,
@@ -1282,9 +1289,16 @@
             0.82,
             1
           ],
+          "cone": 110,
+          "coneSoftness": 0.5,
+          "direction": [
+            0.936,
+            -0.349,
+            -0.05
+          ],
           "falloff": "inverseSquare",
           "intensity": 34.0,
-          "kind": "point",
+          "kind": "spot",
           "position": [
             -3.75,
             2.4,
@@ -1383,9 +1397,16 @@
             0.5,
             1
           ],
+          "cone": 110,
+          "coneSoftness": 0.5,
+          "direction": [
+            -0.773,
+            -0.353,
+            0.527
+          ],
           "falloff": "inverseSquare",
           "intensity": 30,
-          "kind": "point",
+          "kind": "spot",
           "position": [
             2.85,
             2.3,
