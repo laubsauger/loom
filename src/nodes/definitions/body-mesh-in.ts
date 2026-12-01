@@ -6,6 +6,7 @@ import { formatTopology } from "../../points/topology.ts";
 import {
   BODY_JOINT_ATTRIBUTES,
   BODY_POINT_ATTRIBUTES,
+  BODY_SELECTOR_BYTES,
   bodyAdjacencyWords,
   bodySampleWords,
   bodySourceIdsFor,
@@ -13,10 +14,10 @@ import {
 // The address default and the bridge's name are constants of the protocol module, which
 // holds no socket and no clock (§V11 stays untroubled).
 import { HMR_STUDIO_BRIDGE_URL } from "../../devices/hmr-studio-protocol.ts";
-import { BODY_ADVANCE_WGSL, BODY_NORMALS_WGSL, BODY_POSE_WGSL } from "../shaders/body-mesh.wgsl.ts";
+import { BODY_NORMALS_WGSL, BODY_POSE_WGSL } from "../shaders/body-mesh.wgsl.ts";
 import { VALUE_PORT } from "./common-ports.ts";
 import { readCompileInputs } from "./compile-context.ts";
-import { DEGREES_TO_RADIANS, readEnumIndex, readFlag, readNumber, readVector } from "./parameter-readers.ts";
+import { DEGREES_TO_RADIANS, readEnumIndex, readNumber, readVector } from "./parameter-readers.ts";
 
 /**
  * T1891b — BODY MESH IN: a posed body from HMR Studio, live, as a pointset. Design and the
@@ -31,10 +32,12 @@ import { DEGREES_TO_RADIANS, readEnumIndex, readFlag, readNumber, readVector } f
  * ## No socket here
  *
  * The socket, the pull loop and the clock that times arrivals live in `devices/hmr-studio.ts`
- * and its app half (`app/use-body-mesh-sources.ts`). They fill four fed buffers
- * (`points/body-stream.ts`, §V1025) and publish the channels. This definition is a pure
- * function of its parameters: three dispatches that read those buffers and the frame's
- * absolute clock, which is the only time that reaches it (§V44).
+ * and its app half (`app/use-body-mesh-sources.ts`). They fill six fed buffers
+ * (`points/body-stream.ts`, §V1025) and publish the channels. T1922b: which two samples a
+ * frame shows, and how far between them, is the playout buffer's decision
+ * (`devices/body-playout.ts`), made outside the graph for the frame's presentation time and
+ * handed over in a selector. This definition is a pure function of its parameters and those
+ * buffers: two dispatches, and no time reaches it at all (§V44).
  *
  * ## Sizes are facts the stream measured
  *
@@ -43,16 +46,14 @@ import { DEGREES_TO_RADIANS, readEnumIndex, readFlag, readNumber, readVector } f
  * is a one-vertex stand-in that draws nothing, and every consumer keeps compiling.
  */
 
-const SAMPLE_KEY = "bodySample";
+const SLOT0_KEY = "bodySlot0";
+const SLOT1_KEY = "bodySlot1";
+const SELECTOR_KEY = "bodySelector";
 const REFERENCE_KEY = "bodyReference";
 const INDICES_KEY = "bodyIndices";
 const ADJACENCY_KEY = "bodyAdjacency";
 const POINTS_KEY = "bodyPoints";
 const JOINTS_KEY = "bodyJoints";
-const LATCHED_KEY = "bodyLatched";
-const STATE_KEY = "bodyState";
-/** seq seen, motion seen, glide start (f32 bits), one spare. */
-const STATE_WORDS = 4;
 
 const MEASURED = "Measured from the stream: the app writes it when HMR Studio is first read.";
 
@@ -71,8 +72,10 @@ export const BODY_MESH_CHANNELS: Readonly<Record<string, string>> = {
   score: "The detector's confidence in the chosen person, 0 to 1.",
   ageMs: "Milliseconds since the chosen person's newest sample arrived.",
   frames: "Mesh frames received since the node connected.",
-  generation: "Rises by one on every discontinuity: a new track, a person lost and found, a reconnect, a change of topology or person, and every reference capture. Reset a simulation or a binding when it changes.",
-  intervalMs: "The glide time: the median of the last 15 intervals between samples, in milliseconds.",
+  generation: "Rises by one on every discontinuity: a new track, a person lost and found, a reconnect, a change of topology or person, and every reference capture. It is the generation of the sample SHOWN, so it changes on the frame the picture does. Reset a simulation or a binding when it changes.",
+  intervalMs: "The source's period: the cadence the arrivals are fitted to, in milliseconds (33.3 for a 30 Hz stream).",
+  delayMs: "The playout delay in use: how far behind the presentation time the body is shown, in milliseconds (Delay, or two periods when Delay is 0).",
+  playout: "What the frame shows: 1 between two samples (the normal case), 2 extrapolating past the newest because the next is late, 3 holding one sample (the stream stopped, the person left, or Interpolate is off), 0 nothing yet.",
 };
 
 export const bodyMeshInNode: NodeDefinition = {
@@ -81,7 +84,7 @@ export const bodyMeshInNode: NodeDefinition = {
   title: "Body Mesh In",
   category: "input",
   description:
-    `A live posed body from HMR Studio's bridge (${HMR_STUDIO_BRIDGE_URL}): one point per vertex of the person's mesh with position and normal as posed now, rest and restNormal of a captured reference pose, and the triangles riding the edge as mesh topology — the shape Mesh File In publishes for a playing clip, so a Sprinkle, a Geometry (Surface or Lines) and a kernel's lookup take it as they are. Joints is a second pointset: the 70 MHR joints in order (their names are in Joints, index:name), position and rest, for a kernel to read a joint by index (lookupAt). HMR Studio sends about 30 samples a second and the picture runs at 60, so each sample is reached by a GLIDE from the pose shown when it arrived, over the measured interval: no staircase, about one interval of added latency (35 ms on the replay); Interpolate off shows each sample as it lands. A new person, a lost and found one, a reconnect or a new topology snaps instead. Nobody tracked: the last pose is held and the tracked channel reads 0. The reference is captured from the first good sample, again on Capture Reference, and after a topology change. Recenter places the body: Reference puts the hips of the reference capture on Stage Point at floor height and keeps the motion relative to it, Follow does that every sample, Off keeps HMR Studio's frame; Turn turns it about the vertical. Channels on Info and as op('<name>').chan.<channel>: connected, persons, tracked, trackId, score, ageMs, frames, generation, intervalMs. Vertices, Triangles and Joints are measured from the stream. LIVE ONLY: the app connects while the node is part of the picture; a headless or offline render has no stream and draws nothing.`,
+    `A live posed body from HMR Studio's bridge (${HMR_STUDIO_BRIDGE_URL}): one point per vertex of the person's mesh with position and normal as posed now, rest and restNormal of a captured reference pose, and the triangles riding the edge as mesh topology — the shape Mesh File In publishes for a playing clip, so a Sprinkle, a Geometry (Surface or Lines) and a kernel's lookup take it as they are. Joints is a second pointset: the 70 MHR joints in order (their names are in Joints, index:name), position and rest, for a kernel to read a joint by index (lookupAt). HMR Studio sends about 30 samples a second, never in step with the picture, so the node PLAYS THE STREAM OUT like a jitter buffer: each sample is stamped where the source's steady cadence puts it (a late arrival does not move it), and a frame shows the body as it was Delay before its presentation time, mixed between the two samples that bracket that moment. The motion is as smooth as the picture's own frame rate, at any project rate, for a fixed latency of Delay (two periods, about 67 ms, by default). A late sample is extrapolated for half a period, then the newest is held; the playout channel says which. Interpolate off shows each sample as it lands. A new person, a lost and found one, a reconnect or a new topology is never mixed across: the new pose shows whole. Nobody tracked: the last pose is held and the tracked channel reads 0. The reference is captured from the first good sample, again on Capture Reference, and after a topology change. Recenter places the body: Reference puts the hips of the reference capture on Stage Point at floor height and keeps the motion relative to it, Follow does that every sample, Off keeps HMR Studio's frame; Turn turns it about the vertical. Channels on Info and as op('<name>').chan.<channel>: connected, persons, tracked, trackId, score, ageMs, frames, generation, intervalMs, delayMs, playout. Vertices, Triangles and Joints are measured from the stream. LIVE ONLY: the app connects while the node is part of the picture; a headless or offline render has no stream and draws nothing.`,
   tags: ["body", "mesh", "live", "hmr", "pose", "skeleton", "joints", "tracking", "points", "person", "mocap"],
   inputs: [],
   outputs: [
@@ -101,7 +104,7 @@ export const bodyMeshInNode: NodeDefinition = {
       id: "info",
       label: "Info",
       type: VALUE_PORT,
-      description: "The stream's state as channels: connected, persons, tracked, trackId, score, ageMs, frames, generation, intervalMs. Wire it to a Null to read or plot them.",
+      description: "The stream's state as channels: connected, persons, tracked, trackId, score, ageMs, frames, generation, intervalMs, delayMs, playout. Wire it to a Null to read or plot them.",
     },
   ],
   measuredValueOutput: { port: "info", channels: BODY_MESH_CHANNELS },
@@ -183,7 +186,18 @@ export const bodyMeshInNode: NodeDefinition = {
       label: "Interpolate",
       default: true,
       group: "Timing",
-      description: "On: each sample is reached by a glide from the pose shown when it arrived, over the measured interval (intervalMs), so motion has no 30 Hz staircase; it costs about one interval of latency. Off: each sample is shown the frame it lands.",
+      description: "On: the stream is played out Delay behind each frame's presentation time, mixed between the two samples around that moment, so the motion is smooth at any frame rate. Off: each frame shows the newest sample as it landed (lowest latency, a staircase at the stream's rate).",
+    },
+    delay: {
+      type: "number",
+      label: "Delay",
+      default: 0,
+      min: 0,
+      step: 0.001,
+      unit: "seconds",
+      group: "Timing",
+      description: "How far behind each frame's presentation time the body is shown, in seconds. 0 (the default) is two periods of the measured cadence (delayMs reports it, about 0.067 s at 30 Hz): one to mix between, one of room for a sample that comes late. Lower is more immediate and extrapolates or holds more often (the playout channel); higher rides out a burstier stream.",
+      inactiveWhen: (values) => (values["interpolate"] === false ? "Interpolate is off: each frame shows the newest sample." : null),
     },
     vertices: { type: "number", label: "Vertices", default: 0, min: 0, step: 1, range: "floor", group: "Stream", compileTime: true, inactiveWhen: () => MEASURED },
     triangles: { type: "number", label: "Triangles", default: 0, min: 0, step: 1, range: "floor", group: "Stream", compileTime: true, inactiveWhen: () => MEASURED },
@@ -232,7 +246,6 @@ export const bodyMeshInNode: NodeDefinition = {
       vertices,
       joints,
       recenter: readEnumIndex(parameters, "recenter", RECENTER_OPTIONS, "reference"),
-      interpolate: readFlag(parameters, "interpolate", true),
       pointX: point[0] as number,
       pointY: point[1] as number,
       pointZ: point[2] as number,
@@ -241,8 +254,6 @@ export const bodyMeshInNode: NodeDefinition = {
       positionAt: vec4At(points, "position"),
       restAt: vec4At(points, "rest"),
       jointRestAt: vec4At(jointLayout, "rest"),
-      // Declared so the backend writes the absolute clock here every frame (T489).
-      absTimeSeconds: 0,
     };
     const passes: DispatchPassDescriptor[] = [
       {
@@ -252,26 +263,12 @@ export const bodyMeshInNode: NodeDefinition = {
         entryPoint: "main",
         workgroups: [Math.ceil((vertices + joints) / 64), 1, 1],
         buffers: [
-          { binding: "sample", resourceId: id(SAMPLE_KEY) },
+          { binding: "slot0", resourceId: id(SLOT0_KEY) },
+          { binding: "slot1", resourceId: id(SLOT1_KEY) },
+          { binding: "selector", resourceId: id(SELECTOR_KEY) },
           { binding: "reference", resourceId: id(REFERENCE_KEY) },
-          { binding: "state", resourceId: id(STATE_KEY) },
-          { binding: "latched", resourceId: id(LATCHED_KEY) },
           { binding: "points", resourceId: id(POINTS_KEY) },
           { binding: "joints", resourceId: id(JOINTS_KEY) },
-        ],
-        uniforms: poseUniforms,
-        uniformBinding: "params",
-        nodeId,
-      },
-      {
-        kind: "dispatch",
-        id: `${nodeId}:advance`,
-        shader: BODY_ADVANCE_WGSL,
-        entryPoint: "main",
-        workgroups: [1, 1, 1],
-        buffers: [
-          { binding: "sample", resourceId: id(SAMPLE_KEY) },
-          { binding: "state", resourceId: id(STATE_KEY) },
         ],
         uniforms: poseUniforms,
         uniformBinding: "params",
@@ -306,14 +303,14 @@ export const bodyMeshInNode: NodeDefinition = {
     return {
       passes,
       scratch: [
-        { kind: "buffer", key: SAMPLE_KEY, stride: 4, capacity: bodySampleWords(vertices, joints), sourceId: sources.sample },
+        { kind: "buffer", key: SLOT0_KEY, stride: 4, capacity: bodySampleWords(vertices, joints), sourceId: sources.slot0 },
+        { kind: "buffer", key: SLOT1_KEY, stride: 4, capacity: bodySampleWords(vertices, joints), sourceId: sources.slot1 },
+        { kind: "buffer", key: SELECTOR_KEY, stride: 4, capacity: BODY_SELECTOR_BYTES / 4, sourceId: sources.selector },
         { kind: "buffer", key: REFERENCE_KEY, stride: 4, capacity: bodySampleWords(vertices, joints), sourceId: sources.reference },
         { kind: "buffer", key: INDICES_KEY, stride: 4, capacity: triangles * 3, sourceId: sources.indices },
         { kind: "buffer", key: ADJACENCY_KEY, stride: 4, capacity: bodyAdjacencyWords(vertices, triangles), sourceId: sources.adjacency },
         { kind: "buffer", key: POINTS_KEY, stride: 4, capacity: points.bytes / 4 },
         { kind: "buffer", key: JOINTS_KEY, stride: 4, capacity: jointLayout.bytes / 4 },
-        { kind: "buffer", key: LATCHED_KEY, stride: 16, capacity: vertices + joints },
-        { kind: "buffer", key: STATE_KEY, stride: 4, capacity: STATE_WORDS },
       ],
       pointsets: {
         out: {
@@ -333,4 +330,4 @@ export const bodyMeshInNode: NodeDefinition = {
 };
 
 /** The scratch keys a test reads back. */
-export const BODY_MESH_KEYS = { points: POINTS_KEY, joints: JOINTS_KEY, state: STATE_KEY, latched: LATCHED_KEY } as const;
+export const BODY_MESH_KEYS = { points: POINTS_KEY, joints: JOINTS_KEY } as const;

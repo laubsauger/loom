@@ -10,7 +10,19 @@ import type { MediaSourceFrame } from "@runtime/backend/backend-types.ts";
 import type { CompiledGraph } from "../compiler/types.ts";
 import { bodySourceIdsFor } from "@/points/body-stream.ts";
 import { HMR_STUDIO_BRIDGE_URL } from "@devices/hmr-studio-protocol.ts";
-import { BODY_CHANNEL_NAMES, createHmrStudioClient, type BodyChannels, type BodyFeed, type BodySelection, type HmrStudioClient } from "@devices/hmr-studio.ts";
+import {
+  BODY_CHANNEL_NAMES,
+  bodySourceFeeds,
+  selectionFromParameters,
+  createHmrStudioClient,
+  liveFrameClock,
+  type BodyChannels,
+  type BodyFeed,
+  type BodySelection,
+  type BodySourceKey,
+  type HmrStudioClient,
+} from "@devices/hmr-studio.ts";
+import { playoutFromParameters, type PlayoutSettings } from "@devices/body-playout.ts";
 import type { AppRuntime } from "./app-runtime.ts";
 import { bodyMeshSessionsFor, registerBodyMeshCommands } from "./body-mesh-sessions.ts";
 
@@ -21,9 +33,12 @@ import { bodyMeshSessionsFor, registerBodyMeshCommands } from "./body-mesh-sessi
  * a Layer prunes holds no socket), this opens one HMR Studio client (`devices/hmr-studio.ts`)
  * and:
  *
- *  - registers its four fed buffers with the backend (§V1025). A buffer is offered bytes only
+ *  - registers its six fed buffers with the backend (§V1025). A buffer is offered bytes only
  *    when they are exactly the size the INSTALLED plan allocated, so a sample of a topology
  *    the node has not been sized for yet is held back rather than refused every frame;
+ *  - T1922b: answers the two slots and the selector for each rendered frame's presentation
+ *    time, read once per frame from `performance.now()` (the clock the arrivals are stamped
+ *    on), so the playout shows the body Delay behind the moment the frame is drawn;
  *  - writes the stream's measured facts (Vertices, Triangles, Joints) through the bus when
  *    they differ from the node's (one "Measure body mesh" patch, Mesh File In's idiom), which
  *    is what recompiles the node at the stream's size;
@@ -40,6 +55,7 @@ interface BodyMeshRequest {
   readonly label: string;
   readonly url: string;
   readonly selection: BodySelection;
+  readonly playout: PlayoutSettings;
 }
 
 export function bodyMeshRequests(graph: GraphDocument, compiled: CompiledGraph | null): BodyMeshRequest[] {
@@ -48,16 +64,12 @@ export function bodyMeshRequests(graph: GraphDocument, compiled: CompiledGraph |
   for (const node of Object.values(graph.nodes)) {
     if (node.type !== "bodyMeshIn" || !kept.has(node.id)) continue;
     const url = node.parameters["url"];
-    const person = node.parameters["person"];
-    const index = node.parameters["personIndex"];
-    const trackId = node.parameters["trackId"];
     requests.push({
       nodeId: node.id,
       label: node.label ?? node.id,
       url: typeof url === "string" && url.trim() !== "" ? url.trim() : HMR_STUDIO_BRIDGE_URL,
-      selection: person === "track"
-        ? { by: "track", trackId: typeof trackId === "number" ? Math.round(trackId) : 1 }
-        : { by: "index", index: typeof index === "number" ? Math.max(0, Math.round(index)) : 0 },
+      selection: selectionFromParameters(node.parameters),
+      playout: playoutFromParameters(node.parameters),
     });
   }
   return requests.sort((a, b) => (a.nodeId < b.nodeId ? -1 : a.nodeId > b.nodeId ? 1 : 0));
@@ -111,6 +123,7 @@ export function useBodyMeshSources(
         url: request.url,
         now: () => performance.now(),
         selection: request.selection,
+        playout: request.playout,
         onChange: changed,
       });
       clients.set(request.nodeId, client);
@@ -125,9 +138,13 @@ export function useBodyMeshSources(
     };
   }, [key, clients]);
 
-  // The person asked for, each render: a call on the session, never a new socket.
+  // The person and the playout asked for, each render: calls on the session, never a new socket.
   useEffect(() => {
-    for (const request of requests) clients.get(request.nodeId)?.session.select(request.selection);
+    for (const request of requests) {
+      const session = clients.get(request.nodeId)?.session;
+      session?.select(request.selection);
+      session?.configure(request.playout);
+    }
   });
 
   useEffect(() => {
@@ -137,19 +154,20 @@ export function useBodyMeshSources(
       const client = clients.get(request.nodeId);
       if (client === undefined) continue;
       const ids = bodySourceIdsFor(request.nodeId);
-      const feed = (sourceId: string, read: () => BodyFeed | undefined) => ({
-        currentFrame: (): MediaSourceFrame | undefined => {
-          const frame = read();
-          // Exactly the size the installed plan allocated, or not at all (see the module note).
-          return frame !== undefined && sizesRef.current.get(sourceId) === frame.bytes.byteLength ? frame : undefined;
-        },
-      });
-      unregisters.push(
-        backend.registerMediaSource(ids.sample, feed(ids.sample, () => client.session.sample())),
-        backend.registerMediaSource(ids.reference, feed(ids.reference, () => client.session.reference())),
-        backend.registerMediaSource(ids.indices, feed(ids.indices, () => client.session.indices())),
-        backend.registerMediaSource(ids.adjacency, feed(ids.adjacency, () => client.session.adjacency())),
-      );
+      const feeds = bodySourceFeeds(client.session, liveFrameClock(() => performance.now()));
+      for (const key of Object.keys(feeds) as BodySourceKey[]) {
+        const sourceId = ids[key];
+        const read = feeds[key];
+        unregisters.push(
+          backend.registerMediaSource(sourceId, {
+            currentFrame: (rendering): MediaSourceFrame | undefined => {
+              const frame: BodyFeed | undefined = read(rendering);
+              // Exactly the size the installed plan allocated, or not at all (see the module note).
+              return frame !== undefined && sizesRef.current.get(sourceId) === frame.bytes.byteLength ? frame : undefined;
+            },
+          }),
+        );
+      }
     }
     return () => {
       for (const unregister of unregisters) unregister();

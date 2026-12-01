@@ -5,6 +5,18 @@ import {
   writeBodyHeader,
 } from "../points/body-stream.ts";
 import {
+  DEFAULT_PLAYOUT,
+  PLAYOUT_NONE,
+  choosePlayout,
+  createCadence,
+  createGpuSlots,
+  playoutDelay,
+  type BodyPlayout,
+  type PlayoutFeed,
+  type PlayoutSample,
+  type PlayoutSettings,
+} from "./body-playout.ts";
+import {
   HMR_STUDIO_COORDINATES,
   HmrProtocolError,
   formatHmrJointTable,
@@ -18,30 +30,33 @@ import {
 
 /**
  * T1891b — THE HMR STUDIO CLIENT: the socket, its pull loop and its clock, OUTSIDE the
- * graph. A Body Mesh In node reads four buffers this fills (`points/body-stream.ts`) and the
+ * graph. A Body Mesh In node reads six buffers this fills (`points/body-stream.ts`) and the
  * channels it reports; the node never sees a socket or a wall clock (§V44, §V182).
  *
  * Two halves. The SESSION is pure: it is told what arrived and when (an injected clock), and
- * it decides who is tracked, when the motion is discontinuous, when the reference is taken
- * and what the glide time is. The CLIENT owns the WebSocket: it asks for the model, pulls one
- * frame at a time (the bridge answers each `depth-step` with one frame or `depth-empty`), and
- * dials again a second after the socket closes. Both run in a browser tab, in the desktop app
- * and in Node (which has a global WebSocket).
+ * it decides who is tracked, when the motion is discontinuous, when the reference is taken,
+ * and — T1922b — what a frame presented at a given time shows (the playout buffer,
+ * `body-playout.ts`). The CLIENT owns the WebSocket: it asks for the model, pulls one frame at
+ * a time (the bridge answers each `depth-step` with one frame or `depth-empty`), and dials
+ * again a second after the socket closes. Both run in a browser tab, in the desktop app and in
+ * Node (which has a global WebSocket).
  *
  * What the session counts, and why:
  *
  *  - `motion` rises when what is shown cannot be reached by moving: the first sample, a new
  *    track id, a person found again after a frame without them (or a `depth-empty`, or a
- *    closed socket), a change of the person asked for, a change of topology. The GPU snaps on
- *    it instead of gliding, so a simulation never sees a fake swing.
+ *    closed socket), a change of the person asked for, a change of topology. The playout never
+ *    mixes across it, so a simulation never sees a fake swing.
  *  - `generation` rises with `motion` and on every reference capture: what a network resets a
- *    simulation or a binding on. At most once per sample.
- *  - the glide time is the MEDIAN of the last {@link INTERVAL_WINDOW} arrival intervals within
- *    one motion run: a lost frame or a stall does not stretch it the way a mean would.
+ *    simulation or a binding on. At most once per sample. The channel reads the generation of
+ *    the sample SHOWN, so it changes on the frame the picture does.
+ *  - every sample is stamped on arrival against the source's cadence, and kept in a ring of
+ *    {@link RING_SAMPLES}; a frame shows the pair that brackets its presentation time less the
+ *    delay.
  */
 
-/** Arrival intervals the glide time is the median of: about half a second at 30 Hz. */
-export const INTERVAL_WINDOW = 15;
+/** Samples kept for the playout: the pair a frame mixes is two or three back at the default delay. */
+export const RING_SAMPLES = 8;
 
 /** How long after a closed socket the client dials again. */
 export const HMR_RETRY_MS = 1000;
@@ -50,11 +65,17 @@ export type BodySelection =
   | { readonly by: "index"; readonly index: number }
   | { readonly by: "track"; readonly trackId: number };
 
-/** One fed buffer's newest bytes; `frameId` advances when they change (§V1025). */
-export interface BodyFeed {
-  readonly frameId: number;
-  readonly bytes: Uint8Array;
+/** A Body Mesh In's Person, Person Index and Track Id as the session reads them. */
+export function selectionFromParameters(parameters: Readonly<Record<string, unknown>>): BodySelection {
+  const index = parameters["personIndex"];
+  const trackId = parameters["trackId"];
+  return parameters["person"] === "track"
+    ? { by: "track", trackId: typeof trackId === "number" ? Math.round(trackId) : 1 }
+    : { by: "index", index: typeof index === "number" ? Math.max(0, Math.round(index)) : 0 };
 }
+
+/** One fed buffer's newest bytes; `frameId` advances when they change (§V1025). */
+export type BodyFeed = PlayoutFeed;
 
 /** What the stream measured: the node's compile-time facts. */
 export interface BodyTopology {
@@ -76,28 +97,47 @@ export interface BodyChannels {
   readonly frames: number;
   readonly generation: number;
   readonly intervalMs: number;
+  readonly delayMs: number;
+  readonly playout: number;
 }
 
 export const BODY_CHANNEL_NAMES: readonly (keyof BodyChannels)[] = [
-  "connected", "persons", "tracked", "trackId", "score", "ageMs", "frames", "generation", "intervalMs",
+  "connected", "persons", "tracked", "trackId", "score", "ageMs", "frames", "generation", "intervalMs", "delayMs", "playout",
 ];
+
+/** The feeds of one presented frame: the two slots, the selector. */
+export interface BodyFrameFeeds {
+  slot(index: 0 | 1): BodyFeed | undefined;
+  selector(): BodyFeed | undefined;
+}
 
 export interface HmrBodySession {
   /** The model's `ready`: its triangles. Same triangles again (a reconnect) changes nothing. */
   ready(ready: HmrReady): void;
-  /** One mesh frame arrived. */
-  frame(frame: HmrMeshFrame): void;
+  /** One mesh frame arrived, at `at` on the session's clock (default: now). */
+  frame(frame: HmrMeshFrame, at?: number): void;
   /** `depth-empty`: nothing new within the bridge's half second. The person is held, stale. */
   empty(): void;
   /** The socket opened or closed. A close holds the person, stale. */
   connected(open: boolean): void;
   select(selection: BodySelection): void;
+  /** Interpolate and Delay, as the node asks. */
+  configure(settings: PlayoutSettings): void;
   /** Takes the next sample of the chosen person as the reference. */
   capture(): void;
   /** Something the stream sent that could not be used, as a sentence; cleared by the next good frame. */
   report(problem: string): void;
   topology(): BodyTopology | undefined;
-  sample(): BodyFeed | undefined;
+  /**
+   * What a frame presented at `now` (the session's clock) shows: the playout's choice, with
+   * the GPU slots and selector set for it. The same `now` twice answers the same choice.
+   * Undefined before the first sample.
+   */
+  present(now: number): BodyPlayout | undefined;
+  /** The feeds as the last `present` left them. */
+  readonly feeds: BodyFrameFeeds;
+  /** The newest sample, in a slot's layout. */
+  newest(): BodyFeed | undefined;
   reference(): BodyFeed | undefined;
   indices(): BodyFeed | undefined;
   adjacency(): BodyFeed | undefined;
@@ -114,9 +154,10 @@ const sameIndices = (a: Uint32Array | undefined, b: Uint32Array): boolean => {
   return true;
 };
 
-function createHmrBodySession(options: { readonly now: () => number; readonly selection?: BodySelection }): HmrBodySession {
+function createHmrBodySession(options: { readonly now: () => number; readonly selection?: BodySelection; readonly playout?: PlayoutSettings }): HmrBodySession {
   const now = options.now;
   let selection: BodySelection = options.selection ?? { by: "index", index: 0 };
+  let settings: PlayoutSettings = options.playout ?? DEFAULT_PLAYOUT;
   let faces: Uint32Array | undefined;
   let family = "";
   let vertices = 0;
@@ -124,7 +165,9 @@ function createHmrBodySession(options: { readonly now: () => number; readonly se
   let jointNames: readonly string[] | null = null;
   let adjacency: Uint32Array | undefined;
   let topologyVersion = 0;
-  let sampleBytes: Uint8Array | undefined;
+  /** The ring's byte buffers, one per kept sample, reused round-robin. */
+  let pool: Uint8Array[] = [];
+  let ring: PlayoutSample[] = [];
   let referenceBytes: Uint8Array | undefined;
   let seq = 0;
   let captures = 0;
@@ -139,14 +182,14 @@ function createHmrBodySession(options: { readonly now: () => number; readonly se
   let frames = 0;
   let open = false;
   let lastSampleAt: number | undefined;
-  const intervals: number[] = [];
   let problem: string | undefined;
-
-  const medianSeconds = (): number => {
-    if (intervals.length === 0) return 0;
-    const sorted = [...intervals].sort((a, b) => a - b);
-    return (sorted[sorted.length >> 1] as number) / 1000;
-  };
+  const cadence = createCadence();
+  const slots = createGpuSlots();
+  /** The last presentation and what it was asked for, so one frame's sources agree. */
+  let shown: BodyPlayout | undefined;
+  let shownKey: string | undefined;
+  /** Bumped by every sample and every setting: part of the presentation's key. */
+  let version = 0;
 
   const lose = (): void => {
     tracked = false;
@@ -167,7 +210,11 @@ function createHmrBodySession(options: { readonly now: () => number; readonly se
     jointNames = hmrJointNames(family, joints);
     adjacency = table;
     topologyVersion += 1;
-    sampleBytes = new Uint8Array(bodySampleWords(vertices, joints) * 4);
+    for (const sample of ring) slots.release(sample.bytes);
+    pool = Array.from({ length: RING_SAMPLES }, () => new Uint8Array(bodySampleWords(vertices, joints) * 4));
+    ring = [];
+    shown = undefined;
+    shownKey = undefined;
     // `seq` and `captures` keep counting: they are the feeds' frame ids, and a count that
     // started again could meet the id a buffer last took and not be written.
     referenceBytes = undefined;
@@ -190,6 +237,8 @@ function createHmrBodySession(options: { readonly now: () => number; readonly se
     return sum.map((value) => (vertices === 0 ? 0 : value / vertices)) as [number, number, number];
   };
 
+  const shownGeneration = (): number => (shown === undefined ? generation : shown.to.generation);
+
   return {
     ready(ready) {
       if (sameIndices(faces, ready.faces) && ready.family === family) return;
@@ -197,7 +246,7 @@ function createHmrBodySession(options: { readonly now: () => number; readonly se
       family = ready.family;
       if (vertices > 0) retopologize(vertices, joints);
     },
-    frame(frame) {
+    frame(frame, at = now()) {
       frames += 1;
       persons = frame.persons.length;
       if (frame.coordinates !== "" && frame.coordinates !== HMR_STUDIO_COORDINATES) {
@@ -221,11 +270,8 @@ function createHmrBodySession(options: { readonly now: () => number; readonly se
       }
       const discontinuous = mustSnap || !tracked || person.trackId !== lastTrackId;
       mustSnap = false;
-      const at = now();
-      if (!discontinuous && lastSampleAt !== undefined) {
-        intervals.push(at - lastSampleAt);
-        if (intervals.length > INTERVAL_WINDOW) intervals.shift();
-      }
+      if (discontinuous) cadence.restart();
+      const stamp = cadence.stamp(at);
       lastSampleAt = at;
       tracked = true;
       lastTrackId = person.trackId;
@@ -238,11 +284,14 @@ function createHmrBodySession(options: { readonly now: () => number; readonly se
       const capturing = captureWanted;
       if (capturing && !discontinuous) generation += 1;
       seq += 1;
-      const bytes = sampleBytes as Uint8Array;
+      const bytes = pool[seq % RING_SAMPLES] as Uint8Array;
+      slots.release(bytes);
       const posedBytes = (joints * 3 + vertices * 3) * 4;
       bytes.set(new Uint8Array(frame.buffer, person.posedOffset, posedBytes), BODY_HEADER_BYTES);
       const posed = new Float32Array(bytes.buffer, bytes.byteOffset + BODY_HEADER_BYTES, joints * 3 + vertices * 3);
-      writeBodyHeader(bytes, { seq, motion, generation, interval: medianSeconds(), anchor: anchorOf(posed), vertices, joints });
+      writeBodyHeader(bytes, { seq, motion, generation, interval: (cadence.period() ?? 0) / 1000, anchor: anchorOf(posed), vertices, joints });
+      ring = [...ring.filter((sample) => sample.bytes !== bytes), { seq, motion, generation, arrival: at, stamp, bytes }].slice(-RING_SAMPLES);
+      version += 1;
       if (capturing) {
         captureWanted = false;
         captures += 1;
@@ -262,6 +311,11 @@ function createHmrBodySession(options: { readonly now: () => number; readonly se
       selection = next;
       mustSnap = true;
     },
+    configure(next) {
+      if (next.interpolate === settings.interpolate && next.delayMs === settings.delayMs) return;
+      settings = next;
+      version += 1;
+    },
     capture() {
       captureWanted = true;
     },
@@ -272,7 +326,22 @@ function createHmrBodySession(options: { readonly now: () => number; readonly se
       if (faces === undefined || vertices === 0) return undefined;
       return { vertices, triangles: faces.length / 3, joints: formatHmrJointTable(jointNames, joints), jointCount: joints };
     },
-    sample: () => (seq > 0 && sampleBytes !== undefined ? { frameId: seq, bytes: sampleBytes } : undefined),
+    present(at) {
+      const key = `${at}|${version}`;
+      if (key === shownKey) return shown;
+      shownKey = key;
+      shown = choosePlayout(ring, at, settings, cadence.period());
+      if (shown !== undefined) slots.assign(shown);
+      return shown;
+    },
+    feeds: {
+      slot: (index) => slots.slot(index),
+      selector: () => slots.selector(),
+    },
+    newest() {
+      const sample = ring[ring.length - 1];
+      return sample === undefined ? undefined : { frameId: sample.seq, bytes: sample.bytes };
+    },
     reference: () => (referenceBytes !== undefined ? { frameId: captures, bytes: referenceBytes } : undefined),
     indices: () =>
       faces !== undefined && adjacency !== undefined
@@ -288,10 +357,55 @@ function createHmrBodySession(options: { readonly now: () => number; readonly se
       score,
       ageMs: lastSampleAt === undefined ? 0 : now() - lastSampleAt,
       frames,
-      generation,
-      intervalMs: medianSeconds() * 1000,
+      generation: shownGeneration(),
+      intervalMs: cadence.period() ?? 0,
+      delayMs: playoutDelay(settings, cadence.period()),
+      playout: shown?.mode ?? PLAYOUT_NONE,
     }),
     problem: () => problem,
+  };
+}
+
+/** The six fed buffers of one Body Mesh In (`bodySourceIdsFor`'s keys). */
+export type BodySourceKey = "slot0" | "slot1" | "selector" | "reference" | "indices" | "adjacency";
+
+/**
+ * The time a rendered frame is presented at, on the session's clock (ms). The backend hands
+ * every source of one render the same frame object, so a clock that reads once per object
+ * gives one frame one time.
+ */
+export type BodyFrameClock = (frame: object | undefined) => number;
+
+/** A live clock: `now()` read once per rendered frame (a frame with no object reads it every call). */
+export function liveFrameClock(now: () => number): BodyFrameClock {
+  let last: object | undefined;
+  let at = 0;
+  return (frame) => {
+    if (frame === undefined || frame !== last) {
+      last = frame;
+      at = now();
+    }
+    return at;
+  };
+}
+
+/**
+ * What each of a node's six buffers answers when the backend asks during a render: the slots
+ * and the selector for the frame's presentation time (`present`), the reference and the
+ * topology as they stand.
+ */
+export function bodySourceFeeds(session: HmrBodySession, clock: BodyFrameClock): Record<BodySourceKey, (frame?: object) => BodyFeed | undefined> {
+  const presented = (frame: object | undefined): HmrBodySession["feeds"] => {
+    session.present(clock(frame));
+    return session.feeds;
+  };
+  return {
+    slot0: (frame) => presented(frame).slot(0),
+    slot1: (frame) => presented(frame).slot(1),
+    selector: (frame) => presented(frame).selector(),
+    reference: () => session.reference(),
+    indices: () => session.indices(),
+    adjacency: () => session.adjacency(),
   };
 }
 
@@ -318,10 +432,15 @@ export function createHmrStudioClient(options: {
   readonly url: string;
   readonly now: () => number;
   readonly selection?: BodySelection;
+  readonly playout?: PlayoutSettings;
   readonly onChange?: () => void;
   readonly WebSocket?: WebSocketConstructor;
 }): HmrStudioClient {
-  const session = createHmrBodySession({ now: options.now, ...(options.selection === undefined ? {} : { selection: options.selection }) });
+  const session = createHmrBodySession({
+    now: options.now,
+    ...(options.selection === undefined ? {} : { selection: options.selection }),
+    ...(options.playout === undefined ? {} : { playout: options.playout }),
+  });
   const Socket = options.WebSocket ?? (globalThis as { WebSocket?: WebSocketConstructor }).WebSocket;
   let socket: WebSocket | undefined;
   let state: HmrClientState = "connecting";

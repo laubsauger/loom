@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import { scratchResourceId } from "../../compiler/resources.ts";
-import { createHmrStudioClient, type HmrStudioClient } from "../../devices/hmr-studio.ts";
+import { bodySourceFeeds, createHmrStudioClient, type BodySourceKey, type HmrStudioClient } from "../../devices/hmr-studio.ts";
 import { startFakeHmrStudio, type FakeHmrStudio, type FakePerson } from "../../devices/hmr-studio.fixture.ts";
 import { frameFromClock } from "../../domain/types/frame.ts";
 import type { GraphNode } from "../../domain/types/graph.ts";
@@ -15,11 +15,15 @@ import { pointStorageId } from "./point-storage.ts";
 import { pointRegionSlice } from "./test-support.ts";
 
 /**
- * T1891b — Body Mesh In on a real device, fed by the REAL client over a REAL socket from a
- * fake HMR Studio (`devices/hmr-studio.fixture.ts`): the literal path a live body takes, from
- * the bridge's bytes to the pointset a Sprinkle and a renderer read. Read back exactly (§V147):
- * every coordinate and every clock reading below is a short binary fraction, so the placement,
- * the glide's `mix` and the normals' cross products are exact in f32.
+ * T1891b, T1922b — Body Mesh In on a real device, fed by the REAL client over a REAL socket
+ * from a fake HMR Studio (`devices/hmr-studio.fixture.ts`): the literal path a live body takes,
+ * from the bridge's bytes to the pointset a Sprinkle and a renderer read. Read back exactly
+ * (§V147): every coordinate and every clock reading below is a short binary fraction, so the
+ * placement, the playout's mix and the normals' cross products are exact in f32.
+ *
+ * The clock: arrivals are stamped on the client's clock (`clock.arrival`, ms); a frame is
+ * presented at `clock.present` (ms, the same clock). That is what the app hands the sources:
+ * `performance.now()` for both.
  */
 
 type Vec3 = readonly [number, number, number];
@@ -30,6 +34,8 @@ const quad = (dx = 0, dy = 0): Vec3[] => [[dx, dy, 0], [1 + dx, dy, 0], [1 + dx,
 const JOINTS: Vec3[] = [[0.5, 0.5, 0.25], [0, 2, 0], [1, 2, 0]];
 const BODY = "body_test";
 const SPRINKLE_COUNT = 64;
+/** The fake stream's period: 1/32 s. */
+const PERIOD = 31.25;
 
 interface Read {
   readonly position: number[][];
@@ -46,13 +52,15 @@ interface Read {
 interface Stage {
   readonly fake: FakeHmrStudio;
   readonly client: HmrStudioClient;
-  /** The client's arrival clock, in milliseconds. */
-  readonly clock: { t: number };
+  /** The client's clock, in milliseconds: when a sample arrives, when a frame is presented. */
+  readonly clock: { arrival: number; present: number };
   build(parameters?: Record<string, unknown>): Promise<void>;
   /** Sends one frame and waits until the client has taken it. */
   deliver(persons: FakePerson[]): Promise<void>;
-  /** Renders one frame at this absolute time (seconds). */
-  frame(absTimeSeconds: number): void;
+  /** Delivers one frame of each of these bodies, one period apart from `start` (ms). */
+  stream(start: number, bodies: Vec3[][], trackId?: number): Promise<void>;
+  /** Renders one frame presented at this time (ms on the client's clock). */
+  frame(presentMs: number): void;
   read(): Promise<Read>;
 }
 
@@ -77,21 +85,19 @@ async function onStage(): Promise<Stage> {
   await backend.initialize({});
   const fake = await startFakeHmrStudio({ faces: FACES });
   cleanup.push(() => fake.close());
-  const clock = { t: 0 };
-  const client = createHmrStudioClient({ url: fake.url, now: () => clock.t });
+  const clock = { arrival: 0, present: 0 };
+  const client = createHmrStudioClient({ url: fake.url, now: () => clock.arrival });
   cleanup.push(() => client.close());
   // The first pull follows the model's triangles (ready).
   await fake.waitForPulls(1);
   // The app's wiring, minus its size gate: this graph is built at the stream's size.
   const ids = bodySourceIdsFor(BODY);
-  backend.registerMediaSource(ids.sample, { currentFrame: () => client.session.sample() });
-  backend.registerMediaSource(ids.reference, { currentFrame: () => client.session.reference() });
-  backend.registerMediaSource(ids.indices, { currentFrame: () => client.session.indices() });
-  backend.registerMediaSource(ids.adjacency, { currentFrame: () => client.session.adjacency() });
+  const feeds = bodySourceFeeds(client.session, () => clock.present);
+  for (const key of Object.keys(feeds) as BodySourceKey[]) backend.registerMediaSource(ids[key], { currentFrame: (frame) => feeds[key](frame) });
 
   let compiled: Awaited<ReturnType<typeof backend.compile>> | undefined;
   let frameIndex = 0;
-  return {
+  const stage: Stage = {
     fake,
     client,
     clock,
@@ -112,18 +118,28 @@ async function onStage(): Promise<Stage> {
       const refused = plan.diagnostics.filter((entry) => entry.severity === "error").map((entry) => entry.message);
       if (refused.length > 0) throw new Error(`the graph did not compile: ${refused.join(" | ")}`);
       compiled = await backend.compile(plan);
+      // The node's Interpolate and Delay reach the session as the app hands them over.
+      const delay = parameters["delay"];
+      client.session.configure({ interpolate: parameters["interpolate"] !== false, delayMs: typeof delay === "number" ? delay * 1000 : 0 });
     },
     async deliver(persons) {
       const before = fake.pulls();
       await fake.send(persons);
       await fake.waitForPulls(before + 1);
     },
-    frame(absTimeSeconds) {
+    async stream(start, bodies, trackId = 1) {
+      for (const [index, vertices] of bodies.entries()) {
+        clock.arrival = start + index * PERIOD;
+        await stage.deliver([person(vertices, trackId)]);
+      }
+    },
+    frame(presentMs) {
       if (compiled === undefined) throw new Error("build first");
+      clock.present = presentMs;
       backend.render(compiled, {
         frame: frameFromClock({
           timeSeconds: frameIndex / 60, deltaSeconds: 1 / 60, frameIndex, mode: "realtime", randomSeed: 7, fps: 60,
-          absTimeSeconds, absFrameIndex: frameIndex,
+          absTimeSeconds: frameIndex / 60, absFrameIndex: frameIndex,
         }),
         pointer: { x: 0, y: 0, buttons: 0 },
         resolution: [16, 16],
@@ -150,18 +166,21 @@ async function onStage(): Promise<Stage> {
       };
     },
   };
+  return stage;
 }
 
 const person = (vertices: Vec3[], trackId = 1, joints: Vec3[] = JOINTS): FakePerson => ({ trackId, joints, vertices });
 const flat = (list: ReadonlyArray<Vec3>): number[][] => list.map((entry) => [...entry]);
 const shifted = (list: ReadonlyArray<Vec3>, by: Vec3): number[][] => list.map((entry) => entry.map((value, axis) => value + by[axis]!));
+/** Four samples lifted 0, 0.5, 1, 1.5: one per period. */
+const RISING = [quad(0, 0), quad(0, 0.5), quad(0, 1), quad(0, 1.5)];
 
-describe("Body Mesh In on Dawn, fed over a socket (T1891b)", () => {
+describe("Body Mesh In on Dawn, fed over a socket (T1891b, T1922b)", () => {
   it("publishes the posed vertices, their normals, the reference and the joints exactly as sent, and the triangles reach a Sprinkle", async () => {
     const stage = await onStage();
     await stage.build();
     await stage.deliver([person(quad())]);
-    stage.frame(1);
+    stage.frame(1000);
     const read = await stage.read();
     expect(read.position).toEqual(flat(quad()));
     // Counter-clockwise seen from +Z: every normal is +Z, the posed one and the reference's.
@@ -181,64 +200,120 @@ describe("Body Mesh In on Dawn, fed over a socket (T1891b)", () => {
     }
   });
 
-  it("glides from the pose shown when a sample lands to that sample, over the measured interval", async () => {
+  it("plays the stream out Delay behind the presentation time, mixed between the two samples around that moment", async () => {
     const stage = await onStage();
-    await stage.build();
-    stage.clock.t = 0;
-    await stage.deliver([person(quad())]);
-    stage.frame(1);
-    // The next sample lands 31.25 ms later: the glide time is that interval, 0.03125 s.
-    stage.clock.t = 31.25;
-    await stage.deliver([person(quad(0, 0.5), 1, shifted(JOINTS, [0, 0.5, 0]) as unknown as Vec3[])]);
-    // The frame that sees it starts the glide where the body was: nothing moves yet.
-    stage.frame(2);
-    expect((await stage.read()).position).toEqual(flat(quad()));
-    // Half the interval later, half way: 0.25 up, exactly.
-    stage.frame(2 + 0.015625);
-    const half = await stage.read();
-    expect(half.position).toEqual(shifted(quad(), [0, 0.25, 0]));
-    expect(half.jointPosition).toEqual(shifted(JOINTS, [0, 0.25, 0]));
-    // A full interval later, there; and it stays there while nothing new comes.
-    stage.frame(2 + 0.03125);
-    expect((await stage.read()).position).toEqual(flat(quad(0, 0.5)));
-    stage.frame(3);
-    expect((await stage.read()).position).toEqual(flat(quad(0, 0.5)));
+    // Delay two periods: 62.5 ms.
+    await stage.build({ delay: 0.0625 });
+    await stage.stream(0, RISING);
+    // Presented at 140.625: the body as at 78.125, half way from the third sample (62.5, lift 1)
+    // to the fourth (93.75, lift 1.5). The frame does not care which samples arrived when.
+    stage.frame(140.625);
+    let read = await stage.read();
+    expect(read.position).toEqual(flat(quad(0, 1.25)));
+    // Every sample carried the same joints: mixed, they stay where they are.
+    expect(read.jointPosition).toEqual(flat(JOINTS));
+    // A quarter period later, three quarters of the way.
+    stage.frame(148.4375);
+    expect((await stage.read()).position).toEqual(flat(quad(0, 1.375)));
+    // Earlier than the newest pair: the second and third samples, a quarter of the way.
+    stage.frame(132.8125 - 31.25);
+    read = await stage.read();
+    expect(read.position).toEqual(flat(quad(0, 0.625)));
+    expect(stage.client.session.channels()).toMatchObject({ delayMs: 62.5, playout: 1, intervalMs: PERIOD });
   });
 
-  it("snaps on a discontinuity (a new track) and with Interpolate off", async () => {
+  it("is smooth when the frames and the samples share a rate: every frame moves the same step", async () => {
     const stage = await onStage();
-    await stage.build();
-    await stage.deliver([person(quad())]);
-    stage.frame(1);
-    stage.clock.t = 31.25;
-    await stage.deliver([person(quad(0, 0.5))]);
-    stage.frame(2);
-    stage.clock.t = 62.5;
-    // Another person: no glide across them, the frame that sees it shows it.
-    await stage.deliver([person(quad(3, 0), 2)]);
-    stage.frame(2 + 0.015625);
-    expect((await stage.read()).position).toEqual(flat(quad(3, 0)));
+    await stage.build({ delay: 0.0625 });
+    // The stream at 32 Hz, the frames at 32 Hz offset by a quarter period: the case where a
+    // glide from the frame that SAW a sample stood still on every frame (T1922b's stutter).
+    const lifts: number[] = [];
+    await stage.stream(0, [quad(0, 0), quad(0, 0.5), quad(0, 1)]);
+    for (let index = 3; index < 8; index += 1) {
+      stage.clock.arrival = index * PERIOD;
+      await stage.deliver([person(quad(0, index * 0.5))]);
+      stage.frame(index * PERIOD + PERIOD / 4);
+      lifts.push((await stage.read()).position[0]![1]!);
+    }
+    const steps = lifts.slice(1).map((lift, index) => lift - lifts[index]!);
+    expect(steps).toEqual([0.5, 0.5, 0.5, 0.5]);
+  });
 
+  it("rides out a page that takes samples late: a body moving evenly moves evenly on every frame", async () => {
+    const stage = await onStage();
+    await stage.build({ delay: 0.0625 });
+    // A body rising evenly, 1/32 a period, whose samples the page took up to 16 ms late (the
+    // spread measured against HMR Studio's replay with a busy main thread). The frames are even.
+    const late = [0, 12, 3, 0, 15, 1, 16, 0, 4, 13, 0, 2, 16, 0, 9, 1, 0, 14, 2, 0];
+    const lifts: number[] = [];
+    for (let index = 0; index < 60; index += 1) {
+      stage.clock.arrival = index * PERIOD + late[index % late.length]!;
+      await stage.deliver([person(quad(0, index / 32))]);
+      if (index >= 40) {
+        stage.frame(index * PERIOD + PERIOD - 1);
+        lifts.push((await stage.read()).position[0]![1]!);
+      }
+    }
+    // Every frame a period after the last: every step a 32nd, to within a tenth of one, where the
+    // arrivals alone would have put the steps anywhere from half to one and a half of it.
+    const steps = lifts.slice(1).map((lift, index) => lift - lifts[index]!);
+    for (const step of steps) expect(Math.abs(step - 1 / 32)).toBeLessThan(1 / 320);
+    expect(stage.client.session.channels().playout).toBe(1);
+  });
+
+  it("extrapolates half a period past the newest sample when the next is late, then holds it, and says which", async () => {
+    const stage = await onStage();
+    await stage.build({ delay: 0.0625 });
+    await stage.stream(0, RISING);
+    // The newest (93.75, lift 1.5) is due at 156.25; a quarter period later, nothing after it.
+    stage.frame(156.25 + 7.8125);
+    expect((await stage.read()).position).toEqual(flat(quad(0, 1.625)));
+    expect(stage.client.session.channels().playout).toBe(2);
+    // A whole period late: extrapolated half a period, no further, and held there.
+    stage.frame(156.25 + 31.25);
+    expect((await stage.read()).position).toEqual(flat(quad(0, 1.75)));
+    expect(stage.client.session.channels().playout).toBe(3);
+  });
+
+  it("never mixes across a discontinuity: the old pose holds until the new one is due, which then shows whole", async () => {
+    const stage = await onStage();
+    await stage.build({ delay: 0.0625 });
+    await stage.stream(0, [quad(0, 0), quad(0, 0.5)]);
+    // Another person lands at 62.5.
+    stage.clock.arrival = 62.5;
+    await stage.deliver([person(quad(3, 0), 2)]);
+    // At 109.375 the time shown is 46.875: between the first person's last sample and the
+    // second person's first. Held, not mixed.
+    stage.frame(109.375);
+    expect((await stage.read()).position).toEqual(flat(quad(0, 0.5)));
+    expect(stage.client.session.channels().generation).toBe(1);
+    stage.frame(125);
+    expect((await stage.read()).position).toEqual(flat(quad(3, 0)));
+    // The generation channel changes on the frame the picture does.
+    expect(stage.client.session.channels().generation).toBe(2);
+  });
+
+  it("with Interpolate off, every frame shows the newest sample as it landed", async () => {
+    const stage = await onStage();
     await stage.build({ interpolate: false });
-    stage.clock.t = 93.75;
-    await stage.deliver([person(quad(3, 0.5), 2)]);
-    stage.frame(4);
-    expect((await stage.read()).position).toEqual(flat(quad(3, 0.5)));
+    await stage.stream(0, RISING);
+    stage.frame(94);
+    expect((await stage.read()).position).toEqual(flat(quad(0, 1.5)));
   });
 
   it("holds the last pose, never zeros, when the person leaves, and says so", async () => {
     const stage = await onStage();
     await stage.build();
     await stage.deliver([person(quad(0, 0.5))]);
-    stage.frame(1);
+    stage.frame(1000);
     await stage.deliver([]);
     const before = stage.fake.pulls();
     await stage.fake.sendEmpty();
     await stage.fake.waitForPulls(before + 1);
-    stage.frame(2);
-    stage.frame(3);
+    stage.frame(2000);
+    stage.frame(3000);
     expect((await stage.read()).position).toEqual(flat(quad(0, 0.5)));
-    expect(stage.client.session.channels()).toMatchObject({ tracked: 0, generation: 1 });
+    expect(stage.client.session.channels()).toMatchObject({ tracked: 0, generation: 1, playout: 3 });
   });
 
   it("places the body: Reference puts the reference's middle on Stage Point and keeps the motion, Follow keeps it on the mark", async () => {
@@ -272,6 +347,15 @@ describe("Body Mesh In on Dawn, fed over a socket (T1891b)", () => {
     const turned = (await stage.read()).position;
     const expected = [[0, 0, 0.5], [0, 0, -0.5], [0, 1, -0.5], [0, 1, 0.5]];
     turned.forEach((vertex, index) => vertex.forEach((value, axis) => expect(value).toBeCloseTo(expected[index]![axis]!, 6)));
+  });
+
+  it("follows the mix of the two samples' middles with Follow while it plays out", async () => {
+    const stage = await onStage();
+    await stage.build({ recenter: "follow", stagePoint: [0, 0, 0], delay: 0.0625 });
+    // Walking along +x a metre a period: the middle walks with it, so on the mark it stands still.
+    await stage.stream(0, [quad(0, 0), quad(1, 0), quad(2, 0), quad(3, 0)]);
+    stage.frame(140.625);
+    expect((await stage.read()).position).toEqual(shifted(quad(), [-0.5, 0, 0]));
   });
 
   it("with nothing fed, publishes nothing: the outputs stay zero", async () => {
