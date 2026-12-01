@@ -485,7 +485,41 @@ describe("a preview-off node gets a sentence, not a blank pane (T763)", () => {
       await runtime.bus.execute("node.openViewer", { nodeIds: [nodeId] }, runtime.invocation);
     });
     // The selector still lists the output; the surface explains instead of blanking.
-    expect(await screen.findByTestId("viewer-preview-off")).toBeTruthy();
+    const note = await screen.findByTestId("viewer-preview-off");
+    // T1919b: and it names the key the keymap binds (`d`), which it did not: it said P.
+    expect(note.textContent).toBe("Preview is off for this node (D on the node re-enables)");
+    runtime.dispose();
+  });
+
+  /*
+   * T1919b — the owner turned the Output's tile off to save the tile, and the viewer went
+   * blank: the sentence above, over a picture the main plan was drawing all along. A
+   * node's flag is about its TILE. An Output's picture is what the plan is for, and its
+   * target is in the plan whatever the flag says.
+   */
+  it("an Output whose tile is off is still shown: the plan draws its picture whatever the flag", async () => {
+    const runtime = newRuntime();
+    await seed(runtime, [
+      { op: "addNode", ref: "$noise", type: "noise", position: { x: 0, y: 0 } },
+      { op: "addNode", ref: "$out", type: "output", position: { x: 300, y: 0 } },
+      { op: "connect", source: { nodeId: "$noise", portId: "out" }, target: { nodeId: "$out", portId: "input" } },
+    ]);
+    const outputId = Object.values(runtime.bus.store.getGraph().nodes).find((node) => node.type === "output")!.id;
+    await seed(runtime, [{ op: "setNodeUi", nodeId: outputId, ui: { preview: false } }]);
+    const graph = runtime.bus.store.getGraph();
+    expect(graph.nodes[outputId]?.ui?.preview).toBe(false);
+    const row = { nodeId: outputId, portId: "$target", resourceId: `target:${outputId}`, resourceKind: "target", size: [64, 64], format: "rgba8unorm", space: "srgb", temporal: false };
+    const pane = (outputs: unknown[]) => (
+      <TooltipProvider>
+        <AppRuntimeContext.Provider value={runtime}>
+          <ViewerPane compiled={{ outputs, diagnostics: [] } as never} graph={graph} backend={null} pointer={null} probe={undefined} liveReads={{ channels: () => undefined, flattening: () => NO_FLATTENING, frame: () => undefined }} />
+        </AppRuntimeContext.Provider>
+      </TooltipProvider>
+    );
+    const view = render(pane([row]));
+    expect(screen.getByTestId("viewer-picture")).toBeTruthy();
+    expect(screen.queryByTestId("viewer-preview-off")).toBeNull();
+    view.unmount();
     runtime.dispose();
   });
 });
