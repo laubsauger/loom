@@ -302,6 +302,8 @@ describe("core catalogue (T70, T40)", () => {
       "pointSweep",
       // T1585b: strips simulated as ropes that keep their length.
       "pointRope",
+      // T1888b: points scattered on a mesh by area, each bound to its triangle.
+      "pointSprinkle",
       // T947: the vector-display path planner — the laser and the scope share it.
       "laserPath",
       // T950: the transport sink — sideEffect "emits", the catalogue's second.

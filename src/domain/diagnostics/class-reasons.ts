@@ -409,6 +409,8 @@ export const DIAGNOSTIC_CLASS_REASONS: Readonly<Record<string, string>> = {
   "node.points.resample": "an upstream the walk cannot follow, or a rule its padding breaks",
   "node.points.rope": "strands the solver cannot walk",
   "node.points.source": "not reachable from a document",
+  "node.points.sprinkle": "an input that is not a mesh, or an attribute the mesh does not carry",
+  "node.points.sprinkle.carry": "a carried attribute written in a way no mesh can satisfy",
   "node.points.spawn": "spawn source that breaks the spawn contract",
   "node.points.strips": "an upstream that claims no strips yet",
   "node.points.sweep": "a path or profile the sweep cannot follow yet, or past a device limit",

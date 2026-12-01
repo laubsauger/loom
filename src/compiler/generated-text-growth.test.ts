@@ -914,6 +914,16 @@ const PACKED_OFFSETS =
 const CARRIED = "one copy statement per component of every attribute the edge carries (`out[k] = blend(in[k], …)`): independent stores. A plain table of regions walked by a loop would do it; the count is the producer's.";
 const BY_REFERENCE = "the attributes it does not write are forwarded by reference: its text names only its own.";
 
+/** T1888b: Mesh File In → a kernel carrying `attributes` attributes (it keeps the triangles) → the Sprinkle under test. */
+const sprinkled = (parameters: Record<string, unknown>, attributes = 3): Fixture =>
+  observed(
+    [mk("mesh_body", "meshFileIn", MESH), mk("kernel_attributes", "pointKernel", { capacity: MESH.vertices, attributes: schema(attributes), kernel: PASS_THROUGH }), mk("subject", "pointSprinkle", parameters)],
+    [["mesh_body", "out", "kernel_attributes", "in"], ["kernel_attributes", "out", "subject", "points"]],
+    "subject",
+    "subject",
+    ["mesh_body", "kernel_attributes"],
+  );
+
 const LEDGER: Readonly<Record<string, Row>> = {
   /* compositing */
   "add.in2": fold("add"),
@@ -1112,6 +1122,12 @@ const LEDGER: Readonly<Record<string, Row>> = {
   "pointRay.steps": literal("the march's step count is a loop bound and a divisor, both literals."),
   "pointProximity.points": flat("it reads positions."),
   "pointProximity.neighbors": literal("K is a constant and the size of two local arrays: a WGSL array's length is part of its type."),
+  /* T1888b: a mesh, a kernel of `attributes` attributes that keeps its triangles, a Sprinkle. */
+  "pointSprinkle.points": flat("it reads position, normal and what Blend and From Corner name, by name: the rest of the edge does not reach its text.", { build: (count) => sprinkled({}, count) }),
+  "pointSprinkle.count": literal(PACKED_OFFSETS, { counts: [64, 128, 256, 1024, 2048], build: (count) => sprinkled({ count }) }),
+  "pointSprinkle.seed": flat("three shifts and a seed in a uniform.", { build: (count) => sprinkled({ seed: count }) }),
+  "pointSprinkle.blend": { law: "statements", why: CARRIED, grows: { "sprinkle:sample:#/main": [832, 844] }, build: (count) => sprinkled({ blend: named("a", count).join(" ") }, count + 1), bound: null },
+  "pointSprinkle.corner": { law: "statements", why: CARRIED, grows: { "sprinkle:sample:#/main": [338, 342] }, build: (count) => sprinkled({ corner: named("a", count).join(" ") }, count + 1), bound: null },
   "pointGather.links": flat("the adjacency's schema is fixed."),
   "pointGather.points": flat("it reads the one attribute it gathers."),
   "pointGather.attribute": notACount(A_NAME),

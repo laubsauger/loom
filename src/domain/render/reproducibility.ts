@@ -319,6 +319,13 @@ export const NODE_REPRODUCIBILITY: Readonly<Record<string, Reproducibility>> = {
   // frame runs (`rateSubsteps`). A take seeks to its in point, which clears the state and
   // replays (§V170), so two takes of one project are the same bytes.
   pointRope: "pure",
+  // T1888b. PURE, with its state named: the binding is written on the frame it is stale and
+  // kept, and it is a function of the mesh's reference pose, Seed and Count alone (whole-number
+  // draws from the slot number; no clock, no atomics, one invocation walks the triangles in
+  // order). Whichever frame it binds on, a static reference gives the same bytes. A mesh that
+  // moves and carries no `rest` is bound to the pose of the frame it arrived on: the node's
+  // description says to wire the reference pose.
+  pointSprinkle: "pure",
   // T947. PURE, and the frame clock is the reason that needs saying: the scan-window
   // cursor reads the SHARED FRAME TIME (timeSeconds/deltaSeconds through the T172
   // uniform merge), which is timeline state, not a wall clock — the same frame inputs
