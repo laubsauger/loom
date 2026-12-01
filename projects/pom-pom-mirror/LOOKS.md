@@ -46,3 +46,21 @@ material_wall.base=[0.45,0.06,0.14];material_wall.disc=[0.6,0.1,0.2];material_wa
 
 What each of these had to learn the hard way is in [TARGET.md](TARGET.md) and in
 `docs/pom-pom-critique-and-research-2026-12-01.md`.
+
+## Second sprint: three more looks (owner, 2026-12-01, not started)
+
+The owner asked for these to be written down for a second sprint with a different agent. Nothing is
+built. His words are quoted; anything else is a note for whoever picks it up, not a decision.
+
+| Look | Owner's words | Notes for the next agent |
+|---|---|---|
+| Spheres | "a variant with the character being made up of different sized and colored spheres with interesting motion" | "Interesting motion" is not defined yet: ask before building. |
+| Box voxels | "one with box voxel things" | No further brief. |
+| Silk | "one with some silk that even gets pulled out with fast motion" | The pulling out with fast motion is the point of the look. |
+
+Where to start: [TARGET.md](TARGET.md) for the bar every look is held to, [STAGE.md](STAGE.md) for the
+shared stage and rig, the existing look files under `looks/` for how a look hangs off the fixture
+(Sprinkle roots on the posed mesh, a Point Kernel per look, a geometry and a material), and
+[HMR-BOUNDARY.md](HMR-BOUNDARY.md) for what the live body supplies. Each new look joins the one-network
+show file as a branch that is structurally off when not shown, with a preset in the looks bank.
+SPEC row: T1920b.
