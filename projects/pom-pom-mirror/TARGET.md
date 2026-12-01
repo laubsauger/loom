@@ -38,11 +38,11 @@ called a result. State as of 2026-12-01; "stand-in" means it works but not in it
 
 | Requirement | State |
 |---|---|
-| Tangent highlight that travels coherently as strands move | Stand-in: computed per point in the kernel from one typed-in key direction. Final: Hair lighting model (T1889b) |
-| Diffuse or wrapped component, darker roots, variation in roughness and colour | Stand-in, same place |
+| Tangent highlight that travels coherently as strands move | Done: Material · Hair under the scene's own lights (T1889b slice 3). Not yet tuned against the reference |
+| Diffuse or wrapped component, darker roots, variation in roughness and colour | Done in the Hair model; the kernel hands it the body's normal and how deep each point sits |
 | Forward transmission or backlight lobe so the rim separates fibres without a flat glow | Not built (T1889b slice 6) |
-| Self-shadow that follows groom density and body form | Stand-in: root-to-tip darkening and the body's form. Final: strands cast and receive (T1889b slices 2, 3) |
-| Smooth strands, not straight segments | Not built: 8 points drawn as 7 straight beams. Final: Lines mode with subdivision (T1889b) |
+| Self-shadow that follows groom density and body form | Strands cast and receive from the key (T1889b slice 2), plus the kernel's depth-in-coat value. Reads flat still: the shade side is too bright |
+| Smooth strands, not straight segments | Lines mode draws each strand as one tapered ribbon. Curve subdivision is T1889b slice 5, not built |
 | Stable under motion: no aliasing crawl, moiré, bright-tip flicker | Not checked from a clip. One-pixel beams alias today |
 | Velvet: directional sheen at grazing angles | Not built |
 
@@ -50,7 +50,7 @@ called a result. State as of 2026-12-01; "stand-in" means it works but not in it
 
 | Requirement | State |
 |---|---|
-| Broad key that shows volume, softer fill, distinct rim, restrained backdrop | Key, fill, rim in place. Fur reads its key from typed-in values, not from the lights |
+| Broad key that shows volume, softer fill, distinct rim, restrained backdrop | Key, fill, rim in place and the coat is lit by them. Balance not yet right |
 | Backdrop and floor as lit materials with depth, not flat colour | Wall: lit, painted panels with relief shadow and a light pool. Floor: lit, matt with a little sheen |
 | Floor contact: soft shadow under the figure that includes the coat, foot contact, occlusion where wall meets floor | Soft pool from a floor-only pass through a stock Blur. Ambient occlusion on. The wall's foot is shaded in its material |
 | Floor reflection or bounce so the figure sits in the room | Environment only. No reflection of the figure, no colour bounce |
@@ -75,7 +75,7 @@ called a result. State as of 2026-12-01; "stand-in" means it works but not in it
 | Shed and regrow on a control, without rebuilding the groom | Not built |
 | Panel: length, density, stiffness, damping, gravity, transition time, look, colourway, quality | Parameters exist on the kernels. No panel, no preset bank |
 | Debug view: roots, capsules, floor, state, timings | Not built |
-| 30 FPS at 1920 x 1080 with the whole look on | NOT MEASURED. 110,000 strands of 8 points, one extra render pass for the floor shadow |
+| 30 FPS at 1920 x 1080 with the whole look on | Network NOT MEASURED. The renderer alone: 125,000 lines of 8 points with Hair, three lights and a casting key is 4.26 ms a frame on this Mac (T1889b). The solver and the floor-shadow pass are not in that number |
 | Stills and a clip at output size | Stills only so far |
 
 ## Order from here

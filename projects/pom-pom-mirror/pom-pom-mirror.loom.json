@@ -47,10 +47,21 @@
           "portId": "lookup"
         }
       },
-      "ed_04_guides_out_gguides_points": {
-        "id": "ed_04_guides_out_gguides_points",
+      "ed_04_guides_out_strips_points": {
+        "id": "ed_04_guides_out_strips_points",
         "source": {
           "nodeId": "nd_guides",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_strips",
+          "portId": "points"
+        }
+      },
+      "ed_05_strips_out_gguides_points": {
+        "id": "ed_05_strips_out_gguides_points",
+        "source": {
+          "nodeId": "nd_strips",
           "portId": "out"
         },
         "target": {
@@ -58,8 +69,8 @@
           "portId": "points"
         }
       },
-      "ed_05_body_out_gbody_points": {
-        "id": "ed_05_body_out_gbody_points",
+      "ed_06_body_out_gbody_points": {
+        "id": "ed_06_body_out_gbody_points",
         "source": {
           "nodeId": "nd_body",
           "portId": "out"
@@ -69,8 +80,8 @@
           "portId": "points"
         }
       },
-      "ed_06_fgrid_out_flay_in": {
-        "id": "ed_06_fgrid_out_flay_in",
+      "ed_07_fgrid_out_flay_in": {
+        "id": "ed_07_fgrid_out_flay_in",
         "source": {
           "nodeId": "nd_fgrid",
           "portId": "out"
@@ -80,8 +91,8 @@
           "portId": "in"
         }
       },
-      "ed_07_flay_out_gfloor_points": {
-        "id": "ed_07_flay_out_gfloor_points",
+      "ed_08_flay_out_gfloor_points": {
+        "id": "ed_08_flay_out_gfloor_points",
         "source": {
           "nodeId": "nd_flay",
           "portId": "out"
@@ -91,8 +102,8 @@
           "portId": "points"
         }
       },
-      "ed_08_wgrid_out_wlay_in": {
-        "id": "ed_08_wgrid_out_wlay_in",
+      "ed_09_wgrid_out_wlay_in": {
+        "id": "ed_09_wgrid_out_wlay_in",
         "source": {
           "nodeId": "nd_wgrid",
           "portId": "out"
@@ -102,8 +113,8 @@
           "portId": "in"
         }
       },
-      "ed_09_wlay_out_gwall_points": {
-        "id": "ed_09_wlay_out_gwall_points",
+      "ed_10_wlay_out_gwall_points": {
+        "id": "ed_10_wlay_out_gwall_points",
         "source": {
           "nodeId": "nd_wlay",
           "portId": "out"
@@ -113,8 +124,8 @@
           "portId": "points"
         }
       },
-      "ed_10_body_out_gbshadow_points": {
-        "id": "ed_10_body_out_gbshadow_points",
+      "ed_11_body_out_gbshadow_points": {
+        "id": "ed_11_body_out_gbshadow_points",
         "source": {
           "nodeId": "nd_body",
           "portId": "out"
@@ -124,8 +135,8 @@
           "portId": "points"
         }
       },
-      "ed_11_roots_out_gfshadow_points": {
-        "id": "ed_11_roots_out_gfshadow_points",
+      "ed_12_roots_out_gfshadow_points": {
+        "id": "ed_12_roots_out_gfshadow_points",
         "source": {
           "nodeId": "nd_roots",
           "portId": "out"
@@ -135,8 +146,8 @@
           "portId": "points"
         }
       },
-      "ed_12_shot_out_comp_input": {
-        "id": "ed_12_shot_out_comp_input",
+      "ed_13_shot_out_comp_input": {
+        "id": "ed_13_shot_out_comp_input",
         "source": {
           "nodeId": "nd_shot",
           "portId": "out"
@@ -146,8 +157,8 @@
           "portId": "input"
         }
       },
-      "ed_13_shadowshot_shadow_sblur_input": {
-        "id": "ed_13_shadowshot_shadow_sblur_input",
+      "ed_14_shadowshot_shadow_sblur_input": {
+        "id": "ed_14_shadowshot_shadow_sblur_input",
         "source": {
           "nodeId": "nd_shadowshot",
           "portId": "shadow"
@@ -157,8 +168,8 @@
           "portId": "input"
         }
       },
-      "ed_14_sblur_out_comp_more": {
-        "id": "ed_14_sblur_out_comp_more",
+      "ed_15_sblur_out_comp_more": {
+        "id": "ed_15_sblur_out_comp_more",
         "source": {
           "nodeId": "nd_sblur",
           "portId": "out"
@@ -168,8 +179,8 @@
           "portId": "more"
         }
       },
-      "ed_15_shot_depth_comp_more": {
-        "id": "ed_15_shot_depth_comp_more",
+      "ed_16_shot_depth_comp_more": {
+        "id": "ed_16_shot_depth_comp_more",
         "source": {
           "nodeId": "nd_shot",
           "portId": "depth"
@@ -179,8 +190,8 @@
           "portId": "more"
         }
       },
-      "ed_16_shadowshot_depth_comp_more": {
-        "id": "ed_16_shadowshot_depth_comp_more",
+      "ed_17_shadowshot_depth_comp_more": {
+        "id": "ed_17_shadowshot_depth_comp_more",
         "source": {
           "nodeId": "nd_shadowshot",
           "portId": "depth"
@@ -190,8 +201,8 @@
           "portId": "more"
         }
       },
-      "ed_17_env_out_shot_environment": {
-        "id": "ed_17_env_out_shot_environment",
+      "ed_18_env_out_shot_environment": {
+        "id": "ed_18_env_out_shot_environment",
         "source": {
           "nodeId": "nd_env",
           "portId": "out"
@@ -201,8 +212,8 @@
           "portId": "environment"
         }
       },
-      "ed_18_comp_out_out_input": {
-        "id": "ed_18_comp_out_out_input",
+      "ed_19_comp_out_out_input": {
+        "id": "ed_19_comp_out_out_input",
         "source": {
           "nodeId": "nd_comp",
           "portId": "out"
@@ -260,12 +271,12 @@
         "label": "wgsl_floorshadow",
         "parameters": {
           "shadowTint": [
-            0.12,
-            0.13,
-            0.2
+            0.16,
+            0.17,
+            0.24
           ],
           "source": "// The floor's soft shadow. Input: the lit picture. More: 1 the shadow matte, blurred by a Blur upstream of the\n// floor-only pass, 2 the picture's depth, 3 the floor-only pass's depth. A pixel takes the\n// shadow only where the picture shows the floor itself (both depths agree).\nstruct Params {\n  amount: f32,\n  strength: f32,    // @default 0.6  How dark the shadow is at its core.\n  debug: f32,       // @default 0 @choice  1 shows the matte (red), the floor mask (green) and the depth difference (blue).\n  shadowTint: vec3f, // @default 0.3  Colour the floor falls to inside the shadow.\n};\n@group(0) @binding(0) var inputSampler: sampler;\n@group(0) @binding(1) var inputTexture: texture_2d<f32>;\n@group(0) @binding(3) var<uniform> params: Params;\n@group(0) @binding(4) var inputTexture1: texture_2d<f32>;\n@group(0) @binding(5) var inputTexture2: texture_2d<f32>;\n@group(0) @binding(6) var inputTexture3: texture_2d<f32>;\n\nfn texel(t: texture_2d<f32>, uv: vec2f) -> vec4f {\n  let size = vec2i(textureDimensions(t));\n  return textureLoad(t, clamp(vec2i(uv * vec2f(size)), vec2i(0), size - vec2i(1)), 0);\n}\n\n@fragment\nfn fs(@location(0) uv: vec2f) -> @location(0) vec4f {\n  let color = textureSampleLevel(inputTexture, inputSampler, uv, 0.0);\n  let matte = textureSampleLevel(inputTexture1, inputSampler, uv, 0.0).r;\n  let seen = texel(inputTexture2, uv).r;\n  let floorDepth = texel(inputTexture3, uv).r;\n  let onFloor = step(abs(seen - floorDepth), 0.002 * max(floorDepth, 1.0)) * step(0.0001, floorDepth);\n  let shade = clamp(matte * params.strength * params.amount, 0.0, 1.0) * onFloor;\n  if (params.debug > 0.5) { return vec4f(matte, onFloor, abs(seen - floorDepth) * 10.0, 1.0); }\n  return vec4f(mix(color.rgb, color.rgb * params.shadowTint, shade), color.a);\n}\n",
-          "strength": 1.0
+          "strength": 0.55
         },
         "position": {
           "x": 1600,
@@ -369,7 +380,7 @@
             -0.2,
             -0.5
           ],
-          "intensity": 0.3,
+          "intensity": 0.18,
           "kind": "directional"
         },
         "position": {
@@ -456,9 +467,22 @@
         "id": "nd_gguides",
         "label": "geometry_guides",
         "parameters": {
-          "endpoint": "next",
           "material": "material_fur",
-          "mode": "beam",
+          "minPixelWidth": 1,
+          "mode": "lines",
+          "occlusion": {
+            "bindings": {
+              "map": {
+                "attribute": "occ",
+                "kind": "map"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1
+              }
+            },
+            "mode": "map"
+          },
           "scale": {
             "bindings": {
               "map": {
@@ -467,12 +491,29 @@
               },
               "static": {
                 "kind": "static",
-                "value": 0.0016
+                "value": 0.0014
               }
             },
             "mode": "map"
           },
-          "taper": 1,
+          "shadeNormal": {
+            "bindings": {
+              "map": {
+                "attribute": "shadeNormal",
+                "kind": "map"
+              },
+              "static": {
+                "kind": "static",
+                "value": [
+                  0,
+                  0,
+                  0
+                ]
+              }
+            },
+            "mode": "map"
+          },
+          "taperFrom": 0.5,
           "tint": {
             "bindings": {
               "map": {
@@ -490,7 +531,8 @@
               }
             },
             "mode": "map"
-          }
+          },
+          "tipWidth": 0.35
         },
         "position": {
           "x": 640,
@@ -503,7 +545,7 @@
         "id": "nd_guides",
         "label": "kernel_guides",
         "parameters": {
-          "attributes": "[{\"name\":\"position\",\"type\":\"vec3f\",\"semantic\":\"position\",\"default\":[0,0,0]},{\"name\":\"velocity\",\"type\":\"vec3f\",\"default\":[0,0,0]},{\"name\":\"next\",\"type\":\"vec3f\",\"default\":[0,0,0]},{\"name\":\"tint\",\"type\":\"vec4f\",\"default\":[1,1,1,1]},{\"name\":\"width\",\"type\":\"f32\",\"default\":[1]}]",
+          "attributes": "[{\"name\":\"position\",\"type\":\"vec3f\",\"semantic\":\"position\",\"default\":[0,0,0]},{\"name\":\"velocity\",\"type\":\"vec3f\",\"default\":[0,0,0]},{\"name\":\"next\",\"type\":\"vec3f\",\"default\":[0,0,0]},{\"name\":\"tint\",\"type\":\"vec4f\",\"default\":[1,1,1,1]},{\"name\":\"width\",\"type\":\"f32\",\"default\":[1]},{\"name\":\"occ\",\"type\":\"f32\",\"default\":[1]},{\"name\":\"shadeNormal\",\"type\":\"vec3f\",\"default\":[0,1,0]}]",
           "capacity": 880000,
           "colorA": [
             0.85,
@@ -528,40 +570,17 @@
           "colorful": 1,
           "curl": 0.5,
           "damping": 14,
-          "eye": [
-            0,
-            1.0,
-            4.3
-          ],
           "follow": 0.55,
           "friction": 0.2,
           "held": 0.4,
-          "kernel": "// The coat. One strand per root, STATIONS points each: strand = index / STATIONS.\n// One thread per point walks its own strand from the root, so every point of a strand\n// computes the same chain and no two threads write one point.\nstruct Params {\n  length: f32,     // @default 0.1  Strand length in metres, before the groom mask and the per-strand variation.\n  lift: f32,       // @default 0.22  How far a strand stands off the skin at its root: 0 lies flat along the comb, 1 stands straight out.\n  curl: f32,       // @default 0.5  How much the strand turns back toward the skin and the floor along its length.\n  stiffness: f32,  // @default 60  How hard a strand is held to its groomed shape at the root, per second.\n  tipLoose: f32,   // @default 0.12  Share of that hold left at the tip: lower swings more.\n  held: f32,       // @default 1  Share of the strand, from the root, over which the hold fades to its tip value: short for long hair that hangs.\n  gravity: f32,    // @default 9.81  Metres per second squared toward the floor.\n  damping: f32,    // @default 3  How fast a point's speed falls away in still air, per second.\n  drag: f32,       // @default 2.5  Air resistance that grows with speed, per metre: a fast strand is slowed hard, a slow one barely. Tips feel it most.\n  friction: f32,   // @default 0.2  How much a strand lying on the body is carried with it instead of sliding: 0 is ice, 1 sticks.\n  weight: f32,     // @default 1.6  How heavy the coat is against the air: gravity is multiplied by it, so a heavy coat drops back fast and a light one floats.\n  follow: f32,     // @default 0.45  Share of the body's motion a strand takes at once, as a coat does that is packed among its neighbours: 0 leaves every strand to catch up on its own, 1 is a rigid coat.\n  maxSpeed: f32,   // @default 3.5  Fastest a strand may move against the skin under it, in metres a second: a cap on what one jolt can throw.\n  floorY: f32,     // @default 0  Height of the floor in metres.\n  torso: f32,      // @default 0.15  Radius of the torso every strand stays out of, in metres.\n  margin: f32,     // @default 0.012  How far above the body a strand rides, in metres.\n  rootColor: vec3f, // @default 0.05  Colour at the root.\n  tipColor: vec3f,  // @default 0.6  Colour at the tip.\n  vary: f32,       // @default 0.3  How much strands differ in brightness from one another.\n  colorful: f32,   // @default 0  How much of the tip takes its tuft's colour from the four below: 0 is one coat colour.\n  colorA: vec3f,   // @default 0.8  First tuft colour.\n  colorB: vec3f,   // @default 0.6  Second tuft colour.\n  colorC: vec3f,   // @default 0.4  Third tuft colour.\n  colorD: vec3f,   // @default 0.2  Fourth tuft colour.\n  keyDir: vec3f,   // @default 0.5  Direction the key light travels (a stand-in until the Hair lighting model lands, T1889b).\n  eye: vec3f,      // @default 0  Where the camera stands, for the rim.\n  wrap: f32,       // @default 0.45  How far the key wraps round the body's form.\n  rim: f32,        // @default 0.5  Brightness of the edge against the light.\n  shade: f32,      // @default 0.25  Brightness of the side the key does not reach.\n  rootShade: f32,  // @default 0.2  Light that reaches a root under the coat that lies over it.\n  rootTint: f32,   // @default 0.45  How much of the tip's own colour the root keeps: 0 is the root colour alone.\n  sky: f32,        // @default 0.35  Soft light from above, on skin that faces up.\n  sheen: f32,      // @default 0.6  Strength of the highlight that runs along the fibres.\n  gloss: f32,      // @default 28  How tight that highlight is.\n  keyColor: vec3f, // @default 1  Colour and strength of the key.\n  rimColor: vec3f, // @default 1  Colour and strength of the rim.\n}\n\nstruct Lookup {\n  position: vec3f,\n  normal: vec3f,\n  groom: vec3f,\n  seed: f32,\n  len: f32,\n  tuft: f32,\n  partA: vec3f,\n  partB: vec3f,\n  partR: f32,\n  torsoA: vec3f,\n  torsoB: vec3f,\n  rootVel: vec3f,\n}\n\nconst STATIONS: u32 = 8u;\n\n// Moves a point out of a capsule, to its surface plus a margin.\nfn outOf(x: vec3f, a: vec3f, b: vec3f, radius: f32) -> vec3f {\n  let ab = b - a;\n  let s = clamp(dot(x - a, ab) / max(dot(ab, ab), 1e-8), 0.0, 1.0);\n  let d = x - (a + ab * s);\n  let len = length(d);\n  if (len >= radius) { return x; }\n  return x + d * ((radius - len) / max(len, 1e-5));\n}\n\nfn process(p: Point, ctx: PointCtx) -> Point {\n  var q = p;\n  let strand = ctx.index / STATIONS;\n  let station = ctx.index % STATIONS;\n  let base = strand * STATIONS;\n  let r = lookupAt(strand);\n  let root = r.position;\n  let n = r.normal;\n  let down = vec3f(0.0, -1.0, 0.0);\n  let segment = ctx.params.length * r.len * (0.65 + 0.7 * r.seed) / f32(STATIONS - 1u);\n  let t = f32(station) / f32(STATIONS - 1u);\n\n  // Colour and the body's form. The key, the rim and the shade are read off the skin under\n  // the strand, so the coat shows the volume of what wears it.\n  let own = 1.0 + (r.seed - 0.5) * 2.0 * ctx.params.vary;\n  let lot = r.tuft * 4.0;\n  var tuftColor = ctx.params.colorA;\n  if (lot >= 3.0) { tuftColor = ctx.params.colorD; } else if (lot >= 2.0) { tuftColor = ctx.params.colorC; } else if (lot >= 1.0) { tuftColor = ctx.params.colorB; }\n  let tip = mix(ctx.params.tipColor, tuftColor, ctx.params.colorful);\n  let rootHue = mix(ctx.params.rootColor, tip * 0.55, ctx.params.rootTint);\n  let along = mix(rootHue, tip, pow(t, 0.7));\n\n  let dt = ctx.delta;\n  let first = ctx.firstRun == 1u;\n  if (!first && dt <= 0.0) { return q; }\n\n  let keep = exp(-ctx.params.damping * dt);\n  let last = min(station + 1u, STATIONS - 1u);\n  var prev = root;\n  var here = root;\n  var hereVelocity = vec3f(0.0);\n  var after = root;\n  for (var i = 1u; i <= last; i += 1u) {\n    let ti = f32(i) / f32(STATIONS - 1u);\n    // The groomed shape: off the skin at the root, then over into the comb and the floor.\n    let out = mix(ctx.params.lift, ctx.params.lift * (1.0 - ctx.params.curl), ti);\n    let shape = normalize(r.groom * (1.0 - out) + n * out + down * ctx.params.curl * ti * 0.5);\n    let rest = prev + shape * segment;\n    var x = rest;\n    var oldPosition = rest;\n    if (!first) {\n      let old = pointAt(base + i);\n      oldPosition = old.position;\n      // The air a strand moves in is not the room's: packed among its neighbours it is partly\n      // carried with the body. Damping and drag act against that carried air, so a small move\n      // of the body takes the coat along and only a fast one leaves it behind.\n      let carried = r.rootVel * ctx.params.follow;\n      var velocity = old.velocity - carried;\n      velocity = velocity * keep + down * ctx.params.gravity * ctx.params.weight * dt;\n      let speed = length(velocity);\n      if (speed > ctx.params.maxSpeed) { velocity *= ctx.params.maxSpeed / speed; }\n      // Resistance rises with speed, and a fine tip has more of it for its weight than a root.\n      velocity = velocity / (1.0 + ctx.params.drag * length(velocity) * dt * (0.4 + 1.2 * ti));\n      x = old.position + (velocity + carried) * dt;\n      let grip = mix(1.0, ctx.params.tipLoose, smoothstep(0.0, max(ctx.params.held, 0.02), ti));\n      x = mix(x, rest, 1.0 - exp(-ctx.params.stiffness * grip * dt));\n    }\n    // The strand lies on the body: its own part and the torso, then keeps its length, twice.\n    for (var round = 0; round < 2; round += 1) {\n      let free = x;\n      x = outOf(x, r.partA, r.partB, r.partR + ctx.params.margin);\n      x = outOf(x, r.torsoA, r.torsoB, ctx.params.torso + ctx.params.margin);\n      // Where it touches, the body carries it: friction against the skin's own motion.\n      if (!first && round == 0 && dot(x - free, x - free) > 1e-10) {\n        x = mix(x, oldPosition + r.rootVel * dt, ctx.params.friction * 0.5);\n      }\n      x.y = max(x.y, ctx.params.floorY + 0.003);\n      var d = x - prev;\n      // Near the root it also stays on the outer side of the skin it grows from.\n      let inside = dot(d, n);\n      if (inside < 0.0) { d -= n * inside * (1.0 - smoothstep(0.1, 0.35, ti)); }\n      x = prev + d * (segment / max(length(d), 1e-6));\n    }\n    if (i == station) {\n      here = x;\n      hereVelocity = (x - oldPosition) / max(dt, 1e-4);\n      if (first) { hereVelocity = vec3f(0.0); }\n    }\n    if (i == last) { after = x; }\n    prev = x;\n  }\n  if (station == 0u) {\n    here = root;\n    hereVelocity = vec3f(0.0);\n  }\n  if (station == STATIONS - 1u) { after = here; }\n  // Thick at the root, fine at the tip.\n  q.width = mix(1.0, 0.25, t);\n  q.position = here;\n  q.velocity = hereVelocity;\n  q.next = after;\n\n  // Light. The body's form comes from the skin under the strand, the highlight from the\n  // fibre's own direction (Kajiya-Kay): it moves when the strand does.\n  let toLight = -normalize(ctx.params.keyDir);\n  let toEye = normalize(ctx.params.eye - here);\n  var fibre = after - here;\n  if (station == STATIONS - 1u) { fibre = here - pointAt(base + station - 1u).position; }\n  let tangent = normalize(fibre + n * 1e-5);\n  let facing = dot(n, toLight);\n  let lit = clamp((facing + ctx.params.wrap) / (1.0 + ctx.params.wrap), 0.0, 1.0);\n  // Deep in the coat less light arrives: the root is in its neighbours' shade.\n  // A root is dark because the coat rooted above it lies over it. Skin that faces up has no\n  // coat above it: there the strands part, the roots are in the open and take the light.\n  let covered = 1.0 - smoothstep(0.15, 0.75, n.y);\n  let depth = mix(mix(1.0, ctx.params.rootShade, covered), 1.0, smoothstep(0.0, 0.7, t));\n  let tl = dot(tangent, toLight);\n  let diffuse = sqrt(max(1.0 - tl * tl, 0.0));\n  let half = normalize(toLight + toEye);\n  let th = dot(tangent, half);\n  let glint = pow(sqrt(max(1.0 - th * th, 0.0)), ctx.params.gloss) * ctx.params.sheen * lit;\n  let edge = pow(1.0 - abs(dot(n, toEye)), 3.0) * ctx.params.rim;\n  let skyLight = clamp(n.y * 0.5 + 0.5, 0.0, 1.0) * ctx.params.sky;\n  let key = ctx.params.keyColor * (lit * lit * mix(0.55, 1.0, diffuse));\n  let light = (key + vec3f(ctx.params.shade + skyLight)) * depth + ctx.params.rimColor * edge * depth;\n  q.tint = vec4f(along * own * light + ctx.params.keyColor * glint * depth * 0.5, 1.0);\n  return q;\n}\n",
-          "keyColor": [
-            1.15,
-            1.1,
-            1.02
-          ],
-          "keyDir": [
-            -0.55,
-            -0.75,
-            -0.45
-          ],
+          "kernel": "// The coat. One strand per root, STATIONS points each: strand = index / STATIONS.\n// One thread per point walks its own strand from the root, so every point of a strand\n// computes the same chain and no two threads write one point.\nstruct Params {\n  length: f32,     // @default 0.1  Strand length in metres, before the groom mask and the per-strand variation.\n  lift: f32,       // @default 0.22  How far a strand stands off the skin at its root: 0 lies flat along the comb, 1 stands straight out.\n  curl: f32,       // @default 0.5  How much the strand turns back toward the skin and the floor along its length.\n  stiffness: f32,  // @default 60  How hard a strand is held to its groomed shape at the root, per second.\n  tipLoose: f32,   // @default 0.12  Share of that hold left at the tip: lower swings more.\n  held: f32,       // @default 1  Share of the strand, from the root, over which the hold fades to its tip value: short for long hair that hangs.\n  gravity: f32,    // @default 9.81  Metres per second squared toward the floor.\n  damping: f32,    // @default 3  How fast a point's speed falls away in still air, per second.\n  drag: f32,       // @default 2.5  Air resistance that grows with speed, per metre: a fast strand is slowed hard, a slow one barely. Tips feel it most.\n  friction: f32,   // @default 0.2  How much a strand lying on the body is carried with it instead of sliding: 0 is ice, 1 sticks.\n  weight: f32,     // @default 1.6  How heavy the coat is against the air: gravity is multiplied by it, so a heavy coat drops back fast and a light one floats.\n  follow: f32,     // @default 0.45  Share of the body's motion a strand takes at once, as a coat does that is packed among its neighbours: 0 leaves every strand to catch up on its own, 1 is a rigid coat.\n  maxSpeed: f32,   // @default 3.5  Fastest a strand may move against the skin under it, in metres a second: a cap on what one jolt can throw.\n  floorY: f32,     // @default 0  Height of the floor in metres.\n  torso: f32,      // @default 0.15  Radius of the torso every strand stays out of, in metres.\n  margin: f32,     // @default 0.012  How far above the body a strand rides, in metres.\n  rootColor: vec3f, // @default 0.05  Colour at the root.\n  tipColor: vec3f,  // @default 0.6  Colour at the tip.\n  vary: f32,       // @default 0.3  How much strands differ in brightness from one another.\n  colorful: f32,   // @default 0  How much of the tip takes its tuft's colour from the four below: 0 is one coat colour.\n  colorA: vec3f,   // @default 0.8  First tuft colour.\n  colorB: vec3f,   // @default 0.6  Second tuft colour.\n  colorC: vec3f,   // @default 0.4  Third tuft colour.\n  colorD: vec3f,   // @default 0.2  Fourth tuft colour.\n  rootShade: f32,  // @default 0.2  Light that reaches a root under the coat that lies over it.\n  rootTint: f32,   // @default 0.45  How much of the tip's own colour the root keeps: 0 is the root colour alone.\n}\n\nstruct Lookup {\n  position: vec3f,\n  normal: vec3f,\n  groom: vec3f,\n  seed: f32,\n  len: f32,\n  tuft: f32,\n  partA: vec3f,\n  partB: vec3f,\n  partR: f32,\n  torsoA: vec3f,\n  torsoB: vec3f,\n  rootVel: vec3f,\n}\n\nconst STATIONS: u32 = 8u;\n\n// Moves a point out of a capsule, to its surface plus a margin.\nfn outOf(x: vec3f, a: vec3f, b: vec3f, radius: f32) -> vec3f {\n  let ab = b - a;\n  let s = clamp(dot(x - a, ab) / max(dot(ab, ab), 1e-8), 0.0, 1.0);\n  let d = x - (a + ab * s);\n  let len = length(d);\n  if (len >= radius) { return x; }\n  return x + d * ((radius - len) / max(len, 1e-5));\n}\n\nfn process(p: Point, ctx: PointCtx) -> Point {\n  var q = p;\n  let strand = ctx.index / STATIONS;\n  let station = ctx.index % STATIONS;\n  let base = strand * STATIONS;\n  let r = lookupAt(strand);\n  let root = r.position;\n  let n = r.normal;\n  let down = vec3f(0.0, -1.0, 0.0);\n  let segment = ctx.params.length * r.len * (0.65 + 0.7 * r.seed) / f32(STATIONS - 1u);\n  let t = f32(station) / f32(STATIONS - 1u);\n\n  // Colour and the body's form. The key, the rim and the shade are read off the skin under\n  // the strand, so the coat shows the volume of what wears it.\n  let own = 1.0 + (r.seed - 0.5) * 2.0 * ctx.params.vary;\n  let lot = r.tuft * 4.0;\n  var tuftColor = ctx.params.colorA;\n  if (lot >= 3.0) { tuftColor = ctx.params.colorD; } else if (lot >= 2.0) { tuftColor = ctx.params.colorC; } else if (lot >= 1.0) { tuftColor = ctx.params.colorB; }\n  let tip = mix(ctx.params.tipColor, tuftColor, ctx.params.colorful);\n  let rootHue = mix(ctx.params.rootColor, tip * 0.55, ctx.params.rootTint);\n  let along = mix(rootHue, tip, pow(t, 0.7));\n\n  let dt = ctx.delta;\n  let first = ctx.firstRun == 1u;\n  if (!first && dt <= 0.0) { return q; }\n\n  let keep = exp(-ctx.params.damping * dt);\n  let last = min(station + 1u, STATIONS - 1u);\n  var prev = root;\n  var here = root;\n  var hereVelocity = vec3f(0.0);\n  var after = root;\n  for (var i = 1u; i <= last; i += 1u) {\n    let ti = f32(i) / f32(STATIONS - 1u);\n    // The groomed shape: off the skin at the root, then over into the comb and the floor.\n    let out = mix(ctx.params.lift, ctx.params.lift * (1.0 - ctx.params.curl), ti);\n    let shape = normalize(r.groom * (1.0 - out) + n * out + down * ctx.params.curl * ti * 0.5);\n    let rest = prev + shape * segment;\n    var x = rest;\n    var oldPosition = rest;\n    if (!first) {\n      let old = pointAt(base + i);\n      oldPosition = old.position;\n      // The air a strand moves in is not the room's: packed among its neighbours it is partly\n      // carried with the body. Damping and drag act against that carried air, so a small move\n      // of the body takes the coat along and only a fast one leaves it behind.\n      let carried = r.rootVel * ctx.params.follow;\n      var velocity = old.velocity - carried;\n      velocity = velocity * keep + down * ctx.params.gravity * ctx.params.weight * dt;\n      let speed = length(velocity);\n      if (speed > ctx.params.maxSpeed) { velocity *= ctx.params.maxSpeed / speed; }\n      // Resistance rises with speed, and a fine tip has more of it for its weight than a root.\n      velocity = velocity / (1.0 + ctx.params.drag * length(velocity) * dt * (0.4 + 1.2 * ti));\n      x = old.position + (velocity + carried) * dt;\n      let grip = mix(1.0, ctx.params.tipLoose, smoothstep(0.0, max(ctx.params.held, 0.02), ti));\n      x = mix(x, rest, 1.0 - exp(-ctx.params.stiffness * grip * dt));\n    }\n    // The strand lies on the body: its own part and the torso, then keeps its length, twice.\n    for (var round = 0; round < 2; round += 1) {\n      let free = x;\n      x = outOf(x, r.partA, r.partB, r.partR + ctx.params.margin);\n      x = outOf(x, r.torsoA, r.torsoB, ctx.params.torso + ctx.params.margin);\n      // Where it touches, the body carries it: friction against the skin's own motion.\n      if (!first && round == 0 && dot(x - free, x - free) > 1e-10) {\n        x = mix(x, oldPosition + r.rootVel * dt, ctx.params.friction * 0.5);\n      }\n      x.y = max(x.y, ctx.params.floorY + 0.003);\n      var d = x - prev;\n      // Near the root it also stays on the outer side of the skin it grows from.\n      let inside = dot(d, n);\n      if (inside < 0.0) { d -= n * inside * (1.0 - smoothstep(0.1, 0.35, ti)); }\n      x = prev + d * (segment / max(length(d), 1e-6));\n    }\n    if (i == station) {\n      here = x;\n      hereVelocity = (x - oldPosition) / max(dt, 1e-4);\n      if (first) { hereVelocity = vec3f(0.0); }\n    }\n    if (i == last) { after = x; }\n    prev = x;\n  }\n  if (station == 0u) {\n    here = root;\n    hereVelocity = vec3f(0.0);\n  }\n  if (station == STATIONS - 1u) { after = here; }\n  // Thick at the root, fine at the tip.\n  q.width = mix(1.0, 0.25, t);\n  q.position = here;\n  q.velocity = hereVelocity;\n  q.next = after;\n\n  // What the Hair lighting model needs of each point: its colour, the normal of the body\n  // under the strand (the coat turns from a light as the body does), and how deep in the\n  // coat it sits. A root is deep only where coat rooted above it lies over it: skin that\n  // faces up has no coat above it, and its roots are in the open.\n  let covered = 1.0 - smoothstep(0.15, 0.75, n.y);\n  q.occ = mix(mix(1.0, ctx.params.rootShade, covered), 1.0, smoothstep(0.0, 0.7, t));\n  q.shadeNormal = n;\n  q.tint = vec4f(along * own, 1.0);\n  return q;\n}\n",
           "length": 0.3,
           "lift": 0.35,
-          "rim": 0.4,
-          "rimColor": [
-            0.55,
-            0.6,
-            0.7
-          ],
           "rootColor": [
             0.08,
             0.02,
             0.07
           ],
-          "shade": 0.1,
-          "sky": 0.22,
           "stiffness": 42,
           "substeps": 2,
           "tipColor": [
@@ -608,8 +627,16 @@
             -0.75,
             -0.45
           ],
-          "intensity": 1.15,
-          "kind": "directional"
+          "intensity": 1.05,
+          "kind": "directional",
+          "shadowCenter": [
+            0,
+            1,
+            0
+          ],
+          "shadowExtent": 2.6,
+          "shadowSoftness": 4,
+          "shadows": true
         },
         "position": {
           "x": 960,
@@ -647,13 +674,32 @@
             1,
             1,
             1
-          ]
+          ],
+          "rootColor": [
+            1,
+            1,
+            1,
+            1
+          ],
+          "rootShade": 0.55,
+          "roughness": 0.42,
+          "scatter": 1,
+          "selfShadow": 1,
+          "shadowAbsorption": 25,
+          "specular": 0.55,
+          "tipColor": [
+            1,
+            1,
+            1,
+            1
+          ],
+          "wrap": 0.35
         },
         "position": {
           "x": 640,
           "y": -200
         },
-        "type": "materialUnlit"
+        "type": "materialHair"
       },
       "nd_mskin": {
         "definitionVersion": 1,
@@ -740,7 +786,7 @@
             -0.35,
             0.9
           ],
-          "intensity": 0.6,
+          "intensity": 0.7,
           "kind": "directional"
         },
         "position": {
@@ -824,9 +870,9 @@
           "ambientIntensity": 0.04,
           "ambientOcclusion": true,
           "antialias": "msaa",
-          "aoIntensity": 1.0,
+          "aoIntensity": 1.4,
           "aoQuality": "high",
-          "aoRadius": 0.3,
+          "aoRadius": 0.6,
           "background": [
             0.05,
             0.05,
@@ -835,9 +881,9 @@
           ],
           "camera": "camera_stage",
           "depthOutput": true,
-          "environmentIntensity": 0.5,
+          "environmentIntensity": 0.35,
           "environmentTaps": 16,
-          "lights": "light_key light_fill light_rim",
+          "lights": "light_key light_fill light_rim light_wall",
           "scenes": "geometry_wall geometry_floor geometry_body geometry_guides"
         },
         "position": {
@@ -859,6 +905,21 @@
           "y": -200
         },
         "type": "pointSprinkle"
+      },
+      "nd_strips": {
+        "definitionVersion": 1,
+        "id": "nd_strips",
+        "label": "topology_strands",
+        "parameters": {
+          "cols": 8,
+          "connectivity": "strips",
+          "rows": 110000
+        },
+        "position": {
+          "x": 480,
+          "y": 0
+        },
+        "type": "pointTopology"
       },
       "nd_sun": {
         "definitionVersion": 1,
