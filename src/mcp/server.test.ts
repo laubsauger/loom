@@ -9,7 +9,7 @@ import { createAgentToolSurface, toolInputSchema } from "../agent/surface.ts";
 import type { AgentPorts, PreviewExport } from "../agent/types.ts";
 import { createMcpConnection } from "./server.ts";
 import { registerWebMcp } from "./webmcp.ts";
-import { toolListings } from "./published-tools.ts";
+import { toolInputJsonSchema, toolListings } from "./published-tools.ts";
 import { createMcpTransportRegistry } from "./connections.ts";
 import { zodToJsonSchema } from "./json-schema.ts";
 import { layoutGraphInput } from "../agent/schemas.ts";
@@ -37,7 +37,7 @@ function harness(options: { ports?: AgentPorts } = {}) {
     ...(options.ports === undefined ? {} : { ports: options.ports }),
   });
   const sent: Array<Record<string, unknown>> = [];
-  const connection = createMcpConnection({ surface, send: (message) => sent.push(message) });
+  const connection = createMcpConnection({ surface, send: (message) => sent.push(message), inputSchemaOf: toolInputJsonSchema });
   store.view.subscribe((state) => connection.notifyRevision(state.graph.revision));
   const request = async (method: string, params?: Record<string, unknown>, id = 1) => {
     await connection.receive({ jsonrpc: "2.0", id, method, ...(params === undefined ? {} : { params }) });
@@ -408,7 +408,7 @@ describe("tools/list_changed (T294)", () => {
  */
 describe("T597/§V39 — the headless server offers the full catalogue", () => {
   it("no tool is unavailable beyond the named waivers", async () => {
-    const { createHeadlessMcpServer } = await import("./serve.ts");
+    const { createHeadlessMcpServer } = await import("./headless-server.ts");
     let captured: Record<string, unknown> | undefined;
     const server = createHeadlessMcpServer({
       send: (message) => {
@@ -496,7 +496,7 @@ describe("T597/§V39 — the headless server offers the full catalogue", () => {
    * `morphUnavailable: true`, on the real server, through the real catalogue.
    */
   it("stores, recalls and lists a bank over JSON-RPC, and reports the morph it could not perform as a cut", async () => {
-    const { createHeadlessMcpServer } = await import("./serve.ts");
+    const { createHeadlessMcpServer } = await import("./headless-server.ts");
     const sent: Array<Record<string, unknown>> = [];
     const server = createHeadlessMcpServer({ send: (message) => sent.push(message) });
     let id = 0;

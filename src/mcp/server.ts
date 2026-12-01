@@ -1,7 +1,3 @@
-import { toolInputSchema } from "../agent/surface.ts";
-import { zodToJsonSchema } from "./json-schema.ts";
-import { describeTool } from "./published-tools.ts";
-
 /**
  * The MCP adapter (T290, §V39, §V192): transport + schema over the agent surface,
  * ZERO logic duplication — every request lands on `surface.listTools` / `callTool`
@@ -75,6 +71,15 @@ export interface McpToolSource {
 
 export interface McpConnectionOptions {
   readonly surface: McpToolSource;
+  /**
+   * The JSON Schema of one tool's input, or null for a tool the catalogue does not know
+   * (T1904b). Given, never imported here: the helper's front holds no catalogue, so that a
+   * reloaded engine's schemas are the ones a client reads. A process that does hold the
+   * catalogue passes `toolInputJsonSchema` (`published-tools.ts`).
+   */
+  readonly inputSchemaOf: (name: string) => Record<string, unknown> | null;
+  /** T1904b: awaited before a `tools/list` is answered (the helper replaces a stale engine there). */
+  readonly beforeList?: () => Promise<void>;
   /** Where outgoing messages go — a stdio writer, a test array, a WebSocket later. */
   readonly send: (message: Record<string, unknown>) => void;
   readonly serverInfo?: { name: string; version: string };
@@ -102,6 +107,11 @@ export interface McpConnection {
    * plausible trigger (a store tick, a mount effect): identical lists send nothing.
    */
   refreshTools(): void;
+  /**
+   * T1904b: pushes `notifications/tools/list_changed` whatever the signature says. For a
+   * reloaded engine, whose descriptions and input schemas can move under unchanged names.
+   */
+  announceTools(): void;
 }
 
 export const MCP_PROTOCOL_VERSION = "2024-11-05";
@@ -144,6 +154,42 @@ export function toolResultContent(result: unknown): McpContent[] {
     : [image, { type: "text", text: JSON.stringify(withoutBase64(result)) }];
 }
 
+/**
+ * THE DESCRIPTION A CLIENT ACTUALLY READS (T1097, §V38, §V338).
+ *
+ * A tool list is a promise. `render_preview` was published to the browser tab reading as
+ * plainly callable while the `export` grant it checks had no in-page route at all, so a
+ * model spent a turn discovering a wall — §V38's "permanent denial in a costume", found by
+ * a worker rather than by any gate. Availability was already annotated here; the grant was
+ * not, and the two failures cost a caller exactly the same thing.
+ *
+ * The refusal sentence is the surface's own (`grantRefusal`), so the list says what the
+ * call would say. Applies to whichever listing crosses — the page's, over the bridge, or
+ * the headless one.
+ *
+ * Here since T1904b, beside the listing it describes: the helper's front reads it and
+ * holds no catalogue. `published-tools.ts` still exports it.
+ */
+export function describeTool(tool: {
+  readonly description: string;
+  readonly available: boolean;
+  readonly missing: {
+    readonly commands: readonly string[];
+    readonly queries: readonly string[];
+    readonly ports: readonly string[];
+  };
+  readonly grantRefusal?: string | null;
+}): string {
+  const notes: string[] = [];
+  if (!tool.available) {
+    const names = [...tool.missing.commands, ...tool.missing.queries, ...tool.missing.ports];
+    notes.push(`currently unavailable: missing ${names.join(", ") || "capabilities"}`);
+  }
+  const refusal = tool.grantRefusal ?? null;
+  if (refusal !== null) notes.push(refusal);
+  return notes.length === 0 ? tool.description : `${tool.description} (${notes.join(" ")})`;
+}
+
 export function createMcpConnection(options: McpConnectionOptions): McpConnection {
   const { surface, send } = options;
   const serverInfo = options.serverInfo ?? { name: "loom", version: "0.1.0" };
@@ -169,15 +215,12 @@ export function createMcpConnection(options: McpConnectionOptions): McpConnectio
   let announcedTools = toolSignature();
 
   const toolList = (): Record<string, unknown> => ({
-    tools: surface.listTools().map((tool) => {
-      const schema = toolInputSchema(tool.name);
-      return {
-        name: tool.name,
-        title: tool.title,
-        description: describeTool(tool),
-        inputSchema: schema === null ? { type: "object" } : zodToJsonSchema(schema),
-      };
-    }),
+    tools: surface.listTools().map((tool) => ({
+      name: tool.name,
+      title: tool.title,
+      description: describeTool(tool),
+      inputSchema: options.inputSchemaOf(tool.name) ?? { type: "object" },
+    })),
   });
 
   return {
@@ -204,6 +247,7 @@ export function createMcpConnection(options: McpConnectionOptions): McpConnectio
             respond(request.id, {});
             return;
           case "tools/list":
+            await options.beforeList?.();
             announcedTools = toolSignature();
             respond(request.id, toolList());
             return;
@@ -234,6 +278,11 @@ export function createMcpConnection(options: McpConnectionOptions): McpConnectio
       const current = toolSignature();
       if (current === announcedTools) return;
       announcedTools = current;
+      send({ jsonrpc: "2.0", method: "notifications/tools/list_changed" });
+    },
+
+    announceTools() {
+      announcedTools = toolSignature();
       send({ jsonrpc: "2.0", method: "notifications/tools/list_changed" });
     },
 

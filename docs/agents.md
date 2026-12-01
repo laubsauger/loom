@@ -80,6 +80,30 @@ carries `liveSourceBounded: true` and a warning that names the flag. `measure_ou
 Keep the helper running to reuse the pairing code across chats. Additional clients
 attach to that process. If it stops, those connections report an error.
 
+### After a change to Loom's source
+
+The helper keeps its connection, pairing code and grants, and replaces the engine behind
+them (node catalogue, commands, tool handlers, the headless project's session) from the
+source on disk. It does this by itself before a tool call or a tool listing when a file
+under `src/` or `examples/` has changed and has been unchanged for 300 ms, and an agent
+can ask for it with `reload_helper`. The result of the call that waited carries a `helper`
+field: the commit before and after, the time it took, whether the open project was kept,
+and the tools that were added, removed or changed.
+
+- The open headless project is kept (it is serialized and opened again). Its undo history
+  is not, and nodes that carry state from frame to frame start over: `seek` warms them.
+- A source that does not load (a syntax error in a half-finished edit) leaves the engine
+  that was running in place. Every result then carries a `helper.reload.bootFailed`
+  diagnostic with the error, until the source changes again.
+- An attached Loom tab is not touched: it serves its own tools.
+- Reconnect the MCP server only for what the result's `reconnect` field names: tools your
+  client does not list after a `tools/list_changed`, new grants (they are command-line
+  flags), or a change to the helper's own front (`src/mcp/serve.ts`, the bridge, the device
+  doors).
+
+`pnpm helper --no-auto-reload` keeps the engine the helper started with until
+`reload_helper` is called.
+
 ## Project files and settings
 
 A project crosses the tool surface as the text of its `.loom.json` file, never as a path.

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { probeDawn } from "../runtime/backend/vgpu/node-gpu-host.ts";
-import { createHeadlessMcpServer } from "./serve.ts";
+import { createHeadlessMcpServer } from "./headless-server.ts";
 
 /**
  * T294 end to end: the HEADLESS server with a real GPU behind it. An MCP client

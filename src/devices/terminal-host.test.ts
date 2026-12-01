@@ -7,7 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { createDeviceHelper, createHeadlessMcpServer } from "../mcp/serve.ts";
+import { createDeviceHelper } from "../mcp/serve.ts";
+import { createHeadlessMcpServer } from "../mcp/headless-server.ts";
 import { createDeviceDoors, openTerminalDoor } from "./doors.ts";
 import { DEVICE_HELPER_TERMINAL_COMMAND } from "./helper.ts";
 import { createTerminalHost, type PtyProcess, type PtySpawn, type PtySpawnRequest } from "./terminal-host.ts";

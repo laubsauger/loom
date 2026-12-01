@@ -72,6 +72,9 @@ const ENTRY_POINTS = [
   "src/app/app.tsx",
   "src/app/app-runtime.ts",
   "src/mcp/serve.ts",
+  // T1904b: the helper's ENGINE process, which `serve.ts` forks and does not import. The
+  // store, bus, catalogue and GPU are constructed behind this one now.
+  "src/mcp/engine-child.ts",
 ];
 
 /**
@@ -118,7 +121,7 @@ const NOT_CONSTRUCTED: ReadonlyArray<{ name: string; reason: string }> = [
   {
     name: "createHeadlessMcpServer",
     reason:
-      "Constructed by serveStdio() in the SAME module — the stdio MCP server's own process entry point (T294), which this scan does not treat as an app root. serve.gpu.test.ts drives it end to end with real pixels.",
+      "T1904b: the helper's two halves in ONE process, for tests. The product runs them in two: serve.ts builds createHelperFront around createEngineHost, and engine-child.ts builds createHeadlessEngine, so each half IS constructed by an entry point and only this in-process join is not. serve.gpu.test.ts drives it end to end with real pixels; helper-reload.test.ts drives the two-process product.",
   },
   {
     name: "createSequentialIdFactory",

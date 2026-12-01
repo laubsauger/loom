@@ -9,7 +9,7 @@ import { meshSourceIdsFor, prepareMesh, type PreparedMesh } from "@/points/mesh.
 
 /**
  * T1899b — THE MESH LOADER'S LOOP, with no React in it: what `useMeshSources` (the app) and
- * the headless helper (`mcp/serve.ts`) both run, so a Mesh File In is read, measured and fed
+ * the headless helper (`mcp/headless-server.ts`) both run, so a Mesh File In is read, measured and fed
  * the same way with or without a tab.
  *
  * For each Mesh File In that names a file: read it, prepare it through `prepareMesh` (the

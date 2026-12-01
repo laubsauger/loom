@@ -1,53 +1,18 @@
 import { execFileSync } from "node:child_process";
-import { statSync } from "node:fs";
-import { readFile } from "node:fs/promises";
-import { userInfo } from "node:os";
-import { dirname } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { z } from "zod";
 
-import { createGraphStore } from "../domain/graph/store.ts";
-import { createDomainBus } from "../domain/commands/index.ts";
-import { createNodeRegistry } from "../nodes/registry/registry.ts";
-import { allNodeDefinitions } from "../nodes/definitions/index.ts";
-import { createAgentToolSurface, type AgentToolSurface } from "../agent/surface.ts";
-import { registerProjectCommands } from "../app/project-commands.ts";
-import { buildProjectFile, loadProject, type LoadProjectSuccess } from "../domain/project/index.ts";
-import { createComponentSystem } from "../domain/components/index.ts";
-import { retainedProjectAssets } from "../domain/media/file-reference.ts";
-import { SCHEMA_VERSION } from "../domain/types/schemas.ts";
-import { attachStateSources } from "../domain/commands/index.ts";
-import { registerCompileCommand } from "../app/compile-command.ts";
-import { registerResetFeedbackCommand } from "../app/runtime-commands.ts";
-import { registerTransportCommands, type TransportHandlers } from "../app/transport-commands.ts";
-import { loadMeshes, meshRequests, meshRequestsKey } from "../app/mesh-loader.ts";
-import type { PreparedMesh } from "../points/mesh.ts";
-import { localMediaFile } from "../tooling/local-media-file.ts";
-import { defaultWarmupFrames, temporalStateOf } from "../runtime/execution/temporal-state.ts";
-import { readProblemSources, type ProblemSource } from "../app/problem-sources.ts";
-import { retainDiagnostic } from "../app/diagnostic-buffer.ts";
-import type { RuntimeDiagnostic } from "../domain/types/diagnostics.ts";
-import { compileGraph, flattenComponents, timelineStructureRequest, type CompileRequest } from "../compiler/index.ts";
-import { buildTimelineStructure } from "../domain/presets/timeline-cues.ts";
-import type { BackendCapabilities } from "../domain/types/backend.ts";
-import { frameFromClock, type FrameEvaluationInput } from "../domain/types/frame.ts";
-import { DEFAULT_PROJECT_SETTINGS, type ProjectDocument, type ProjectSettings } from "../domain/types/graph.ts";
-import { createVgpuBackend } from "../runtime/backend/vgpu/vgpu-backend.ts";
-import { nodeGpuHost, probeDawn } from "../runtime/backend/vgpu/node-gpu-host.ts";
-import { createAgentPorts } from "../runtime/export/agent-ports.ts";
-import { createNodeLibraryCatalogue } from "../examples/catalogue.ts";
-import { createMcpConnection, type McpConnection } from "./server.ts";
 import { createBridgeHost, type BridgeStatus } from "./bridge-host.ts";
 import { createDeviceDoors, type DeviceDoors } from "@devices/doors.ts";
-import type { TerminalHost } from "@devices/terminal-host.ts";
-import type { UdpSocketFactory } from "@devices/device-hub.ts";
 import {
   HELPER_ALL_BANNER,
   HELPER_ALL_DEVICES_ONLY_REFUSAL,
   HELPER_ALL_FLAG,
   HELPER_DEVICES_ONLY_FLAG,
   HELPER_FORCE_FLAG,
+  HELPER_NO_AUTO_RELOAD_BANNER,
+  HELPER_NO_AUTO_RELOAD_FLAG,
   HELPER_PHONE_BANNER,
   HELPER_PHONE_FLAG,
   HELPER_TERMINAL_FLAG,
@@ -55,27 +20,28 @@ import {
   bridgeHeldRemedy,
   bridgeTakenOver,
   pairingCodeBlock,
-  type HelperBuildIdentity,
 } from "@devices/helper.ts";
 import { BRIDGE_PORT } from "@devices/transport/bridge-wire.ts";
 import { defaultHandoffDir } from "./bridge-handoff.ts";
 import { MCP_GRANT_LIVE_SOURCES_FLAG, MCP_GRANT_PREVIEW_FLAG } from "./client-config.ts";
 import { findBridgeHolder, takeOverBridge } from "./bridge-takeover.ts";
+import { createEngineHost } from "./engine-host.ts";
+import { createHelperFront, terminalDoorBanner, type HelperFront } from "./helper-front.ts";
 
 /**
- * The out-of-process MCP server (T290, T294): a HEADLESS Loom on stdio — store,
- * bus, full node catalogue, the agent tool surface, and, when Dawn is available, a
- * REAL GPU: the graph compiles on every revision, a frame renders, and
- * `render_preview` / `describe_output` / `read_points` return actual pixels and
- * numbers over the wire. Backend diagnostics stream on the existing notification
- * channel, so an observing client sees failures the moment they happen instead of
- * polling get_diagnostics.
+ * The helper's PROCESS ENTRY POINTS (T290, T294): `pnpm helper`, the out-of-process MCP
+ * server on stdio, and `pnpm helper --devices-only`.
  *
- * Without a GPU everything graph-shaped still works in full and the pixel tools
- * report unavailable-as-data — stated once, loudly, at startup.
+ * ## THIS PROCESS IS THE FRONT, AND IT HOLDS NO ENGINE (T1904b)
  *
- * Frames are OFFLINE mode with a monotonically stepped index (§V44: the frame is the
- * clock; there is no rAF here and no wall time in any evaluation).
+ * It was the whole headless Loom in one process, so an engine change was invisible to an
+ * agent until a person reconnected the MCP server. `serveStdio` now builds the FRONT
+ * (`helper-front.ts`: the stdio connection, the loopback bridge with its port and pairing
+ * code, the device doors, the grants) around an ENGINE that runs in a child process
+ * (`engine-host.ts` starts `engine-child.ts`, which builds `createHeadlessEngine` of
+ * `headless-server.ts`) and is replaced from the source on disk when that source changes.
+ * The engine is the store, bus, node catalogue, agent tool surface and GPU; nothing in
+ * this file's import graph reaches it, and `helper-front.test.ts` holds that.
  *
  * ## AND IT IS THE BRIDGE (T451)
  *
@@ -98,10 +64,6 @@ import { findBridgeHolder, takeOverBridge } from "./bridge-takeover.ts";
  * winner, and a server that cannot bind keeps retrying until the port frees. `bridge_status`
  * makes all of it readable on demand. See `bridge-host.ts`.
  *
- * With nothing attached this serves headless exactly as before — that path works and the
- * tests depend on it — but says so in the `instructions`, in every tool description and in
- * every tool result, so "the agent built a graph I cannot see" is never silent (§V338).
- *
  * ## TWO ENTRY POINTS LIVE HERE, AND ONE OF THEM IS NOT AN MCP SERVER (T1111)
  *
  * `serveStdio()` is the above. `serveDevices()` — `pnpm helper --devices-only` — is the
@@ -111,938 +73,9 @@ import { findBridgeHolder, takeOverBridge } from "./bridge-takeover.ts";
  * `createDeviceHelper` below carries that trade in full.
  */
 
-/**
- * The settings the document this server STARTS with is seeded with. Only a seed since
- * T1858b: the store holds the settings, `project.setSettings` changes them, and every
- * compile, frame and resolution below reads the store. `new_project` starts from the
- * app's own `DEFAULT_PROJECT_SETTINGS`, as File → New does, and an opened file brings its own.
- */
-const HEADLESS_SETTINGS: ProjectSettings = {
-  outputResolution: { width: 1280, height: 720 },
-  workingFormat: "rgba16float",
-  randomSeed: 1,
-  previewLongEdge: 192,
-  previewFps: 20,
-  limits: {
-    maxResolution: 4096,
-    maxDispatch: 65_535,
-    maxBufferBytes: 268_435_456,
-    memoryBudgetBytes: 1_073_741_824,
-  },
-};
+/** The checkout this helper runs from: what its engine is loaded from, and reloaded from. */
+const CHECKOUT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
-/**
- * The rate this server steps its offline frames at when the project states none: frame n is
- * n / 60 s (§T1544b reads the timeline at it). A project `fps` setting replaces it (T1858b).
- */
-const HEADLESS_FPS = 60;
-
-export interface HeadlessMcpServer {
-  receive(message: unknown): Promise<void>;
-  /** Resolves when the GPU decision (attached or degraded) has been made. */
-  readonly ready: Promise<void>;
-  /**
-   * What the loopback bridge is doing, or null when this server was built without one.
-   *
-   * §V338: the detection result is READABLE, not merely branched on. `serveStdio` prints it;
-   * a test asserts on it; nothing has to infer the bridge's state from behaviour.
-   */
-  bridgeStatus(): BridgeStatus | null;
-  dispose(): void;
-}
-
-export interface HeadlessMcpServerOptions {
-  send: (message: Record<string, unknown>) => void;
-  /** T334: pixels/readbacks leave the process only when the INVOCATION said so. */
-  grantExport?: boolean;
-  /**
-   * T1857b part 4: `--grant-preview`, the narrower grant. Issues `previewSnapshot` and
-   * never `export`: tile-bounded previews and output numbers, no full-resolution readback.
-   */
-  grantPreview?: boolean;
-  /**
-   * §T1871b part c: `--grant-live-sources`. Issues `liveSources`: a picture that depends on
-   * a camera, a screen capture or another program's video may be larger than a thumb. No
-   * other flag implies it, `--all` included, and it issues no picture by itself.
-   */
-  grantLiveSources?: boolean;
-  /**
-   * Open the loopback bridge so a Loom tab can attach and take over execution (T451).
-   *
-   * Default OFF, and ON in `serveStdio` — which is the only caller that owns a process. A
-   * server constructed inside a test suite must not bind a port: several of them run at once
-   * and a listener nobody closed outlives the test that made it.
-   */
-  bridge?: {
-    readonly port?: number;
-    /**
-     * Where the port handoff is published and read (T921). Defaults to `~/.loom`.
-     *
-     * Injectable for the same reason `port` is: a test must not write into the developer's
-     * real home directory, and two servers racing for one port inside one test have to be
-     * pointed at one temporary directory.
-     */
-    readonly handoffDir?: string;
-    /** How often a server that lost the bind retries. Injectable so a test does not wait. */
-    readonly proxyRetryMs?: number;
-    /** T1773b — see `BridgeHostOptions.heldRemedy`. Given by `serveStdio` only. */
-    readonly heldRemedy?: (port: number) => string;
-    /** T1870b — see `BridgeHostOptions.identity`. Given by `serveStdio` only. */
-    readonly identity?: HelperBuildIdentity;
-    /**
-     * Where a HUMAN reads the bridge's news — the pairing code above all.
-     *
-     * Separate from the diagnostics notification on purpose: the notification reaches the
-     * MCP client's model, this reaches the operator's terminal or log. The pairing code has
-     * to arrive on a channel a person can see, or the gate it guards is unusable (§V233:
-     * a check with no reachable grant path is a permanent denial in a costume).
-     */
-    readonly announce?: (message: string) => void;
-    /**
-     * T950 — the laser door. Defaults to the REAL one (node TCP + UDP discovery + wall
-     * clock for the dead-man); injectable so the emulator-backed test drives the whole
-     * message path with no network and no timers of its own.
-     */
-    readonly laser?: import("@devices/laser-host.ts").LaserHost;
-    /** T1029 — the vision door. Defaults to the REAL one (swiftc-compiled worker). */
-    readonly vision?: import("@devices/vision-host.ts").VisionHost;
-    /**
-     * T1263 — the terminal door. OFF unless the invocation carried `--terminal`; the
-     * flag→enabled mapping is the entry points' below and nowhere else. A gate passes
-     * `{ enabled: true, spawn }` to prove the wiring without a real shell.
-     */
-    readonly terminal?: import("@devices/doors.ts").TerminalDoorOptions;
-    /**
-     * T1396b — the phone door. OFF unless the invocation carried `--phone`, mapped by the
-     * entry points below like the terminal's flag. A gate passes `{ enabled: true, … }`
-     * with a loopback address and a temp certificate directory.
-     */
-    readonly phone?: import("@devices/doors.ts").PhoneDoorEnableOptions;
-    /**
-     * How the DEVICE role opens UDP sockets (T942 tier 3). Injected ONLY by tests.
-     *
-     * A gate cannot make a phone send OSC, and binding a real UDP port inside a suite that
-     * runs several servers at once is how a test starts depending on the machine. So the
-     * ONE call to the operating system is a parameter, defaulting to the real thing — the
-     * same shape `useMidiInput` gives `requestMIDIAccess` and `bridge-host` gives
-     * `proxySocketFactory`. A fake socket then drives the whole path: subscribe, decode,
-     * coalesce, push, encode, send, and every refusal, with only the OS replaced.
-     */
-    readonly udpSocketFactory?: UdpSocketFactory;
-    /** How often coalesced OSC readings are pushed. Injectable so a gate flushes on demand. */
-    readonly deviceFlushMs?: number;
-    /** Host clock for device timestamps. Injectable so a gate asserts an exact `at`. */
-    readonly deviceNow?: () => number;
-  };
-}
-
-/**
- * One open document and everything built around it (T1856b). `GraphStore` has no replace,
- * so opening a project here does what the app does (`project-commands.ts`): build a new
- * store, bus and surface around the loaded document and drop the old ones.
- */
-interface HeadlessSession {
-  readonly store: ReturnType<typeof createGraphStore>;
-  readonly bus: ReturnType<typeof createDomainBus>["bus"];
-  readonly surface: AgentToolSurface;
-  /** The project minus its graph and live settings, which the store holds. */
-  readonly project: Omit<ProjectDocument, "graph">;
-  readonly compileHolder: ReturnType<typeof registerCompileCommand>;
-  /** T1900b: `transport.seek` and `transport.stepFrame`, live once a device exists. */
-  readonly transportHolder: ReturnType<typeof registerTransportCommands>;
-  /**
-   * The revision at which this project's text last left the process (`serialize_project`),
-   * or at which it was opened. This process writes no file, so that is its only save;
-   * `project.dirty` is "the revision is above it".
-   */
-  savedRevision: number;
-}
-
-/** A brand-new project's envelope, as the app's `newProjectDocument` writes one. */
-function newHeadlessProject(settings: ProjectSettings): Omit<ProjectDocument, "graph"> {
-  const stamp = new Date().toISOString();
-  return {
-    schemaVersion: SCHEMA_VERSION,
-    projectId: "mcp-session",
-    name: "untitled",
-    settings,
-    assets: [],
-    createdAt: stamp,
-    updatedAt: stamp,
-  };
-}
-
-function withoutGraph(document: ProjectDocument): Omit<ProjectDocument, "graph"> {
-  const { graph: _graph, ...rest } = document;
-  return rest;
-}
-
-export function createHeadlessMcpServer(options: HeadlessMcpServerOptions): HeadlessMcpServer {
-  const registry = createNodeRegistry(allNodeDefinitions).view();
-  // Assigned by `openSession` below, before anything reads it.
-  let session!: HeadlessSession;
-
-  let backend: ReturnType<typeof createVgpuBackend> | undefined;
-  let compiled: ReturnType<typeof compileGraph> | null = null;
-  /*
-   * B244: the compile last ATTEMPTED, which is what `diagnostics.get` reports. `compiled` is
-   * the plan the backend accepted and renders, which the pixel tools and metrics describe;
-   * after a backend refusal the two differ, and the problems belong to the refused one.
-   */
-  let attempted: ReturnType<typeof compileGraph> | null = null;
-  // T1555b: why there is no GPU, and what the backend has reported, held for `diagnostics.get`.
-  let gpuProblems: readonly RuntimeDiagnostic[] = [];
-  let backendProblems: readonly RuntimeDiagnostic[] = [];
-  let frameIndex = 0;
-  let disposed = false;
-  /*
-   * T1899b: the mesh loader's state, for the open document. `meshKey` is the request set the
-   * registered sources answer (null: none loaded yet); the prepared cache lives as long as
-   * one document (VNB8), and an entry is dropped when its file changed on disk since it was
-   * read, so a rebuilt export is measured again the next time the loader runs.
-   */
-  let meshProblems: readonly RuntimeDiagnostic[] = [];
-  let meshKey: string | null = null;
-  const meshUnregisters: Array<() => void> = [];
-  const meshPrepared = new Map<string, PreparedMesh | null>();
-  const meshFileTimes = new Map<string, number>();
-  const forgetMeshes = (): void => {
-    for (const unregister of meshUnregisters.splice(0)) unregister();
-    meshKey = null;
-    meshProblems = [];
-    meshPrepared.clear();
-    meshFileTimes.clear();
-  };
-  /** T1858b: the project's own rate when it states one. */
-  const fps = (): number => session.store.view.getSettings().fps ?? HEADLESS_FPS;
-  /**
-   * §T1544b — the compile request for the frame `at`: the document with the timeline's
-   * structural overrides at that playhead applied (`timelineStructureRequest`), so a timed
-   * cue that switches a Layer, a picture or a compile-time key renders switched here too.
-   * This server steps one offline frame per change at `fps()`.
-   *
-   * T1858b: the settings are the STORE's. They were the constant above, so a setting
-   * written by `project.setSettings`, or carried by an opened file, changed nothing here.
-   */
-  const requestAt = (at: number, capabilities: BackendCapabilities): CompileRequest => {
-    const graph = session.store.view.getGraph();
-    const request: CompileRequest = { graph, settings: session.store.view.getSettings(), registry, capabilities };
-    const structure = buildTimelineStructure({ document: graph, registry });
-    return structure === null
-      ? request
-      : timelineStructureRequest(request, structure.at({ timeSeconds: at / fps(), fps: fps(), subframes: 1 }));
-  };
-
-  // MUTABLE on purpose: the surface reads `ports[name]` at list/call time, so
-  // assigning the pixel ports once the GPU is up flips availability live — and
-  // refreshTools() turns that flip into a tools/list_changed.
-  const ports: Record<string, unknown> = {};
-  /*
-   * T1211: the shipped corpus, attached from the first call and never conditional on the
-   * GPU — an agent talking to a Dawn-less helper still gets the 57 examples and 9 starter
-   * components, which are the only two artefacts that show how nodes COMBINE. The browser
-   * builds the same catalogue from its own glob; both derive their rows from §T1162's tag
-   * table, so the two surfaces cannot describe one file differently.
-   */
-  ports["library"] = createNodeLibraryCatalogue();
-  const mcpActor = { kind: "agent", id: "mcp", label: "MCP client" } as const;
-  const buildSurface = (bus: HeadlessSession["bus"], projectId: string): AgentToolSurface => createAgentToolSurface({
-    bus,
-    actor: mcpActor,
-    projectId,
-    ports,
-    /**
-     * T1097 (§V38): here the export grant IS reachable, and the refusal now says how.
-     * Unlike a browser tab — which has no in-page grant path at all and says so — this
-     * process holds the flag that issues it, so "not granted yet" is the truthful reading
-     * and a client that restarts with the flag gets a different answer. `localFile` is
-     * declared unobtainable: nothing in this process issues it, so `save_project` is denied
-     * here and the refusal names what does work (T1856b).
-     */
-    grantRoutes: {
-      localFile: {
-        obtainable: false,
-        guidance:
-          "This helper writes no project file. Call serialize_project for the project's text and write the .loom.json yourself.",
-      },
-      export: {
-        obtainable: true,
-        guidance:
-          "Restart this MCP server with the `--grant-export` flag on its own invocation (T334); nothing on the wire can grant it.",
-      },
-      // T1220: the same flag issues both here, so the same sentence is the truthful route.
-      // A reader who sees this on a tile refusal and `export` on a `read_points` refusal is
-      // being told the accurate thing: one flag, two capabilities, and the smaller one is
-      // also the only one a paired browser tab can ever hold.
-      previewSnapshot: {
-        obtainable: true,
-        guidance:
-          `Restart this MCP server with the \`${MCP_GRANT_PREVIEW_FLAG}\` flag on its own invocation, which issues the tile-bounded snapshot capability alone, or with \`--grant-export\`, which issues it alongside export (T334, T1220, T1857b); nothing on the wire can grant it.`,
-      },
-    },
-  });
-
-  /*
-   * T597 (§V39): the headless twin registers the SAME commands and queries the page
-   * registers, with headless-truthful sources — so an in-page agent and a desktop
-   * client are told one story about one product. `selection.get` answers empty (no
-   * editor is open, and empty IS the truth); `diagnostics.get` reads `problemSources`
-   * below (T1555b); `runtime.metrics` counts the offline frames this server rendered.
-   * `project.compile` and `runtime.resetFeedback` come from the same registration
-   * modules the app uses, never a re-implementation. What is NOT registered is waived
-   * BY NAME in the T597 parity gates: graph.setOutput (a deliberate stub on every surface,
-   * see mutate.ts), and component.import/export (T1494b: this twin has no component
-   * catalogue at all). T1900b: the transport IS registered (`registerHeadlessTransport`
-   * below): seek and stepFrame render here, and play/pause refuse by name, because there is
-   * no frame loop — this server renders one offline frame per change.
-   *
-   * T1856b/T1858b: the project commands ARE registered here now (`registerProjectCommands`,
-   * the app's own module): `project.serialize`, `project.open {text}` and `project.new`
-   * answer through the handlers below, and `project.get` / `project.dirty` have sources.
-   * `project.save` is registered with them and refuses by name: this process has no picker
-   * and holds no `localFile` grant, so `save_project` is denied here and the text leaves
-   * through `serialize_project` instead.
-   *
-   * T1555b: `problemSources` is the Problems registry the page reads too
-   * (`app/problem-sources.ts`), holding the sources this process actually has. Every other
-   * app source is named, with the reason, in `HEADLESS_ABSENT_PROBLEM_SOURCES`, and
-   * `problem-sources.test.ts` checks that the two agree.
-   */
-  const problemSources: readonly ProblemSource[] = [
-    { id: "gpu", read: () => gpuProblems },
-    { id: "compile", read: () => attempted?.diagnostics ?? [] },
-    // T1899b: what the mesh loader found (a file it could not read, a Select that matches nothing).
-    { id: "meshes", read: () => meshProblems },
-    { id: "backend", read: () => backendProblems },
-  ];
-
-  /** `project.compile` for one session, live once a device report exists (§V12). */
-  const attachCompile = (target: HeadlessSession): void => {
-    const live = backend;
-    if (live === undefined) return;
-    target.compileHolder.current = {
-      compileNow: () => {
-        const capabilities = live.capabilities;
-        if (capabilities === null || capabilities === undefined) {
-          return { compiled: null, diagnostics: [] };
-        }
-        // §T1544b: in the timeline's structure at the frame last rendered — the plan the
-        // backend holds — so the report and the pixels describe one structure.
-        const plan = compileGraph(requestAt(Math.max(0, frameIndex - 1), capabilities));
-        compiled = plan;
-        attempted = plan;
-        return { compiled: plan, diagnostics: [...plan.diagnostics] };
-      },
-    };
-  };
-
-  /*
-   * T1900b — THE HELPER'S TRANSPORT. `transport.seek` and `transport.stepFrame` are the app's
-   * own commands (`registerTransportCommands`: the frame-or-time rule, the range cap), over
-   * handlers that render here. There is no frame loop, so the three verbs that start or stop
-   * one are registered FIRST, refusing by name with what to use instead; the shared module
-   * then leaves them alone.
-   */
-  const NO_PLAYBACK = {
-    severity: "warning" as const,
-    code: "transport.noPlayback",
-    message: "This helper has no frame loop, so nothing plays or pauses: it renders one frame per change to the document.",
-    suggestion: "Call seek (a frame or a time) to render one frame and step to render the frames after it; `pnpm render <file> --clip S` renders a clip.",
-  };
-  const registerHeadlessTransport = (bus: HeadlessSession["bus"]): HeadlessSession["transportHolder"] => {
-    for (const name of ["transport.togglePlay", "transport.play", "transport.pause"] as const) {
-      bus.registerCommand<"transport.play">({
-        name: name as "transport.play",
-        inSession: "app",
-        inputSchema: z.object({}).strict(),
-        description: "Refused here: this helper has no frame loop. Use transport.seek and transport.stepFrame.",
-        handler: (_input, context) => ({ status: "rejected", revision: context.store.getRevision(), diagnostics: [NO_PLAYBACK], output: { playing: false } }),
-        rejectionOutput: () => ({ playing: false }),
-      });
-    }
-    return registerTransportCommands(bus);
-  };
-  /** The transport for one session, live once a device exists (as `attachCompile`). */
-  const attachTransport = (target: HeadlessSession): void => {
-    if (backend === undefined) return;
-    const handlers: TransportHandlers = {
-      isPlaying: () => false,
-      togglePlay: () => undefined,
-      // The command has answered by the time the frames land; `receive` waits for them.
-      stepFrame: (frames) => {
-        const last = frameIndex + frames - 1;
-        enqueue(() => stepFrames(frames));
-        return last;
-      },
-      stepOnce: () => null,
-      seek: (target) => {
-        enqueue(() => seekTo(target));
-        return target;
-      },
-      resetState: () => backend?.resetTemporalHistory(undefined, { buffers: true, silent: true }),
-      resetAbsoluteClock: () => undefined,
-      isLooping: () => false,
-      toggleLoop: () => undefined,
-    };
-    target.transportHolder.current = handlers;
-  };
-
-  /**
-   * Builds the store, bus and surface for one document (T1856b): the empty one this server
-   * starts with, the one `project.new` asks for, or a loaded file.
-   */
-  const openSession = (loaded?: LoadProjectSuccess, seed: ProjectSettings = DEFAULT_PROJECT_SETTINGS): HeadlessSession => {
-    const store = createGraphStore(
-      loaded === undefined
-        ? { initialSettings: seed }
-        : { initialGraph: loaded.document.graph, initialSettings: loaded.document.settings },
-    );
-    const { bus } = createDomainBus({ store, registry });
-    const project: Omit<ProjectDocument, "graph"> =
-      loaded === undefined ? newHeadlessProject(seed) : withoutGraph(loaded.document);
-    const next: HeadlessSession = {
-      store,
-      bus,
-      surface: buildSurface(bus, project.projectId),
-      project,
-      compileHolder: registerCompileCommand(bus),
-      transportHolder: registerHeadlessTransport(bus),
-      savedRevision: store.view.getRevision(),
-    };
-    /** The project as a save would write it: settings and assets as they are NOW (§V177). */
-    const projectNow = (): Omit<ProjectDocument, "graph"> => ({
-      ...project,
-      settings: store.view.getSettings(),
-      assets: retainedProjectAssets(project.assets, [store.view.getGraph()]),
-    });
-
-    attachStateSources(bus, {
-      selection: () => ({ nodeIds: [], edgeIds: [] }),
-      diagnostics: () => ({
-        diagnostics: readProblemSources(problemSources),
-        revision: store.view.getGraph().revision,
-      }),
-      metrics: () => ({
-        timingAvailable: false,
-        framesRendered: frameIndex,
-        lastFrameIndex: frameIndex - 1,
-        frameGpuMs: null,
-        passCount: compiled?.passes.length ?? 0,
-        nodeCount: compiled?.order.length ?? 0,
-        prunedCount: compiled?.pruned.length ?? 0,
-        estimatedResourceBytes: compiled?.estimatedResourceBytes ?? null,
-        memoryBudgetBytes: store.view.getSettings().limits.memoryBudgetBytes,
-        overBudget: false,
-        // T1295: this server has no GPU timer at all (`timingAvailable: false` above), so no
-        // frame's timing can be lost. Zero is the honest count, not a stub.
-        droppedTimingFrames: 0,
-      }),
-      // T1858b: the envelope `get_project_summary` reports.
-      project: projectNow,
-      // T1856b: see `savedRevision`.
-      dirty: () => store.view.getRevision() > next.savedRevision,
-    });
-    registerResetFeedbackCommand(bus, {
-      backend: () => backend,
-      compiled: () => compiled,
-      // This surface has no CPU ValueGraphSession; the backend owns all its temporal state.
-      resetState: () => {
-        if (backend === undefined) throw new Error("No GPU backend is attached.");
-        backend.resetTemporalHistory(undefined, { buffers: true, silent: true });
-      },
-    });
-    attachCompile(next);
-    attachTransport(next);
-
-    /*
-     * T1856b: the project lifecycle, through the app's own commands. Open and New replace
-     * the session as the app replaces its runtime; the handler runs on the OUTGOING bus and
-     * the next call lands on the incoming one.
-     */
-    registerProjectCommands(bus).current = {
-      save: () =>
-        Promise.resolve({
-          saved: false,
-          fileName: null,
-          diagnostics: [
-            {
-              severity: "error",
-              code: "project.save.noFile",
-              message: "This helper has no file picker and writes no project file.",
-              suggestion: "Call serialize_project and write the returned text to a .loom.json file yourself.",
-            },
-          ],
-        }),
-      serialize: () => {
-        const file = buildProjectFile({
-          document: { ...projectNow(), graph: store.view.getGraph() },
-          // No component catalogue exists in this process (T1494b), so none is embedded.
-          components: [],
-        });
-        next.savedRevision = store.view.getRevision();
-        return { fileName: file.fileName, text: file.text, diagnostics: [] };
-      },
-      open: (input) => {
-        const fileName = input.fileName ?? null;
-        if (input.text === undefined) {
-          return Promise.resolve({
-            opened: false,
-            fileName,
-            diagnostics: [
-              {
-                severity: "error",
-                code: "project.open.noPicker",
-                message: "This helper has no file picker: a project is opened from its text.",
-                suggestion: "Read the .loom.json file and pass its text to open_project.",
-              },
-            ],
-          });
-        }
-        // The app's own load path (parse, migrate, validate), against a catalogue that can
-        // receive the file's component library so the file is read as it would be in a tab.
-        const catalogue = createComponentSystem(registry);
-        const result = loadProject(input.text, { nodes: catalogue.nodes, components: catalogue.components });
-        if (!result.ok) {
-          return Promise.resolve({
-            opened: false,
-            fileName,
-            diagnostics: [
-              ...result.diagnostics,
-              {
-                severity: "error",
-                code: "project.open.rejected",
-                message: `That file is not a project this build can open: ${result.reason}`,
-                suggestion: "The project that was open has not been touched.",
-              },
-            ],
-          });
-        }
-        if (result.components.length > 0) {
-          // Loud, not degraded: every instance would compile as an unknown node type here.
-          return Promise.resolve({
-            opened: false,
-            fileName,
-            diagnostics: [
-              {
-                severity: "error",
-                code: "project.open.componentsUnsupported",
-                message: `That file embeds ${result.components.length} component definition(s), and this headless helper has no component catalogue (T1494b): it could not compile their instances. The project that was open has not been touched.`,
-                suggestion:
-                  "Open it in a Loom tab paired with this helper (bridge_status gives the pairing code); open_project then runs in that tab, which installs embedded components.",
-              },
-            ],
-          });
-        }
-        adopt(openSession(result));
-        return Promise.resolve({ opened: true, fileName, diagnostics: result.diagnostics });
-      },
-      create: () => {
-        adopt(openSession());
-        return Promise.resolve({ created: true, diagnostics: [] });
-      },
-    };
-
-    // T334 (§V38): export — pixels and readbacks leaving the process — is granted only
-    // when the INVOCATION carried --grant-export. Default-OFF fails loudly (the refusal
-    // names the flag) where default-ON would fail silently; and with a webcam node in
-    // the catalogue, "pixels leave the process" can mean a camera. The authority model
-    // is intact either way: the grant lives in the bus store, nothing on the wire can
-    // write one, and the MCP host's own approval flow gates tool USE, not our grants.
-    //
-    // T1220: the flag issues BOTH classes. `previewSnapshot` is the tile-bounded half that
-    // `render_preview` and `describe_output` now need, and a person who typed a flag allowing
-    // full-fidelity pixels has already allowed a 384px thumbnail — so withholding it would be
-    // a wall in front of nothing. The implication runs one way only: `previewSnapshot` never
-    // implies `export`, and this composition root is the only party that may decide either.
-    //
-    // T1856b: per session, because the grant store is the bus's and an opened project is a
-    // new bus. The invocation's flag has not changed, so neither has the answer.
-    if (options.grantExport === true) bus.grants.grant(mcpActor, "export");
-    // T1857b part 4: `--grant-preview` issues the tile-bounded class by itself. It is the
-    // implication above read the other way round, and it stays one-way: nothing here turns
-    // a preview grant into `export`.
-    if (options.grantExport === true || options.grantPreview === true) bus.grants.grant(mcpActor, "previewSnapshot");
-    // §T1871b part c: a grant of its own, for the helper's own document as for a linked tab.
-    if (options.grantLiveSources === true) bus.grants.grant(mcpActor, "liveSources");
-
-    store.view.subscribe((state) => {
-      // A replaced session's store can still tick once (the open command's own audit).
-      if (session !== next) return;
-      connection.notifyRevision(state.graph.revision);
-      // T294: registrations do not tick the store, but a store tick is the cheapest
-      // plausible moment to re-check; identical lists send nothing.
-      connection.refreshTools();
-      scheduleCompile();
-    });
-    return next;
-  };
-
-  /** Makes `next` the open document: the plan, the problems and the GPU's history are the old one's. */
-  const adopt = (next: HeadlessSession): void => {
-    session = next;
-    compiled = null;
-    attempted = null;
-    backendProblems = [];
-    forgetMeshes();
-    backend?.resetTemporalHistory(undefined, { buffers: true, silent: true });
-    connection.notifyRevision(next.store.view.getGraph().revision);
-    connection.refreshTools();
-    scheduleCompile();
-  };
-
-  session = openSession(undefined, HEADLESS_SETTINGS);
-
-  /** What the connection and the bridge hold: whichever session is open when they ask. */
-  const surface: Pick<AgentToolSurface, "listTools" | "callTool"> = {
-    listTools: () => session.surface.listTools(),
-    callTool: (name, input) => session.surface.callTool(name, input),
-  };
-
-  /**
-   * The bridge sits BETWEEN the connection and the surface (T451).
-   *
-   * Not a branch inside the connection and not a second connection: one module decides which
-   * document a call lands on, and `tools/list` therefore describes whatever will actually
-   * execute. Without a bridge the connection reads the headless surface directly, exactly as
-   * before — `bridgeStatus()` returns null and nothing in the protocol changes.
-   */
-  // Declared before the bridge and assigned just after it, because the two genuinely refer
-  // to each other: the connection reads the bridge's source, and the bridge pushes
-  // list-changed and diagnostics back down the connection. Not `const`, because the
-  // assignment cannot be at the declaration. The bridge's callbacks fire only from a socket
-  // event or a `listen` callback — both later ticks — so nothing reads this before it is set.
-  // eslint-disable-next-line prefer-const
-  let connection: McpConnection;
-  /*
-   * T942/T950/T1029 — the three doors a page cannot open for itself, built beside the bridge
-   * rather than as second servers, and built by `@devices/doors.ts` so the devices-only
-   * helper (T1111) and this one cannot end up with different sets of them.
-   *
-   * They bind, dial and spawn NOTHING on construction: a running MCP server is not a
-   * listening OSC server, is not connected to a DAC and is not holding the camera until an
-   * attached page says so. Same "nothing dials on load" consent the page attachment has.
-   */
-  const doors: DeviceDoors | null =
-    options.bridge === undefined
-      ? null
-      : createDeviceDoors({
-          ...(options.bridge.udpSocketFactory === undefined
-            ? {}
-            : { udpSocketFactory: options.bridge.udpSocketFactory }),
-          ...(options.bridge.deviceFlushMs === undefined ? {} : { deviceFlushMs: options.bridge.deviceFlushMs }),
-          ...(options.bridge.deviceNow === undefined ? {} : { deviceNow: options.bridge.deviceNow }),
-          ...(options.bridge.laser === undefined ? {} : { laser: options.bridge.laser }),
-          ...(options.bridge.vision === undefined ? {} : { vision: options.bridge.vision }),
-          ...(options.bridge.terminal === undefined ? {} : { terminal: options.bridge.terminal }),
-          ...(options.bridge.phone === undefined ? {} : { phone: options.bridge.phone }),
-        });
-  if (doors?.terminal) options.bridge?.announce?.(terminalDoorBanner(doors.terminal));
-  if (doors?.phone) options.bridge?.announce?.(HELPER_PHONE_BANNER);
-  const bridge =
-    options.bridge === undefined
-      ? null
-      : createBridgeHost({
-          headless: surface,
-          // T1220: the operator's out-of-band consent, carried to whichever tab the
-          // operator then pairs. The bridge only reports it; the page composes it.
-          operatorGrantedSnapshots: options.grantExport === true || options.grantPreview === true,
-          // §T1871b parts b and c: one fact per flag; the page composes each with the pairing.
-          operatorGrantedFullPreviews: options.grantExport === true,
-          operatorGrantedLiveSources: options.grantLiveSources === true,
-          ...(doors === null
-            ? {}
-            : { devices: doors.devices, laser: doors.laser, vision: doors.vision, models: doors.models }),
-          ...(doors?.terminal ? { terminal: doors.terminal } : {}),
-          ...(doors?.phone ? { phone: doors.phone } : {}),
-          ...(options.bridge.port === undefined ? {} : { port: options.bridge.port }),
-          ...(options.bridge.handoffDir === undefined ? {} : { handoffDir: options.bridge.handoffDir }),
-          ...(options.bridge.proxyRetryMs === undefined ? {} : { proxyRetryMs: options.bridge.proxyRetryMs }),
-          ...(options.bridge.heldRemedy === undefined ? {} : { heldRemedy: options.bridge.heldRemedy }),
-          ...(options.bridge.identity === undefined ? {} : { identity: options.bridge.identity }),
-          onToolsChanged: () => {
-            connection.refreshTools();
-          },
-          onNotice: (report) => {
-            // Two audiences, both told. T294: the bridge's verdicts ride the EXISTING
-            // notification channel to the MCP client; `announce` carries the same sentence
-            // to the human whose terminal or log holds the pairing code.
-            connection.notifyDiagnostics([
-              { severity: report.severity, code: "mcp/bridge", message: report.message },
-            ]);
-            options.bridge?.announce?.(report.message);
-          },
-        });
-
-  connection = createMcpConnection({
-    surface: bridge?.source ?? surface,
-    send: options.send,
-    ...(bridge === null ? {} : { instructions: () => bridge.instructions() }),
-  });
-
-  /** The frame inputs of timeline frame `index` at the document's rate (§V44). */
-  const frameAt = (index: number): FrameEvaluationInput => {
-    const settings = session.store.view.getSettings();
-    // T1554b: the rate is stated, so `fps` reads the session's rate rather than agreeing with
-    // the default by coincidence. This frame index never wraps, so the absolute pair the
-    // constructor fills from the timeline is the absolute clock; and the server mints no
-    // epoch (no app attaches a frame clock here, so a morph commits as a cut, T1497b).
-    return frameFromClock({
-      timeSeconds: index / fps(),
-      deltaSeconds: 1 / fps(),
-      frameIndex: index,
-      mode: "offline",
-      randomSeed: settings.randomSeed,
-      fps: fps(),
-    });
-  };
-
-  type LiveBackend = NonNullable<typeof backend>;
-
-  /**
-   * T1899b — the app loader's loop (`loadMeshes`, what `useMeshSources` runs), for this
-   * process: every Mesh File In's file is read from disk where the offline render looks for
-   * it (`localMediaFile`: the working directory, the repo's `public/`), measured, its facts
-   * written through the bus as the app writes them, and its sources registered. A facts write
-   * changes the request set, so the loop runs until the set it loaded is the set that stands.
-   */
-  const syncMeshes = async (live: LiveBackend): Promise<void> => {
-    for (let round = 0; round < 4; round += 1) {
-      const target = session;
-      const requests = meshRequests(target.store.view.getGraph());
-      const key = meshRequestsKey(requests);
-      if (key === meshKey) return;
-      for (const unregister of meshUnregisters.splice(0)) unregister();
-      meshKey = key;
-      const found = await loadMeshes(requests, {
-        readFile: async (file) => {
-          const local = localMediaFile(file, process.cwd());
-          if ("reason" in local) throw new Error(`its file ${local.reason}.`);
-          // A file rebuilt since it was last measured is measured again.
-          const modified = statSync(local.path).mtimeMs;
-          meshFileTimes.set(file, modified);
-          return new Uint8Array(await readFile(local.path));
-        },
-        prepared: meshPrepared,
-        storedNode: (nodeId) => target.store.view.getGraph().nodes[nodeId],
-        applyPatch: async (operation) => {
-          const result = await target.bus.execute(
-            "graph.applyPatch",
-            { baseRevision: target.store.view.getRevision(), label: "Measure mesh", operations: [operation] },
-            { actor: { kind: "system", id: "mesh-loader", label: "Loom" }, projectId: target.project.projectId, capabilities: [] },
-          );
-          return result.status !== "applied" ? result.diagnostics : [];
-        },
-        register: (sourceId, bytes) => {
-          meshUnregisters.push(live.registerMediaSource(sourceId, { currentFrame: () => ({ frameId: 1, bytes }) }));
-        },
-        cancelled: () => disposed || session !== target,
-      });
-      if (found === null) return;
-      meshProblems = found;
-    }
-  };
-
-  /** Drops what was prepared from a file that has changed on disk since (see `meshPrepared`). */
-  const dropRebuiltMeshes = (): void => {
-    for (const [file, modified] of meshFileTimes) {
-      const local = localMediaFile(file, process.cwd());
-      if ("path" in local && statSync(local.path).mtimeMs === modified) continue;
-      meshFileTimes.delete(file);
-      for (const key of [...meshPrepared.keys()]) if (key.startsWith(`${file}|`)) meshPrepared.delete(key);
-    }
-  };
-
-  /** Compiles the document in the timeline's structure at `index` (§T1544b) and renders that frame. False when it does not compile. */
-  const renderFrame = async (live: LiveBackend, capabilities: BackendCapabilities, index: number): Promise<boolean> => {
-    const plan = compileGraph(requestAt(index, capabilities));
-    attempted = plan;
-    if (!plan.ok) {
-      compiled = plan;
-      return false;
-    }
-    const built = await live.compile(plan);
-    compiled = plan;
-    // T1858b: the store's settings, read with the document this frame renders.
-    const settings = session.store.view.getSettings();
-    live.render(built, {
-      frame: frameAt(index),
-      pointer: { x: 0, y: 0, buttons: 0 },
-      resolution: [settings.outputResolution.width, settings.outputResolution.height],
-    });
-    return true;
-  };
-
-  /** Compile the current document and render ONE offline frame (§V44). */
-  const compileAndRender = async (): Promise<void> => {
-    const live = backend;
-    if (live === undefined || disposed) return;
-    const capabilities = live.capabilities;
-    if (capabilities === null || capabilities === undefined) return;
-    dropRebuiltMeshes();
-    await syncMeshes(live);
-    if (await renderFrame(live, capabilities, frameIndex)) frameIndex += 1;
-  };
-
-  /** T1900b: `frames` frames from where the clock stands, one after another, state carried. */
-  const stepFrames = async (frames: number): Promise<void> => {
-    const live = backend;
-    if (live === undefined || disposed) return;
-    const capabilities = live.capabilities;
-    if (capabilities === null || capabilities === undefined) return;
-    await syncMeshes(live);
-    for (let step = 0; step < frames; step += 1) {
-      if (!(await renderFrame(live, capabilities, frameIndex))) return;
-      frameIndex += 1;
-    }
-  };
-
-  /**
-   * T1900b: timeline frame `target`, as `pnpm render --at` makes it. The warm-up is the offline
-   * render's own decision (`temporalStateOf`, `defaultWarmupFrames`): a plan that carries state
-   * is cleared and stepped unseen from frame 0, so the frame shown is the frame a render from 0
-   * makes; a plan that carries none renders the one frame. The clock stands after `target`, so
-   * the next change to the document renders the frame after it.
-   */
-  const seekTo = async (target: number): Promise<void> => {
-    const live = backend;
-    if (live === undefined || disposed) return;
-    const capabilities = live.capabilities;
-    if (capabilities === null || capabilities === undefined) return;
-    await syncMeshes(live);
-    const plan = compileGraph(requestAt(target, capabilities));
-    let first = target;
-    if (plan.ok) {
-      // No component catalogue exists in this process (T1494b): an empty one flattens the document as it stands.
-      const flattened = flattenComponents({ graph: session.store.view.getGraph(), registry, components: createComponentSystem(registry).components.view() }).graph;
-      const state = temporalStateOf(plan, flattened, registry);
-      const warmup = defaultWarmupFrames(target, state);
-      if (warmup > 0) {
-        live.resetTemporalHistory(undefined, { buffers: true, silent: true });
-        first = target - warmup;
-        connection.notifyDiagnostics([
-          {
-            severity: "info",
-            code: "transport.warmup",
-            message: `seek: frames ${first} to ${target - 1} were stepped unseen before frame ${target}, because ${state.slice(0, 3).join(", ")}${state.length > 3 ? ` and ${state.length - 3} more` : ""} carr${state.length === 1 ? "ies" : "y"} state from frame to frame. Frame ${target} is the frame a render from 0 makes.`,
-          },
-        ]);
-      }
-    }
-    for (let index = first; index <= target; index += 1) {
-      if (!(await renderFrame(live, capabilities, index))) return;
-      // A long run-up must not starve the event loop the stdio transport reads on.
-      if ((index - first) % 64 === 63) await new Promise<void>((resolve) => setTimeout(resolve, 0));
-    }
-    frameIndex = target + 1;
-  };
-
-  let pending: Promise<void> = Promise.resolve();
-  // Serialized, never concurrent: job N+1 waits for N. A failed compile reports
-  // through the backend's own diagnostics; the chain must not break on it.
-  const enqueue = (job: () => Promise<void>): void => {
-    pending = pending.then(job).catch(() => undefined);
-  };
-  const scheduleCompile = (): void => enqueue(compileAndRender);
-
-  const ready = (async () => {
-    const probe = await probeDawn();
-    if (!probe.available) {
-      gpuProblems = [
-        {
-          severity: "info",
-          code: "mcp/no-gpu",
-          message: `No GPU attached (${probe.error ?? "Dawn unavailable"}); graph tools work in full, pixel tools report unavailable.`,
-        },
-      ];
-      connection.notifyDiagnostics(gpuProblems as unknown as Record<string, unknown>[]);
-      return;
-    }
-    if (options.grantExport !== true) {
-      connection.notifyDiagnostics([
-        {
-          severity: "info",
-          code: "mcp/export-ungranted",
-          message:
-            options.grantPreview === true
-              ? `Started with ${MCP_GRANT_PREVIEW_FLAG}: render_preview (tile-bounded), describe_output and measure_output are granted; read_points and full-resolution previews need --grant-export (T334, T1857b).`
-              : `Pixel tools (render_preview, describe_output, measure_output, read_points) are present but ungranted; start the server with ${MCP_GRANT_PREVIEW_FLAG} for tile-bounded previews and output numbers, or with --grant-export for those and full readbacks (T334, T1857b).`,
-        },
-      ]);
-    }
-    const live = createVgpuBackend({ host: nodeGpuHost() });
-    live.onDiagnostic((diagnostic) => {
-      // T294: the backend's verdicts ride the EXISTING notification channel.
-      connection.notifyDiagnostics([diagnostic as unknown as Record<string, unknown>]);
-      // T1555b: and are held, one slot per condition (T596), so `diagnostics.get` has them too.
-      backendProblems = retainDiagnostic(backendProblems, diagnostic);
-    });
-    await live.initialize({});
-    if (disposed) {
-      live.dispose();
-      return;
-    }
-    backend = live;
-    // T597: project.compile becomes live once a device report exists (§V12 — no
-    // capabilities, no compile; before this point the command is registered and
-    // rejects with its own reason, exactly as the page does before its first compile).
-    attachCompile(session);
-    attachTransport(session);
-    Object.assign(
-      ports,
-      createAgentPorts({
-        backend: live,
-        compiled: () => compiled,
-        // T1860b: the same body `project.compile` runs, so a shader check sees the edit.
-        compileNow: () => session.compileHolder.current?.compileNow().compiled ?? compiled,
-        playing: () => false,
-        graph: () => session.store.view.getGraph(),
-        // T1857b: so `"master"` resolves to the active Output's target.
-        registry,
-        now: Date.now,
-      }),
-    );
-    connection.refreshTools();
-    scheduleCompile();
-  })();
-
-  return {
-    async receive(message) {
-      // Pixel reads must see the latest document rendered, not race the compile chain. A
-      // render can itself change the document (T1899b: the mesh loader's facts) and so queue
-      // another, and a seek lands after its command returns (T1900b): wait until none is left.
-      const settle = async (): Promise<void> => {
-        for (let waited: Promise<void> | undefined; waited !== pending; ) {
-          waited = pending;
-          await waited;
-        }
-      };
-      await settle();
-      await connection.receive(message);
-      await settle();
-    },
-    ready,
-    bridgeStatus: () => bridge?.status() ?? null,
-    dispose() {
-      disposed = true;
-      bridge?.dispose();
-      backend?.dispose();
-      backend = undefined;
-    },
-  };
-}
-
-/**
- * T1263 (d) — the ONE startup line that says the terminal door is open and for whom.
- *
- * Printed by both entry points from this one function so the two modes cannot describe
- * the same door differently. "For whom" is not decoration: the reader is the person who
- * typed the flag, and the sentence tells them what that flag let in — a paired Loom tab
- * served from this machine's loopback, nothing else — before the first pane opens.
- */
-function terminalDoorBanner(door: TerminalHost): string {
-  const { shell, cwd } = door.describe();
-  return `Terminal door OPEN: paired Loom tabs served from localhost (and only those) may open one ${shell} per terminal pane in ${cwd}, as ${userInfo().username}. Every shell dies with its pane, and all of them with this helper.`;
-}
 
 /**
  * T1773b — where the two entry points bind, and the sentence they add when they cannot.
@@ -1137,18 +170,26 @@ export function serveStdio(
     readonly grantPreview?: boolean;
     readonly grantLiveSources?: boolean;
     readonly phone?: boolean;
+    /** T1904b — false under `--no-auto-reload`: the engine is replaced only by `reload_helper`. */
+    readonly autoReload?: boolean;
+    /** T1904b — a gate's extra source file, watched with the checkout's (see `engine-child.ts`). */
+    readonly extraSource?: string;
   } & HelperBinding = {},
 ): void {
   const showPairingCode = pairingBlockPrinter(() => server.bridgeStatus());
-  const server: HeadlessMcpServer = createHeadlessMcpServer({
-    send: (message) => {
-      process.stdout.write(`${JSON.stringify(message)}\n`);
-    },
+  const grants = {
     // T1343b: the argv read moved to `resolveHelperInvocation` with the other two, so ONE
     // function answers "which doors does this command line open" and a test can ask it.
     grantExport: options.grantExport === true,
     grantPreview: options.grantPreview === true,
     grantLiveSources: options.grantLiveSources === true,
+  };
+  const autoReload = options.autoReload !== false;
+  const server: HelperFront = createHelperFront({
+    send: (message) => {
+      process.stdout.write(`${JSON.stringify(message)}\n`);
+    },
+    ...grants,
     // The listener is ON here and nowhere else: this is the one caller that owns a process
     // (T451). stdout is the JSON-RPC channel, so everything a HUMAN reads goes to stderr.
     bridge: {
@@ -1171,9 +212,32 @@ export function serveStdio(
               : []),
           ...(options.grantLiveSources === true ? ["liveSources"] : []),
         ],
+        // T1904b: a sibling that proxies this helper is no longer told it is stale for the
+        // commit it started at, because the engine behind it follows the checkout.
+        reloads: autoReload,
+        checkout: CHECKOUT,
       },
     },
-  });
+  }, (events) =>
+    /*
+     * T1904b: the engine, in a child process that is replaced when the source it was loaded
+     * from changes. What it is loaded from: `src/`, and `examples/`, which the library
+     * catalogue reads when the engine starts.
+     */
+    createEngineHost(
+      {
+        grants,
+        autoReload,
+        base: CHECKOUT,
+        roots: [
+          join(CHECKOUT, "src"),
+          join(CHECKOUT, "examples"),
+          ...(options.extraSource === undefined ? [] : [options.extraSource]),
+        ],
+      },
+      events,
+    ),
+  );
   if (options.terminal === true || options.phone === true) {
     // T1263: an MCP client kills this process with a signal, and every shell it opened
     // must go with it (and, T1396b, every phone is told the door closed). The device
@@ -1396,6 +460,8 @@ export type HelperInvocation =
       readonly grantPreview: boolean;
       /** §T1871b part c — `liveSources`. Its own flag: `--all` and the other grants do NOT imply it. */
       readonly grantLiveSources: boolean;
+      /** T1904b — false under `--no-auto-reload`. No door and no grant; `--all` does not change it. */
+      readonly autoReload: boolean;
       /** The `--all` startup line, or null when this invocation opened nothing extra. */
       readonly banner: string | null;
     };
@@ -1419,6 +485,7 @@ export function resolveHelperInvocation(args: readonly string[]): HelperInvocati
     grantExport: all || args.includes("--grant-export"),
     grantPreview: args.includes(MCP_GRANT_PREVIEW_FLAG),
     grantLiveSources: args.includes(MCP_GRANT_LIVE_SOURCES_FLAG),
+    autoReload: !args.includes(HELPER_NO_AUTO_RELOAD_FLAG),
     banner: all ? HELPER_ALL_BANNER : null,
   };
 }
@@ -1450,6 +517,8 @@ if (process.argv[1]?.endsWith("serve.ts") === true) {
    */
   const testPort = Number(process.env["LOOM_TEST_BRIDGE_PORT"]);
   const testHandoffDir = process.env["LOOM_TEST_HANDOFF_DIR"];
+  // T1904b: the reload gate's stand-in for an engine source file; see `engine-child.ts`.
+  const testDefinitions = process.env["LOOM_TEST_ENGINE_DEFINITIONS"];
   const binding: HelperBinding = {
     ...(Number.isInteger(testPort) && testPort > 0 ? { port: testPort } : {}),
     ...(testHandoffDir === undefined || testHandoffDir === "" ? {} : { handoffDir: testHandoffDir }),
@@ -1474,12 +543,15 @@ if (process.argv[1]?.endsWith("serve.ts") === true) {
           `[loom helper] Started with \`${MCP_GRANT_LIVE_SOURCES_FLAG}\`: an attached agent may be handed camera and screen-capture pictures larger than a thumbnail.\n`,
         );
       }
+      if (!invocation.autoReload) process.stderr.write(`[loom helper] ${HELPER_NO_AUTO_RELOAD_BANNER}\n`);
       serveStdio({
         terminal: invocation.terminal,
         grantExport: invocation.grantExport,
         grantPreview: invocation.grantPreview,
         grantLiveSources: invocation.grantLiveSources,
         phone: invocation.phone,
+        autoReload: invocation.autoReload,
+        ...(testDefinitions === undefined || testDefinitions === "" ? {} : { extraSource: testDefinitions }),
         ...binding,
       });
     };

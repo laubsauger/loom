@@ -33,7 +33,6 @@ import {
   type LoopbackWebSocketServer,
 } from "@devices/transport/loopback-ws.ts";
 import type { McpToolListing, McpToolSource } from "./server.ts";
-import { NETWORK_AUTHORING, NODE_NAMES, PARAMETER_MODES } from "@agent/schemas.ts";
 
 /**
  * THE NODE HALF OF THE BRIDGE (T451, T921, §V288, §V338).
@@ -222,6 +221,19 @@ export interface BridgeHostOptions {
    * given a surface for, so a devices-only host cannot answer a tool call by any path.
    */
   readonly headless?: McpToolSource;
+  /**
+   * T1904b — the authoring sentences `instructions` carries (`NETWORK_AUTHORING`,
+   * `PARAMETER_MODES`, `NODE_NAMES` of `@agent/schemas.ts`), from whoever holds the
+   * catalogue. Given, not imported: this module runs in the helper's front, which holds no
+   * engine code, so the sentences are the reloaded engine's. Absent means none are said.
+   */
+  readonly authoringNotes?: () => string;
+  /**
+   * T1904b — tools THIS process answers itself, whatever is attached: `reload_helper`.
+   * Listed in front of the page's or the headless roster, and so to a proxying sibling too,
+   * whose call for one lands here; never forwarded to a page.
+   */
+  readonly ownTools?: McpToolSource;
   /** `0` for an OS-assigned port (tests). Defaults to the shared constant. */
   readonly port?: number;
   /** Attachment changed, or the page's tool list moved — wire to `refreshTools`. */
@@ -498,6 +510,9 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
   const localList = (): readonly McpToolListing[] => {
     // Unreachable without an agent door — `source` is null, so nobody can ask (T1111).
     if (headless === null) return [];
+    return [...(options.ownTools?.listTools() ?? []), ...rosterList(headless)];
+  };
+  const rosterList = (headless: McpToolSource): readonly McpToolListing[] => {
     const live = pageTools;
     if (live === null) {
       return headless.listTools().map((tool) => ({
@@ -519,6 +534,11 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
         "bridge/devices-only",
         "This helper was started for devices only, so it serves no tools.",
       );
+    }
+    // T1904b: the helper's own tools act on this process, so no page is asked and the
+    // result names no document.
+    if (options.ownTools?.listTools().some((tool) => tool.name === name) === true) {
+      return await options.ownTools.callTool(name, input);
     }
     const socket = page;
     if (socket === null || pageTools === null) {
@@ -1622,9 +1642,10 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
      * a network request uses those tools and saves a portable file; implementation work
      * requires an explicit request even when the client also has repository access.
      *
-     * `PARAMETER_MODES` is the SAME string the `parameters` schema publishes, imported
-     * rather than restated: two copies of the mode list is two things to keep in step, and
-     * the one that goes stale is always the one nobody is looking at.
+     * `PARAMETER_MODES` is the SAME string the `parameters` schema publishes, taken from
+     * the catalogue's holder (`authoringNotes`, T1904b) rather than restated: two copies of
+     * the mode list is two things to keep in step, and the one that goes stale is always the
+     * one nobody is looking at.
      */
     instructions() {
       const current = status();
@@ -1659,13 +1680,12 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
         "derived from each file's own graph (filter by `tag`), and `get_example` opens one as nodes and edges " +
         "in the same shape `get_graph` returns. They are the WORKED ANSWERS for how nodes combine — read one " +
         "before wiring a chain of a kind you have not wired here before.";
-      // T1593b: `NODE_NAMES` is the same sentence the naming tools are described by, imported
-      // for the reason `PARAMETER_MODES` is. A client that writes `op('lamp')` against a node
+      // T1593b: `NODE_NAMES` is the same sentence the naming tools are described by, and
+      // arrives with `PARAMETER_MODES`. A client that writes `op('lamp')` against a node
       // it asked to be called `lamp` has to have been told, here, that it is `slider_lamp`.
+      const notes = options.authoringNotes?.() ?? "";
       const document =
-        `${NETWORK_AUTHORING} ` +
-        `${PARAMETER_MODES} ` +
-        `${NODE_NAMES} ` +
+        (notes === "" ? "" : `${notes} `) +
         "An async source publishes its own latency, so `cache.index` as an expression " +
         "`op('personmask1').chan.lagFrames` delays a sibling branch by exactly the lag the mask introduced. " +
         assemblies;

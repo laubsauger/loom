@@ -1,7 +1,11 @@
 import type { AgentToolSurface } from "../agent/surface.ts";
 import { toolInputSchema } from "../agent/surface.ts";
 import { zodToJsonSchema } from "./json-schema.ts";
-import type { McpToolListing } from "./server.ts";
+import { describeTool, type McpToolListing } from "./server.ts";
+
+// T1904b: `describeTool` lives beside the listing it describes (`server.ts`), which the
+// helper's front imports without the catalogue this module reads. Exported here as before.
+export { describeTool };
 
 /**
  * WHAT A TRANSPORT PUBLISHES, IN ONE PLACE (T453, §V39).
@@ -53,46 +57,18 @@ export function toolListings(surface: AgentToolSurface): readonly McpToolListing
   }));
 }
 
-/**
- * THE DESCRIPTION A CLIENT ACTUALLY READS (T1097, §V38, §V338).
- *
- * A tool list is a promise. `render_preview` was published to the browser tab reading as
- * plainly callable while the `export` grant it checks had no in-page route at all, so a
- * model spent a turn discovering a wall — §V38's "permanent denial in a costume", found by
- * a worker rather than by any gate. Availability was already annotated here; the grant was
- * not, and the two failures cost a caller exactly the same thing.
- *
- * The refusal sentence is the surface's own (`grantRefusal`), so the list says what the
- * call would say. Applies to whichever listing crosses — the page's, over the bridge, or
- * the headless one.
- */
-export function describeTool(tool: {
-  readonly description: string;
-  readonly available: boolean;
-  readonly missing: {
-    readonly commands: readonly string[];
-    readonly queries: readonly string[];
-    readonly ports: readonly string[];
-  };
-  readonly grantRefusal?: string | null;
-}): string {
-  const notes: string[] = [];
-  if (!tool.available) {
-    const names = [...tool.missing.commands, ...tool.missing.queries, ...tool.missing.ports];
-    notes.push(`currently unavailable: missing ${names.join(", ") || "capabilities"}`);
-  }
-  const refusal = tool.grantRefusal ?? null;
-  if (refusal !== null) notes.push(refusal);
-  return notes.length === 0 ? tool.description : `${tool.description} (${notes.join(" ")})`;
+/** One tool's input as JSON Schema, from the catalogue this process holds; null for an unknown name. */
+export function toolInputJsonSchema(name: string): Record<string, unknown> | null {
+  const schema = toolInputSchema(name);
+  return schema === null ? null : zodToJsonSchema(schema);
 }
 
 export function publishedTools(surface: AgentToolSurface): readonly PublishedTool[] {
   return surface.listTools().map((tool) => {
-    const schema = toolInputSchema(tool.name);
     return {
       name: tool.name,
       description: describeTool(tool),
-      inputSchema: schema === null ? { type: "object" } : zodToJsonSchema(schema),
+      inputSchema: toolInputJsonSchema(tool.name) ?? { type: "object" },
     };
   });
 }

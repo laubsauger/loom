@@ -63,6 +63,8 @@ const MODULE_ROOTS: Readonly<Record<string, string>> = {
   "src/domain/parameters/resolve.ts": "the one parameter read path, and the module B246's cycle ran through",
   "src/domain/parameters/node-references.ts": "the module whose module-scope read died",
   "src/domain/presets/morph-index.ts": "the module that, loaded first, left the constant uninitialised",
+  "src/mcp/headless-server.ts":
+    "the first engine module the helper's engine process loads (T1904b: `engine-child.ts` imports it and nothing before it; `serve.ts`, the guarded script below, is the front and no longer reaches the engine)",
 };
 
 /**

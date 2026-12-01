@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import { createHeadlessMcpServer } from "./serve.ts";
+import { createHeadlessMcpServer } from "./headless-server.ts";
 
 /**
  * T1856b / T1858b — the project lifecycle over the protocol, on the headless twin.
