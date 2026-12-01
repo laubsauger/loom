@@ -73,9 +73,14 @@ use the helper.
 | `pnpm helper --devices-only` | Device connections without the MCP server |
 | `pnpm helper --phone` | A phone control panel on your local network |
 | `pnpm helper --force` | Stops the Loom helper that holds the bridge, then starts |
+| `pnpm helper --no-auto-reload` | Keeps the code the helper started with until an agent calls `reload_helper` |
 
 Shell and pixel access require their flags when you start the helper. Phone access
 is separate from `--all`.
+
+When Loom's own source changes, the helper loads it before the next agent call and keeps
+the open headless project, so there is nothing to reconnect; `--no-auto-reload` turns
+that off.
 
 Only one helper holds the bridge at a time. If another one (an agent session's, for
 example) already holds it, yours says which process that is; add `--force` to any of

@@ -484,3 +484,48 @@ describe("the devices-only helper never registers the terminal role unless told 
     }
   });
 });
+
+/**
+ * T1904b — WHEN A HELPER THAT HOLDS THE PORT IS STALE, NOW THAT HELPERS RELOAD.
+ *
+ * "STALE HELPER … started from commit X" was true of every holder, because a helper was the
+ * code it started with. A holder that replaces its engine from source is not that, and the
+ * sentence sends a person to kill a process, so each case here is one a person would act on.
+ */
+describe("the stale-helper sentence knows which helpers reload (T1904b)", () => {
+  const mine = { commit: "new1111", grants: ["export"], reloads: true, checkout: "/work/loom" };
+
+  it("a holder that reloads is not stale for its commit, and is named when it runs ANOTHER checkout", () => {
+    expect(
+      helperModule.incumbentMismatch(43919, 7, mine, { commit: "old0000", grants: ["export"], reloads: true, checkout: "/work/loom" }),
+    ).toBeNull();
+    const elsewhere = helperModule.incumbentMismatch(43919, 7, mine, {
+      commit: "new1111",
+      grants: ["export"],
+      reloads: true,
+      checkout: "/work/loom-worktree",
+    });
+    expect(elsewhere).toContain("/work/loom-worktree");
+    expect(elsewhere).toContain("THAT checkout's code");
+    // Not stale: it is up to date with a different tree.
+    expect(elsewhere?.startsWith("OTHER HELPER")).toBe(true);
+  });
+
+  it("a holder that does not reload is stale under a helper that does, on the same commit too, and the flag is named", () => {
+    const said = helperModule.incumbentMismatch(43919, 7, mine, { commit: "new1111", grants: ["export"], reloads: false });
+    expect(said?.startsWith("STALE HELPER")).toBe(true);
+    expect(said).toContain(helperModule.HELPER_NO_AUTO_RELOAD_FLAG);
+    expect(said).toContain("kill 7");
+  });
+
+  it("two helpers that both hold still agree when their commits do", () => {
+    const still = { commit: "new1111", grants: ["export"], reloads: false };
+    expect(helperModule.incumbentMismatch(43919, 7, still, still)).toBeNull();
+  });
+
+  it(`${helperModule.HELPER_NO_AUTO_RELOAD_FLAG} is read from the command line, and nothing implies it`, () => {
+    expect(resolveHelperInvocation([])).toMatchObject({ kind: "stdio", autoReload: true });
+    expect(resolveHelperInvocation([helperModule.HELPER_ALL_FLAG])).toMatchObject({ kind: "stdio", autoReload: true });
+    expect(resolveHelperInvocation([helperModule.HELPER_NO_AUTO_RELOAD_FLAG])).toMatchObject({ kind: "stdio", autoReload: false });
+  });
+});

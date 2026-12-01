@@ -22,7 +22,7 @@ import type { CompiledExecutionPlan, LogicalExecutionPlan, RenderBackend } from 
  *
  * Keyed on the backend, not on the caller, so two callers sharing a backend could not
  * overlap through this either. Today `useFrameLoop` is the only product caller that can
- * issue a compile while another is in flight: `src/mcp/serve.ts` owns its own backend
+ * issue a compile while another is in flight: `src/mcp/headless-server.ts` owns its own backend
  * and already chains its compiles, and every other caller is a test harness that awaits
  * each one.
  */

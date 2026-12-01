@@ -5,12 +5,12 @@ import type { RuntimeDiagnostic } from "@domain/types/diagnostics.ts";
  *
  * `app.tsx` used to concatenate about twenty diagnostic sources by hand, and `clearProblems`
  * separately named the seven that accumulate, so a new source had to join two lists and the
- * headless twin (`mcp/serve.ts`) answered `diagnostics.get` from the compile alone: an agent
+ * headless twin (`mcp/headless-server.ts`) answered `diagnostics.get` from the compile alone: an agent
  * saw fewer problems than the person did. Now each source is ONE registration, both
  * composition roots read the list through the two functions below, and
  * `problem-sources.test.ts` fails on a hook that hands the app diagnostics without one.
  *
- * No React here: `mcp/serve.ts` runs in Node and reads the same functions.
+ * No React here: `mcp/headless-server.ts` runs in Node and reads the same functions.
  */
 export interface ProblemSource {
   /** A stable name for the source: what the gate and the headless parity table call it. */
@@ -40,7 +40,7 @@ export function clearProblemSources(sources: readonly ProblemSource[]): void {
 }
 
 /**
- * The app's sources that the headless server (`mcp/serve.ts`) cannot have, and why.
+ * The app's sources that the headless server (`mcp/headless-server.ts`) cannot have, and why.
  *
  * Every id the app registers is either registered by the headless server too or named here,
  * and nothing is both. `problem-sources.test.ts` checks this in both directions, so a new

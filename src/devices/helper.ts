@@ -108,6 +108,23 @@ export const HELPER_FORCE_FLAG = "--force";
 /** The command that takes the bridge over (T1773b). */
 export const DEVICE_HELPER_FORCE_COMMAND = `${DEVICE_HELPER_COMMAND} ${HELPER_FORCE_FLAG}`;
 
+/**
+ * The flag that keeps the helper's engine on the code it STARTED with (T1904b).
+ *
+ * By default the helper replaces its engine (node catalogue, commands, tool handlers) from
+ * the source on disk before a tool call whenever that source has changed, so an engine
+ * change never needs a person to reconnect the MCP server. With this flag it replaces it
+ * only when an agent calls `reload_helper`: for somebody who wants the build under a
+ * session to hold still while they edit.
+ */
+export const HELPER_NO_AUTO_RELOAD_FLAG = "--no-auto-reload";
+
+/** The command that keeps the engine on the code it started with (T1904b). */
+export const DEVICE_HELPER_NO_AUTO_RELOAD_COMMAND = `${DEVICE_HELPER_COMMAND} ${HELPER_NO_AUTO_RELOAD_FLAG}`;
+
+/** T1904b — the startup line for that flag, said where the person who typed it reads the pairing code. */
+export const HELPER_NO_AUTO_RELOAD_BANNER = `Started with \`${HELPER_NO_AUTO_RELOAD_FLAG}\`: this helper keeps the engine code it started with until an agent calls reload_helper. Without the flag it reloads by itself when the source changes.`;
+
 /** Who holds the bridge port, as far as the operating system would say (T1773b). */
 export interface BridgeHolderDescription {
   readonly pid: number;
@@ -171,6 +188,14 @@ export interface HelperBuildIdentity {
   readonly commit: string | null;
   /** Capability names this invocation granted (`export`, `previewSnapshot`), sorted. */
   readonly grants: readonly string[];
+  /**
+   * T1904b — true when the helper replaces its engine from source by itself, so the commit
+   * it STARTED at says nothing about the code that answers. Absent from a build that
+   * predates reloading and false under `HELPER_NO_AUTO_RELOAD_FLAG`.
+   */
+  readonly reloads?: boolean;
+  /** T1904b — the checkout the helper runs from: the one fact a reload cannot change. */
+  readonly checkout?: string | null;
 }
 
 /**
@@ -191,14 +216,32 @@ export function incumbentMismatch(
   theirs: HelperBuildIdentity | null,
 ): string | null {
   const differences: string[] = [];
+  // T1904b: whether the holder answers with code OLDER than the checkout. A holder that
+  // reloads does not, whatever commit it started at, so that case is no longer reported.
+  let stale = false;
   if (theirs === null) {
+    stale = true;
     differences.push(
       "it is an OLDER BUILD that does not state its commit or grants, so its tool list is out of date and it may publish no credential for the app to link with",
     );
   } else {
-    if (mine.commit !== null && theirs.commit !== mine.commit) {
+    if (theirs.reloads === true) {
+      const theirCheckout = theirs.checkout ?? null;
+      const myCheckout = mine.checkout ?? null;
+      if (theirCheckout !== null && myCheckout !== null && theirCheckout !== myCheckout) {
+        differences.push(
+          `it runs the checkout at ${theirCheckout} and this helper the one at ${myCheckout}, so tool calls are answered with THAT checkout's code`,
+        );
+      }
+    } else if (mine.commit !== null && theirs.commit !== mine.commit) {
+      stale = true;
       differences.push(
-        `it was started from commit ${theirs.commit ?? "unknown"} and this helper from ${mine.commit}, so tool calls are answered with THAT build's tool list`,
+        `it was started from commit ${theirs.commit ?? "unknown"} and this helper from ${mine.commit}, and it does not reload its code, so tool calls are answered with THAT build's tool list`,
+      );
+    } else if (mine.reloads === true) {
+      stale = true;
+      differences.push(
+        `it does not reload its code when the source changes (an older build, or one started with \`${HELPER_NO_AUTO_RELOAD_FLAG}\`), so after an engine change tool calls are answered with the code it started with`,
       );
     }
     const missing = mine.grants.filter((grant) => !theirs.grants.includes(grant));
@@ -212,7 +255,7 @@ export function incumbentMismatch(
   const holder = holderPid === null ? "another Loom helper" : `the Loom helper PID ${holderPid}`;
   const stop = holderPid === null ? "Stop that process" : `Stop that process (\`kill ${holderPid}\`)`;
   return (
-    `STALE HELPER: port ${port} is held by ${holder}, and this helper only proxies it: ${differences.join("; and ")}. ` +
+    `${stale ? "STALE HELPER" : "OTHER HELPER"}: port ${port} is held by ${holder}, and this helper only proxies it: ${differences.join("; and ")}. ` +
     `${stop} and this helper takes the port within seconds, with its own tools and grants; ` +
     `or run \`${DEVICE_HELPER_FORCE_COMMAND}\` with your flags in a terminal, which stops it and takes the port.`
   );

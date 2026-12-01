@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { probeDawn } from "../runtime/backend/vgpu/node-gpu-host.ts";
-import { createHeadlessMcpServer } from "./serve.ts";
+import { createHeadlessMcpServer } from "./headless-server.ts";
 
 /**
  * T1858b / T1857b on Dawn — the settings an agent writes are the settings the headless

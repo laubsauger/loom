@@ -101,9 +101,13 @@ function parseIdentity(value: unknown): HelperBuildIdentity | null {
   const commit = record["commit"];
   const grants = record["grants"];
   if (!Array.isArray(grants)) return null;
+  const checkout = record["checkout"];
   return {
     commit: typeof commit === "string" ? commit : null,
     grants: grants.filter((grant): grant is string => typeof grant === "string"),
+    // T1904b: absent from a holder that predates reloading, which then reads as "does not".
+    reloads: record["reloads"] === true,
+    checkout: typeof checkout === "string" ? checkout : null,
   };
 }
 

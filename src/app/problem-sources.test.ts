@@ -27,7 +27,7 @@ import { HEADLESS_ABSENT_PROBLEM_SOURCES } from "./problem-sources.ts";
 const ROOT = resolve(import.meta.dirname, "../..");
 const SOURCE = join(ROOT, "src");
 const APP = join(SOURCE, "app/app.tsx");
-const SERVE = join(SOURCE, "mcp/serve.ts");
+const SERVE = join(SOURCE, "mcp/headless-server.ts");
 
 /**
  * Hooks that return diagnostics and are deliberately not registered, each with the reason.
@@ -269,8 +269,8 @@ function headlessRegistrations(file: ts.SourceFile): Registration[] {
     ts.forEachChild(node, visit);
   };
   visit(file);
-  if (found === null) throw new Error("mcp/serve.ts has no `const problemSources = [...]`");
-  return registrations(found, "serve.ts problemSources");
+  if (found === null) throw new Error("mcp/headless-server.ts has no `const problemSources = [...]`");
+  return registrations(found, "headless-server.ts problemSources");
 }
 
 const app = parse(APP);
@@ -343,7 +343,7 @@ describe("T1555b — the Problems surface is a registry, and every diagnostics h
     const headlessIds = headlessRegistrations(parse(SERVE)).map((source) => source.id);
     const absent = Object.keys(HEADLESS_ABSENT_PROBLEM_SOURCES);
     const unaccounted = appIds.filter((id) => !headlessIds.includes(id) && !absent.includes(id));
-    expect(unaccounted, "register these in serve.ts or name them in HEADLESS_ABSENT_PROBLEM_SOURCES").toEqual([]);
+    expect(unaccounted, "register these in headless-server.ts or name them in HEADLESS_ABSENT_PROBLEM_SOURCES").toEqual([]);
     expect(absent.filter((id) => headlessIds.includes(id)), "named absent AND registered headless").toEqual([]);
     expect(absent.filter((id) => !appIds.includes(id)), "absent entries the app does not register").toEqual([]);
     expect(headlessIds.filter((id) => !appIds.includes(id)), "headless sources the app does not have").toEqual([]);

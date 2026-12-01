@@ -9,7 +9,7 @@ import { cubePrimitive, encodeFixtureGlb, type FixturePrimitive } from "../domai
 import { probeDawn } from "../runtime/backend/vgpu/node-gpu-host.ts";
 import { linearToSrgb } from "../runtime/export/pixel-format.ts";
 import { outputNodeOf, prepareProject, renderFrames, type OutputFrame } from "../tooling/offline-render.ts";
-import { createHeadlessMcpServer } from "./serve.ts";
+import { createHeadlessMcpServer } from "./headless-server.ts";
 
 /**
  * T1899b + T1900b — THE HEADLESS HELPER SEES A MESH, AND AT A TIME, on Dawn, through the real

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { BackendDiagnosticCode } from "../runtime/backend/diagnostics.ts";
 import { probeDawn } from "../runtime/backend/vgpu/node-gpu-host.ts";
-import { createHeadlessMcpServer } from "./serve.ts";
+import { createHeadlessMcpServer } from "./headless-server.ts";
 
 /**
  * T1555b — THE HEADLESS SERVER'S `get_diagnostics` READS THE PROBLEMS REGISTRY.

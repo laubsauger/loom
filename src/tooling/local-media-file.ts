@@ -7,7 +7,7 @@ const REPO_ROOT = resolve(import.meta.dirname, "../..");
 /**
  * A local file a file node's `file` names (Movie, Audio and Mesh File In), or why there is
  * none. ONE answer for every process that reads a document's files from disk: the offline
- * render (`offline-render.ts`) and the headless helper (`mcp/serve.ts`, T1899b). A relative
+ * render (`offline-render.ts`) and the headless helper (`mcp/headless-server.ts`, T1899b). A relative
  * path is looked for beside the project (`directory`), under the repo's `public/` (where the
  * dev server serves it from), then in the working directory.
  */

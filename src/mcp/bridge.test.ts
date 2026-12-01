@@ -19,7 +19,8 @@ import { readBrokerCredential } from "./bridge-broker.ts";
 import { createBridgeClient } from "./bridge-client.ts";
 import { readHandoff } from "./bridge-handoff.ts";
 import { createMcpTransportRegistry } from "./connections.ts";
-import { createHeadlessMcpServer } from "./serve.ts";
+import { createHeadlessEngine, createHeadlessMcpServer } from "./headless-server.ts";
+import { createHelperFront } from "./helper-front.ts";
 import { tagsOf } from "../examples/capabilities.ts";
 import {
   isPermittedOrigin,
@@ -1134,6 +1135,105 @@ describe("a newcomer says when the helper holding the port differs from it (T187
     const { status } = await proxied({ commit: "new1111", grants: ["export", "previewSnapshot"] });
     expect(status.data?.["incumbentMismatch"]).toBeNull();
     expect(String(status.data?.["detail"])).not.toContain("STALE HELPER");
+  });
+
+  /*
+   * T1904b: a holder that replaces its engine from source answers with the checkout's code
+   * whatever commit it STARTED at, so calling it stale for that commit would send a person
+   * to kill a helper that is up to date. That it reloads is something the holder states
+   * across the socket; a holder that states nothing (the case above) is still reported.
+   */
+  it("T1904b: an incumbent that reloads its engine is not called stale for the commit it started at", async () => {
+    const { status } = await proxied({ commit: "old0000", grants: ["export", "previewSnapshot"], reloads: true, checkout: "/work/loom" });
+    expect(status.data?.["incumbentMismatch"]).toBeNull();
+    expect(String(status.data?.["detail"])).not.toContain("STALE HELPER");
+  });
+
+  it("T1904b: a reloading incumbent that lacks a grant is still reported, for the grant and not as stale", async () => {
+    const { status } = await proxied({ commit: "old0000", grants: [], reloads: true });
+    const said = String(status.data?.["incumbentMismatch"]);
+    expect(said).toContain("(export, previewSnapshot)");
+    expect(said).not.toContain("commit old0000");
+    expect(said.startsWith("OTHER HELPER")).toBe(true);
+  });
+});
+
+/**
+ * T1904b — `reload_helper` IS THE HELPER'S OWN TOOL, WHATEVER IS ATTACHED.
+ *
+ * It replaces the engine of the process that holds the bridge. So it must be listed and
+ * answered there with a tab attached (the tab serves the document's tools, and has no such
+ * tool to be asked for), and a sibling that only proxies must reach the HOLDER's, because
+ * the holder's engine is the one that answers its calls. The engine here is the real
+ * in-process one; only the reload is a marker, since what is under test is the routing.
+ */
+describe("T1904b — the helper's own tools are answered by the helper that holds the bridge", () => {
+  async function holderWithOwnTool(handoffDir: string): Promise<Harness & { reloads(): number }> {
+    const sent: Array<Record<string, unknown>> = [];
+    let reloads = 0;
+    const front = createHelperFront({ send: (message) => sent.push(message), bridge: { port: 0, handoffDir } }, (events) => ({
+      ...createHeadlessEngine({}, events),
+      ownTools: {
+        listTools: () => [
+          { name: "reload_helper", title: "Reload helper", description: "Replaces the engine.", available: true, missing: { commands: [], queries: [], ports: [] } },
+        ],
+        callTool: () => {
+          reloads += 1;
+          return Promise.resolve({ tool: "reload_helper", status: "ok", data: { reloaded: true }, diagnostics: [], revision: null });
+        },
+      },
+    }));
+    cleanups.push(() => {
+      front.dispose();
+    });
+    await until(() => front.bridgeStatus()?.port != null, "the holder to bind a port");
+    const port = front.bridgeStatus()?.port ?? 0;
+    return {
+      server: { receive: front.receive, ready: Promise.resolve(), bridgeStatus: front.bridgeStatus, dispose: front.dispose },
+      sent,
+      port,
+      reloads: () => reloads,
+      async request(method, params, id) {
+        await front.receive({ jsonrpc: "2.0", id, method, ...(params === undefined ? {} : { params }) });
+        return sent.findLast((message) => message["id"] === id) as { result?: Record<string, unknown> };
+      },
+    };
+  }
+  const namesOf = async (harness: Harness, id: number): Promise<string[]> =>
+    (((await harness.request("tools/list", undefined, id)).result?.["tools"] ?? []) as Array<{ name: string }>).map((tool) => tool.name);
+
+  it("is listed and answered with a tab attached, and the tab is not asked", async () => {
+    const holder = await holderWithOwnTool(handoffDirectory());
+    const page = await attachPage(holder);
+    await until(() => page.row()?.state === "connected", "the page to attach");
+
+    const names = await namesOf(holder, 1);
+    expect(names.filter((name) => name === "reload_helper")).toHaveLength(1);
+    // The tab's roster is what the rest of the list is: its tools are still there.
+    expect(names).toContain("add_node");
+
+    const answer = await callPayload(holder, "reload_helper", {}, 2);
+    expect(answer.status).toBe("ok");
+    expect(answer.data).toEqual({ reloaded: true });
+    expect(holder.reloads()).toBe(1);
+    // A document tool still lands on the tab, as before.
+    const added = await callPayload(holder, "add_node", { type: "constant" }, 3);
+    expect(added.bridge?.["attached"]).toBe(true);
+    expect(Object.keys(page.store.view.getGraph().nodes)).toHaveLength(1);
+  });
+
+  it("a sibling that proxies the holder lists it once and its call reloads the HOLDER", async () => {
+    const handoffDir = handoffDirectory();
+    const holder = await holderWithOwnTool(handoffDir);
+    const sibling = await bridgedServer({ port: holder.port, handoffDir, proxyRetryMs: 25, expectBound: false });
+    await until(
+      () => sibling.server.bridgeStatus()?.mode === "proxying" && (sibling.server.bridgeStatus()?.pairingCode ?? null) !== null,
+      "the sibling to reach the holder",
+    );
+    expect((await namesOf(sibling, 1)).filter((name) => name === "reload_helper")).toHaveLength(1);
+    const answer = await callPayload(sibling, "reload_helper", {}, 2);
+    expect(answer.data).toEqual({ reloaded: true });
+    expect(holder.reloads()).toBe(1);
   });
 });
 
