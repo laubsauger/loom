@@ -273,6 +273,22 @@ export interface GeometryPayload {
     /** Multiplies the light a lit model receives on the lines; a mapped `occlusion` multiplies it per point. */
     readonly occlusion: number;
     /**
+     * T1889b slice 5: the stations a segment between two points is drawn with (1 to 4), on
+     * the Catmull-Rom spline through the points, in every pass but a light's own sweep, which
+     * draws `shadowSubdivisions`. Structure: it is the draw's vertex count. Absent is 1.
+     */
+    readonly subdivisions?: number;
+    readonly shadowSubdivisions?: number;
+    /** Lines drawn wider by 1 ÷ density, so a thinned coat covers what the whole one did. A value. */
+    readonly keepCoverage?: boolean;
+    /**
+     * T1889b slice 4: a line thinner than the pixel floor covers its own share of the pixel
+     * it is drawn in, and fades out at its tip (Thin Lines: Coverage). Structure: a Render
+     * draws such lines twice, a coverage prepass and the lit draw. Absent: every line is
+     * solid at the width it is drawn.
+     */
+    readonly coverage?: true;
+    /**
      * What the lines' points carry for a material to read, each mapped by name on the
      * Geometry and absent when it is not: where a point is along its line (0 to 1), the
      * line's own number (read at its first point), the direction a material shades by, the
@@ -283,6 +299,8 @@ export interface GeometryPayload {
     readonly tangent?: ScenePairRef;
     readonly shadeNormal?: ScenePairRef;
     readonly occlusionMap?: ScenePairRef & { readonly type: string; readonly channel?: string };
+    /** The material's `struct Instance` fields bound to an attribute of the points by name: one value a line, read at its first point. */
+    readonly fields?: ReadonlyArray<{ readonly name: string; readonly source: Pick<ScenePairRef, "buffer" | "offset" | "half">; readonly type: string; readonly channel?: string }>;
   };
   /**
    * The per-point primitive's sizing. Instances wear the `shape` (T428b); the two
@@ -428,6 +446,11 @@ export interface MaterialPayload {
     readonly shadow: "attenuated" | "hard";
     /** Per world unit of depth behind the shadow map's first surface. */
     readonly shadowAbsorption: number;
+    /** T1889b slice 6: the lobes lit. Structure. Absent on a payload built before it: primary. */
+    readonly lobes?: "primary" | "secondary" | "full";
+    readonly secondary?: number;
+    readonly backlit?: number;
+    readonly shadeColor?: number;
   };
   /** Linear-space base/diffuse colour. */
   readonly baseColor: readonly [number, number, number, number];

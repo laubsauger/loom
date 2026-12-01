@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { GraphNode } from "../../domain/types/graph.ts";
-import { lineCoverage, lineKept, lineRibbon, type LineShape, type Vec3 } from "../../points/lines.ts";
+import { lineAlpha, lineCoverage, lineKept, lineMask, lineRibbon, type LineShape, type Vec3 } from "../../points/lines.ts";
 import { authoredPoints, curveEdge, curveGraph, curveNode, mappedTo, onDawn, type AuthoredAttribute, type CurveSession, type ReadPort } from "./curve-test-support.ts";
 
 /**
@@ -391,5 +391,166 @@ describe("T1889b: a line is lit as a round tube, and is a body in the camera's d
       },
       [DEPTH],
     );
+  }, 60_000);
+});
+
+describe("T1889b slice 5: Subdivisions draws a line as a curve through its points, and Keep Coverage holds a thinned coat's width", () => {
+  /* Three points, a bend at the middle one. Off the pixel grid: the curve's edges are not on any centre. */
+  const BENT: ReadonlyArray<Vec3> = [[-0.613, -0.3117, 0], [0.007, 0.3013, 0], [0.627, -0.3117, 0]];
+  const shape: LineShape = { ...SHAPE, radius: 0.03 };
+  const masked = (strips: ReadonlyArray<ReadonlyArray<Vec3>>, matrix: ArrayLike<number>, subdivisions: number): Uint8Array => {
+    const mask = new Uint8Array(SIZE * SIZE);
+    strips.forEach((points, line) => {
+      lineCoverage(lineRibbon(points, shape, { matrix, height: SIZE, viewer: [0, 0, 4, 1] }, line, undefined, undefined, subdivisions), matrix, SIZE, SIZE).forEach((value, index) => {
+        if (value === 1) mask[index] = 1;
+      });
+    });
+    return mask;
+  };
+
+  it("at 4 the picture is the reference's spline, pixel for pixel, and it is not the polyline", async () => {
+    const curved = await render({ strips: [BENT], geometry: { scale: 0.03, subdivisions: 4 } }, (image, session) => {
+      const mask = litMask(image);
+      expect(Array.from(mask)).toEqual(Array.from(masked([BENT], viewProjectionOf(session), 4)));
+      return mask;
+    });
+    const straight = await render({ strips: [BENT], geometry: { scale: 0.03 } }, (image, session) => {
+      const mask = litMask(image);
+      expect(Array.from(mask)).toEqual(Array.from(masked([BENT], viewProjectionOf(session), 1)));
+      return mask;
+    });
+    /* The curve passes through the middle point, as the polyline does: (0.007, 0.3013) is pixel (32, 22). */
+    expect([curved[22 * SIZE + 32], straight[22 * SIZE + 32]]).toEqual([1, 1]);
+    /* Half way along the first segment the polyline is at (−0.303, −0.005), pixel (22, 32). The
+       spline bows outside the corner there: it is higher, and the polyline's pixels are not its. */
+    const column = (mask: Uint8Array, x: number): number[] => Array.from({ length: SIZE }, (_, y) => y).filter((y) => mask[y * SIZE + x] === 1);
+    expect(Math.min(...column(curved, 22))).toBeLessThan(Math.min(...column(straight, 22)));
+    expect(count(curved)).toBeGreaterThan(count(straight));
+  }, 120_000);
+
+  it("the Depth output follows the same curve", async () => {
+    await render(
+      { strips: [BENT], geometry: { scale: 0.03, subdivisions: 4 }, render: { depthOutput: true } },
+      async (image, session) => {
+        const depth = await session.readPort(DEPTH.nodeId, DEPTH.portId);
+        const lit = litMask(image);
+        const drawn = Array.from({ length: SIZE * SIZE }, (_, pixel) => ((depth.bytes[Math.floor(pixel / SIZE) * depth.rowStride + (pixel % SIZE) * 4] as number) !== 255 ? 1 : 0));
+        expect(drawn).toEqual(Array.from(lit));
+      },
+      [DEPTH],
+    );
+  }, 60_000);
+
+  it("Keep Coverage draws the lines Density leaves wider by 1 ÷ Density; without it they are as they were", async () => {
+    /* One line, and its number is 0.03: kept at every Density used here. Eight pixels wide at full count. */
+    expect(lineKept(0, 0.25)).toBe(true);
+    for (const [density, rows] of [[1, 8], [0.5, 16], [0.25, 32]] as const) {
+      await render({ strips: [ACROSS], geometry: { density, keepCoverage: true } }, (image) => {
+        expect([density, count(litMask(image))]).toEqual([density, rows * 32]);
+      });
+    }
+    await render({ strips: [ACROSS], geometry: { density: 0.25 } }, (image) => {
+      expect(count(litMask(image))).toBe(8 * 32);
+    });
+  }, 180_000);
+});
+
+describe("T1889b slice 4: a line thinner than a pixel covers its share of the pixel", () => {
+  const popcount = (mask: number): number => [0, 1, 2, 3].filter((bit) => (mask >> bit) & 1).length;
+  /** The quarter of a pixel's samples that are white, from its display byte. */
+  const quarters = (byte: number): number => {
+    const value = byte / 255;
+    return Math.round((value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4) * 4);
+  };
+  /* A line three tenths of a pixel wide on the centres of row 31, floored to that one row. */
+  const ROW_Y = 0.5 / PIXELS_PER_UNIT;
+  const THIN: ReadonlyArray<Vec3> = [[-0.5, ROW_Y, 0], [0.5, ROW_Y, 0]];
+  const SHARE = 0.3;
+  const covered = { scale: (SHARE * 0.5) / PIXELS_PER_UNIT, minPixelWidth: 1, thinLines: "coverage" };
+  /* Columns well inside the line and before its tip's fade: along is under 0.9 up to column 44. */
+  const COLUMNS = Array.from({ length: 28 }, (_, k) => 17 + k);
+
+  it("under MSAA each pixel keeps the samples the reference names: three tenths of them, taken together", async () => {
+    await render({ strips: [THIN], geometry: covered, render: { antialias: "msaa" } }, (image) => {
+      const measured = COLUMNS.map((x) => quarters(red(image, x, 31)));
+      const reference = COLUMNS.map((x) => popcount(lineMask(0, x, 31, SHARE, 4)));
+      expect(measured).toEqual(reference);
+      /* Three tenths of four samples is 1.2: a pixel keeps one, and one in five keeps two; their mean is the line's width. */
+      expect([...new Set(reference)].sort()).toEqual([1, 2]);
+      expect(Math.abs(reference.reduce((sum, value) => sum + value, 0) / (4 * reference.length) - SHARE)).toBeLessThan(0.04);
+      /* It is drawn in its one row. */
+      expect(COLUMNS.every((x) => red(image, x, 30) === 0 && red(image, x, 32) === 0)).toBe(true);
+    });
+    /* The edge cut: Solid, the same line is every sample of its row. */
+    await render({ strips: [THIN], geometry: { ...covered, thinLines: "solid" }, render: { antialias: "msaa" } }, (image) => {
+      expect(COLUMNS.map((x) => red(image, x, 31))).toEqual(COLUMNS.map(() => 255));
+    });
+  }, 120_000);
+
+  it("with one sample a pixel it is in or out, by the same numbers, and the same on every frame", async () => {
+    await onDawn(linesGraph({ strips: [THIN], geometry: covered }), async (session) => {
+      const first = await session.readOutput();
+      const measured = COLUMNS.map((x) => (red(first, x, 31) > 0 ? 1 : 0));
+      expect(measured).toEqual(COLUMNS.map((x) => lineMask(0, x, 31, SHARE, 1)));
+      expect(measured.includes(1) && measured.includes(0)).toBe(true);
+      session.renderFrame(1);
+      session.renderFrame(2);
+      expect(Array.from((await session.readOutput()).bytes)).toEqual(Array.from(first.bytes));
+    }, SIZE);
+  }, 60_000);
+
+  it("a wide line is whole, and fades out over its last twentieth", async () => {
+    await render({ strips: [ACROSS], geometry: { thinLines: "coverage" }, render: { antialias: "msaa" } }, (image) => {
+      /* The line runs from column 16 to 47: the centre of column x is (x + 0.5 − 16) ÷ 32 along it. */
+      const along = (x: number): number => (x + 0.5 - 16) / 32;
+      for (const y of [29, 31, 33]) {
+        for (let x = 17; x < 48; x += 1) expect([x, y, quarters(red(image, x, y))]).toEqual([x, y, popcount(lineMask(0, x, y, lineAlpha(1, along(x)), 4))]);
+      }
+      expect(quarters(red(image, 40, 31))).toBe(4);
+      /* The last pixel is 0.98 of the way along: about a fifth of it is left. */
+      expect(quarters(red(image, 47, 31))).toBeLessThan(2);
+    });
+  }, 60_000);
+
+  it("where two lines cross, each sample is the nearer line's if that line keeps it and the farther's if not", async () => {
+    /* A wide green line across, and in front of it a red one half a pixel wide down column 32. Each carries its own number. */
+    const COLUMN_X = 0.5 / PIXELS_PER_UNIT;
+    const far: ReadonlyArray<Vec3> = [[-0.5, 0, 0], [0.5, 0, 0]];
+    const near: ReadonlyArray<Vec3> = [[COLUMN_X, -0.5, 0.5], [COLUMN_X, 0.5, 0.5]];
+    const extras = (order: "far first" | "near first"): AuthoredAttribute[] => {
+      const farValues = { width: 1, color: [0, 1, 0, 1], number: 0 };
+      const nearValues = { width: 1 / 16, color: [1, 0, 0, 1], number: 1 };
+      const lines = order === "far first" ? [farValues, nearValues] : [nearValues, farValues];
+      return [
+        { name: "width", type: "f32", values: lines.flatMap((line) => [line.width, line.width]) },
+        { name: "color", type: "vec4f", values: lines.flatMap((line) => [line.color, line.color]) },
+        { name: "number", type: "f32", values: lines.flatMap((line) => [line.number, line.number]) },
+      ];
+    };
+    const geometry = { scale: mappedTo("width", SHAPE.radius), tint: mappedTo("color", [1, 1, 1, 1]), lineId: mappedTo("number", 0), minPixelWidth: 1, thinLines: "coverage" };
+    const shot = (order: "far first" | "near first"): Promise<Image> =>
+      render({ strips: order === "far first" ? [far, near] : [near, far], extras: extras(order), geometry, render: { antialias: "msaa" } }, (image) => ({ ...image, bytes: Uint8Array.from(image.bytes) }));
+    const one = await shot("far first");
+    for (const y of [29, 31, 33]) {
+      /* The red line is 1 ÷ 128 of a unit in radius, a quarter of a pixel: half the pixel it is floored to. */
+      const kept = popcount(lineMask(1, 32, y, 0.5, 4));
+      expect([y, quarters(one.bytes[y * one.rowStride + 32 * 4] as number), quarters(one.bytes[y * one.rowStride + 32 * 4 + 1] as number)]).toEqual([y, kept, 4 - kept]);
+    }
+    /* Beside the red line the green one is whole. */
+    expect(rgb(one, 30, 31)).toEqual([0, 255, 0]);
+    /* The order they are drawn in is nothing: the same lines, the other way round in the buffer. */
+    const other = await shot("near first");
+    expect(Array.from(other.bytes)).toEqual(Array.from(one.bytes));
+  }, 120_000);
+
+  it("lines that are light carry their coverage in their colour, and sum", async () => {
+    const white = { type: "materialUnlit", parameters: { color: [1, 1, 1, 1] } };
+    await render({ strips: [THIN], material: white, geometry: { ...covered, blend: "additive" }, render: { antialias: "msaa" } }, (image) => {
+      /* Three tenths of the light, in every pixel of its row: no mask, no dither. */
+      const values = COLUMNS.map((x) => red(image, x, 31));
+      expect(new Set(values).size).toBe(1);
+      const light = (values[0] as number) / 255;
+      expect(((light + 0.055) / 1.055) ** 2.4).toBeCloseTo(SHARE, 2);
+    });
   }, 60_000);
 });

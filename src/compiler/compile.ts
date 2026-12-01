@@ -2382,19 +2382,20 @@ export function compileGraphRetaining(request: CompileRequest): CompileGraphResu
               shader: sceneSurfaceWgsl({
                 /* T1889b: lines under a Material · Hair are lit by it in the tile too. */
                 model: material.model === "hair" ? "hair" : geometryModel,
+                ...(material.model === "hair" && (material.hair?.lobes === "secondary" || material.hair?.lobes === "full") ? { hair: { lobes: material.hair.lobes } } : {}),
                 lightCount: 2,
                 lines: storage.option,
                 ...(payload.blend === "additive" ? { additive: true } : {}),
                 ...(payload.colorAttribute === undefined ? {} : { pointColor: true }),
               }),
-              vertexCount: storage.strips.cols * 2,
+              vertexCount: storage.vertexCount,
               instances: storage.strips.rows,
               buffers: storage.buffers,
               uniforms: {
                 ...geometryUniforms,
                 model: identityMatrix(),
                 modelNormal: identityMatrix(),
-                ...lineUniforms(payload, storage.strips, previewSize[1]),
+                ...lineUniforms(payload, storage.strips, previewSize[1], storage.subdivisions),
                 ...(material.model === "hair" ? hairUniforms(material) : {}),
               },
             });

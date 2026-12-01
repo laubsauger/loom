@@ -106,6 +106,41 @@ describe("T1889b: the Hair model in the plan", () => {
   });
 });
 
+describe("T1889b slice 6: Lobes in the plan", () => {
+  const text = (parameters: Record<string, unknown>, light: Record<string, unknown> = {}): string => String(litDraw(compileCurveGraph(graph({ material: ["materialHair", parameters], light }), 64))?.shader);
+  const rows = (parameters: Record<string, unknown>): string[] => Object.keys(litDraw(compileCurveGraph(graph({ material: ["materialHair", parameters] }), 64))?.uniforms ?? {}).filter((key) => key.startsWith("hair"));
+
+  it("Primary is the text the model had: no lobe that is not asked for is in it", () => {
+    expect(text({ lobes: "primary" })).toBe(text({}));
+    for (const term of ["hairMore", "hairGlint", "hairShadeTint", "hairCosD"]) expect([term, text({}).includes(term)]).toEqual([term, false]);
+    expect(rows({})).toEqual(["hairRoot", "hairTip", "hairLobe", "hairVary", "hairShade"]);
+  });
+
+  it("Secondary adds the coloured glint and the shade colour; Full adds the light through, and only Full", () => {
+    const secondary = text({ lobes: "secondary" });
+    const full = text({ lobes: "full" });
+    expect(secondary).toContain("exp(17.0 * hairCosPhi - 16.78)");
+    expect(secondary).toContain("hairShadeTint = pow(");
+    expect(secondary).not.toContain("exp(-3.65 * hairCosPhi - 3.98)");
+    expect(full).toContain("exp(-3.65 * hairCosPhi - 3.98)");
+    expect(rows({ lobes: "full", secondary: 2, backlit: 3, shadeColor: 0.5 })).toContain("hairMore");
+    expect(litDraw(compileCurveGraph(graph({ material: ["materialHair", { lobes: "full", secondary: 2, backlit: 3, shadeColor: 0.5 }] }), 64))?.uniforms?.["hairMore"]).toEqual([2, 3, 0.5, 0]);
+    /* Their strengths are values. */
+    expect(text({ lobes: "full", secondary: 2, backlit: 3, shadeColor: 0.5 })).toBe(full);
+  });
+
+  it("the shade colour reads a casting light's shadow, and the Geometry's occlusion alone under a light that casts none", () => {
+    expect(text({ lobes: "secondary" }, { shadows: true })).toContain("clamp(shadow * lineLight, 0.0, 1.0)");
+    expect(text({ lobes: "secondary" })).toContain("clamp(lineLight, 0.0, 1.0)");
+  });
+
+  it("a point light's map is read by depth too under Shadow: Attenuated", () => {
+    const point = text({}, { kind: "point", shadows: true });
+    expect(point).toContain("exp(-params.hairShade.w * max(current - bias - stored, 0.0) * params.shadow0Light.w)");
+    expect(text({ shadow: "hard" }, { kind: "point", shadows: true })).toContain("select(1.0, 0.0, current - bias > stored)");
+  });
+});
+
 describe("T1889b: what is refused, by name", () => {
   it("the Hair model on a surface, and on primitive instances", () => {
     expect(errorsOf(compileCurveGraph(graph({ mode: "surface" }), 64))).toMatch(/node\.scene\.hair: .*is a surface and wears a Material · Hair, which lights lines/);
@@ -151,6 +186,11 @@ describe("T1889b: the model's parameters, one reader", () => {
   });
 });
 
+const unitOf = (v: Vec3): Vec3 => {
+  const length = Math.hypot(v[0], v[1], v[2]);
+  return [v[0] / length, v[1] / length, v[2] / length];
+};
+
 describe("T1889b: the CPU reference of the model", () => {
   const lobe = { roughness: 0.3, shift: 0, specular: 1, scatter: 1, wrap: 0.5 };
   const X: Vec3 = [1, 0, 0];
@@ -189,6 +229,46 @@ describe("T1889b: the CPU reference of the model", () => {
     expect(diffuse([0, 0, -1], Z, 0)).toBeCloseTo(0.33, 12);
     /* A fiber ALONG the light: Kajiya is 0, and a normal that faces it leaves two thirds of the lambert. */
     expect(diffuse(X, X, 0)).toBeCloseTo(0.67, 12);
+  });
+
+  it("a line thinner than its pixel has a wider highlight of the same sum", () => {
+    const at = (x: number, thin: number): number => hairLight(X, unitOf([x, 0, 1]), Z, Z, [0, 0, 0], { ...lobe, scatter: 0, thin })[0];
+    /* At its peak a lobe twice as wide is half as high. */
+    expect(at(0, 0) / at(0, 1)).toBeCloseTo(0.5, 3);
+    expect(at(0, 0.5) / at(0, 1)).toBeCloseTo(1 / 1.5, 3);
+    /* And off the peak it is the brighter one. */
+    expect(at(0.3, 0)).toBeGreaterThan(at(0.3, 1));
+  });
+
+  it("slice 6: the secondary lobe is on the other side of the primary and takes the fiber's colour; the light through needs a clear body", () => {
+    const peak = (lobes: "secondary" | undefined, strengths: Record<string, number>): number => {
+      const tilts = Array.from({ length: 401 }, (_, k) => -0.4 + k * 0.002);
+      const at = (tilt: number): number => hairLight([Math.cos(tilt), 0, -Math.sin(tilt)], Z, Z, Z, [1, 1, 1], { ...lobe, scatter: 0, roughness: 0.2, shift: 0.05, ...(lobes === undefined ? {} : { lobes }), ...strengths })[0];
+      return tilts.reduce((best, tilt) => (at(tilt) > at(best) ? tilt : best), 0);
+    };
+    /* Primary: sin θ's sum is +2 × shift (toward the first point). Secondary: −4 × shift. Each is −2 sin(tilt). */
+    expect(Math.sin(peak(undefined, {}))).toBeCloseTo(-0.05, 2);
+    expect(Math.sin(peak("secondary", { specular: 0 }))).toBeCloseTo(0.1, 2);
+    const red = hairLight(X, Z, Z, Z, [1, 0.2, 0.2], { ...lobe, scatter: 0, specular: 0, lobes: "secondary" });
+    expect(red[0]).toBeGreaterThan(red[1] * 3);
+    /* Light from behind, through: all of it where the body's normal is across the light, none where it faces away. */
+    const back: Vec3 = [0, 0, -1];
+    const through = (normal: Vec3): number => hairLight(X, back, Z, normal, [1, 1, 1], { ...lobe, scatter: 0, specular: 0, secondary: 0, lobes: "full" })[0];
+    expect(through([0, 1, 0])).toBeGreaterThan(0.01);
+    expect(through([0, 0, 1])).toBe(0);
+    /* And with Lobes: Secondary there is none. */
+    expect(hairLight(X, back, Z, [0, 1, 0], [1, 1, 1], { ...lobe, scatter: 0, specular: 0, secondary: 0, lobes: "secondary" })[0]).toBe(0);
+  });
+
+  it("slice 6: Shade Color raises the fiber's chroma by the light that did not arrive, and is 1 in full light", () => {
+    const pink: Vec3 = [1, 0.3, 0.5];
+    const lit = hairLight(X, Z, Z, Z, pink, { ...lobe, specular: 0, secondary: 0, lobes: "secondary", lit: 1 });
+    const plain = hairLight(X, Z, Z, Z, pink, { ...lobe, specular: 0 });
+    for (const channel of [0, 1, 2]) expect(lit[channel]).toBeCloseTo(plain[channel] as number, 12);
+    const shaded = hairLight(X, Z, Z, Z, pink, { ...lobe, specular: 0, secondary: 0, lobes: "secondary", lit: 0.3 });
+    const luma = 0.2126 * 1 + 0.7152 * 0.3 + 0.0722 * 0.5;
+    for (const channel of [0, 1, 2]) expect((shaded[channel] as number) / (plain[channel] as number)).toBeCloseTo(((pink[channel] as number) / luma) ** 0.7, 10);
+    expect((shaded[0] as number) / (shaded[1] as number)).toBeGreaterThan((plain[0] as number) / (plain[1] as number) * 2);
   });
 
   it("a line's three numbers are its own and apart", () => {

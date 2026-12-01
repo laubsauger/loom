@@ -436,6 +436,7 @@ export const DIAGNOSTIC_CLASS_REASONS: Readonly<Record<string, string>> = {
   "node.scene.glass": "glass on a draw this build does not refract",
   "node.scene.group": "a group predicate on a surface",
   "node.scene.hair": "the Hair model on a geometry that is not lines: it is lit by the direction a line runs",
+  "node.scene.thinLines": "thin lines covered by their share of a pixel in a Render that has one sample a pixel",
   "node.scene.lines": "Lines mode over points that claim no open strips it can draw yet",
   "node.scene.instanceAttribute": "an instance binding that does not read, or an attribute the points lack",
   "node.scene.lightCapacity": "more light points than a Render lights from",

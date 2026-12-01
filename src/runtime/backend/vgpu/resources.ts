@@ -1009,7 +1009,9 @@ export function buildResources(
             ...(typeof pass.instances === "number" ? { instances: pass.instances } : {}),
             ...(pass.blend === undefined ? {} : { blend: pass.blend }),
             /* T917: additive light draws stop writing depth; they still test against it. */
-            ...(pass.depthWrite === false ? { depth: { write: false } } : {}),
+            ...(pass.depthWrite === false || pass.depthEqual === true
+              ? { depth: { ...(pass.depthWrite === false ? { write: false } : {}), ...(pass.depthEqual === true ? { compare: "equal" as const } : {}) } }
+              : {}),
           });
           created.compileSync(resolveTarget());
           draws.set(pass.id, created);

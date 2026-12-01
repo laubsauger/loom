@@ -44,6 +44,7 @@ import {
   type SceneSurfaceModule,
   shadowInstancesWgsl,
   shadowLinesWgsl,
+  linesCoverageWgsl,
   shadowSurfaceWgsl,
   shadowMeshWgsl,
   cubeShadowVariant,
@@ -1052,6 +1053,52 @@ const GEOMETRY_PARAMETERS: ParameterSchema = {
     description:
       "Lines mode, Map mode only: an f32 attribute holding each LINE'S OWN NUMBER, read at its first point. Density, Shadow Density and a material's per-line variation are chosen by it, so a line keeps its look when the points are re-ordered or thinned. Unmapped, it is the line's row in the claim. The constant is not read.",
   },
+  thinLines: {
+    type: "enum",
+    label: "Thin Lines",
+    default: "solid",
+    compileTime: true,
+    options: [
+      { value: "solid", label: "Solid" },
+      { value: "coverage", label: "Coverage" },
+    ],
+    inactiveWhen: (values) => (values["mode"] === "lines" ? null : "Only lines are thinner than a pixel."),
+    description:
+      "Lines mode: what a line THINNER THAN Min Pixel Width is. Solid: it is drawn that wide and opaque, so a coat of fine fibers reads wiry and coarser than it is. Coverage: it is drawn that wide and covers only its own share of the pixel (a fiber a third of a pixel wide covers a third of the samples, the same ones on every frame), and every line fades out over its last twentieth, so a coat is soft and its fringe thins out. It stays opaque where it is: overlaps need no order. It needs the Render's Antialias at MSAA 4x (five levels a pixel; with None a thin line is a dither of whole pixels). The lines are drawn twice (a coverage pass, then the lit pass on exactly the covered samples), which costs their vertices again and no more shading.",
+  },
+  subdivisions: {
+    type: "number",
+    label: "Subdivisions",
+    default: 1,
+    min: 1,
+    max: 4,
+    step: 1,
+    range: "bounded",
+    compileTime: true,
+    inactiveWhen: (values) => (values["mode"] === "lines" ? null : "Only lines are drawn as curves through their points."),
+    description:
+      "Lines mode: how many pieces each segment between two points is drawn with, 1 to 4. Above 1 the line is drawn as a SMOOTH CURVE through its points (a Catmull-Rom spline, in the vertex stage: the points are not multiplied and no kernel sees more of them), so a strand of 8 simulated points reads as a curve and not as 7 straight pieces with elbows, and a material's highlight runs round the bend. It passes through every point. The cost is vertices only: 2 is 15 stations where 1 is 8. Shadows are drawn at Shadow Subdivisions.",
+  },
+  shadowSubdivisions: {
+    type: "number",
+    label: "Shadow Subdivisions",
+    default: 1,
+    min: 1,
+    max: 4,
+    step: 1,
+    range: "bounded",
+    compileTime: true,
+    inactiveWhen: (values) => (values["mode"] === "lines" ? null : "Only lines are drawn as curves through their points."),
+    description: "Lines mode: Subdivisions for a light's own shadow sweep. 1 is right for almost every coat: a shadow a texel or two wide does not show an elbow, and each casting light draws the lines again.",
+  },
+  keepCoverage: {
+    type: "boolean",
+    label: "Keep Coverage",
+    default: false,
+    inactiveWhen: (values) => (values["mode"] === "lines" ? null : "Only lines are thinned by Density."),
+    description:
+      "Lines mode: as Density drops, draw each line that is left WIDER by 1 ÷ Density, so the coat covers what it covered and its shadow stays as dark: Density then trades fine fibers for coarser ones at about the cost of the count, without the coat going thin. Off, Density thins the coat. Held at ten times.",
+  },
   shadowDensity: {
     type: "number",
     label: "Shadow Density",
@@ -1288,7 +1335,7 @@ export const geometryNode: NodeDefinition = {
    * for on every call, for all 107 nodes.
    */
   description:
-    "Binds a point set and a material into one renderable object a Render lists by name. Mode decides what the points become: Surface skins them into a mesh over their grid topology; INSTANCES draws one primitive at every point — N copies of one shape from ONE node, never N nodes — a quad, box or octahedron, or with Shape: Mesh ANY MESH wired to Shape Mesh (a Mesh File In with Frame: Object), lit, shadowed and Material · WGSL-shaded as a Surface is; Size, Orient, Tint and Instance Translate take per-point values in Map mode; Points draws a camera-facing billboard per point: a square splat of half-width Size, with Soft a falloff across it and with Spherical a round, shaded mote; a population that is born and dies (a Point Kernel (Advanced), which carries a live count) is drawn by Instances and by Points, its live points only; Beam draws a quad spanning position to the Endpoint attribute, for streaks and rays; LINES draws every strip of the points' claim (Topology: Strips, a Curve, a Rope, a kernel's strips; a grid's rows) as a ribbon that turns to face the camera, 125,000 lines of 8 points in one draw: hair, fur, cables, trails. Size is the radius (Map: an f32 per point multiplies it, the `width` of the line there), Tip Width and Taper From thin it toward the last point, Min Pixel Width keeps a thin line whole, Density draws a share of the lines. Lines are lit as round tubes by a PBR, Phong or Unlit material and as FIBERS by a Material · Hair, take Material · WGSL (which reads s.tangent, s.along, s.across) and the object Transform. What a line's points carry reaches the material by name, in Map mode: Tint, Occlusion (light kept per point), Shade Normal (the body's normal, so a coat has form), Tangent, Along and Id; each has a default when unmapped. Lines CAST AND RECEIVE SHADOWS (the ribbon faces the light in the light's own map; Shadow Density sets how dark a coat of very thin lines casts), and are in the Depth output and the occlusion prepass. A casting point light draws the lines six times, once a cube face: use a directional key for a dense coat. Tint multiplies the material's base colour per object (1,1,1,1 = inherit, visibly). Translate, Rotate, Scale and Pivot move a Surface or mesh instances as ONE OBJECT: a matrix on every draw (colour, G-buffer, shadows), not a kernel; primitives, points and beams ignore them. Blend: Opaque is a body; Additive is light: no depth, no shadow.",
+    "Binds a point set and a material into one renderable object a Render lists by name. Mode decides what the points become: Surface skins them into a mesh over their grid topology; INSTANCES draws one primitive at every point — N copies of one shape from ONE node, never N nodes — a quad, box or octahedron, or with Shape: Mesh ANY MESH wired to Shape Mesh (a Mesh File In with Frame: Object), lit, shadowed and Material · WGSL-shaded as a Surface is; Size, Orient, Tint and Instance Translate take per-point values in Map mode; Points draws a camera-facing billboard per point: a square splat of half-width Size, with Soft a falloff across it and with Spherical a round, shaded mote; a population that is born and dies (a Point Kernel (Advanced), which carries a live count) is drawn by Instances and by Points, its live points only; Beam draws a quad spanning position to the Endpoint attribute, for streaks and rays; LINES draws every strip of the points' claim (Topology: Strips, a Curve, a Rope, a kernel's strips; a grid's rows) as a ribbon that turns to face the camera, 125,000 lines of 8 points in one draw: hair, fur, cables, trails. Size is the radius (Map: an f32 per point multiplies it, the `width` of the line there), Tip Width and Taper From thin it toward the last point, Min Pixel Width keeps a thin line whole, Density draws a share of the lines (Keep Coverage widens the rest), and Subdivisions 2 to 4 draws each line as a smooth curve through its points. Lines are lit as round tubes by a PBR, Phong or Unlit material and as FIBERS by a Material · Hair, take Material · WGSL (which reads s.tangent, s.along, s.across) and the object Transform. What a line's points carry reaches the material by name, in Map mode: Tint, Occlusion (light kept per point), Shade Normal (the body's normal, so a coat has form), Tangent, Along and Id; each has a default when unmapped. Lines CAST AND RECEIVE SHADOWS (the ribbon faces the light in the light's own map; Shadow Density sets how dark a coat of very thin lines casts), and are in the Depth output and the occlusion prepass. A casting point light draws the lines six times, once a cube face: use a directional key for a dense coat. Tint multiplies the material's base colour per object (1,1,1,1 = inherit, visibly). Translate, Rotate, Scale and Pivot move a Surface or mesh instances as ONE OBJECT: a matrix on every draw (colour, G-buffer, shadows), not a kernel; primitives, points and beams ignore them. Blend: Opaque is a body; Additive is light: no depth, no shadow.",
   // T1214: the tags named one of the four modes. A library search for "instances" or
   // "beam" found Render Instances and nothing else — this node does both.
   tags: ["3d", "scene", "geometry", "material", "surface", "instances", "points", "beam", "lines", "strands", "hair", "fur", "ribbon", "curve"],
@@ -1480,6 +1527,7 @@ export const geometryNode: NodeDefinition = {
     }
     /* T1889b: what a line's points carry for a material. A map of one on any other mode
        could only be dropped, so it is refused by name (§V288), as Size's is on a surface. */
+    const lineSubdivisions = (key: "subdivisions" | "shadowSubdivisions"): number => Math.max(1, Math.min(4, Math.round(readNumber(parameters, key, 1))));
     const LINE_MAPS = ["occlusion", "shadeNormal", "lineTangent", "lineAlong", "lineId"] as const;
     const strayLineMaps = mode === "lines" ? [] : LINE_MAPS.filter((key) => parameterMaps[key] !== undefined);
     if (strayLineMaps.length > 0) {
@@ -1517,6 +1565,15 @@ export const geometryNode: NodeDefinition = {
     if ("refusal" in shadeNormalMap) return shadeNormalMap.refusal;
     const tangentMap = resolveColorMap(nodeId, parameterMaps["lineTangent"], pointset, "points", "lineTangent", "vec3f");
     if ("refusal" in tangentMap) return tangentMap.refusal;
+    /* T1889b: on lines the material's `struct Instance` is one value A LINE: each field bound
+       by name to an attribute of the points (Instance Attributes renames or takes a channel),
+       read at the line's first point. The mesh instances' binder, and its refusals. */
+    const lineInstance =
+      mode === "lines"
+        ? bindInstanceAttributes(nodeId, typeof parameters["instanceAttributes"] === "string" ? (parameters["instanceAttributes"] as string) : "", material.custom?.instance ?? [], pointset.pairs)
+        : { bound: [] };
+    if ("diagnostics" in lineInstance) return { passes: [], diagnostics: lineInstance.diagnostics };
+    const lineFields = lineInstance.bound.map((field) => ({ name: field.name, source: field.source, type: field.sourceType, ...(field.channel === undefined ? {} : { channel: field.channel }) }));
     /* The three PER-POINT modes, as one word: everything below that is true of an
        instance is true of a billboard and of a beam — a scale, a group predicate, no
        uv, no grid. Only `surface` is the odd one. */
@@ -2007,11 +2064,16 @@ export const geometryNode: NodeDefinition = {
               density: Math.min(1, Math.max(0, readNumber(parameters, "density", 1))),
               shadowDensity: Math.min(2, Math.max(0, readNumber(parameters, "shadowDensity", 1))),
               occlusion: Math.min(1, Math.max(0, readNumber(parameters, "occlusion", 1))),
+              ...(lineSubdivisions("subdivisions") === 1 ? {} : { subdivisions: lineSubdivisions("subdivisions") }),
+              ...(lineSubdivisions("shadowSubdivisions") === 1 ? {} : { shadowSubdivisions: lineSubdivisions("shadowSubdivisions") }),
+              ...(parameters["keepCoverage"] === true ? { keepCoverage: true } : {}),
+              ...(parameters["thinLines"] === "coverage" ? { coverage: true as const } : {}),
               ...(alongMap.map === undefined ? {} : { along: alongMap.map }),
               ...(idMap.map === undefined ? {} : { id: idMap.map }),
               ...(tangentMap.map === undefined ? {} : { tangent: { ...tangentMap.map, type: "vec3f" } }),
               ...(shadeNormalMap.map === undefined ? {} : { shadeNormal: { ...shadeNormalMap.map, type: "vec3f" } }),
               ...(occlusionMap.map === undefined ? {} : { occlusionMap: occlusionMap.map }),
+              ...(lineFields.length === 0 ? {} : { fields: lineFields }),
             },
           }),
       ...(parameters["blend"] === "additive" ? { blend: "additive" as const } : {}),
@@ -2835,7 +2897,7 @@ export const renderNode: NodeDefinition = {
     const surfaceDrawParts = (payload: GeometryPayload, { shapePairs, lineDraw, topology, meshTopology, meshNormal, position, instancedStorage }: SurfaceShape) => {
       const material = payload.material;
       const gridTopology = lineDraw === undefined && topology !== null && topology.kind === "grid" ? topology : undefined;
-      const vertexCount = lineDraw !== undefined ? lineDraw.strips.cols * 2 : meshTopology !== undefined ? meshTopology.triangles * 3 : gridTopology !== undefined ? gridVertexCount(gridTopology) : 0;
+      const vertexCount = lineDraw !== undefined ? lineDraw.vertexCount : meshTopology !== undefined ? meshTopology.triangles * 3 : gridTopology !== undefined ? gridVertexCount(gridTopology) : 0;
       /* T1587b: a grid of several sheets (ten tubes swept from ten strips) is still ONE draw
          in every pass that draws it, so it adds no pass to any run (T1604b). The generator
          reads the sheet off the vertex index, in a variant only such a grid emits. */
@@ -2870,7 +2932,8 @@ export const renderNode: NodeDefinition = {
                 ? "hair"
                 : "lambert";
       /* T1889b: how a line under Hair reads a directional light's shadow map. */
-      const hairOption = model === "hair" && material.hair?.shadow !== "hard" ? { hair: { attenuate: true } } : {};
+      const hairLobes = material.hair?.lobes === "secondary" || material.hair?.lobes === "full" ? { lobes: material.hair.lobes } : {};
+      const hairOption = model === "hair" && (material.hair?.shadow !== "hard" || material.hair?.lobes === "secondary" || material.hair?.lobes === "full") ? { hair: { ...(material.hair?.shadow !== "hard" ? { attenuate: true } : {}), ...hairLobes } } : {};
       /*
        * T428, superseded by T1284 for the MODEL: `pbr` now generates a GGX/Smith lobe
        * of its own. What survives here is the mapping BELOW — metallic tints the
@@ -3165,9 +3228,9 @@ export const renderNode: NodeDefinition = {
            one (`casters`). An unlit line exchanges no light and casts none (T666, below). */
         if (payload.mode === "lines") {
           if (!options.visibility && payload.material.model === "unlit") return;
-          const storage = lineStorage(payload, undefined, false);
-          if (storage === undefined) return; // the lit loop refuses this by name
           const fromLight = options.fromCamera !== true;
+          const storage = lineStorage(payload, undefined, false, fromLight);
+          if (storage === undefined) return; // the lit loop refuses this by name
           const viewer = fromLight ? options.viewer : [camera.eye[0], camera.eye[1], camera.eye[2], 1];
           if (viewer === undefined) return;
           passes.push({
@@ -3178,12 +3241,12 @@ export const renderNode: NodeDefinition = {
             target: options.target,
             topology: "triangle-strip",
             instances: storage.strips.rows,
-            vertexCount: storage.strips.cols * 2,
+            vertexCount: storage.vertexCount,
             buffers: storage.buffers,
             uniforms: {
               lightViewProjection: Array.from(options.matrix ?? []),
               ...modelOf(payload),
-              ...lineUniforms(payload, storage.strips, options.height ?? resolution[1]),
+              ...lineUniforms(payload, storage.strips, options.height ?? resolution[1], storage.subdivisions),
               viewer: [...viewer],
               ...(fromLight ? { lineShadow: [payload.lines?.shadowDensity ?? 1, 0, 0, 0] } : {}),
               ...options.extraUniforms,
@@ -4228,6 +4291,10 @@ export const renderNode: NodeDefinition = {
       /* T1411b: an additive surface sums onto what is drawn and stops writing depth (it
          still tests — a wall in front still hides it). */
       const additive = additiveSurface(payload);
+      /* T1889b slice 4: lines that cover their own share of a pixel. As a body: a coverage
+         prepass, then this draw where its depth equals. As light: the colour carries it. */
+      const lineCoverage = lineDraw !== undefined && payload.lines?.coverage === true ? (additive ? ("fade" as const) : ("equal" as const)) : undefined;
+      const lineCoverageOption = lineCoverage === undefined ? {} : { lineCoverage };
       const surface = (options: SceneShadingOptions): Pick<DrawPassDescriptor, "shader" | "sourceMap"> => {
         /* T1589b: the draw that LIGHTS walks the light table. A G-buffer layer lights nothing,
            and an unlit material takes no light of any kind. */
@@ -4239,8 +4306,10 @@ export const renderNode: NodeDefinition = {
         id: `${nodeId}:scene:${index}`,
         nodeId,
         ...(additive ? { blend: "additive" as const, depthWrite: false } : {}),
+        ...(lineCoverage === "equal" ? { depthEqual: true, depthWrite: false } : {}),
         ...surface({
           model,
+          ...lineCoverageOption,
           /* T1623b: the casting Lights, each a block; the others are rows of the table. */
           lightCount: blockLights.length,
           ...hairOption,
@@ -4299,7 +4368,7 @@ export const renderNode: NodeDefinition = {
           ...materialUniforms,
           ...(lineDraw === undefined
             ? {}
-            : lineUniforms(payload, lineDraw.strips, resolution[1] * (ssaa ? 2 : 1))),
+            : lineUniforms(payload, lineDraw.strips, resolution[1] * (ssaa ? 2 : 1), lineDraw.subdivisions)),
           ...(model === "hair" ? hairUniforms(material) : {}),
           ...blockLightUniforms,
           ...shadowSlotUniforms,
@@ -4311,6 +4380,43 @@ export const renderNode: NodeDefinition = {
         uniformBinding: "params",
         clear: false,
       };
+      /* T1889b slice 4: the lines' coverage prepass, ahead of their lit draw in the same
+         target: the same lines by the same texts, their depth written at the samples each one
+         keeps. It reads what places a line and nothing a material reads. */
+      if (lineCoverage === "equal" && lineDraw !== undefined) {
+        const cover = lineStorage(payload, undefined, false);
+        if (cover !== undefined) {
+          const samples = parameters["antialias"] === "msaa" ? 4 : 1;
+          passes.push({
+            kind: "draw",
+            id: `${nodeId}:scene:${index}:cover`,
+            nodeId,
+            shader: text(() => linesCoverageWgsl({ lines: cover.option, samples })),
+            target,
+            topology: "triangle-strip",
+            instances: cover.strips.rows,
+            vertexCount: cover.vertexCount,
+            buffers: cover.buffers,
+            uniforms: {
+              viewProjection: viewProjectionUniform,
+              ...modelOf(payload),
+              eye,
+              ...lineUniforms(payload, cover.strips, resolution[1] * (ssaa ? 2 : 1), cover.subdivisions),
+            },
+            uniformBinding: "params",
+            clear: false,
+          });
+          if (samples === 1 && !ssaa) {
+            diagnostics.push({
+              severity: "info",
+              code: "node.scene.thinLines",
+              message: `Node "${nodeId}": geometry "${source}" covers its thin lines by their share of a pixel (Thin Lines: Coverage), and with Antialias: None a pixel has one sample: a thin line is a dither of whole pixels.`,
+              nodeId,
+              suggestion: "Set this Render's Antialias to MSAA 4x: five levels of coverage a pixel at one shading cost.",
+            });
+          }
+        }
+      }
       /* T1589b: the lit draw binds the light table, with the grid's three rows. The layers
          below spread `litPass` itself, so they bind neither. */
       passes.push(

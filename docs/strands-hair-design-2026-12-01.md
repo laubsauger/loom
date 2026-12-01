@@ -806,6 +806,31 @@ The Hair model is `HAIR_PARAM_FIELDS`, `HAIR_SETUP_WGSL` and `HAIR_LIGHT_WGSL` i
 
 **The three costs of section 7.5, as far as they exist.** Expansion and coverage (P2): 0.59 ms of vertices in two passes and about 2.6 ms of fill at full density under three lights, linear in the count. Shadow (P3): 0.98 ms for the sweep and the nine attenuated taps. Solver (P1): not measured; the fixture's kernel is a formula, not a solver, and is 0.5 ms of the 1.11 for a million points. At 30 frames a second the whole frame is 4.3 of 33 ms on this machine.
 
+### 11.5 Slices 5, 4 and 6 as built, 2026-12-02
+
+Built in that order, by what the consumer's picture gains (`projects/pom-pom-mirror`: 125,000 hairs of 8 points under Material · Hair, four lights, two of them casting with Shadow Softness 3 and 4).
+
+**Slice 5, Subdivisions and Keep Coverage.** As D5 and D17, with one change: **the number of pieces is a value of the pass** (`grid.z`), not text, so the text has two forms (a station a point; a station on the spline) and not four (§V1029's ledger asked). The camera's depth sweeps draw the curve; a light's sweep draws Shadow Subdivisions.
+
+**Slice 4, coverage. D18 is the plan, not the fallback.** The probe of 11.1 again, with a lit block's worth of work a fragment (a loop of 400 sines, which is what the consumer's 130 shadow taps are near): plain opaque 12.8 ms; a sample mask keeping half the samples on the lit draw 45.2; a coverage prepass with that mask and no work, then the lit draw plain with a depth test of EQUAL, 11.2. The mask on the lit draw is not an option on Metal. So:
+
+- Thin Lines: Coverage is **two draws**: `linesCoverageWgsl` (the lit draw's own representation and visibility texts, the mask for a fragment stage) writes depth at the samples each line keeps; the lit draw has `depthEqual` and no depth write, and both positions are `@invariant`. `DrawPassDescriptor` gains `depthEqual`.
+- **The split draw was not built.** At the consumer's framing a hair of 1.1 mm radius is 0.9 pixels wide at its root and 0.3 at its tip: nearly every line is under the floor, so a draw of the wide ones alone would hold almost nothing.
+- The mask is `floor(alpha × samples + d)` samples, d a hash of the line's number and the pixel (D9 had the line's number alone in the rotation and the pixel in the count: as built). Alpha is `thin` times a fade over the last twentieth of the line.
+- The Depth output and the occlusion prepass keep the solid floor (a dithered depth is noise to what reads it). Shadow sweeps keep their stochastic casters.
+- Additive lines have no prepass: their colour carries the coverage.
+- The Hair lobe is `2 − thin` times as wide.
+- **Reading of the consumer** (`renders/pom-pom-mirror/lines/consumer/`, `before` against `slice4`): the coat goes from wiry to soft and the fringe thins out. It also covers less: a hair that was drawn a pixel wide and opaque now covers its 30 to 90 %, so the figure reads slimmer and the body shows through where the coat is sparse. That is the honest coverage of the groom, and Size or the count is how the author closes it. There is pixel-scale stipple at 4x zoom (five levels a pixel); a still cannot say whether it crawls in motion, and no clip was judged.
+
+**Slice 6, lobes.** Lobes: Primary | Primary + Secondary | Full, compile-time; at Primary the text is slice 3's.
+
+- Secondary (TRT) and transmission (TT) are Karis' fits with this model's sign of Shift. **TT is held to where the body is not in the way** by the body-form normal (`smoothstep(−0.7, 0.1, N·L)`): a rim that does not cast would otherwise light the chest through the body, which is why Frostbitten ships its TT weight at 0. D11 had `mix(1, shadow, 0.5)` for the same purpose; that needs the rim to cast.
+- **Shade Color** is the critique's missing term (`docs/pom-pom-critique-and-research-2026-12-01.md`, 5.3): the diffuse term times `(albedo ÷ luminance) ^ ((1 − lit) × Shade Color)`, `lit` the light's shadow times the Geometry's Occlusion. The diffuse term is still the body-form one and still the fibers' colour, not its square root.
+- **A point light's map is read by depth too** under Shadow: Attenuated (`pointShadowFactorWgsl`). A SPOT today: one that does not cast is a row of the light table with its cone, and lights hair through the same block; one that casts has no cone yet and shines and casts as a point light, with the Light's own diagnostic (`lightSpotUnbuilt`). So a rig of casting spots on hair is a rig of point lights, six sweeps of the lines each.
+- **Reading of the consumer** (`slice6`): the fringe is lighter than the body of the coat against the rim, and the shaded sides stay pink, violet and orange where they went dull. The whole coat is brighter; the look's lights were set for one lobe.
+
+**Measured on the consumer.** The machine was shared and loaded through all of this (the same plan read 23 ms alone and 46 to 76 ms beside other sessions' work), so only ratios inside one run mean anything: Subdivisions 3 about 1.03 times the frame as shipped; with Thin Lines: Coverage as well 1.15 times; with Lobes: Full as well, no more that the noise showed (1.00 in its run). The network without its coat is about half the frame; the coat's cost is its 130 shadow taps a fragment (Softness 3 and 4 on two lights), which a look can halve before it touches anything here. A clean figure needs the machine to itself.
+
 ## 12. Sources
 
 Fetched 2026-12-01:
