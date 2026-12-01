@@ -168,39 +168,6 @@
           "portId": "input"
         }
       },
-      "ed_15_sblur_out_comp_more": {
-        "id": "ed_15_sblur_out_comp_more",
-        "source": {
-          "nodeId": "nd_sblur",
-          "portId": "out"
-        },
-        "target": {
-          "nodeId": "nd_comp",
-          "portId": "more"
-        }
-      },
-      "ed_16_shot_depth_comp_more": {
-        "id": "ed_16_shot_depth_comp_more",
-        "source": {
-          "nodeId": "nd_shot",
-          "portId": "depth"
-        },
-        "target": {
-          "nodeId": "nd_comp",
-          "portId": "more"
-        }
-      },
-      "ed_17_shadowshot_depth_comp_more": {
-        "id": "ed_17_shadowshot_depth_comp_more",
-        "source": {
-          "nodeId": "nd_shadowshot",
-          "portId": "depth"
-        },
-        "target": {
-          "nodeId": "nd_comp",
-          "portId": "more"
-        }
-      },
       "ed_18_env_out_shot_environment": {
         "id": "ed_18_env_out_shot_environment",
         "source": {
@@ -223,6 +190,17 @@
           "portId": "input"
         }
       },
+      "ed_cblur_in": {
+        "id": "ed_cblur_in",
+        "source": {
+          "nodeId": "nd_shadowshot",
+          "portId": "shadow"
+        },
+        "target": {
+          "nodeId": "nd_cblur",
+          "portId": "input"
+        }
+      },
       "ed_guides_hairs_lookup": {
         "id": "ed_guides_hairs_lookup",
         "source": {
@@ -232,6 +210,72 @@
         "target": {
           "nodeId": "nd_hairs",
           "portId": "lookup"
+        }
+      },
+      "ed_m0_picture": {
+        "id": "ed_m0_picture",
+        "source": {
+          "nodeId": "nd_shot",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_floormask",
+          "portId": "input"
+        }
+      },
+      "ed_m1_depth_stage": {
+        "id": "ed_m1_depth_stage",
+        "source": {
+          "nodeId": "nd_shot",
+          "portId": "depth"
+        },
+        "target": {
+          "nodeId": "nd_floormask",
+          "portId": "more"
+        }
+      },
+      "ed_m2_depth_floor": {
+        "id": "ed_m2_depth_floor",
+        "source": {
+          "nodeId": "nd_shadowshot",
+          "portId": "depth"
+        },
+        "target": {
+          "nodeId": "nd_floormask",
+          "portId": "more"
+        }
+      },
+      "ed_s1_pool": {
+        "id": "ed_s1_pool",
+        "source": {
+          "nodeId": "nd_sblur",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_comp",
+          "portId": "more"
+        }
+      },
+      "ed_s2_contact": {
+        "id": "ed_s2_contact",
+        "source": {
+          "nodeId": "nd_cblur",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_comp",
+          "portId": "more"
+        }
+      },
+      "ed_s3_mask": {
+        "id": "ed_s3_mask",
+        "source": {
+          "nodeId": "nd_floormask",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_comp",
+          "portId": "more"
         }
       }
     },
@@ -284,18 +328,34 @@
         },
         "type": "camera"
       },
+      "nd_cblur": {
+        "definitionVersion": 1,
+        "id": "nd_cblur",
+        "label": "blur_contact",
+        "parameters": {
+          "extend": "hold",
+          "filter": "gaussian",
+          "size": 6
+        },
+        "position": {
+          "x": 1280,
+          "y": 500
+        },
+        "type": "blur"
+      },
       "nd_comp": {
         "definitionVersion": 1,
         "id": "nd_comp",
         "label": "wgsl_floorshadow",
         "parameters": {
+          "contact": 0.9,
           "shadowTint": [
             0.16,
             0.17,
             0.24
           ],
-          "source": "// The floor's soft shadow. Input: the lit picture. More: 1 the shadow matte, blurred by a Blur upstream of the\n// floor-only pass, 2 the picture's depth, 3 the floor-only pass's depth. A pixel takes the\n// shadow only where the picture shows the floor itself (both depths agree).\nstruct Params {\n  amount: f32,\n  strength: f32,    // @default 0.6  How dark the shadow is at its core.\n  debug: f32,       // @default 0 @choice  1 shows the matte (red), the floor mask (green) and the depth difference (blue).\n  shadowTint: vec3f, // @default 0.3  Colour the floor falls to inside the shadow.\n};\n@group(0) @binding(0) var inputSampler: sampler;\n@group(0) @binding(1) var inputTexture: texture_2d<f32>;\n@group(0) @binding(3) var<uniform> params: Params;\n@group(0) @binding(4) var inputTexture1: texture_2d<f32>;\n@group(0) @binding(5) var inputTexture2: texture_2d<f32>;\n@group(0) @binding(6) var inputTexture3: texture_2d<f32>;\n\nfn texel(t: texture_2d<f32>, uv: vec2f) -> vec4f {\n  let size = vec2i(textureDimensions(t));\n  return textureLoad(t, clamp(vec2i(uv * vec2f(size)), vec2i(0), size - vec2i(1)), 0);\n}\n\n@fragment\nfn fs(@location(0) uv: vec2f) -> @location(0) vec4f {\n  let color = textureSampleLevel(inputTexture, inputSampler, uv, 0.0);\n  let matte = textureSampleLevel(inputTexture1, inputSampler, uv, 0.0).r;\n  let seen = texel(inputTexture2, uv).r;\n  let floorDepth = texel(inputTexture3, uv).r;\n  let onFloor = step(abs(seen - floorDepth), 0.002 * max(floorDepth, 1.0)) * step(0.0001, floorDepth);\n  let shade = clamp(matte * params.strength * params.amount, 0.0, 1.0) * onFloor;\n  if (params.debug > 0.5) { return vec4f(matte, onFloor, abs(seen - floorDepth) * 10.0, 1.0); }\n  return vec4f(mix(color.rgb, color.rgb * params.shadowTint, shade), color.a);\n}\n",
-          "strength": 0.55
+          "source": "// The floor's shadow, in two parts. Input: the lit picture. More: 1 the floor-only pass's\n// shadow matte blurred wide (the soft pool under the figure), 2 the same matte blurred\n// tight (the contact shadow where a foot or the coat meets the floor), 3 the floor mask.\nstruct Params {\n  amount: f32,\n  strength: f32,    // @default 0.55  How dark the wide pool is at its core.\n  contact: f32,     // @default 0.85  How dark the tight contact shadow is.\n  debug: f32,       // @default 0 @choice  1 shows the pool (red), the contact (green) and the floor mask (blue).\n  shadowTint: vec3f, // @default 0.3  Colour the floor falls to inside the shadow.\n};\n@group(0) @binding(0) var inputSampler: sampler;\n@group(0) @binding(1) var inputTexture: texture_2d<f32>;\n@group(0) @binding(3) var<uniform> params: Params;\n@group(0) @binding(4) var inputTexture1: texture_2d<f32>;\n@group(0) @binding(5) var inputTexture2: texture_2d<f32>;\n@group(0) @binding(6) var inputTexture3: texture_2d<f32>;\n\n@fragment\nfn fs(@location(0) uv: vec2f) -> @location(0) vec4f {\n  let color = textureSampleLevel(inputTexture, inputSampler, uv, 0.0);\n  let pool = textureSampleLevel(inputTexture1, inputSampler, uv, 0.0).r;\n  let touch = textureSampleLevel(inputTexture2, inputSampler, uv, 0.0).r;\n  let onFloor = textureSampleLevel(inputTexture3, inputSampler, uv, 0.0).r;\n  if (params.debug > 0.5) { return vec4f(pool, touch, onFloor, 1.0); }\n  // The two do not add up to black: the contact deepens what the pool has left.\n  let wide = clamp(pool * params.strength, 0.0, 1.0);\n  let tight = clamp(touch * touch * params.contact, 0.0, 1.0);\n  let shade = (1.0 - (1.0 - wide) * (1.0 - tight)) * onFloor * params.amount;\n  return vec4f(mix(color.rgb, color.rgb * params.shadowTint, shade), color.a);\n}\n",
+          "strength": 0.45
         },
         "position": {
           "x": 1600,
@@ -422,6 +482,20 @@
           "y": 600
         },
         "type": "pointKernel"
+      },
+      "nd_floormask": {
+        "definitionVersion": 1,
+        "id": "nd_floormask",
+        "label": "wgsl_floormask",
+        "parameters": {
+          "amount": 1,
+          "source": "// Where the picture shows the floor itself. Input: the lit picture (for its size). More: 1 the\n// picture's depth, 2 the floor-only pass's depth. Red is 1 where both agree: nothing stands\n// between the camera and the floor there.\nstruct Params {\n  amount: f32,\n};\n@group(0) @binding(0) var inputSampler: sampler;\n@group(0) @binding(1) var inputTexture: texture_2d<f32>;\n@group(0) @binding(3) var<uniform> params: Params;\n@group(0) @binding(4) var inputTexture1: texture_2d<f32>;\n@group(0) @binding(5) var inputTexture2: texture_2d<f32>;\n\nfn texel(t: texture_2d<f32>, uv: vec2f) -> vec4f {\n  let size = vec2i(textureDimensions(t));\n  return textureLoad(t, clamp(vec2i(uv * vec2f(size)), vec2i(0), size - vec2i(1)), 0);\n}\n\n@fragment\nfn fs(@location(0) uv: vec2f) -> @location(0) vec4f {\n  let seen = texel(inputTexture1, uv).r;\n  let floorDepth = texel(inputTexture2, uv).r;\n  let onFloor = step(abs(seen - floorDepth), 0.002 * max(floorDepth, 1.0)) * step(0.0001, floorDepth);\n  return vec4f(onFloor * params.amount, 0.0, 0.0, 1.0);\n}\n"
+        },
+        "position": {
+          "x": 1280,
+          "y": 300
+        },
+        "type": "customWgslMulti"
       },
       "nd_gbody": {
         "definitionVersion": 1,
@@ -963,9 +1037,9 @@
         "label": "light_shadow",
         "parameters": {
           "direction": [
-            -0.35,
+            -0.08,
             -1,
-            -0.3
+            -0.06
           ],
           "intensity": 1,
           "kind": "directional",
