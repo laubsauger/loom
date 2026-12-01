@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { compileGraph } from "../../compiler/index.ts";
-import { packedBytes } from "../../points/packing.ts";
+import { MAX_STORAGE_BUFFER_BINDING_BYTES, packedBytes } from "../../points/packing.ts";
 import { nodeGpuHost, probeDawn } from "../../runtime/backend/vgpu/node-gpu-host.ts";
 import { createVgpuBackend } from "../../runtime/backend/vgpu/vgpu-backend.ts";
 import { createNodeRegistry } from "../registry/registry.ts";
@@ -11,13 +11,18 @@ import { pointStorageId } from "./point-storage.ts";
 /**
  * T1894b ON A REAL DEVICE: a pointset above the old million compiles, runs and draws.
  *
- * The million was a slider range every point node copied. This is what it kept
- * from ever being run, read back by value (§V147: every expectation below is exact in
+ * The million was a slider range every point node copied. These are the two things it kept
+ * from ever being run, each read back by value (§V147: every expectation below is exact in
  * f32, and derived from the slot index):
  *
  *  1. TWO MILLION POINTS, kernel and draw. Slots 0, 2^20 + 1 and the last one hold what
  *     their index says, and the draw reaches the half of the cloud past the old ceiling:
  *     drawn up to slot 2^20 that half's pixel is the background's.
+ *  2. A SCHEMA OVER THE WEBGPU BASELINE, on a device that grants more. Three million points
+ *     of 64 bytes are 183 MiB in one buffer, against the baseline's 128. The compile is
+ *     given THIS device's limits (what `DESIRED_LIMITS` now asks the adapter for), says the
+ *     project is not portable, and the kernel's last slot reads back right from the far end
+ *     of that buffer.
  *
  * Dawn is required and never skipped.
  */
@@ -143,5 +148,26 @@ describe("a pointset above the old million, on Dawn (T1894b)", () => {
     const near = await render(COUNT, 0, TWO_TO_THE_20 + 1);
     expect(near.pixel(...LEFT)).toEqual(all.pixel(...LEFT));
     expect(near.pixel(...RIGHT)).toEqual(background);
+  });
+
+  it("three million points of 64 bytes: over the baseline, inside what this device grants, and right at the far end", async () => {
+    const CAPACITY = 3_000_000;
+    const EXTRA = 3;
+    const bytes = packedBytes([16, 16, 16, 16], CAPACITY);
+    expect(bytes).toBeGreaterThan(MAX_STORAGE_BUFFER_BINDING_BYTES);
+
+    const run = await render(CAPACITY, EXTRA, 16);
+    // The device was ASKED, and granted more than the floor: without the ask this is the baseline and the compile above refuses.
+    expect(Math.min(run.granted["maxStorageBufferBindingSize"] ?? 0, run.granted["maxBufferSize"] ?? 0)).toBeGreaterThanOrEqual(bytes);
+    expect(run.warnings.map((warning) => warning.code)).toEqual(["compiler/storage-not-portable"]);
+    expect(run.warnings[0]?.message).toContain("this project will not open on a device that grants only the baseline");
+
+    expect(run.words.byteLength).toBe(bytes);
+    // Regions are packed in schema order, each 16 bytes a slot and 256-aligned (3,000,000 x 16 is): a2 is the fourth.
+    const lastRegion = (3 * CAPACITY * 16) / 4;
+    for (const slot of [0, TWO_TO_THE_20 + 1, CAPACITY - 1]) {
+      expect(positionAt(run.floats, slot), `position of slot ${slot}`).toEqual(expected(slot));
+      expect([...run.floats.subarray(lastRegion + slot * 4, lastRegion + slot * 4 + 4)], `a2 of slot ${slot}`).toEqual([slot, 2, 0, 0]);
+    }
   });
 });
