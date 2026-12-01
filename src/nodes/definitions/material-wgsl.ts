@@ -90,8 +90,8 @@ import { endOf, placed, placedAroundCut } from "../../runtime/backend/wgsl-sourc
  *
  * SURFACE draws, LINES (T1889b) and MESH INSTANCES (T1581b: a Geometry in Instances mode with
  * Shape: Mesh, where `local` is the vertex in the mesh's own frame and `instanceId` the
- * instance's slot). On lines a `struct Instance` field reads its default: binding one to a
- * line's attributes is not built.
+ * instance's slot). On lines a `struct Instance` field is ONE VALUE A LINE: bound by name to an
+ * attribute of the points and read at the line's first point (a seed, a colour, a length).
  * Primitive instances, points and beams draw through a different generator and refuse a WGSL
  * material by name at the Render.
  */

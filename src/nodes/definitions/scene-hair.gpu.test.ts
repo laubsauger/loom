@@ -359,6 +359,37 @@ describe("T1889b: what the points carry reaches the model by name", () => {
     }
   }, 60_000);
 
+  it("a material's struct Instance is one value a line: its attribute at the line's first point, or its default", async () => {
+    const source = `struct Instance {
+  glow: f32, // @default 0.25
+};
+fn surface(s: SurfaceIn, p: Params) -> SurfaceOut {
+  var o = surfaceDefaults(s);
+  o.albedo = vec4f(s.instance.glow, f32(s.instanceId) * 0.5, 0.0, 1.0);
+  return o;
+}`;
+    const upper: ReadonlyArray<Vec3> = [[-0.5, 0.5, 0], [0, 0.5, 0], [0.5, 0.5, 0]];
+    const lower: ReadonlyArray<Vec3> = [[-0.5, -0.5, 0], [0, -0.5, 0], [0.5, -0.5, 0]];
+    /* The first point of each line says 0.75 and 0.5; the others say something else, and are not read. */
+    const glow: AuthoredAttribute = { name: "glow", type: "f32", values: [0.75, 0.1, 0.1, 0.5, 0.9, 0.9] };
+    const material = { type: "materialWgsl", parameters: { model: "unlit", color: [1, 1, 1, 1], source } };
+    const geometry = { scale: 0.125, minPixelWidth: 0 };
+    const bound = await shoot({ strips: [upper, lower], extras: [glow], geometry, material, light: { direction: DOWN } });
+    for (const column of [20, 32, 44]) {
+      expect(near(bound(column, 16)[0], 0.75)).toBe(true);
+      expect(near(bound(column, 48)[0], 0.5)).toBe(true);
+    }
+    /* instanceId is the line's row. */
+    expect([near(bound(32, 16)[1], 0), near(bound(32, 48)[1], 0.5)]).toEqual([true, true]);
+    /* The edge cut: no attribute of that name on the points, and the field is its default. */
+    const other: AuthoredAttribute = { ...glow, name: "warmth" };
+    const unbound = await shoot({ strips: [upper, lower], extras: [other], geometry, material, light: { direction: DOWN } });
+    expect([near(unbound(32, 16)[0], 0.25), near(unbound(32, 48)[0], 0.25)]).toEqual([true, true]);
+    /* And Instance Attributes names another attribute for it. */
+    const renamed = await shoot({ strips: [upper, lower], extras: [other], geometry: { ...geometry, instanceAttributes: "glow = warmth" }, material, light: { direction: DOWN } });
+    expect([near(renamed(32, 16)[0], 0.75), near(renamed(32, 48)[0], 0.5)]).toEqual([true, true]);
+  }, 180_000);
+
   it("Material · WGSL with Model: Hair is Material · Hair when its code changes nothing", async () => {
     const source = `fn surface(s: SurfaceIn, p: Params) -> SurfaceOut {
   return surfaceDefaults(s);

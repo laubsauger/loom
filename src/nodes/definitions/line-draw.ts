@@ -41,6 +41,9 @@ export function lineStorage(
   const alongRead = scalar(payload.lines.along);
   const idRead = scalar(payload.lines.id);
   const occlusionRead = shading ? scalar(payload.lines.occlusionMap) : undefined;
+  const bound = !shading
+    ? []
+    : (payload.lines.fields ?? []).flatMap((field) => (isPackedType(field.type) ? [[field.name, { ...groups.read(at(field.source), field.type), ...(field.channel === undefined ? {} : { channel: field.channel }) }] as const] : []));
   const subdivisions = Math.max(1, Math.min(4, Math.round((fromLight ? payload.lines.shadowSubdivisions : payload.lines.subdivisions) ?? 1)));
   const option = {
     position: groups.read(at(position), "vec3f"),
@@ -51,6 +54,7 @@ export function lineStorage(
     ...(!shading || payload.lines.tangent === undefined ? {} : { tangent: groups.read(at(payload.lines.tangent), "vec3f") }),
     ...(!shading || payload.lines.shadeNormal === undefined ? {} : { shadeNormal: groups.read(at(payload.lines.shadeNormal), "vec3f") }),
     ...(occlusionRead === undefined ? {} : { occlusion: occlusionRead }),
+    ...(!shading || bound.length === 0 ? {} : { fields: Object.fromEntries(bound) }),
     ...(subdivisions === 1 ? {} : { spline: true }),
   };
   return { option: { ...option, groups: groups.count }, buffers: groups.bindings(INSTANCED_BINDING_PREFIX), strips, vertexCount: lineStationCount(strips.cols, subdivisions) * 2, subdivisions };

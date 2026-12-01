@@ -299,6 +299,8 @@ export interface GeometryPayload {
     readonly tangent?: ScenePairRef;
     readonly shadeNormal?: ScenePairRef;
     readonly occlusionMap?: ScenePairRef & { readonly type: string; readonly channel?: string };
+    /** The material's `struct Instance` fields bound to an attribute of the points by name: one value a line, read at its first point. */
+    readonly fields?: ReadonlyArray<{ readonly name: string; readonly source: Pick<ScenePairRef, "buffer" | "offset" | "half">; readonly type: string; readonly channel?: string }>;
   };
   /**
    * The per-point primitive's sizing. Instances wear the `shape` (T428b); the two

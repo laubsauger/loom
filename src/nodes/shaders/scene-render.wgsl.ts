@@ -2028,6 +2028,18 @@ ${Array.from({ length: lightCount }, (_, index) => perVertex(lightBlock(index)))
      flat u32, so the field count is not an inter-stage budget); the rest are constants. */
   const boundFields = instanced?.record.fields ?? {};
   const instanceFields = custom?.instance ?? [];
+  /* T1889b: on lines a bound field is read out of the points' own buffer, at the line's first point. */
+  const lineFields = lines?.fields ?? {};
+  const lineInstanceAccessors = instanceFields
+    .flatMap((field) => {
+      const read = lineFields[field.name];
+      return read === undefined ? [] : [`${packedAccessorWgsl(instanceFieldAccessor(field.name), INSTANCED_BINDING_PREFIX, { group: read.group, offset: read.offset, type: read.type })}\n`];
+    })
+    .join("");
+  const lineInstanceValue = (name: string): string | undefined => {
+    const read = lineFields[name];
+    return read === undefined ? undefined : `${instanceFieldAccessor(name)}(input.slot * max(u32(params.grid.x), 1u))${read.channel === undefined ? "" : `.${read.channel}`}`;
+  };
   const instanceAccessors =
     instanced === undefined
       ? ""
@@ -2043,7 +2055,7 @@ ${Array.from({ length: lightCount }, (_, index) => perVertex(lightBlock(index)))
     custom?.instance === undefined
       ? ""
       : `  surfaceIn.instance = Instance(${instanceFields
-          .map((field) => (instanced !== undefined && boundFields[field.name] !== undefined ? `${instanceFieldAccessor(field.name)}(input.slot)` : instanceDefaultWgsl(field.wgsl, field.default)))
+          .map((field) => lineInstanceValue(field.name) ?? (instanced !== undefined && boundFields[field.name] !== undefined ? `${instanceFieldAccessor(field.name)}(input.slot)` : instanceDefaultWgsl(field.wgsl, field.default)))
           .join(", ")});\n`;
   const customParams =
     custom === undefined || custom.fields.length === 0
@@ -2203,7 +2215,7 @@ ${shadowFactor(index)}    matte.${"xyz"[channel]} = 1.0 - shadow;
       : "";
   const meshDeclarations =
     lines !== undefined
-      ? linesStorageWgsl(lines, { prefix: INSTANCED_BINDING_PREFIX, base: INSTANCED_BINDING_BASE }, "params.modelNormal")
+      ? `${linesStorageWgsl(lines, { prefix: INSTANCED_BINDING_PREFIX, base: INSTANCED_BINDING_BASE }, "params.modelNormal")}${lineInstanceAccessors}`
       : options.mesh === undefined ? "" : instanced === undefined ? meshBindingsWgsl(options.mesh) : `${instancedStorageWgsl(instanced)}${instanceAccessors}${FACE_VIEWER_WGSL}`;
   const vertexStage =
     lines !== undefined

@@ -1565,6 +1565,15 @@ export const geometryNode: NodeDefinition = {
     if ("refusal" in shadeNormalMap) return shadeNormalMap.refusal;
     const tangentMap = resolveColorMap(nodeId, parameterMaps["lineTangent"], pointset, "points", "lineTangent", "vec3f");
     if ("refusal" in tangentMap) return tangentMap.refusal;
+    /* T1889b: on lines the material's `struct Instance` is one value A LINE: each field bound
+       by name to an attribute of the points (Instance Attributes renames or takes a channel),
+       read at the line's first point. The mesh instances' binder, and its refusals. */
+    const lineInstance =
+      mode === "lines"
+        ? bindInstanceAttributes(nodeId, typeof parameters["instanceAttributes"] === "string" ? (parameters["instanceAttributes"] as string) : "", material.custom?.instance ?? [], pointset.pairs)
+        : { bound: [] };
+    if ("diagnostics" in lineInstance) return { passes: [], diagnostics: lineInstance.diagnostics };
+    const lineFields = lineInstance.bound.map((field) => ({ name: field.name, source: field.source, type: field.sourceType, ...(field.channel === undefined ? {} : { channel: field.channel }) }));
     /* The three PER-POINT modes, as one word: everything below that is true of an
        instance is true of a billboard and of a beam — a scale, a group predicate, no
        uv, no grid. Only `surface` is the odd one. */
@@ -2064,6 +2073,7 @@ export const geometryNode: NodeDefinition = {
               ...(tangentMap.map === undefined ? {} : { tangent: { ...tangentMap.map, type: "vec3f" } }),
               ...(shadeNormalMap.map === undefined ? {} : { shadeNormal: { ...shadeNormalMap.map, type: "vec3f" } }),
               ...(occlusionMap.map === undefined ? {} : { occlusionMap: occlusionMap.map }),
+              ...(lineFields.length === 0 ? {} : { fields: lineFields }),
             },
           }),
       ...(parameters["blend"] === "additive" ? { blend: "additive" as const } : {}),

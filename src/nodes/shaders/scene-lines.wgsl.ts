@@ -55,6 +55,12 @@ export interface SceneLinesOption {
   /** Occlusion in Map mode: an f32 per point multiplying the light a lit model receives. Lit draws only. */
   readonly occlusion?: PackedRead & { readonly channel?: string };
   /**
+   * The material's `struct Instance` fields this Geometry bound to an attribute of its
+   * points, by field name: read AT THE LINE'S FIRST POINT, one value a line, as a mesh
+   * instance has one an instance. Lit draws only.
+   */
+  readonly fields?: Readonly<Record<string, PackedRead & { readonly channel?: string }>>;
+  /**
    * T1889b slice 5: the line is SUBDIVIDED: a segment between two points is drawn with
    * several stations (`grid.z` of the pass's block says how many, 2 to 4: a value, one text
    * for all of them, §V1029), which lie on the Catmull-Rom spline through the line's points,
