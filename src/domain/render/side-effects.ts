@@ -252,6 +252,7 @@ export const NODE_SIDE_EFFECTS: Readonly<Record<string, SideEffect>> = {
   materialPhong: "none",
   materialPbr: "none",
   materialGlass: "none",
+  materialHair: "none",
   materialWgsl: "none",
   // Structure.
   output: "none",

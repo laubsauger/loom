@@ -249,7 +249,41 @@ export interface GeometryPayload {
    */
   readonly bounds?: { readonly center: readonly [number, number, number]; readonly radius: number };
   /** How this object renders. */
-  readonly mode: "surface" | "instances" | "points" | "beam";
+  readonly mode: "surface" | "instances" | "points" | "beam" | "lines";
+  /**
+   * T1889b — present exactly when `mode` is "lines": how every strip of the pointset's claim
+   * is drawn as a ribbon. All of it is VALUES (a uniform write); what is structure is the
+   * claim (`topology`), and which attributes are mapped (`scaleAttribute`, `colorAttribute`).
+   */
+  readonly lines?: {
+    /** The line's radius, world units. A mapped `scaleAttribute` multiplies it per point. */
+    readonly radius: number;
+    /** The share of the radius kept at the last point. */
+    readonly tipWidth: number;
+    /** Where along the line (0 to 1) the taper begins. */
+    readonly taperFrom: number;
+    /** The narrowest a ribbon is drawn, in pixels of the pass that draws it. 0 is no floor. */
+    readonly minPixelWidth: number;
+    /** Edge falloff as a share of the half-width (lines that are light). */
+    readonly soft: number;
+    /** The share of the lines drawn, chosen by each line's own hash. */
+    readonly density: number;
+    /** How much of its share of a shadow-map texel a line thinner than one casts: 1 is its own width. */
+    readonly shadowDensity: number;
+    /** Multiplies the light a lit model receives on the lines; a mapped `occlusion` multiplies it per point. */
+    readonly occlusion: number;
+    /**
+     * What the lines' points carry for a material to read, each mapped by name on the
+     * Geometry and absent when it is not: where a point is along its line (0 to 1), the
+     * line's own number (read at its first point), the direction a material shades by, the
+     * normal a lit model shades by, and the light multiplier per point.
+     */
+    readonly along?: ScenePairRef & { readonly type: string; readonly channel?: string };
+    readonly id?: ScenePairRef & { readonly type: string; readonly channel?: string };
+    readonly tangent?: ScenePairRef;
+    readonly shadeNormal?: ScenePairRef;
+    readonly occlusionMap?: ScenePairRef & { readonly type: string; readonly channel?: string };
+  };
   /**
    * The per-point primitive's sizing. Instances wear the `shape` (T428b); the two
    * billboard modes ignore it and use `scale` alone; `taper` is beam-only.
@@ -368,7 +402,33 @@ export type MapExtend = "hold" | "repeat" | "mirror";
 
 export interface MaterialPayload {
   readonly kind: "material";
-  readonly model: "unlit" | "lambert" | "phong" | "pbr" | "glass";
+  readonly model: "unlit" | "lambert" | "phong" | "pbr" | "glass" | "hair";
+  /**
+   * T1889b — present exactly when model === "hair": how LINES are lit as fibers (Material ·
+   * Hair, `src/nodes/definitions/material-hair.ts`, which holds every default and clamp).
+   * `baseColor` is the fibers' colour and `roughness` the width of the highlight along one.
+   * All of it is values but `shadow`, which picks how a line reads a shadow map.
+   */
+  readonly hair?: {
+    readonly rootColor: readonly [number, number, number];
+    readonly rootExtent: number;
+    readonly tipColor: readonly [number, number, number];
+    readonly tipFrom: number;
+    readonly colorVariation: number;
+    readonly roughnessVariation: number;
+    /** The cuticle's tilt, in degrees. */
+    readonly shift: number;
+    readonly shiftVariation: number;
+    readonly specular: number;
+    readonly scatter: number;
+    readonly wrap: number;
+    readonly selfShadow: number;
+    readonly rootShade: number;
+    readonly shadeExtent: number;
+    readonly shadow: "attenuated" | "hard";
+    /** Per world unit of depth behind the shadow map's first surface. */
+    readonly shadowAbsorption: number;
+  };
   /** Linear-space base/diffuse colour. */
   readonly baseColor: readonly [number, number, number, number];
   readonly specularColor: readonly [number, number, number];

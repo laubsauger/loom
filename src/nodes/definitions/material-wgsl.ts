@@ -20,6 +20,7 @@ import {
 } from "./params-reflection.ts";
 import { readCompileInputs, readValueInputs } from "./compile-context.ts";
 import { readColor, readNumber } from "./parameter-readers.ts";
+import { hairParameters, readHair } from "./material-hair.ts";
 import type { Params } from "./parameter-readers.ts";
 import { endOf, placed, placedAroundCut } from "../../runtime/backend/wgsl-source-map.ts";
 
@@ -44,7 +45,11 @@ import { endOf, placed, placedAroundCut } from "../../runtime/backend/wgsl-sourc
  *              detail painted by them moves with the object and sticks to each
  *              instance), instanceId (the instance's slot; 0 on a surface),
  *              instance (T1581b: the source's own `struct Instance`, when it declares
- *              one — see PER-INSTANCE VALUES below).
+ *              one — see PER-INSTANCE VALUES below);
+ *              tangent, along, across (T1889b: on a LINE — a Geometry in Lines mode — the
+ *              direction it runs, where along it (0 first point, 1 last) and where across
+ *              its width (−1 to 1); zero on every other draw. There instanceId is the
+ *              line's row and uv is (across as 0..1, along)).
  *   SurfaceOut albedo, roughness, metallic, normal, emissive.
  *   surfaceDefaults(s) → the SurfaceOut the stock material would have produced.
  *   `frameU` (SharedFrame) is readable for the other clocks.
@@ -70,8 +75,10 @@ import { endOf, placed, placedAroundCut } from "../../runtime/backend/wgsl-sourc
  * is refused by name; a wire the source does not name is said by name. A webcam, a movie or
  * a Render is a texture like any other: what it holds this frame is what is read this frame.
  *
- * SURFACE draws and MESH INSTANCES (T1581b: a Geometry in Instances mode with Shape: Mesh,
- * where `local` is the vertex in the mesh's own frame and `instanceId` the instance's slot).
+ * SURFACE draws, LINES (T1889b) and MESH INSTANCES (T1581b: a Geometry in Instances mode with
+ * Shape: Mesh, where `local` is the vertex in the mesh's own frame and `instanceId` the
+ * instance's slot). On lines a `struct Instance` field reads its default: binding one to a
+ * line's attributes is not built.
  * Primitive instances, points and beams draw through a different generator and refuse a WGSL
  * material by name at the Render.
  */
@@ -83,6 +90,7 @@ export const MATERIAL_WGSL_DEFAULT_SOURCE = `// Runs once per pixel of every sur
 //    local and localNormal are the surface in its OWN frame, before the Geometry's
 //    Transform and an instance's: paint by them and the detail moves with the object.
 //    instanceId is the instance's slot on mesh instances, 0 on a surface.
+//    On lines (Geometry, Mode: Lines): tangent, along (0 first point .. 1 last), across (-1..1).
 // Return what it should be; the lighting model shades the result.
 // surfaceDefaults(s) is what the stock material would have returned.
 struct Params {
@@ -211,13 +219,16 @@ export const materialWgslNode: NodeDefinition = {
         { value: "phong", label: "Phong" },
         { value: "lambert", label: "Lambert" },
         { value: "unlit", label: "Unlit" },
+        { value: "hair", label: "Hair" },
       ],
       compileTime: true,
-      description: "How the surface this code returns is lit.",
+      description:
+        "How the surface this code returns is lit. Hair (T1889b) lights LINES as fibers and is refused on any other geometry: the code's albedo is the fibers' colour, its roughness the highlight's width and its normal the body-form normal; metallic is not read; the Hair rows below (hairShift, hairRootColor, …) are Material · Hair's own, under a prefix so they cannot take the name of a field of the code's struct Params.",
     },
     color: { type: "color", label: "Base Color", default: [1, 1, 1, 1], space: "display" },
     metallic: { type: "number", label: "Metallic", default: 0, min: 0, max: 1, range: "bounded" },
     roughness: { type: "number", label: "Roughness", default: 0.5, min: 0, max: 1, range: "bounded" },
+    ...hairParameters({ inactive: (values) => (values["model"] === "hair" ? null : "Read by Model: Hair.") }),
     [SHADER_SOURCE_PARAMETER]: {
       type: "code",
       language: "wgsl",
@@ -374,7 +385,8 @@ export const materialWgslNode: NodeDefinition = {
       const base = readColor(values, "color", [1, 1, 1, 1]);
       return {
         kind: "material",
-        model: model === "phong" || model === "lambert" || model === "unlit" ? model : "pbr",
+        model: model === "phong" || model === "lambert" || model === "unlit" || model === "hair" ? model : "pbr",
+        ...(model === "hair" ? { hair: readHair(values, true) } : {}),
         baseColor: [base[0] ?? 1, base[1] ?? 1, base[2] ?? 1, base[3] ?? 1],
         specularColor: [1, 1, 1],
         shininess: 32,

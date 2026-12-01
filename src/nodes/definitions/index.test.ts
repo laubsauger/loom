@@ -276,6 +276,7 @@ describe("core catalogue (T70, T40)", () => {
       "materialPhong",
       "materialPbr",
       "materialGlass",
+      "materialHair",
       "materialWgsl",
       "pointGenerator",
       "pointGrid",

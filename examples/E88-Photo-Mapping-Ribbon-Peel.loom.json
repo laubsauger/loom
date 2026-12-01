@@ -355,6 +355,7 @@
         "label": "geometry_photo_points1",
         "parameters": {
           "blend": "opaque",
+          "density": 1,
           "endpoint": "",
           "group": "",
           "inDepthOutput": false,
@@ -364,14 +365,23 @@
             0,
             0
           ],
+          "lineAlong": 0,
+          "lineId": 0,
+          "lineTangent": [
+            0,
+            0,
+            0
+          ],
           "material": "material_photo_white1",
           "materialOverrides": "",
+          "minPixelWidth": 1,
           "mode": "points",
           "objectScale": [
             1,
             1,
             1
           ],
+          "occlusion": 1,
           "orient": [
             0,
             0,
@@ -402,11 +412,18 @@
             },
             "mode": "map"
           },
+          "shadeNormal": [
+            0,
+            0,
+            0
+          ],
+          "shadowDensity": 1,
           "shadowOnly": false,
           "shape": "box",
           "soft": 1,
           "spherical": false,
           "taper": 1,
+          "taperFrom": 0.6,
           "tint": {
             "bindings": {
               "map": {
@@ -425,6 +442,7 @@
             },
             "mode": "map"
           },
+          "tipWidth": 0.15,
           "translate": [
             0,
             0,

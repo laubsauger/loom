@@ -149,7 +149,7 @@ const MANY_PROJECTORS = Array.from({ length: 12 }, (_, index) => ({ cookie: inde
 
 type SurfaceCase = Omit<SceneShadingOptions, "lightCount">;
 /** Shadows on the first two lights (one directional, one point) once there are that many. */
-const casting = (lightCount: number): Partial<SceneShadingOptions> =>
+const casting = (lightCount: number): Pick<SceneShadingOptions, "shadows" | "shadowSoftness" | "shadowBias" | "pointShadows"> =>
   lightCount < 2 ? {} : { shadows: [0, 1], shadowSoftness: [1, 2], shadowBias: [0, 0.02], pointShadows: [1] };
 
 const SURFACE_CASES: Readonly<Record<string, SurfaceCase>> = {

@@ -11,7 +11,7 @@ import { resolveGroupPredicate } from "./points.ts";
 import { DEFAULT_MATERIAL } from "../../domain/types/scene.ts";
 import { cameraBasis, cameraFrame, cameraPayloadMatrix, directionalShadowMatrix, inCameraFrame, lookAt, pointShadowFaceMatrices, pointShadowFaceReaches, projectorDepthRange, projectorMatrix } from "../../domain/geometry/camera.ts";
 import { identityMatrix, normalMatrix, objectMatrix } from "../../domain/geometry/transform.ts";
-import { gridPointCount, gridSheets, gridVertexCount, parseTopology } from "../../points/topology.ts";
+import { gridPointCount, gridSheets, gridVertexCount, parseTopology, stripsOf, stripsPointCount, type StripSet } from "../../points/topology.ts";
 import { missingCompileResource, readCompileInputs, readValueInputs } from "./compile-context.ts";
 import { DATA_TEXTURE, RGBA_TEXTURE } from "./common-ports.ts";
 import { DANGLING_CAMERA_SUGGESTION, danglingCameraRefusal } from "./camera-reference.ts";
@@ -43,6 +43,7 @@ import {
   type SceneShadingOptions,
   type SceneSurfaceModule,
   shadowInstancesWgsl,
+  shadowLinesWgsl,
   shadowSurfaceWgsl,
   shadowMeshWgsl,
   cubeShadowVariant,
@@ -56,6 +57,8 @@ import {
   ENV_PREFILTER_SPREADS,
   envPrefilterLevelWgsl,
 } from "../shaders/scene-render.wgsl.ts";
+import { lineStorage, lineUniforms } from "./line-draw.ts";
+import { hairUniforms, materialHairNode } from "./material-hair.ts";
 import { aoBlurWgsl, aoResolveWgsl, aoSampleCount } from "../shaders/scene-ao.wgsl.ts";
 
 /**
@@ -852,9 +855,9 @@ const meshInstances = (values: Readonly<Record<string, unknown>>): boolean => va
  * identity's.
  */
 const transformInactive = (values: Readonly<Record<string, unknown>>): string | null =>
-  values["mode"] === undefined || values["mode"] === "surface" || meshInstances(values)
+  values["mode"] === undefined || values["mode"] === "surface" || values["mode"] === "lines" || meshInstances(values)
     ? null
-    : "Ignored here: the Transform moves a Surface or mesh instances. Primitive instances, points and beams do not take it yet and draw as if it were not set.";
+    : "Ignored here: the Transform moves a Surface, Lines or mesh instances. Primitive instances, points and beams do not take it yet and draw as if it were not set.";
 
 /**
  * The Geometry's DECLARED parameters, hoisted (T1581b) so `parametersFor` can derive the
@@ -948,7 +951,117 @@ const GEOMETRY_PARAMETERS: ParameterSchema = {
          beams, streaks, trails — anything whose reading is a SEGMENT rather than a
          dot. Casts no shadow, for §V610's reason. */
       { value: "beam", label: "Beam" },
+      /* T1889b: every strip of the pointset's claim as a ribbon that faces whoever looks:
+         the one mode that draws a STRIP (a Beam draws a segment a point). Hair, fur, cables,
+         trails, a wire figure. A body: lit, in the depth sweeps, a Material · WGSL's. */
+      { value: "lines", label: "Lines" },
     ],
+  },
+  /* T1889b — LINES. Nothing here is about hair: width, taper, a floor and a count. */
+  tipWidth: {
+    type: "number",
+    label: "Tip Width",
+    default: 0.15,
+    min: 0,
+    max: 1,
+    range: "bounded",
+    inactiveWhen: (values) => (values["mode"] === "lines" ? null : "Only lines taper toward their last point."),
+    description: "Lines mode: the share of Size a line keeps at its LAST point. 1 is a parallel ribbon, 0 comes to a point.",
+  },
+  taperFrom: {
+    type: "number",
+    label: "Taper From",
+    default: 0.6,
+    min: 0,
+    max: 1,
+    range: "bounded",
+    inactiveWhen: (values) => (values["mode"] === "lines" ? null : "Only lines taper toward their last point."),
+    description: "Lines mode: where along a line (0 its first point, 1 its last) the taper to Tip Width begins.",
+  },
+  minPixelWidth: {
+    type: "number",
+    label: "Min Pixel Width",
+    default: 1,
+    min: 0,
+    max: 16,
+    range: "floor",
+    inactiveWhen: (values) => (values["mode"] === "lines" ? null : "Only lines have a floor in pixels."),
+    description:
+      "Lines mode: the narrowest a line is drawn, in pixels of the pass that draws it. A line thinner than this on screen is drawn this wide, so it does not break into dots or crawl as it moves. 0 is no floor. A coat of lines far thinner than a pixel reads coarser than it is until the coverage slice lands; raise Size or lower the count rather than this.",
+  },
+  density: {
+    type: "number",
+    label: "Density",
+    default: 1,
+    min: 0,
+    max: 1,
+    range: "bounded",
+    inactiveWhen: (values) => (values["mode"] === "lines" ? null : "Only lines are thinned by Density."),
+    description:
+      "Lines mode: the share of the lines that are drawn. Each line is kept or dropped by its own number, the same on every frame, so lowering this sheds lines one at a time with no recompile. A dropped line still costs its vertices and no pixel. The quality knob for a dense coat.",
+  },
+  /* T1889b — WHAT A LINE'S POINTS CARRY FOR A MATERIAL, each read by name in Map mode and
+     with a default when nothing is mapped (D0): the renderer invents none of it. */
+  occlusion: {
+    type: "number",
+    label: "Occlusion",
+    default: 1,
+    min: 0,
+    max: 1,
+    range: "bounded",
+    inactiveWhen: (values) => (values["mode"] === "lines" ? null : "Only lines carry their own occlusion."),
+    description:
+      "Lines mode: multiplies the light the lines receive, from every light and the ambient. In Map mode an f32 attribute (or a channel of a float vector) multiplies it PER POINT: write how deep a point sits in the coat (0 buried, 1 at the surface) and the coat darkens toward its roots where it is dense. It is what a Render's screen-space occlusion cannot be for fibers a pixel wide.",
+  },
+  shadeNormal: {
+    type: "vector",
+    size: 3,
+    label: "Shade Normal",
+    default: [0, 0, 0],
+    inactiveWhen: (values) => (values["mode"] === "lines" ? null : "Only lines take a normal to shade by; a surface has its own."),
+    description:
+      "Lines mode, Map mode only: a vec3f attribute holding THE NORMAL A LINE IS LIT BY in place of its own roundness, in the object's frame. Write the normal of the body at each line's root (the same at every point of the line) and the coat turns from a light as the body under it does: lit side, shadow side, a terminator. Unmapped, each line is lit as a round tube, and a coat has no form. The constant is not read.",
+  },
+  lineTangent: {
+    type: "vector",
+    size: 3,
+    label: "Tangent",
+    default: [0, 0, 0],
+    inactiveWhen: (values) => (values["mode"] === "lines" ? null : "Only lines run in a direction."),
+    description:
+      "Lines mode, Map mode only: a vec3f attribute holding the direction a MATERIAL shades by at each point (Curve Frames' `tangent`, or a combed direction), in the object's frame. It moves a Material · Hair's highlight and a Material · WGSL's `s.tangent`; the drawn ribbon keeps following the points. Unmapped, it is the direction the line runs, worked out from its points at no cost. The constant is not read.",
+  },
+  lineAlong: {
+    type: "number",
+    label: "Along",
+    default: 0,
+    min: 0,
+    max: 1,
+    range: "bounded",
+    inactiveWhen: (values) => (values["mode"] === "lines" ? null : "Only lines have a place along themselves."),
+    description:
+      "Lines mode, Map mode only: an f32 attribute holding where each point is ALONG its line, 0 at its first point and 1 at its last (Curve Frames' `curveU`). It places the taper, a material's root and tip, and `s.along`. Unmapped, it is the point's place in the strip, which is right for a line of full length and wrong for one padded with repeated points. The constant is not read.",
+  },
+  lineId: {
+    type: "number",
+    label: "Id",
+    default: 0,
+    min: 0,
+    range: "floor",
+    inactiveWhen: (values) => (values["mode"] === "lines" ? null : "Only lines have a number of their own."),
+    description:
+      "Lines mode, Map mode only: an f32 attribute holding each LINE'S OWN NUMBER, read at its first point. Density, Shadow Density and a material's per-line variation are chosen by it, so a line keeps its look when the points are re-ordered or thinned. Unmapped, it is the line's row in the claim. The constant is not read.",
+  },
+  shadowDensity: {
+    type: "number",
+    label: "Shadow Density",
+    default: 1,
+    min: 0,
+    max: 2,
+    range: "bounded",
+    inactiveWhen: (values) => (values["mode"] === "lines" ? null : "Only lines cast by a share of their width."),
+    description:
+      "Lines mode: how dark the shadow of lines THINNER THAN A TEXEL of a light's shadow map is. A shadow map holds whole texels, so such a line casts or does not: at 1 it casts with the chance its width is of a texel (a coat of lines a third of a texel wide casts a third of them, and the light's Shadow Softness averages that to the coat's own density); below 1 the coat's shadow is lighter, above it darker. The same lines cast on every frame. A line a texel wide or more always casts.",
   },
   endpoint: {
     type: "string",
@@ -994,9 +1107,9 @@ const GEOMETRY_PARAMETERS: ParameterSchema = {
     max: 1,
     range: "bounded",
     inactiveWhen: (values) =>
-      values["mode"] === "beam" || values["mode"] === "points"
+      values["mode"] === "beam" || values["mode"] === "points" || values["mode"] === "lines"
         ? null
-        : "The soft profile falls off across a beam's width or a point's billboard.",
+        : "The soft profile falls off across a beam's or a line's width, or a point's billboard.",
     description:
       "Edge falloff, as a share of the half-width. 0 is a hard edge (unchanged); 1 falls off from the centreline. Pairs with Blend: Additive for beams that read as light.",
   },
@@ -1070,11 +1183,11 @@ const GEOMETRY_PARAMETERS: ParameterSchema = {
     min: 0,
     range: "floor",
     inactiveWhen: (values) =>
-      values["mode"] === "instances" || values["mode"] === "points" || values["mode"] === "beam"
+      values["mode"] === "instances" || values["mode"] === "points" || values["mode"] === "beam" || values["mode"] === "lines"
         ? null
         : "Size sizes instances and point billboards; a surface spans its grid.",
     description:
-      "Instances: the primitive's size; a MESH instance's scale, which defaults to 1 — the mesh's own size. Points: the billboard's. Beam: its HALF-WIDTH — a beam takes its length from the data, so this is the only dimension left to set. In Map mode an f32 attribute (or one channel of a float vector) MULTIPLIES this per point, so the number here stays the object's size and the attribute is a factor — size by depth for a circle of confusion, by age, by confidence.",
+      "Lines: the line's RADIUS in scene units (half its width), before Tip Width and the pixel floor. Instances: the primitive's size; a MESH instance's scale, which defaults to 1 — the mesh's own size. Points: the billboard's. Beam: its HALF-WIDTH — a beam takes its length from the data, so this is the only dimension left to set. In Map mode an f32 attribute (or one channel of a float vector) MULTIPLIES this per point, so the number here stays the object's size and the attribute is a factor — size by depth for a circle of confusion, by age, by confidence.",
   },
   /*
    * T723 — ORIENTATION, as a unit QUATERNION, and the map is the whole of it.
@@ -1175,10 +1288,10 @@ export const geometryNode: NodeDefinition = {
    * for on every call, for all 107 nodes.
    */
   description:
-    "Binds a point set and a material into one renderable object a Render lists by name. Mode decides what the points become: Surface skins them into a mesh over their grid topology; INSTANCES draws one primitive at every point — N copies of one shape from ONE node, never N nodes — a quad, box or octahedron, or with Shape: Mesh ANY MESH wired to Shape Mesh (a Mesh File In with Frame: Object), lit, shadowed and Material · WGSL-shaded as a Surface is; Size, Orient, Tint and Instance Translate take per-point values in Map mode; Points draws a camera-facing billboard per point; Beam draws a quad spanning position to the Endpoint attribute, for streaks and rays. Tint multiplies the material's base colour per object (1,1,1,1 = inherit, visibly). Translate, Rotate, Scale and Pivot move a Surface or mesh instances as ONE OBJECT: a matrix on every draw (colour, G-buffer, shadows), not a kernel; primitives, points and beams ignore them. Blend: Opaque is a body; Additive is light: no depth, no shadow.",
+    "Binds a point set and a material into one renderable object a Render lists by name. Mode decides what the points become: Surface skins them into a mesh over their grid topology; INSTANCES draws one primitive at every point — N copies of one shape from ONE node, never N nodes — a quad, box or octahedron, or with Shape: Mesh ANY MESH wired to Shape Mesh (a Mesh File In with Frame: Object), lit, shadowed and Material · WGSL-shaded as a Surface is; Size, Orient, Tint and Instance Translate take per-point values in Map mode; Points draws a camera-facing billboard per point; Beam draws a quad spanning position to the Endpoint attribute, for streaks and rays; LINES draws every strip of the points' claim (Topology: Strips, a Curve, a Rope, a kernel's strips; a grid's rows) as a ribbon that turns to face the camera, 125,000 lines of 8 points in one draw: hair, fur, cables, trails. Size is the radius (Map: an f32 per point multiplies it, the `width` of the line there), Tip Width and Taper From thin it toward the last point, Min Pixel Width keeps a thin line whole, Density draws a share of the lines. Lines are lit as round tubes by a PBR, Phong or Unlit material and as FIBERS by a Material · Hair, take Material · WGSL (which reads s.tangent, s.along, s.across) and the object Transform. What a line's points carry reaches the material by name, in Map mode: Tint, Occlusion (light kept per point), Shade Normal (the body's normal, so a coat has form), Tangent, Along and Id; each has a default when unmapped. Lines CAST AND RECEIVE SHADOWS (the ribbon faces the light in the light's own map; Shadow Density sets how dark a coat of very thin lines casts), and are in the Depth output and the occlusion prepass. A casting point light draws the lines six times, once a cube face: use a directional key for a dense coat. Tint multiplies the material's base colour per object (1,1,1,1 = inherit, visibly). Translate, Rotate, Scale and Pivot move a Surface or mesh instances as ONE OBJECT: a matrix on every draw (colour, G-buffer, shadows), not a kernel; primitives, points and beams ignore them. Blend: Opaque is a body; Additive is light: no depth, no shadow.",
   // T1214: the tags named one of the four modes. A library search for "instances" or
   // "beam" found Render Instances and nothing else — this node does both.
-  tags: ["3d", "scene", "geometry", "material", "surface", "instances", "points", "beam"],
+  tags: ["3d", "scene", "geometry", "material", "surface", "instances", "points", "beam", "lines", "strands", "hair", "fur", "ribbon", "curve"],
   inputs: [
     {
       id: "points",
@@ -1271,7 +1384,7 @@ export const geometryNode: NodeDefinition = {
     // retained static. `tint` (T478), `scale` (T721) and `orient` (T723) are the
     // mappable ones — and this list is the reason a new map cannot be half-added: a
     // parameter that grows a map binding without appearing here refuses itself.
-    const MAPPABLE = new Set(["tint", "scale", "orient", "instanceTranslate"]);
+    const MAPPABLE = new Set(["tint", "scale", "orient", "instanceTranslate", "occlusion", "shadeNormal", "lineTangent", "lineAlong", "lineId"]);
     const unhonoured = Object.keys(parameterMaps).filter((key) => !MAPPABLE.has(key)).sort();
     if (unhonoured.length > 0) {
       return {
@@ -1279,7 +1392,7 @@ export const geometryNode: NodeDefinition = {
         diagnostics: unhonoured.map((key) => ({
           severity: "error" as const,
           code: "node.parameter.map",
-          message: `Node "${nodeId}": ${key} is in map mode, but geometry maps only "tint", "scale", "orient" and "instanceTranslate".`,
+          message: `Node "${nodeId}": ${key} is in map mode, but geometry maps only "tint", "scale", "orient" and "instanceTranslate", and in Lines mode "occlusion", "shadeNormal", "lineTangent", "lineAlong" and "lineId".`,
           nodeId,
           suggestion: "Switch it back to Constant, or drive it through the value graph instead.",
         })),
@@ -1334,7 +1447,76 @@ export const geometryNode: NodeDefinition = {
           ? "points"
           : parameters["mode"] === "beam"
             ? "beam"
-            : "surface";
+            : parameters["mode"] === "lines"
+              ? "lines"
+              : "surface";
+    /* T1889b: Lines draws the pointset's STRIPS, so the claim is asked for here, by name,
+       before anything is bound: a draw over points that are not strips would join every
+       line's end to the next line's start. */
+    let lineStrips: StripSet | undefined;
+    if (mode === "lines") {
+      const refuseLines = (why: string, suggestion: string): CompiledNodeDescription => ({
+        passes: [],
+        diagnostics: [{ severity: "error", code: "node.scene.lines", message: `Node "${nodeId}": ${why}`, nodeId, suggestion }],
+      });
+      const strips = stripsOf(typeof pointset.topology === "string" ? parseTopology(pointset.topology) : (pointset.topology ?? null));
+      if (strips === undefined) {
+        return refuseLines(
+          "Lines mode draws the strips of its points, and this point set claims none.",
+          "Put a Topology node before it with Connectivity: Strips (Columns points to a line, Rows lines). A Curve, a Resample, a Rope and a Grid already publish strips.",
+        );
+      }
+      if (strips.closed) {
+        return refuseLines("Lines mode does not draw closed strips yet; this point set's strips are closed.", "Open the strips (Topology: Wrap off), or repeat each strip's first point as its last.");
+      }
+      if (strips.cols < 2) return refuseLines("a line needs two points, and this point set's strips have one.", "Give each strip two or more points (Topology: Columns).");
+      if (stripsPointCount(strips) > pointset.capacity) {
+        return refuseLines(`the points claim ${strips.rows} strips of ${strips.cols} points (${stripsPointCount(strips)}) but carry ${pointset.capacity}.`, "Make the Topology's Columns × Rows the point count.");
+      }
+      if (pointset.pairs["position"]?.type !== undefined && pointset.pairs["position"]?.type !== "vec3f") {
+        return refuseLines("a line is drawn through its points' vec3f `position`.", "Keep position a vec3f through any kernel before the Geometry.");
+      }
+      lineStrips = strips;
+    }
+    /* T1889b: what a line's points carry for a material. A map of one on any other mode
+       could only be dropped, so it is refused by name (§V288), as Size's is on a surface. */
+    const LINE_MAPS = ["occlusion", "shadeNormal", "lineTangent", "lineAlong", "lineId"] as const;
+    const strayLineMaps = mode === "lines" ? [] : LINE_MAPS.filter((key) => parameterMaps[key] !== undefined);
+    if (strayLineMaps.length > 0) {
+      return {
+        passes: [],
+        diagnostics: strayLineMaps.map((key) => ({
+          severity: "error" as const,
+          code: "node.parameter.map",
+          message: `Node "${nodeId}": ${key} is in map mode, but it is read along a line (Mode: Lines); this geometry is a ${mode} and would ignore it.`,
+          nodeId,
+          suggestion: "Switch Mode to Lines, or set it back to Constant.",
+        })),
+      };
+    }
+    const lineScalar = (key: "occlusion" | "lineAlong" | "lineId", label: string) => {
+      const resolved = resolveScalarMap(nodeId, parameterMaps[key], pointset, "points", label);
+      if ("refusal" in resolved) return resolved;
+      if (resolved.map !== undefined && !isPackedType(resolved.map.type)) {
+        return {
+          refusal: {
+            passes: [],
+            diagnostics: [{ severity: "error" as const, code: "node.parameter.map", message: `Node "${nodeId}": ${label} maps a ${resolved.map.type} attribute, which a line cannot read it from.`, nodeId, suggestion: "Map an f32 attribute, or one channel of a vec2f, vec3f or vec4f." }],
+          } as CompiledNodeDescription,
+        };
+      }
+      return resolved;
+    };
+    const occlusionMap = lineScalar("occlusion", "occlusion");
+    if ("refusal" in occlusionMap) return occlusionMap.refusal;
+    const alongMap = lineScalar("lineAlong", "lineAlong");
+    if ("refusal" in alongMap) return alongMap.refusal;
+    const idMap = lineScalar("lineId", "lineId");
+    if ("refusal" in idMap) return idMap.refusal;
+    const shadeNormalMap = resolveColorMap(nodeId, parameterMaps["shadeNormal"], pointset, "points", "shadeNormal", "vec3f");
+    if ("refusal" in shadeNormalMap) return shadeNormalMap.refusal;
+    const tangentMap = resolveColorMap(nodeId, parameterMaps["lineTangent"], pointset, "points", "lineTangent", "vec3f");
+    if ("refusal" in tangentMap) return tangentMap.refusal;
     /* The three PER-POINT modes, as one word: everything below that is true of an
        instance is true of a billboard and of a beam — a scale, a group predicate, no
        uv, no grid. Only `surface` is the odd one. */
@@ -1398,7 +1580,7 @@ export const geometryNode: NodeDefinition = {
      * already declared inactive there, and a map that silently did nothing is §V624's
      * dead parameter wearing a wire.
      */
-    if (!perPoint && parameterMaps["scale"] !== undefined) {
+    if (!perPoint && mode !== "lines" && parameterMaps["scale"] !== undefined) {
       return {
         passes: [],
         diagnostics: [
@@ -1415,6 +1597,20 @@ export const geometryNode: NodeDefinition = {
     const resolvedScale = resolveScalarMap(nodeId, parameterMaps["scale"], pointset, "points", "scale");
     if ("refusal" in resolvedScale) return resolvedScale.refusal;
     const scaleMap = resolvedScale.map;
+    if (mode === "lines" && scaleMap !== undefined && !isPackedType(scaleMap.type)) {
+      return {
+        passes: [],
+        diagnostics: [
+          {
+            severity: "error",
+            code: "node.parameter.map",
+            message: `Node "${nodeId}": scale maps a ${scaleMap.type} attribute, which a line's width cannot be read from.`,
+            nodeId,
+            suggestion: "Map an f32 attribute, or one channel of a vec2f, vec3f or vec4f.",
+          },
+        ],
+      };
+    }
     /*
      * T723 — ORIENTATION refuses on THREE modes, not one. T721's size was meaningful on
      * every per-point mode and only a surface had none; a rotation is narrower than
@@ -1429,6 +1625,8 @@ export const geometryNode: NodeDefinition = {
       const because =
         mode === "surface"
           ? "a surface spans its grid and has no per-point frame to turn"
+          : mode === "lines"
+          ? "a line's ribbon faces the camera; a ribbon turned by its own frame (Facing: Oriented) is not built yet"
           : mode === "points"
           ? "a points billboard faces the camera by construction, so a per-point rotation would have nowhere to go"
           : "a beam takes its long axis from its endpoints and its width axis from the camera, so it has no free frame to turn";
@@ -1502,6 +1700,20 @@ export const geometryNode: NodeDefinition = {
             message: `Node "${nodeId}": a group predicate needs a per-point mode — a surface draw's triangles span every grid point, so filtering points would punch holes in the mesh rather than select from a cloud.`,
             nodeId,
             suggestion: "Switch Mode to Instances, Points or Beam, or route the cloud through renderPoints.",
+          },
+        ],
+      };
+    }
+    if (groupSource !== "" && mode === "lines") {
+      return {
+        passes: [],
+        diagnostics: [
+          {
+            severity: "error",
+            code: "node.scene.group",
+            message: `Node "${nodeId}": a group predicate picks points, and a line with points left out is not a line.`,
+            nodeId,
+            suggestion: "Use Density to draw fewer lines, or thin the strips before the Geometry.",
           },
         ],
       };
@@ -1776,6 +1988,25 @@ export const geometryNode: NodeDefinition = {
             },
           }
         : {}),
+      ...(lineStrips === undefined
+        ? {}
+        : {
+            lines: {
+              radius: Math.max(0, readNumber(parameters, "scale", 0.05)),
+              tipWidth: Math.min(1, Math.max(0, readNumber(parameters, "tipWidth", 0.15))),
+              taperFrom: Math.min(1, Math.max(0, readNumber(parameters, "taperFrom", 0.6))),
+              minPixelWidth: Math.max(0, readNumber(parameters, "minPixelWidth", 1)),
+              soft: Math.min(1, Math.max(0, readNumber(parameters, "soft", 0))),
+              density: Math.min(1, Math.max(0, readNumber(parameters, "density", 1))),
+              shadowDensity: Math.min(2, Math.max(0, readNumber(parameters, "shadowDensity", 1))),
+              occlusion: Math.min(1, Math.max(0, readNumber(parameters, "occlusion", 1))),
+              ...(alongMap.map === undefined ? {} : { along: alongMap.map }),
+              ...(idMap.map === undefined ? {} : { id: idMap.map }),
+              ...(tangentMap.map === undefined ? {} : { tangent: { ...tangentMap.map, type: "vec3f" } }),
+              ...(shadeNormalMap.map === undefined ? {} : { shadeNormal: { ...shadeNormalMap.map, type: "vec3f" } }),
+              ...(occlusionMap.map === undefined ? {} : { occlusionMap: occlusionMap.map }),
+            },
+          }),
       ...(parameters["blend"] === "additive" ? { blend: "additive" as const } : {}),
       ...(parameters["inDepthOutput"] === true ? { ownDepth: true as const } : {}),
       ...(parameters["shadowOnly"] === true ? { castOnly: true as const } : {}),
@@ -1783,7 +2014,7 @@ export const geometryNode: NodeDefinition = {
       /* T1581b: a mesh instance's tint, size, turn and group are already in its records
          (the resolve pass above), so none of them rides the payload for a draw to read twice. */
       ...(tintMap === undefined || meshShape ? {} : { colorAttribute: { ...tintMap, type: "vec4f" } }),
-      ...(scaleMap === undefined || !perPoint || meshShape ? {} : { scaleAttribute: scaleMap }),
+      ...(scaleMap === undefined || !(perPoint || mode === "lines") || meshShape ? {} : { scaleAttribute: scaleMap }),
       /* T723: instances only — the refusal above has already turned away every other
          mode, so reaching here with a map means the frame is genuinely free to turn. */
       ...(orientMap === undefined || mode !== "instances" || meshShape
@@ -2545,6 +2776,15 @@ export const renderNode: NodeDefinition = {
       readonly fromCamera?: boolean;
       /** T704: store fragment-z (z ÷ w) — a projector's frustum is perspective. */
       readonly perspective?: boolean;
+      /**
+       * T1889b: WHO LOOKS in a sweep that is not the camera's, and how tall its target (or its
+       * tile of one) is in pixels: a line's ribbon faces the viewer and is floored in the
+       * sweep's own pixels. `viewer` is xyz and w = 1 for a point (a point light, a
+       * projector's lens), w = 0 for the direction toward a directional light. A sweep from
+       * the camera needs neither.
+       */
+      readonly viewer?: readonly number[];
+      readonly height?: number;
       readonly extraUniforms: Readonly<Record<string, ReadonlyArray<number>>>;
       /** T1362b: one face of a point light's cube — draws into its atlas tile, stores radial distance. */
       readonly cube?: { readonly light: readonly number[]; readonly tile: readonly number[] };
@@ -2599,7 +2839,13 @@ export const renderNode: NodeDefinition = {
            not the silhouette anything has. Its LENGTH and BEARING are real — that half
            comes from the data — but its width is a viewing artefact, and a shadow is
            mostly width. §V617's material rule already skips the unlit beams every use so
-           far wants; this covers the LIT one, which §V617 does not reach. */
+           far wants; this covers the LIT one, which §V617 does not reach.
+
+           T1889b: this is true of a BEAM OF LIGHT and of a card, and it is not true of a
+           LINE (Lines mode, below). A line stands in for a cylinder, a hair or a cable, and a
+           cylinder's silhouette is the same from every side: its width is the thing's own,
+           and the ribbon that faces the camera in the picture faces the light in the light's
+           sweep. So lines cast, and beams and billboards do not. */
         if (payload.mode === "points" || payload.mode === "beam") {
           if (!options.visibility) return;
           const billboard = payload.mode === "points";
@@ -2665,6 +2911,41 @@ export const renderNode: NodeDefinition = {
            Camera visibility is different: glass draws write hardware depth, so its
            exported surface depth must agree or downstream compositors erase it. */
         if (!options.visibility && payload.material.model === "glass") return;
+        /* T1889b: LINES. A line is a body in every sweep, and its ribbon faces the sweep's
+           viewer: the camera in the Depth output and the occlusion prepass, the light in a
+           light's own. In a light's sweep a line thinner than a texel casts by its share of
+           one (`casters`). An unlit line exchanges no light and casts none (T666, below). */
+        if (payload.mode === "lines") {
+          if (!options.visibility && payload.material.model === "unlit") return;
+          const storage = lineStorage(payload, undefined, false);
+          if (storage === undefined) return; // the lit loop refuses this by name
+          const fromLight = options.fromCamera !== true;
+          const viewer = fromLight ? options.viewer : [camera.eye[0], camera.eye[1], camera.eye[2], 1];
+          if (viewer === undefined) return;
+          passes.push({
+            kind: "draw",
+            id: `${nodeId}:${options.prefix}:${geometryIndex}`,
+            nodeId,
+            shader: text(() => depthShader(shadowLinesWgsl({ ...depthOptions, lines: storage.option, ...(fromLight ? { casters: true } : {}) }))),
+            target: options.target,
+            topology: "triangle-strip",
+            instances: storage.strips.rows,
+            vertexCount: storage.strips.cols * 2,
+            buffers: storage.buffers,
+            uniforms: {
+              lightViewProjection: Array.from(options.matrix ?? []),
+              ...modelOf(payload),
+              ...lineUniforms(payload, storage.strips, options.height ?? resolution[1]),
+              viewer: [...viewer],
+              ...(fromLight ? { lineShadow: [payload.lines?.shadowDensity ?? 1, 0, 0, 0] } : {}),
+              ...options.extraUniforms,
+              ...cubeUniforms,
+            },
+            uniformBinding: "params",
+            clear: false,
+          });
+          return;
+        }
         /*
          * T666 — an UNLIT geometry exchanges no light IN EITHER DIRECTION, so it does
          * not cast either. §V610 named the billboard half of this and stopped there;
@@ -2929,6 +3210,8 @@ export const renderNode: NodeDefinition = {
               ...sweepReachOf(light, face),
               matrix,
               linearDepth: false,
+              viewer: lightViewer(light),
+              height: (resolution[1] * SHADOW_CUBE_SCALE) / 2,
               extraUniforms: {},
               cube: {
                 light: [light.position[0], light.position[1], light.position[2], range],
@@ -2947,6 +3230,8 @@ export const renderNode: NodeDefinition = {
           ...sweepReachOf(light),
           matrix: shadowMatrices[slot],
           linearDepth: false,
+          viewer: lightViewer(light),
+          height: resolution[1] * SHADOW_MAP_SCALE,
           extraUniforms: {},
         });
       });
@@ -3008,6 +3293,8 @@ export const renderNode: NodeDefinition = {
             ...sweepReachOf(first.light, face),
             matrix,
             linearDepth: false,
+            viewer: lightViewer(first.light),
+            height: resolution[1] / 2,
             extraUniforms: {},
             cube: {
               light: [first.light.position[0], first.light.position[1], first.light.position[2], range],
@@ -3017,7 +3304,7 @@ export const renderNode: NodeDefinition = {
           });
         });
       } else {
-        emitDepthSweep({ prefix: "lightDepth", target: lightDepthTarget, casters: castersBySlot[0] ?? [], ...sweepReachOf(first.light), matrix: shadowMatrices[0], linearDepth: false, extraUniforms: {} });
+        emitDepthSweep({ prefix: "lightDepth", target: lightDepthTarget, casters: castersBySlot[0] ?? [], ...sweepReachOf(first.light), matrix: shadowMatrices[0], linearDepth: false, viewer: lightViewer(first.light), height: resolution[1], extraUniforms: {} });
       }
     }
 
@@ -3101,6 +3388,8 @@ export const renderNode: NodeDefinition = {
         matrix: projectorMatrices[index],
         linearDepth: false,
         perspective: true,
+        viewer: [proj.eye[0], proj.eye[1], proj.eye[2], 1],
+        height: resolution[1] * 2,
         extraUniforms: {},
       });
     });
@@ -3365,6 +3654,10 @@ export const renderNode: NodeDefinition = {
           });
           return;
         }
+        if (payload.material.model === "hair") {
+          diagnostics.push(hairOnOther(nodeId, source, payload.mode === "instances" ? "primitive instances" : payload.mode));
+          return;
+        }
         const billboard = payload.mode === "points";
         /* T680: a beam is a quad like a billboard is — six vertices, one instance per
            point — so it rides this whole branch and differs only in the generator flag
@@ -3589,13 +3882,20 @@ export const renderNode: NodeDefinition = {
       /* T1581b: the SHAPE this draw fetches — the instance mesh's own pointset and triangles,
          or the geometry's points and their topology. Everything below reads the shape. */
       const shapePairs = instanceMesh?.pairs ?? payload.pairs;
+      /* T1889b: a Lines draw is the surface's own from the fragment stage on; what differs
+         is what it draws (strips, an instance a line) and what it binds (whole buffers). */
+      const lineDraw = lineStorage(payload);
+      if (payload.mode === "lines" && lineDraw === undefined) {
+        diagnostics.push({ severity: "error", code: "node.scene.lines", message: `Node "${nodeId}": geometry "${source}" is in Lines mode and its points claim no strips, or carry no position.`, nodeId });
+        return;
+      }
       const topology =
         instanceMesh !== undefined
           ? ({ kind: "mesh", triangles: instanceMesh.triangles, indexBuffer: instanceMesh.indexBuffer } as const)
           : typeof payload.topology === "string"
             ? parseTopology(payload.topology)
             : null;
-      if (topology === null || (topology.kind !== "grid" && topology.kind !== "mesh")) {
+      if (lineDraw === undefined && (topology === null || (topology.kind !== "grid" && topology.kind !== "mesh"))) {
         diagnostics.push({
           severity: "error",
           code: "node.scene.topology",
@@ -3607,7 +3907,7 @@ export const renderNode: NodeDefinition = {
       /* T1353b: an indexed mesh (Mesh File In, or anything downstream of one). Its
          normal is an attribute, so a mesh without one is refused by name — a surface
          lit by a zero normal is black in a way that reads as broken lights. */
-      const meshTopology = topology.kind === "mesh" ? topology : undefined;
+      const meshTopology = topology !== null && topology.kind === "mesh" ? topology : undefined;
       const meshNormal = meshTopology === undefined ? undefined : shapePairs["normal"];
       if (meshTopology !== undefined && (meshNormal === undefined || meshNormal.type !== "vec3f")) {
         diagnostics.push({
@@ -3619,7 +3919,7 @@ export const renderNode: NodeDefinition = {
         });
         return;
       }
-      if (topology.kind === "grid" && gridPointCount(topology) > payload.capacity) {
+      if (lineDraw === undefined && topology !== null && topology.kind === "grid" && gridPointCount(topology) > payload.capacity) {
         diagnostics.push({
           severity: "error",
           code: "node.scene.topology",
@@ -3641,6 +3941,13 @@ export const renderNode: NodeDefinition = {
         return;
       }
       const material = payload.material;
+      /* T1889b: the Hair model is lit by the direction a line runs. On a surface or a mesh it
+         has none to read, and a model that silently became lambert would teach that it is
+         broken: refused by name (§V288). */
+      if (material.model === "hair" && lineDraw === undefined) {
+        diagnostics.push(hairOnOther(nodeId, source, instanceMesh !== undefined ? "mesh instances" : "a surface"));
+        return;
+      }
       if (material.model !== "unlit" && lights.length === 0 && pointLights.length === 0) {
         // §V369's cousin: a lit material under zero lights is the flat-ambient look
         // wearing a finished face. Render it (the floor exists for exactly this), but
@@ -3652,11 +3959,13 @@ export const renderNode: NodeDefinition = {
           nodeId,
         });
       }
-      const vertexCount = topology.kind === "mesh" ? topology.triangles * 3 : gridVertexCount(topology);
+      const gridTopology = lineDraw === undefined && topology !== null && topology.kind === "grid" ? topology : undefined;
+      const vertexCount = lineDraw !== undefined ? lineDraw.strips.cols * 2 : meshTopology !== undefined ? meshTopology.triangles * 3 : gridTopology !== undefined ? gridVertexCount(gridTopology) : 0;
       /* T1587b: a grid of several sheets (ten tubes swept from ten strips) is still ONE draw
          in every pass that draws it, so it adds no pass to any run (T1604b). The generator
          reads the sheet off the vertex index, in a variant only such a grid emits. */
-      const sheetsOption = topology.kind === "grid" && gridSheets(topology) > 1 ? { sheets: true } : {};
+      const sheetsOption = gridTopology !== undefined && gridSheets(gridTopology) > 1 ? { sheets: true } : {};
+      const linesOption = lineDraw === undefined ? {} : { lines: lineDraw.option };
       const meshAttribute = (name: string, type: string): ScenePairRef | undefined => {
         const pair = shapePairs[name];
         return pair !== undefined && pair.type === type ? pair : undefined;
@@ -3682,9 +3991,14 @@ export const renderNode: NodeDefinition = {
             ? "pbr"
             : material.model === "phong"
               ? "phong"
-              : "lambert";
-      /* T624: see the instances branch — unlit binds no occlusion map. */
-      const aoActive = aoEnabled && model !== "unlit";
+              : material.model === "hair"
+                ? "hair"
+                : "lambert";
+      /* T624: see the instances branch — unlit binds no occlusion map. T1889b: nor does the
+         Hair model, which has the coat's own occlusion and reads no screen-space one. */
+      const aoActive = aoEnabled && model !== "unlit" && model !== "hair";
+      /* T1889b: how a line under Hair reads a directional light's shadow map. */
+      const hairOption = model === "hair" && material.hair?.shadow !== "hard" ? { hair: { attenuate: true } } : {};
       /* T704: see the instances branch — unlit takes no projectors. */
       const projActive = projectorOptions.length > 0 && model !== "unlit";
       /*
@@ -3717,7 +4031,7 @@ export const renderNode: NodeDefinition = {
          IS read: a map is wired, or the Material · WGSL's source names the member. A sweep
          whose material patterns by world position keeps the program and the bindings it had. */
       const gridUv =
-        topology.kind === "grid" &&
+        gridTopology !== undefined &&
         (material.maps.albedo !== undefined || material.maps.roughness !== undefined || (material.custom !== undefined && SURFACE_UV_REFERENCE.test(material.custom.code)))
           ? meshAttribute("uv", "vec2f")
           : undefined;
@@ -3740,12 +4054,14 @@ export const renderNode: NodeDefinition = {
       const materialTextures = (material.custom?.textures ?? []).map((texture) => ({ binding: texture.name, resourceId: texture.resourceId, sampled: "unfiltered" as const }));
       for (const texture of materialTextures) materialTextureNames.add(texture.binding);
       const surfaceMaterialOptions = {
-        model: model as "unlit" | "lambert" | "phong" | "pbr",
+        model: model as "unlit" | "lambert" | "phong" | "pbr" | "hair",
+        ...hairOption,
         maps,
         ...mapExtendOption,
         ...instancedOption,
         ...(tinted ? { pointColor: true } : {}),
         ...sheetsOption,
+        ...linesOption,
         ...gridUvOption,
         ...(meshTopology === undefined
           ? {}
@@ -3776,12 +4092,14 @@ export const renderNode: NodeDefinition = {
           model,
           /* T1623b: the casting Lights, each a block; the others are rows of the table. */
           lightCount: blockLights.length,
+          ...hairOption,
           ...(additive ? { additive: true } : {}),
           maps,
           ...mapExtendOption,
           ...instancedOption,
           ...(tinted ? { pointColor: true } : {}),
           ...sheetsOption,
+          ...linesOption,
           ...gridUvOption,
           ...(blockShadows.length === 0 ? {} : { shadows: blockShadows, shadowSoftness, shadowBias, ...(pointSlots.length === 0 ? {} : { pointShadows: pointSlots }) }),
           ...(environmentResource === undefined ? {} : { environment: true, environmentTaps, ...(environmentPrefiltered ? { environmentPrefiltered: true } : {}) }),
@@ -3794,11 +4112,13 @@ export const renderNode: NodeDefinition = {
         }),
         ...(material.custom === undefined ? {} : { sharedBinding: CUSTOM_SURFACE_FRAME_BINDING }),
         target,
-        topology: "triangle-list",
-        instances: instanceMesh === undefined ? 1 : meshInstanceCount(payload),
+        topology: lineDraw === undefined ? "triangle-list" : "triangle-strip",
+        instances: lineDraw !== undefined ? lineDraw.strips.rows : instanceMesh === undefined ? 1 : meshInstanceCount(payload),
         vertexCount,
         buffers:
-          instancedStorage !== undefined
+          lineDraw !== undefined
+            ? lineDraw.buffers
+            : instancedStorage !== undefined
             ? instancedStorage.buffers
             : [
                 attributeBinding("positions", position),
@@ -3860,7 +4180,11 @@ export const renderNode: NodeDefinition = {
             : Object.fromEntries(
                 material.custom.fields.map((field) => [materialParamUniformKey(field.name), material.custom?.uniforms[field.name] ?? 0]),
               )),
-          grid: topology.kind === "grid" ? [topology.cols, topology.rows, topology.wrapU ? 1 : 0, topology.wrapV ? 1 : 0] : [0, 0, 0, 0],
+          grid: gridTopology !== undefined ? [gridTopology.cols, gridTopology.rows, gridTopology.wrapU ? 1 : 0, gridTopology.wrapV ? 1 : 0] : [0, 0, 0, 0],
+          ...(lineDraw === undefined
+            ? {}
+            : lineUniforms(payload, lineDraw.strips, resolution[1] * (ssaa ? 2 : 1))),
+          ...(model === "hair" ? hairUniforms(material) : {}),
           ...blockLightUniforms,
           ...shadowSlotUniforms,
           ...(environmentResource === undefined || !envLit(model)
@@ -3883,6 +4207,9 @@ export const renderNode: NodeDefinition = {
          or projectors). T1411b: an additive surface is light, not a surface a screen-space
          pass should reflect or relight — it writes no G-buffer layer. */
       if (additive) return;
+      /* T1889b: lines write no G-buffer layer yet (the Normal, Albedo and Shadow outputs hold
+         "no surface" where they are, as they do for points and beams). */
+      if (lineDraw !== undefined) return;
       for (const { layer, target } of gbufferTargets) {
         if (layer === "shadow") {
           /* T1414b: the matte runs the lit draw's own shadow test — the lights and their
@@ -4028,7 +4355,7 @@ export const renderNode: NodeDefinition = {
           });
           continue;
         }
-        if (payload.mode === "points" || payload.mode === "beam") {
+        if (payload.mode === "points" || payload.mode === "beam" || payload.mode === "lines") {
           /* §V288: a billboard or a ribbon has no volume to refract through — glass on
              one would be a flat decal wearing a physical material's name. */
           diagnostics.push({
@@ -4269,7 +4596,16 @@ function passFrameValues(pass: DrawPassDescriptor | DispatchPassDescriptor | Buf
  * have declared a texture nothing bound — the §V288-by-omission this row's predecessor
  * caught on the shader side and missed here. One name per file now, on both sides.
  */
-const envLit = (model: string): boolean => model === "phong" || model === "pbr";
+const envLit = (model: string): boolean => model === "phong" || model === "pbr" || model === "hair";
+
+/** T1889b: the Hair model on a geometry that is not lines, said once for every path that could meet it. */
+const hairOnOther = (nodeId: string, source: string, drawn: string): NonNullable<CompiledNodeDescription["diagnostics"]>[number] => ({
+  severity: "error",
+  code: "node.scene.hair",
+  message: `Node "${nodeId}": geometry "${source}" is ${drawn} and wears a Material · Hair, which lights lines: it is lit by the direction a line runs, and this geometry has none.`,
+  nodeId,
+  suggestion: "Set the Geometry's Mode to Lines over points that claim strips, or give this geometry a PBR or Phong material.",
+});
 
 /**
  * T1618b — DOES A MATERIAL · WGSL READ THE TEXTURE COORDINATE? Its source is the author's,
@@ -4287,7 +4623,7 @@ const SURFACE_UV_REFERENCE = /\.\s*uv\b/;
  * modes keep T917's own additive rules; glass has its own phase.
  */
 const additiveSurface = (payload: GeometryPayload): boolean =>
-  (payload.mode === "surface" || payload.instanceMesh !== undefined) && additiveLight(payload);
+  (payload.mode === "surface" || payload.mode === "lines" || payload.instanceMesh !== undefined) && additiveLight(payload);
 
 /** T1623b slice 4: a shadow layer's size as a share of the Render's output: a directional map, a point light's cube atlas. */
 const SHADOW_MAP_SCALE = 2;
@@ -4325,8 +4661,15 @@ export function shadowLayers(slots: number, pointSlots: Iterable<number> = []): 
  * instances, in a material that takes light. Glass has its own phase and generators, which
  * take none. Such a draw walks the Render's light table, so a Render with one has a table.
  */
+/**
+ * T1889b — who looks in a light's own depth sweep: the light. A point (or spot) light is a
+ * place; a directional light is the direction TOWARD it, the reverse of the way it travels.
+ */
+const lightViewer = (light: LightPayload["light"]): number[] =>
+  light.type === "point" ? [light.position[0], light.position[1], light.position[2], 1] : [-light.direction[0], -light.direction[1], -light.direction[2], 0];
+
 const litSurfaceDraw = (payload: GeometryPayload): boolean =>
-  (payload.mode === "surface" || payload.instanceMesh !== undefined) && payload.material.model !== "glass" && payload.material.model !== "unlit";
+  (payload.mode === "surface" || payload.mode === "lines" || payload.instanceMesh !== undefined) && payload.material.model !== "glass" && payload.material.model !== "unlit";
 
 /**
  * B256 — geometry of ANY mode drawn with Blend: Additive: light laid over the picture, not
@@ -4575,4 +4918,5 @@ export const sceneNodeDefinitions: readonly NodeDefinition[] = [
   materialPhongNode,
   materialPbrNode,
   materialGlassNode,
+  materialHairNode,
 ];

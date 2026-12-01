@@ -6,6 +6,7 @@ import type { WgslPosition } from "../../runtime/backend/wgsl-source-map.ts";
 import { advance, endOf } from "../../runtime/backend/wgsl-source-map.ts";
 import { packedAccessorWgsl, packedBindingsWgsl, type InstanceRecordOffsets, type PackedRead } from "./instance-resolve.wgsl.ts";
 import { LIGHT_GRID_FIELDS_WGSL, lightGridDeclarationsWgsl, lightTableWalkWgsl } from "./scene-lights.wgsl.ts";
+import { LINES_CASTERS_FIELD, LINES_COVER_WGSL, LINES_FRAGMENT_HEAD_WGSL, LINES_PARAM_FIELDS, LINES_VIEWER_FIELD, linesStorageWgsl, linesVertexWgsl, linesVisibilityWgsl, type SceneLinesOption } from "./scene-lines.wgsl.ts";
 /**
  * The scene Render shader (T377/T428): the surface mesh machinery of T301 with the
  * SHADING GENERATED per material model — the V349 fix. The legacy renderers keep their
@@ -27,7 +28,20 @@ import { LIGHT_GRID_FIELDS_WGSL, lightGridDeclarationsWgsl, lightTableWalkWgsl }
  */
 
 export interface SceneShadingOptions {
-  readonly model: "unlit" | "lambert" | "phong" | "pbr";
+  /**
+   * `"hair"` (T1889b) lights LINES only: it needs the direction a line runs. Asked of any
+   * other draw it shades as lambert; the Render refuses that pairing by name before it
+   * reaches here.
+   */
+  readonly model: "unlit" | "lambert" | "phong" | "pbr" | "hair";
+  /**
+   * T1889b, with `model: "hair"`: `attenuate` is how a line RECEIVES a directional light's
+   * shadow map. True: by its depth behind the map's first surface, `exp(-absorption × depth)`
+   * (one depth layer with exponential absorption), so a fiber just under the coat's surface
+   * is nearly lit and one deep in it is dark. Absent or false: the hard compare every other
+   * receiver makes.
+   */
+  readonly hair?: { readonly attenuate?: boolean };
   /** Lights the shader is compiled for. 0 is legal: ambient floor only. */
   readonly lightCount: number;
   readonly maps?: { readonly albedo?: boolean; readonly roughness?: boolean };
@@ -177,6 +191,14 @@ export interface SceneShadingOptions {
    * holds (T1623b).
    */
   readonly lightGrid?: boolean;
+  /**
+   * T1889b: the draw is LINES (Geometry, Lines mode): every strip of the pointset's claim as
+   * one instanced triangle strip, expanded in the vertex stage toward the pass's viewer
+   * (`scene-lines.wgsl.ts`). Everything after the vertex stage is the surface's own, lit on
+   * the tube normal a line hands it, one-sided. Not with `mesh` or `instanced`. Absent emits
+   * the text without it, byte for byte (§V309).
+   */
+  readonly lines?: SceneLinesOption;
 }
 
 /**
@@ -262,7 +284,7 @@ export function materialParamUniformKey(name: string): string {
 /** T1355b: the binding the shared frame block rides on a custom-material draw. */
 export const CUSTOM_SURFACE_FRAME_BINDING = "frameU";
 
-const customSurfacePrelude = (instanceMember: string): string => `struct SurfaceIn {
+const customSurfacePrelude = (instanceMember: string, lineMembers = ""): string => `struct SurfaceIn {
   world: vec3f,
   normal: vec3f,
   uv: vec2f,
@@ -285,7 +307,7 @@ const customSurfacePrelude = (instanceMember: string): string => `struct Surface
   local: vec3f,
   localNormal: vec3f,
   instanceId: u32,
-${instanceMember}};
+${lineMembers}${instanceMember}};
 
 struct SurfaceOut {
   albedo: vec4f,
@@ -300,18 +322,35 @@ fn surfaceDefaults(s: SurfaceIn) -> SurfaceOut {
 }
 `;
 
+/**
+ * T1889b: what `SurfaceIn` gains for a source that READS A LINE (`SURFACE_LINE_REFERENCE`):
+ * on a Geometry in Lines mode the direction the line runs, where along it and where across
+ * it; zero on every other draw, so one material compiles everywhere. A source that names
+ * none of the three has the struct, and so the program, it always had (§V309).
+ */
+const SURFACE_LINE_MEMBERS = `  // T1889b: on a LINE (Geometry, Lines mode): the direction it runs, unit, first point to
+  // last (the mapped Tangent where the Geometry maps one); where along it, 0 at its first
+  // point and 1 at its last; where across its width, -1 to 1. Zero on every other draw.
+  // There instanceId is the line's row, and uv is (across as 0..1, along).
+  tangent: vec3f,
+  along: f32,
+  across: f32,
+`;
+/** Does a Material · WGSL's source read a line? A read of a member has to spell it after a dot, as `.uv` is found (T1618b). */
+export const SURFACE_LINE_REFERENCE = /\.\s*(?:tangent|along|across)\b/;
+
 /** T1535b: everything a custom surface's text puts in front of the author's `struct Params`. */
-const customSurfaceHead = (instanceMember: string): string =>
-  `${SHARED_UNIFORMS_WGSL}\n@group(0) @binding(120) var<uniform> ${CUSTOM_SURFACE_FRAME_BINDING}: SharedFrame;\n\n${customSurfacePrelude(instanceMember)}\n`;
+const customSurfaceHead = (instanceMember: string, lineMembers = ""): string =>
+  `${SHARED_UNIFORMS_WGSL}\n@group(0) @binding(120) var<uniform> ${CUSTOM_SURFACE_FRAME_BINDING}: SharedFrame;\n\n${customSurfacePrelude(instanceMember, lineMembers)}\n`;
 const CUSTOM_SURFACE_HEAD = customSurfaceHead("");
 /**
  * T1581b: the head for a source that declares `struct Instance`. The struct itself stays
  * where the author wrote it, in their code below: a module-scope declaration is in scope
  * for the whole module, so `SurfaceIn` may name it from above.
  */
-const CUSTOM_SURFACE_HEAD_WITH_INSTANCE = customSurfaceHead(
-  "  // T1581b: the material's own `struct Instance`: one value per instance on a mesh-instance\n  // draw (bound by name to the points' attributes), its declared defaults on any other.\n  instance: Instance,\n",
-);
+const CUSTOM_SURFACE_INSTANCE_MEMBER =
+  "  // T1581b: the material's own `struct Instance`: one value per instance on a mesh-instance\n  // draw (bound by name to the points' attributes), its declared defaults on any other.\n  instance: Instance,\n";
+const CUSTOM_SURFACE_HEAD_WITH_INSTANCE = customSurfaceHead(CUSTOM_SURFACE_INSTANCE_MEMBER);
 
 /** T1353b: which per-vertex attributes an indexed surface binds. */
 export interface SceneMeshOption {
@@ -526,8 +565,67 @@ export const ggxSpecularWgsl = (roughnessExpr: string): string => `    let halfw
     lit += radiance * distribution * visibility * fresnel * NoL;
 `;
 
+/**
+ * T1889b — THE HAIR MODEL (docs/strands-hair-design-2026-12-01.md, D11, D14, D15): how a
+ * line is lit as a fiber. `src/points/lines.ts` holds the same arithmetic (`hairLight`), and
+ * the tests compare pixels with it.
+ *
+ * A fiber's highlight does not sit where a surface's does. Light leaves a cylinder in a
+ * CONE about its axis, so the highlight is a band across a lock of hair, and it travels
+ * along the lock as the lock or the light turns. The primary lobe (light reflected off the
+ * fiber's surface) is a Gaussian in `sin θ_light + sin θ_view`, the two angles measured from
+ * the plane across the fiber, shifted toward the root by the cuticle's tilt (Shift) and as
+ * wide as roughness squared; around the fiber it falls as the cosine of half the angle
+ * between light and view; and it carries a dielectric's Fresnel term (index 1.55), which is
+ * small head-on and rises to 1 at grazing. This is the R lobe of Marschner's model in the
+ * form Karis gave it; the secondary and transmission lobes are a later slice and add to it.
+ *
+ * The body of the coat is a diffuse term: mostly the BODY-FORM lambert (`lambert`, wrapped,
+ * on the normal the Geometry's Shade Normal supplies, so a coat turns from a light as the
+ * body under it does) and a third Kajiya's (a fiber across the light is bright, a fiber
+ * along it dark).
+ *
+ * House convention, as the other models have it: the diffuse term carries no 1 ÷ π.
+ */
+const HAIR_PARAM_FIELDS = `  hairRoot: vec4f,          // T1889b: rgb = root colour (multiplies), a = root extent
+  hairTip: vec4f,           // rgb = tip colour (multiplies), a = tip from
+  hairLobe: vec4f,          // x unused, y = shift (radians), z = specular, w = scatter
+  hairVary: vec4f,          // x = colour variation, y = roughness variation, z = shift variation, w = wrap
+  hairShade: vec4f,         // x = self shadow, y = root shade, z = shade extent, w = shadow absorption (per world unit)
+`;
+/** Per fragment, before any light: the fiber's own numbers, its colour along itself, and its root shade. */
+const HAIR_SETUP_WGSL = `  let hairT = normalize(input.lineFlow);
+  let hairAlong = clamp(input.lineCoord.y, 0.0, 1.0);
+  /* Three numbers of the line's own, the same on every frame: its colour, its roughness, its shift. */
+  let hairA = lineHash(input.lineId);
+  let hairB = lineHash(input.lineId + 7919u);
+  let hairC = lineHash(input.lineId + 104729u);
+  let hairAlbedo = albedo.rgb
+    * mix(params.hairRoot.rgb, vec3f(1.0), smoothstep(0.0, max(params.hairRoot.a, 1e-4), hairAlong))
+    * mix(vec3f(1.0), params.hairTip.rgb, smoothstep(min(params.hairTip.a, 0.9999), 1.0, hairAlong))
+    * (1.0 + params.hairVary.x * (hairA - 0.5));
+  let hairRough = clamp(roughness * (1.0 + params.hairVary.y * (hairB - 0.5)), 0.04, 1.0);
+  let hairWidth = hairRough * hairRough;
+  let hairShift = params.hairLobe.y * (1.0 + params.hairVary.z * (hairC - 0.5));
+  let hairRootShade = mix(1.0, mix(params.hairShade.y, 1.0, smoothstep(0.0, max(params.hairShade.z, 1e-4), hairAlong)), params.hairShade.x);
+`;
+/** Per light, in the one light block: `toLight`, `viewDir`, `lambert` (the wrapped body-form term) and `radiance` are in scope. */
+const HAIR_LIGHT_WGSL = `    let hairSinL = dot(hairT, toLight);
+    let hairSinV = dot(hairT, viewDir);
+    let hairX = hairSinL + hairSinV - 2.0 * hairShift;
+    let hairM = exp(-0.5 * hairX * hairX / (hairWidth * hairWidth)) / (2.50662827 * hairWidth);
+    let hairLp = toLight - hairSinL * hairT;
+    let hairVp = viewDir - hairSinV * hairT;
+    let hairCosPhi = dot(hairLp, hairVp) / sqrt(dot(hairLp, hairLp) * dot(hairVp, hairVp) + 1e-4);
+    let hairCosHalfPhi = sqrt(clamp(0.5 + 0.5 * hairCosPhi, 0.0, 1.0));
+    let hairFresnel = 0.0465 + 0.9535 * pow(1.0 - sqrt(clamp(0.5 + 0.5 * dot(viewDir, toLight), 0.0, 1.0)), 5.0);
+    let hairPrimary = hairM * 0.25 * hairCosHalfPhi * hairFresnel * (2.0 * params.hairLobe.z);
+    let hairKajiya = 1.0 - abs(hairSinL);
+    lit += radiance * hairRootShade * (vec3f(hairPrimary) + hairAlbedo * (params.hairLobe.w * mix(lambert, hairKajiya, 0.33)));
+`;
+
 /** The models that carry a specular response, and so an environment (T1284 added pbr). */
-const lit = (model: SceneShadingOptions["model"]): boolean => model === "phong" || model === "pbr";
+const lit = (model: SceneShadingOptions["model"]): boolean => model === "phong" || model === "pbr" || model === "hair";
 
 const FRESNEL_WGSL = `  let envF0 = mix(0.04, 1.0, params.material.x);
   let envFresnel = envF0 + (1.0 - envF0) * pow(max(1.0 - abs(dot(normal, viewDir)), 0.0), 5.0);
@@ -1419,8 +1517,13 @@ ${faceCases}
 `;
 }
 
-function shadowFactorWgsl(slot: number, radius: number, extraBias = 0): EmittedWgsl {
+function shadowFactorWgsl(slot: number, radius: number, extraBias = 0, absorption?: string): EmittedWgsl {
   const r = Math.max(0, Math.floor(radius));
+  /* T1889b: a line under the Hair model takes a tap as light that came THROUGH what the map
+     saw first: `exp(-absorption × its depth behind that surface)`, the depth in world units
+     (the matrix's z row is 1 ÷ (far − near) long). The taps, the bias and the volume are the
+     hard compare's own, so a body in front of a coat is as dark as it was. */
+  const through = absorption === undefined ? undefined : `exp(-${absorption} * max(sc.z - bias - stored, 0.0) / max(length(vec3f(params.shadow${slot}Matrix[0].z, params.shadow${slot}Matrix[1].z, params.shadow${slot}Matrix[2].z)), 1e-6))`;
   /* T1438b: metres → this map's depth units. The ortho volume's depth is linear, and the
      length of the matrix's z ROW is exactly 1 ÷ (far − near), so the conversion needs no
      new uniform and follows Shadow Extent as it animates. */
@@ -1462,7 +1565,7 @@ function shadowFactorWgsl(slot: number, radius: number, extraBias = 0): EmittedW
 `;
   if (r === 0) {
     return wgsl`${head}        let stored = textureLoad(shadowMap${slot}, vec2i(suv * (sdims - vec2f(1.0))), 0).r;
-${bias}        if (sc.z - bias > stored) { shadow = 0.0; }
+${bias}        ${through === undefined ? "if (sc.z - bias > stored) { shadow = 0.0; }" : `shadow = ${through};`}
       }
     }
 `;
@@ -1477,7 +1580,7 @@ ${bias}        var slit = 0.0;
         for (var oy = -${r}; oy <= ${r}; oy = oy + 1) {
           for (var ox = -${r}; ox <= ${r}; ox = ox + 1) {
             let stored = textureLoad(shadowMap${slot}, clamp(scentre + vec2i(ox, oy), vec2i(0), slast), 0).r;
-            slit = slit + select(1.0, 0.0, sc.z - bias > stored);
+            slit = slit + ${through === undefined ? "select(1.0, 0.0, sc.z - bias > stored)" : through};
           }
         }
         shadow = slit / ${taps}.0;
@@ -1535,7 +1638,10 @@ fn mapTexel(uv: vec2f, size: vec2f) -> vec2i {
 }
 
 export const sceneSurfaceModule = generatedOnce("sceneSurfaceModule", buildSceneSurfaceModule);
-function buildSceneSurfaceModule(options: SceneShadingOptions): SceneSurfaceModule {
+function buildSceneSurfaceModule(asked: SceneShadingOptions): SceneSurfaceModule {
+  /* T1889b: Hair lights lines. On any other draw it is lambert (the Render refuses the pairing by name). */
+  const options: SceneShadingOptions = asked.model === "hair" && (asked.lines === undefined || asked.mesh !== undefined) ? { ...asked, model: "lambert" } : asked;
+  const hair = options.model === "hair";
   const lightCount = Math.max(0, Math.floor(options.lightCount));
   const pointColor = options.pointColor === true;
   /* T1618b: a grid's own `uv`. A mesh has its own (`mesh.uv`), and an instanced draw no grid. */
@@ -1561,7 +1667,7 @@ function buildSceneSurfaceModule(options: SceneShadingOptions): SceneSurfaceModu
     if (slot < 0) return "";
     return pointSlots.has(slot)
       ? pointShadowFactorWgsl(slot, options.shadowSoftness?.[slot] ?? 0, options.shadowBias?.[slot] ?? 0)
-      : shadowFactorWgsl(slot, options.shadowSoftness?.[slot] ?? 0, options.shadowBias?.[slot] ?? 0);
+      : shadowFactorWgsl(slot, options.shadowSoftness?.[slot] ?? 0, options.shadowBias?.[slot] ?? 0, hair && options.hair?.attenuate === true ? "params.hairShade.w" : undefined);
   };
   const environment = options.environment === true && lit(options.model);
   /* T1289: the shipped default is 8 — measured enough to read as a blur at roughness 1
@@ -1580,12 +1686,17 @@ function buildSceneSurfaceModule(options: SceneShadingOptions): SceneSurfaceModu
   /* Equirect, documented exactly: u = atan2(R.x, −R.z)/2π + 0.5, v = acos(R.y)/π. */
   /* T624: bound after the environment, so a scene without AO emits the same bindings
      it always did and a scene with it needs no renumbering of the shadow slots. */
-  const ambientOcclusion = options.ambientOcclusion === true && options.model !== "unlit";
+  /* T1889b: the Hair model does not read the occlusion map. Screen-space occlusion over
+     fibers a pixel wide is noise at the tap radius, and a coat has its own (the Geometry's
+     Occlusion, the model's Root Shade). Lines are still IN the map, as occluders. */
+  const ambientOcclusion = options.ambientOcclusion === true && options.model !== "unlit" && !hair;
   const aoBinding = envBinding + (environment ? 1 : 0) + (prefiltered ? 1 : 0);
   const aoDeclarations = ambientOcclusion
     ? `@group(0) @binding(${aoBinding}) var occlusionMap: texture_2d<f32>;\n`
     : "";
-  const aoTerm = ambientOcclusion ? " * occlusion" : "";
+  /* T1889b: a line's Occlusion multiplies what the occlusion map multiplies (the ambient and
+     the environment), and each light besides. */
+  const aoTerm = `${ambientOcclusion ? " * occlusion" : ""}${options.lines !== undefined && options.mesh === undefined ? " * lineLight" : ""}`;
   /* T704: projectors are LIGHTS, so an unlit material takes none (mirrors the light
      blocks, which unlit never reaches). Bound after the AO map. */
   const projectors = projectorBlocks(
@@ -1637,6 +1748,11 @@ ${prefiltered ? IRRADIANCE_PREFILTERED_WGSL : IRRADIANCE_WGSL}  lit += irradianc
   const custom = options.custom;
   /* T1581b: an instanced draw needs the mesh options it rides on. */
   const instanced = options.mesh === undefined ? undefined : options.instanced;
+  /* T1889b: a Lines draw has the grid's params block and a vertex stage of its own. */
+  const lines = options.mesh === undefined ? options.lines : undefined;
+  /* A file mesh has authored sides (B227); a line is lit on a tube normal that already faces
+     the viewer. Both are dark on the side away from a light. A grid has no wrong side. */
+  const oneSided = options.mesh !== undefined || lines !== undefined;
   /* Only PBR derives its specular tint from metallic (the CPU does the same per object);
      Phong's specular colour is AUTHORED, so it stays the material's own. */
   const perVertex = (text: string): string => {
@@ -1687,7 +1803,12 @@ ${guard.open}    var toLight: vec3f;
       toLight = offset / distance;
 ${POINT_FALLOFF_WGSL}    }
 ${
-  options.mesh === undefined
+  hair
+    ? `    /* T1889b: the body-form term. The coat turns from the light as the body under it
+       does, and wraps a little round it; it is also what the shadow's slope bias reads. */
+    let lambert = clamp((dot(normal, toLight) + params.hairVary.w) / ((1.0 + params.hairVary.w) * (1.0 + params.hairVary.w)), 0.0, 1.0);
+`
+    : !oneSided
     ? `    /* Two-sided lambert: a surface has no wrong side (T301's rule, kept). */
     let lambert = abs(dot(normal, toLight));
 `
@@ -1696,9 +1817,11 @@ ${
        strikes its outside). */
     let lambert = max(dot(normal, toLight), 0.0);
 `
-}${shadowFactor(index)}    let radiance = lightColor.rgb * lightMeta.y * attenuation${shadowSlotOf(index) >= 0 ? " * shadow" : ""}${options.mesh === undefined ? "" : " * sign(lambert)"};
+}${shadowFactor(index)}    let radiance = lightColor.rgb * lightMeta.y * attenuation${shadowSlotOf(index) >= 0 ? " * shadow" : ""}${!oneSided || hair ? "" : " * sign(lambert)"}${lines === undefined ? "" : " * lineLight"};
 ${
-  options.model === "pbr"
+  hair
+    ? HAIR_LIGHT_WGSL
+    : options.model === "pbr"
     ? ggxSpecularWgsl("roughness") +
       /* The diffuse half, AFTER the lobe so it can read `fresnel`: energy the facets sent
          back specularly is not available to the body of the material, and a metal has no
@@ -1727,8 +1850,24 @@ ${
     : "";
   /* T1411b: an additive draw writes alpha 0 — the one/one blend then keeps dst coverage. */
   const alphaOut = options.additive === true ? "0.0" : "albedo.a * cover";
-  const shading =
-    options.model === "unlit"
+  const hairShading = !hair
+    ? ""
+    : `${HAIR_SETUP_WGSL}  let ambient = params.ambientColor.rgb * params.ambientColor.a * lineLight * hairRootShade;
+  var lit = hairAlbedo * ambient;
+${
+  !needsViewDir
+    ? ""
+    : `  let viewDir = normalize(params.eye.xyz - input.world);
+${Array.from({ length: lightCount }, (_, index) => perVertex(lightBlock(index))).join("")}${lightGridLoop}`
+}${projectors.term}${
+        environment
+          ? `${prefiltered ? IRRADIANCE_PREFILTERED_WGSL : IRRADIANCE_WGSL}  lit += irradiance * hairAlbedo * params.environment.x * lineLight * hairRootShade;
+`
+          : ""
+      }${emissiveTerm}  return vec4f(lit * cover, ${alphaOut});`;
+  const shading = hair
+    ? hairShading
+    : options.model === "unlit"
       ? custom !== undefined
         ? `  return vec4f((albedo.rgb + shaded.emissive) * cover, ${alphaOut});`
         : options.mesh?.emissive === true
@@ -1751,7 +1890,13 @@ ${Array.from({ length: lightCount }, (_, index) => perVertex(lightBlock(index)))
       : custom.fields.map((field) => `  ${materialParamUniformKey(field.name)}: ${field.wgsl},\n`).join("");
   const customParamsDeclaration =
     custom === undefined ? "" : custom.paramsDeclaration === "" ? "struct Params {\n  unused: f32,\n};" : custom.paramsDeclaration;
-  const customHead = custom?.instance === undefined ? CUSTOM_SURFACE_HEAD : CUSTOM_SURFACE_HEAD_WITH_INSTANCE;
+  /* T1889b: a source that reads a line gets the three members; any other has the head it had. */
+  const readsLine = custom !== undefined && SURFACE_LINE_REFERENCE.test(custom.code);
+  const customHead = !readsLine
+    ? custom?.instance === undefined
+      ? CUSTOM_SURFACE_HEAD
+      : CUSTOM_SURFACE_HEAD_WITH_INSTANCE
+    : customSurfaceHead(custom.instance === undefined ? "" : CUSTOM_SURFACE_INSTANCE_MEMBER, SURFACE_LINE_MEMBERS);
   const customDeclarations = custom === undefined ? "" : `${customHead}${customParamsDeclaration}\n\n${custom.code}\n`;
   /* T1658b: the textures the author's code names, declared above it (in `top`, so the place
      of the author's two texts is still read off the text in front of them). */
@@ -1789,7 +1934,13 @@ ${Array.from({ length: lightCount }, (_, index) => perVertex(lightBlock(index)))
      side it is — the one-sided lambert below then lights only what faces the light. */
   const meshFacing = (expression: string): string =>
     options.mesh === undefined ? expression : `faceViewer(${expression}, params.eye.xyz - input.world)`;
-  const fragmentHead =
+  /* T1889b: a line's head is the surface's, reading the tube normal where a surface reads
+     its vertex normal and the soft edge where a surface's coverage is the constant 1. */
+  const lineHead = (head: string): string =>
+    lines === undefined ? head : head.replaceAll("input.normal", "lineNormal").replace("  let cover = 1.0;\n", LINES_COVER_WGSL);
+  /* And the whole fragment body reads the place on the tube where a surface reads its own. */
+  const lineBody = (body: string): string => (lines === undefined ? body : `${LINES_FRAGMENT_HEAD_WGSL}${body.replaceAll("input.world", "lineWorld")}`);
+  const fragmentHead = lineHead(
     custom === undefined
       ? `  let magnitude = length(input.normal);
   let normal = ${meshFacing("select(vec3f(0.0, 0.0, 1.0), input.normal / max(magnitude, 1e-6), magnitude > 1e-6)")};
@@ -1818,8 +1969,15 @@ ${unlitModel ? "" : `  let roughness = ${roughnessExpr};\n  _ = roughness;\n`}`
   let localLength = length(input.localNormal);
   surfaceIn.local = input.local;
   surfaceIn.localNormal = select(vec3f(0.0, 0.0, 1.0), input.localNormal / max(localLength, 1e-6), localLength > 1e-6);
-  surfaceIn.instanceId = ${instanced === undefined ? "0u" : "input.slot"};
-${instanceFill}  let shaded = surface(surfaceIn, ${customParams});
+  surfaceIn.instanceId = ${instanced === undefined && lines === undefined ? "0u" : "input.slot"};
+${
+          readsLine
+            ? `  surfaceIn.tangent = ${lines === undefined ? "vec3f(0.0)" : "normalize(input.lineFlow)"};
+  surfaceIn.along = ${lines === undefined ? "0.0" : "input.lineCoord.y"};
+  surfaceIn.across = ${lines === undefined ? "0.0" : "input.lineCoord.x"};
+`
+            : ""
+        }${instanceFill}  let shaded = surface(surfaceIn, ${customParams});
   let shadedLength = length(shaded.normal);
   let normal = select(geometryNormal, shaded.normal / max(shadedLength, 1e-6), shadedLength > 1e-6);
   _ = normal;
@@ -1829,7 +1987,8 @@ ${unlitModel ? "" : `  let roughness = clamp(shaded.roughness, 0.04, 1.0);
   let surfaceMetallic = clamp(shaded.metallic, 0.0, 1.0);
   let surfaceSpecular = mix(vec3f(1.0), albedo.rgb, surfaceMetallic);
   _ = surfaceSpecular;
-`}`;
+`}`,
+  );
   const surfaceLocals = meshSurface && custom === undefined && options.model !== "unlit"
     ? `  let surfaceMetallic = clamp(input.surface.y, 0.0, 1.0);
   let surfaceSpecular = mix(vec3f(1.0), albedo.rgb, surfaceMetallic);
@@ -1850,7 +2009,7 @@ ${shadows
     let lightVector = params.light${index}Vector;
     var toLight = normalize(-lightVector.xyz);
     if (lightMeta.x >= 0.5) { toLight = normalize(lightVector.xyz - input.world); }
-    let lambert = ${options.mesh === undefined ? "abs(dot(normal, toLight))" : "max(dot(normal, toLight), 0.0)"};
+    let lambert = ${!oneSided ? "abs(dot(normal, toLight))" : "max(dot(normal, toLight), 0.0)"};
 ${shadowFactor(index)}    matte.${"xyz"[channel]} = 1.0 - shadow;
   }
 `,
@@ -1874,16 +2033,20 @@ ${shadowFactor(index)}    matte.${"xyz"[channel]} = 1.0 - shadow;
      them), so it declares neither the model uniforms nor the per-attribute bindings. */
   const modelFields = instanced === undefined ? "  model: mat4x4f,           // T1588b: the object transform\n  modelNormal: mat4x4f,     // its normal matrix (upper 3x3)\n" : "";
   const pointBindings =
-    instanced === undefined
+    instanced === undefined && lines === undefined
       ? `@group(0) @binding(1) var<storage, read> positions: array<vec3f>;\n${pointColor ? "@group(0) @binding(2) var<storage, read> pointColors: array<vec4f>;\n" : ""}${
           /* T1618b: a grid's own uv attribute, at the slot a mesh's has (a draw is one or the other). */
           gridUv ? `@group(0) @binding(${MESH_BINDINGS.uvs}) var<storage, read> gridUvs: array<vec2f>;\n` : ""
         }`
       : "";
   const meshDeclarations =
-    options.mesh === undefined ? "" : instanced === undefined ? meshBindingsWgsl(options.mesh) : `${instancedStorageWgsl(instanced)}${instanceAccessors}${FACE_VIEWER_WGSL}`;
+    lines !== undefined
+      ? linesStorageWgsl(lines, { prefix: INSTANCED_BINDING_PREFIX, base: INSTANCED_BINDING_BASE }, "params.modelNormal")
+      : options.mesh === undefined ? "" : instanced === undefined ? meshBindingsWgsl(options.mesh) : `${instancedStorageWgsl(instanced)}${instanceAccessors}${FACE_VIEWER_WGSL}`;
   const vertexStage =
-    options.mesh === undefined
+    lines !== undefined
+      ? linesVertexWgsl(custom !== undefined)
+      : options.mesh === undefined
       ? surfaceMeshWgsl(pointColor, custom !== undefined, options.sheets === true, gridUv)
       : instanced === undefined
         ? meshVertexWgsl(pointColor, options.mesh, custom !== undefined)
@@ -1896,7 +2059,7 @@ ${modelFields}  eye: vec4f,
   specular: vec4f,          // rgb specular colour, w = shininess
   material: vec4f,          // x = metallic, y = roughness, zw reserved
   grid: vec4f,              // cols, rows, wrapU, wrapV
-${lightField}${shadowFields}${envField}${projectors.fields}${customFields}${lightGrid ? LIGHT_GRID_FIELDS_WGSL : ""}};
+${lines === undefined ? "" : LINES_PARAM_FIELDS}${hair ? HAIR_PARAM_FIELDS : ""}${lightField}${shadowFields}${envField}${projectors.fields}${customFields}${lightGrid ? LIGHT_GRID_FIELDS_WGSL : ""}};
 
 @group(0) @binding(0) var<uniform> params: SceneParams;
 ${pointBindings}${mapBindings}${shadowBindings}${envDeclarations}${aoDeclarations}${projectors.bindings}${meshDeclarations}${lightGrid ? lightGridDeclarationsWgsl() : ""}${customTextures}`;
@@ -1905,7 +2068,7 @@ ${vertexStage}
 
 @fragment
 fn fs(input: VertexOut) -> @location(0) vec4f {
-${fragmentHead}${gbufferWrite ?? `${surfaceLocals}${shading}`}
+${lineBody(`${fragmentHead}${gbufferWrite ?? `${surfaceLocals}${shading}`}`)}
 }`;
   if (custom === undefined) return { wgsl: text, placed: {} };
   const params = advance(endOf(top), customHead);
@@ -2594,6 +2757,61 @@ fn fs(input: VertexOut) -> @location(0) vec4f {
 }`;
 }
 
+/**
+ * T1889b — LINES in a depth sweep: the lit draw's own representation and visibility texts
+ * (`scene-lines.wgsl.ts`), so what a sweep sees is the line the picture has. The ribbon
+ * faces the sweep's VIEWER (`params.viewer`): the camera in the Depth output and the
+ * occlusion prepass, the light in a shadow sweep, because a line stands in for a cylinder
+ * and a cylinder has the same silhouette from every side. Its floor is in the sweep's own
+ * pixels (`line.z`), and in a light's sweep (`casters`) a line thinner than a texel casts
+ * by its share of one. The anchors `cubeShadowVariant` rewrites are the other generators'.
+ */
+export const shadowLinesWgsl = generatedOnce("shadowLinesWgsl", buildShadowLinesWgsl);
+function buildShadowLinesWgsl(
+  options: DepthPassOptions & {
+    readonly lines: SceneLinesOption;
+    /** A LIGHT's sweep (a shadow map, the Light Depth output, a projector's occlusion): thin lines cast by their share of a texel. */
+    readonly casters?: boolean;
+  },
+): EmittedWgsl {
+  const linear = options.linearDepth === true;
+  const casters = options.casters === true;
+  const depthExpr = linear ? `dot(params.depthRow, vec4f(world, 1.0)) / max(params.depthRange.x, 1e-6)` : `clip.z`;
+  const linearFields = linear
+    ? `  depthRow: vec4f,         // dot(depthRow, vec4f(world,1)) = linear view distance
+  depthRange: vec4f,       // x = far plane
+`
+    : "";
+  return wgsl`struct ShadowParams {
+  lightViewProjection: mat4x4f,
+  model: mat4x4f,           // T1588b: the object transform
+  grid: vec4f,              // x = points a line, y = lines
+${LINES_PARAM_FIELDS}${LINES_VIEWER_FIELD}${casters ? LINES_CASTERS_FIELD : ""}${linearFields}};
+
+@group(0) @binding(0) var<uniform> params: ShadowParams;
+${linesStorageWgsl(options.lines, { prefix: INSTANCED_BINDING_PREFIX, base: INSTANCED_BINDING_BASE })}
+struct VertexOut {
+  @builtin(position) position: vec4f,
+  @location(0) depth: f32,
+};
+
+${linesVisibilityWgsl("params.lightViewProjection", "params.viewer", casters)}
+@vertex
+fn vs(@builtin(vertex_index) vertex: u32, @builtin(instance_index) line: u32) -> VertexOut {
+  let world = lineVertex(line, vertex).world;
+  let clip = params.lightViewProjection * vec4f(world, 1.0);
+  var out: VertexOut;
+  out.position = clip;
+  out.depth = ${depthExpr};
+  return out;
+}
+
+@fragment
+fn fs(input: VertexOut) -> @location(0) vec4f {
+  return vec4f(${options.perspective === true ? "input.position.z" : "input.depth"}, 0.0, 0.0, 1.0);
+}`;
+}
+
 /** The instance primitives from the light's view — shapes identical to the lit draw. */
 export const shadowInstancesWgsl = generatedOnce("shadowInstancesWgsl", buildShadowInstancesWgsl);
 function buildShadowInstancesWgsl(
@@ -3178,8 +3396,14 @@ const ALL_INSTANCED_FEATURES: SceneShadingOptions = (() => {
   };
 })();
 
+/** T1889b: the same run for a Lines draw, which declares the line texts' functions. */
+const ALL_LINES_FEATURES: SceneShadingOptions = (() => {
+  const { mesh: _mesh, ...surface } = ALL_SURFACE_FEATURES;
+  return { ...surface, lines: { groups: 1, position: { group: 0, offset: 0, type: "vec3f" }, width: { group: 0, offset: 0, type: "f32" }, tint: { group: 0, offset: 0, type: "vec4f" } } };
+})();
+
 export const SURFACE_RESERVED_NAMES: ReadonlySet<string> = new Set(
-  [ALL_SURFACE_FEATURES, ALL_INSTANCED_FEATURES]
+  [ALL_SURFACE_FEATURES, ALL_INSTANCED_FEATURES, ALL_LINES_FEATURES, { ...ALL_LINES_FEATURES, model: "hair" as const, hair: { attenuate: true } }]
     .flatMap((features) => declaredNames(String(sceneSurfaceWgsl(features))))
     .filter((name) => name !== "surface"),
 );
@@ -3192,7 +3416,7 @@ export const SURFACE_RESERVED_NAMES: ReadonlySet<string> = new Set(
  */
 const MODULE_SCOPE_NAME = /^(?:@group\([^)]*\)\s*@binding\([^)]*\)\s*)?(?:var(?:<[^>]*>)?|const|override|alias)\s+([A-Za-z_]\w*)/gm;
 const SURFACE_BOUND_NAMES: ReadonlySet<string> = new Set(
-  [ALL_SURFACE_FEATURES, ALL_INSTANCED_FEATURES].flatMap((features) => [...String(sceneSurfaceWgsl(features)).matchAll(MODULE_SCOPE_NAME)].map((match) => match[1] as string)),
+  [ALL_SURFACE_FEATURES, ALL_INSTANCED_FEATURES, ALL_LINES_FEATURES].flatMap((features) => [...String(sceneSurfaceWgsl(features)).matchAll(MODULE_SCOPE_NAME)].map((match) => match[1] as string)),
 );
 const SURFACE_BOUND_FAMILIES = /^(shadowMap|projectorCookie|projectorDepth|packed)\d+$/;
 export const isSurfaceBoundName = (name: string): boolean => SURFACE_BOUND_NAMES.has(name) || SURFACE_BOUND_FAMILIES.test(name);

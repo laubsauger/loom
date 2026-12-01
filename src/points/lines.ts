@@ -1,0 +1,230 @@
+/**
+ * T1889b — LINES, the CPU reference (docs/strands-hair-design-2026-12-01.md, D3, D4, D17,
+ * D20). What `src/nodes/shaders/scene-lines.wgsl.ts` does on the GPU, a function for each of
+ * its texts, in the same order and with the same constants: the REPRESENTATION (where a
+ * station of a line is, which way the line runs there, how thick it is) and the VISIBILITY
+ * (the station pushed out to its two sides toward whoever looks, held to a floor in pixels).
+ *
+ * It is the tests' oracle, as `curve.ts` is the curve family's: a rendered line is compared
+ * with the ribbon this builds, pixel for pixel. Nothing in the app calls it per frame.
+ */
+
+export type Vec3 = readonly [number, number, number];
+
+export interface LineShape {
+  /** The line's radius, world units. */
+  readonly radius: number;
+  /** The share of the radius kept at the last point. */
+  readonly tipWidth: number;
+  /** Where along the line (0 to 1) the taper begins. */
+  readonly taperFrom: number;
+  /** The narrowest a ribbon is drawn, in pixels. 0 is no floor. */
+  readonly minPixelWidth: number;
+  /** The share of the lines drawn. */
+  readonly density: number;
+}
+
+export interface LineView {
+  /** The pass's clip matrix, column-major. */
+  readonly matrix: ArrayLike<number>;
+  /** The height in pixels of the target the pass draws into. */
+  readonly height: number;
+  /** Who looks: xyz, and w = 1 a point, 0 a direction toward the viewer. */
+  readonly viewer: readonly [number, number, number, number];
+}
+
+const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const add = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const scale = (a: Vec3, s: number): Vec3 => [a[0] * s, a[1] * s, a[2] * s];
+const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const length = (a: Vec3): number => Math.sqrt(dot(a, a));
+const normalize = (a: Vec3): Vec3 => scale(a, 1 / Math.max(length(a), 1e-30));
+const smoothstep = (low: number, high: number, x: number): number => {
+  const t = Math.min(1, Math.max(0, (x - low) / (high - low)));
+  return t * t * (3 - 2 * t);
+};
+
+/**
+ * A line's own number in [0, 1): a PCG step on its row, 24 bits as a float. The same
+ * integer arithmetic the shader does, so a line is kept here exactly when it is drawn.
+ */
+export function lineHash(line: number): number {
+  let x = (Math.imul(line >>> 0, 747796405) + 2891336453) >>> 0;
+  x = Math.imul(((x >>> ((x >>> 28) + 4)) ^ x) >>> 0, 277803737) >>> 0;
+  x = ((x >>> 22) ^ x) >>> 0;
+  return (x >>> 8) / 16777216;
+}
+
+/** Is this line drawn at this Density? */
+export const lineKept = (line: number, density: number): boolean => lineHash(line) < density;
+
+export interface LineStation {
+  readonly position: Vec3;
+  readonly tangent: Vec3;
+  readonly radius: number;
+  readonly along: number;
+}
+
+/**
+ * THE REPRESENTATION: station `k` of one line. `points` are the line's points in world
+ * space, `widths` the mapped width per point (absent: 1), `line` its row in the claim.
+ */
+export function lineStation(points: ReadonlyArray<Vec3>, k: number, shape: LineShape, line = 0, widths?: ReadonlyArray<number>): LineStation {
+  const cols = Math.max(points.length, 1);
+  const at = Math.min(k, cols - 1);
+  const ahead = points[Math.min(at + 1, cols - 1)] as Vec3;
+  let back = Math.max(at, 1) - 1;
+  let along = sub(ahead, points[back] as Vec3);
+  for (let steps = 0; steps < cols && dot(along, along) < 1e-20 && back > 0; steps += 1) {
+    back -= 1;
+    along = sub(ahead, points[back] as Vec3);
+  }
+  const length2 = dot(along, along);
+  const u = at / Math.max(cols - 1, 1);
+  const taper = 1 + (shape.tipWidth - 1) * smoothstep(shape.taperFrom, 1, u);
+  return {
+    position: points[at] as Vec3,
+    tangent: length2 >= 1e-20 ? scale(along, 1 / Math.sqrt(length2)) : [0, 0, 1],
+    along: u,
+    radius: lineKept(line, shape.density) ? Math.max(shape.radius * (widths?.[at] ?? 1) * taper, 0) : 0,
+  };
+}
+
+/** The one direction across the line the viewer can see; a view-perpendicular fallback when the line points at them. */
+export function lineSide(tangent: Vec3, position: Vec3, viewer: LineView["viewer"]): Vec3 {
+  const toViewer: Vec3 = viewer[3] > 0.5 ? sub([viewer[0], viewer[1], viewer[2]], position) : [viewer[0], viewer[1], viewer[2]];
+  const view = scale(toViewer, 1 / Math.max(length(toViewer), 1e-6));
+  const seen = cross(tangent, view);
+  const sine = length(seen);
+  const helper: Vec3 = Math.abs(view[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
+  let fallback = normalize(cross(view, helper));
+  if (dot(fallback, seen) < 0) fallback = scale(fallback, -1);
+  const t = smoothstep(0, 0.12, sine);
+  const unit = scale(seen, 1 / Math.max(sine, 1e-6));
+  return normalize(add(scale(fallback, 1 - t), scale(unit, t)));
+}
+
+export interface LineEdge {
+  /** The two sides of the ribbon at this station, world space: across −1 and across +1. */
+  readonly left: Vec3;
+  readonly right: Vec3;
+  /** True width over drawn width: 1 where the floor did not raise it. */
+  readonly thin: number;
+  /** The drawn half-width in pixels. */
+  readonly drawnPixels: number;
+  readonly station: LineStation;
+}
+
+/**
+ * Does a station of this line cast into a light's shadow map? `thin` is its true width over
+ * the map's floor of one texel. A line a texel wide or more always does at Shadow Density 1;
+ * a thinner one does when its own number (another than Density's) is under its share.
+ */
+export const lineCasts = (line: number, thin: number, shadowDensity: number): boolean => lineHash((line + 2654435769) >>> 0) < Math.fround(thin * shadowDensity);
+
+/**
+ * THE VISIBILITY: every station of one line pushed out to its two sides, in order.
+ * `shadowDensity` present: the view is a light's sweep, and a station that does not cast
+ * (`lineCasts`) has no width.
+ */
+export function lineRibbon(points: ReadonlyArray<Vec3>, shape: LineShape, view: LineView, line = 0, widths?: ReadonlyArray<number>, shadowDensity?: number): LineEdge[] {
+  const m = view.matrix;
+  const rowY = Math.hypot(m[1] ?? 0, m[5] ?? 0, m[9] ?? 0);
+  return points.map((_, k) => {
+    const station = lineStation(points, k, shape, line, widths);
+    const p = station.position;
+    const side = lineSide(station.tangent, p, view.viewer);
+    const depth = Math.max(Math.abs((m[3] ?? 0) * p[0] + (m[7] ?? 0) * p[1] + (m[11] ?? 0) * p[2] + (m[15] ?? 0)), 1e-6);
+    const pixelsPerUnit = Math.max(rowY * (view.height / 2), 1e-6) / depth;
+    const floorRadius = (0.5 * shape.minPixelWidth) / pixelsPerUnit;
+    const floored = station.radius > 0 ? Math.max(station.radius, floorRadius) : 0;
+    const drawn = shadowDensity === undefined || (floored > 0 && lineCasts(line, station.radius / floored, shadowDensity)) ? floored : 0;
+    return {
+      left: add(p, scale(side, -drawn)),
+      right: add(p, scale(side, drawn)),
+      thin: floored > 0 ? station.radius / floored : 0,
+      drawnPixels: drawn * pixelsPerUnit,
+      station,
+    };
+  });
+}
+
+/** A world point in the pixels of a `width` × `height` target, y down, as the rasteriser places it. */
+export function linePixel(point: Vec3, matrix: ArrayLike<number>, width: number, height: number): readonly [number, number] {
+  const clip = (row: number): number => (matrix[row] ?? 0) * point[0] + (matrix[4 + row] ?? 0) * point[1] + (matrix[8 + row] ?? 0) * point[2] + (matrix[12 + row] ?? 0);
+  const w = clip(3);
+  return [(clip(0) / w * 0.5 + 0.5) * width, (0.5 - clip(1) / w * 0.5) * height];
+}
+
+/**
+ * The pixels of a `width` × `height` target whose CENTRE a ribbon covers, as a mask: what a
+ * one-sample rasteriser lights. A centre exactly on an edge is not decided here (the
+ * rasteriser's rule for it is the device's), so a test lays its lines off the centres.
+ */
+export function lineCoverage(ribbon: ReadonlyArray<LineEdge>, matrix: ArrayLike<number>, width: number, height: number): Uint8Array {
+  const mask = new Uint8Array(width * height);
+  const inside = (p: readonly [number, number], a: readonly [number, number], b: readonly [number, number], c: readonly [number, number]): boolean => {
+    const edge = (u: readonly [number, number], v: readonly [number, number]): number => (v[0] - u[0]) * (p[1] - u[1]) - (v[1] - u[1]) * (p[0] - u[0]);
+    const e0 = edge(a, b), e1 = edge(b, c), e2 = edge(c, a);
+    return (e0 > 0 && e1 > 0 && e2 > 0) || (e0 < 0 && e1 < 0 && e2 < 0);
+  };
+  for (let k = 0; k + 1 < ribbon.length; k += 1) {
+    const a = linePixel((ribbon[k] as LineEdge).left, matrix, width, height);
+    const b = linePixel((ribbon[k] as LineEdge).right, matrix, width, height);
+    const c = linePixel((ribbon[k + 1] as LineEdge).left, matrix, width, height);
+    const d = linePixel((ribbon[k + 1] as LineEdge).right, matrix, width, height);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const p = [x + 0.5, y + 0.5] as const;
+        if (inside(p, a, b, c) || inside(p, b, d, c)) mask[y * width + x] = 1;
+      }
+    }
+  }
+  return mask;
+}
+
+/**
+ * THE HAIR MODEL, one light's worth: what `HAIR_LIGHT_WGSL` (`scene-render.wgsl.ts`) adds to
+ * a fragment for a light of unit radiance, before the line's occlusion and root shade. The
+ * same terms in the same order.
+ *
+ *  - PRIMARY: light off the fiber's surface. A Gaussian in `sin θ_light + sin θ_view` (the
+ *    angles from the plane across the fiber), shifted by twice the cuticle's tilt and as
+ *    wide as roughness squared; the cosine of half the angle round the fiber between light
+ *    and view, over four; a dielectric's Fresnel term at index 1.55.
+ *  - DIFFUSE: the coat's colour under the body-form lambert (wrapped), a third of it Kajiya's
+ *    (a fiber across the light is bright, one along it dark).
+ *
+ * All four directions are unit; `tangent` runs first point to last, `toLight` and `toView`
+ * leave the fragment, `normal` is the one the model shades by (the Geometry's Shade Normal).
+ */
+export interface HairLobe {
+  /** After the line's own variation. */
+  readonly roughness: number;
+  /** Radians, after the line's own variation. */
+  readonly shift: number;
+  readonly specular: number;
+  readonly scatter: number;
+  readonly wrap: number;
+}
+
+export function hairLight(tangent: Vec3, toLight: Vec3, toView: Vec3, normal: Vec3, albedo: Vec3, lobe: HairLobe): Vec3 {
+  const lambert = Math.min(1, Math.max(0, (dot(normal, toLight) + lobe.wrap) / ((1 + lobe.wrap) * (1 + lobe.wrap))));
+  const sinL = dot(tangent, toLight);
+  const sinV = dot(tangent, toView);
+  const width = lobe.roughness * lobe.roughness;
+  const x = sinL + sinV - 2 * lobe.shift;
+  const longitudinal = Math.exp((-0.5 * x * x) / (width * width)) / (2.50662827 * width);
+  const lp = sub(toLight, scale(tangent, sinL));
+  const vp = sub(toView, scale(tangent, sinV));
+  const cosPhi = dot(lp, vp) / Math.sqrt(dot(lp, lp) * dot(vp, vp) + 1e-4);
+  const cosHalfPhi = Math.sqrt(Math.min(1, Math.max(0, 0.5 + 0.5 * cosPhi)));
+  const fresnel = 0.0465 + 0.9535 * (1 - Math.sqrt(Math.min(1, Math.max(0, 0.5 + 0.5 * dot(toView, toLight))))) ** 5;
+  const primary = longitudinal * 0.25 * cosHalfPhi * fresnel * (2 * lobe.specular);
+  const diffuse = lobe.scatter * (lambert + (1 - Math.abs(sinL) - lambert) * 0.33);
+  return [primary + albedo[0] * diffuse, primary + albedo[1] * diffuse, primary + albedo[2] * diffuse];
+}
+
+/** A line's three numbers under the Hair model: its colour's, its roughness's and its shift's, each in [0, 1). */
+export const hairNumbers = (id: number): readonly [number, number, number] => [lineHash(id >>> 0), lineHash((id + 7919) >>> 0), lineHash((id + 104729) >>> 0)];
