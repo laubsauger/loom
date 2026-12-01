@@ -1,0 +1,1300 @@
+{
+  "assets": [],
+  "createdAt": "2026-12-01T15:09:06.443Z",
+  "graph": {
+    "edges": {
+      "ed_06_body_out_shell_in": {
+        "id": "ed_06_body_out_shell_in",
+        "source": {
+          "nodeId": "nd_body",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_shell",
+          "portId": "in"
+        }
+      },
+      "ed_06b_shell_out_gbody_points": {
+        "id": "ed_06b_shell_out_gbody_points",
+        "source": {
+          "nodeId": "nd_shell",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_gbody",
+          "portId": "points"
+        }
+      },
+      "ed_07_fgrid_out_flay_in": {
+        "id": "ed_07_fgrid_out_flay_in",
+        "source": {
+          "nodeId": "nd_fgrid",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_flay",
+          "portId": "in"
+        }
+      },
+      "ed_08_flay_out_gfloor_points": {
+        "id": "ed_08_flay_out_gfloor_points",
+        "source": {
+          "nodeId": "nd_flay",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_gfloor",
+          "portId": "points"
+        }
+      },
+      "ed_09_wgrid_out_wlay_in": {
+        "id": "ed_09_wgrid_out_wlay_in",
+        "source": {
+          "nodeId": "nd_wgrid",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_wlay",
+          "portId": "in"
+        }
+      },
+      "ed_10_wlay_out_gwall_points": {
+        "id": "ed_10_wlay_out_gwall_points",
+        "source": {
+          "nodeId": "nd_wlay",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_gwall",
+          "portId": "points"
+        }
+      },
+      "ed_11_shell_out_gbshadow_points": {
+        "id": "ed_11_shell_out_gbshadow_points",
+        "source": {
+          "nodeId": "nd_shell",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_gbshadow",
+          "portId": "points"
+        }
+      },
+      "ed_13_shot_out_comp_input": {
+        "id": "ed_13_shot_out_comp_input",
+        "source": {
+          "nodeId": "nd_shot",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_comp",
+          "portId": "input"
+        }
+      },
+      "ed_14_shadowshot_shadow_sblur_input": {
+        "id": "ed_14_shadowshot_shadow_sblur_input",
+        "source": {
+          "nodeId": "nd_shadowshot",
+          "portId": "shadow"
+        },
+        "target": {
+          "nodeId": "nd_sblur",
+          "portId": "input"
+        }
+      },
+      "ed_15_sblur_out_comp_more": {
+        "id": "ed_15_sblur_out_comp_more",
+        "source": {
+          "nodeId": "nd_sblur",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_comp",
+          "portId": "more"
+        }
+      },
+      "ed_16_shot_depth_comp_more": {
+        "id": "ed_16_shot_depth_comp_more",
+        "source": {
+          "nodeId": "nd_shot",
+          "portId": "depth"
+        },
+        "target": {
+          "nodeId": "nd_comp",
+          "portId": "more"
+        }
+      },
+      "ed_17_shadowshot_depth_comp_more": {
+        "id": "ed_17_shadowshot_depth_comp_more",
+        "source": {
+          "nodeId": "nd_shadowshot",
+          "portId": "depth"
+        },
+        "target": {
+          "nodeId": "nd_comp",
+          "portId": "more"
+        }
+      },
+      "ed_18_env_out_shot_environment": {
+        "id": "ed_18_env_out_shot_environment",
+        "source": {
+          "nodeId": "nd_env",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_shot",
+          "portId": "environment"
+        }
+      },
+      "ed_19_comp_out_out_input": {
+        "id": "ed_19_comp_out_out_input",
+        "source": {
+          "nodeId": "nd_comp",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_out",
+          "portId": "input"
+        }
+      },
+      "ed_20_body_out_sprinkle_points": {
+        "id": "ed_20_body_out_sprinkle_points",
+        "source": {
+          "nodeId": "nd_body",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_sprinkle",
+          "portId": "points"
+        }
+      },
+      "ed_21_sprinkle_out_seeds_in": {
+        "id": "ed_21_sprinkle_out_seeds_in",
+        "source": {
+          "nodeId": "nd_sprinkle",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_seeds",
+          "portId": "in"
+        }
+      },
+      "ed_22_body_out_seeds_lookup": {
+        "id": "ed_22_body_out_seeds_lookup",
+        "source": {
+          "nodeId": "nd_body",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_seeds",
+          "portId": "lookup"
+        }
+      },
+      "ed_23_seeds_out_grains_lookup": {
+        "id": "ed_23_seeds_out_grains_lookup",
+        "source": {
+          "nodeId": "nd_seeds",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_grains",
+          "portId": "lookup"
+        }
+      },
+      "ed_24_grains_out_ggrains_points": {
+        "id": "ed_24_grains_out_ggrains_points",
+        "source": {
+          "nodeId": "nd_grains",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_ggrains",
+          "portId": "points"
+        }
+      },
+      "ed_25_grains_out_gdust_points": {
+        "id": "ed_25_grains_out_gdust_points",
+        "source": {
+          "nodeId": "nd_grains",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_gdust",
+          "portId": "points"
+        }
+      },
+      "ed_26_grains_out_ggshadow_points": {
+        "id": "ed_26_grains_out_ggshadow_points",
+        "source": {
+          "nodeId": "nd_grains",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_ggshadow",
+          "portId": "points"
+        }
+      }
+    },
+    "groups": {},
+    "nodes": {
+      "nd_body": {
+        "definitionVersion": 1,
+        "id": "nd_body",
+        "label": "mesh_body",
+        "parameters": {
+          "bounds": "0,0.875,0.1409,0.9099",
+          "clip": "loop",
+          "clipFrames": 481,
+          "clipLoop": true,
+          "clipRate": 30,
+          "clips": "loop",
+          "file": "media/pom-pom-mirror/fixture.glb",
+          "frameOrigin": "",
+          "joints": "0:Root@0,0.0002,0 1:pelvis<0@0,0.9412,0.0047 2:spine_01<1@0,1.0281,-0.027 3:spine_02<2@0,1.0987,-0.0176 4:spine_03<3@0,1.1608,-0.0258 5:clavicle_l<4@0.0229,1.4303,0.0253 6:upperarm_l<5@0.1865,1.401,0.0192 7:lowerarm_l<6@0.3554,1.2074,0.018 8:hand_l<7@0.4896,1.0792,0.2089 9:index_01_l<8@0.5199,1.0384,0.3147 10:index_02_l<9@0.5235,1.0225,0.3382 11:index_03_l<10@0.5229,1.0051,0.3571 12:middle_01_l<8@0.5379,1.0255,0.2958 13:middle_02_l<12@0.5459,0.9976,0.3195 14:middle_03_l<13@0.5488,0.9749,0.339 15:pinky_01_l<8@0.5478,1.006,0.2559 16:pinky_02_l<15@0.5544,0.9855,0.2651 17:pinky_03_l<16@0.5565,0.9699,0.272 18:ring_01_l<8@0.5463,1.0166,0.277 19:ring_02_l<18@0.5564,0.99,0.2935 20:ring_03_l<19@0.5613,0.9676,0.3084 21:thumb_01_l<8@0.491,1.0726,0.258 22:thumb_02_l<21@0.4679,1.0638,0.2813 23:thumb_03_l<22@0.4541,1.05,0.3165 24:clavicle_r<4@-0.0229,1.4303,0.0253 25:upperarm_r<24@-0.1865,1.401,0.0192 26:lowerarm_r<25@-0.3554,1.2074,0.018 27:hand_r<26@-0.4896,1.0792,0.2089 28:index_01_r<27@-0.5199,1.0384,0.3147 29:index_02_r<28@-0.5235,1.0225,0.3382 30:index_03_r<29@-0.5229,1.0051,0.3571 31:middle_01_r<27@-0.5379,1.0255,0.2958 32:middle_02_r<31@-0.5459,0.9976,0.3195 33:middle_03_r<32@-0.5488,0.9749,0.339 34:pinky_01_r<27@-0.5478,1.006,0.2559 35:pinky_02_r<34@-0.5544,0.9855,0.2651 36:pinky_03_r<35@-0.5565,0.9699,0.272 37:ring_01_r<27@-0.5463,1.0166,0.277 38:ring_02_r<37@-0.5564,0.99,0.2935 39:ring_03_r<38@-0.5613,0.9676,0.3084 40:thumb_01_r<27@-0.491,1.0726,0.258 41:thumb_02_r<40@-0.4679,1.0638,0.2813 42:thumb_03_r<41@-0.4541,1.05,0.3165 43:neck_01<4@0,1.5048,0.0128 44:head<43@0,1.6016,0.0463 45:thigh_l<1@0.1089,0.9357,-0.0057 46:calf_l<45@0.1516,0.506,0.0285 47:foot_l<46@0.1972,0.0723,0.0151 48:ball_l<47@0.2007,0.0082,0.1426 49:thigh_r<1@-0.1089,0.9357,-0.0057 50:calf_r<49@-0.1516,0.506,0.0285 51:foot_r<50@-0.1972,0.0723,0.0151 52:ball_r<51@-0.2007,0.0082,0.1426",
+          "parts": "",
+          "triangles": 36784,
+          "vertices": 18394
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "type": "meshFileIn"
+      },
+      "nd_cam": {
+        "definitionVersion": 1,
+        "id": "nd_cam",
+        "label": "camera_stage",
+        "parameters": {
+          "eye": [
+            0,
+            1.0,
+            4.3
+          ],
+          "fov": 34,
+          "lookAt": [
+            0,
+            0.92,
+            0
+          ]
+        },
+        "position": {
+          "x": 960,
+          "y": -200
+        },
+        "type": "camera"
+      },
+      "nd_comp": {
+        "definitionVersion": 1,
+        "id": "nd_comp",
+        "label": "wgsl_floorshadow",
+        "parameters": {
+          "shadowTint": [
+            0.16,
+            0.17,
+            0.24
+          ],
+          "source": "// The floor's soft shadow. Input: the lit picture. More: 1 the shadow matte, blurred by a Blur upstream of the\n// floor-only pass, 2 the picture's depth, 3 the floor-only pass's depth. A pixel takes the\n// shadow only where the picture shows the floor itself (both depths agree).\nstruct Params {\n  amount: f32,\n  strength: f32,    // @default 0.6  How dark the shadow is at its core.\n  debug: f32,       // @default 0 @choice  1 shows the matte (red), the floor mask (green) and the depth difference (blue).\n  shadowTint: vec3f, // @default 0.3  Colour the floor falls to inside the shadow.\n};\n@group(0) @binding(0) var inputSampler: sampler;\n@group(0) @binding(1) var inputTexture: texture_2d<f32>;\n@group(0) @binding(3) var<uniform> params: Params;\n@group(0) @binding(4) var inputTexture1: texture_2d<f32>;\n@group(0) @binding(5) var inputTexture2: texture_2d<f32>;\n@group(0) @binding(6) var inputTexture3: texture_2d<f32>;\n\nfn texel(t: texture_2d<f32>, uv: vec2f) -> vec4f {\n  let size = vec2i(textureDimensions(t));\n  return textureLoad(t, clamp(vec2i(uv * vec2f(size)), vec2i(0), size - vec2i(1)), 0);\n}\n\n@fragment\nfn fs(@location(0) uv: vec2f) -> @location(0) vec4f {\n  let color = textureSampleLevel(inputTexture, inputSampler, uv, 0.0);\n  let matte = textureSampleLevel(inputTexture1, inputSampler, uv, 0.0).r;\n  let seen = texel(inputTexture2, uv).r;\n  let floorDepth = texel(inputTexture3, uv).r;\n  let onFloor = step(abs(seen - floorDepth), 0.002 * max(floorDepth, 1.0)) * step(0.0001, floorDepth);\n  let shade = clamp(matte * params.strength * params.amount, 0.0, 1.0) * onFloor;\n  if (params.debug > 0.5) { return vec4f(matte, onFloor, abs(seen - floorDepth) * 10.0, 1.0); }\n  return vec4f(mix(color.rgb, color.rgb * params.shadowTint, shade), color.a);\n}\n",
+          "strength": 0.55
+        },
+        "position": {
+          "x": 1600,
+          "y": 0
+        },
+        "type": "customWgslMulti"
+      },
+      "nd_env": {
+        "definitionVersion": 1,
+        "id": "nd_env",
+        "label": "ramp_studio",
+        "parameters": {
+          "interp": "linear",
+          "period": 1,
+          "phase": 0,
+          "stops": [
+            {
+              "color": [
+                1.5,
+                1.5,
+                1.55,
+                1
+              ],
+              "position": 0
+            },
+            {
+              "color": [
+                1.1,
+                1.1,
+                1.15,
+                1
+              ],
+              "position": 0.3
+            },
+            {
+              "color": [
+                0.5,
+                0.52,
+                0.56,
+                1
+              ],
+              "position": 0.5
+            },
+            {
+              "color": [
+                0.28,
+                0.28,
+                0.3,
+                1
+              ],
+              "position": 0.62
+            },
+            {
+              "color": [
+                0.16,
+                0.16,
+                0.17,
+                1
+              ],
+              "position": 1
+            }
+          ],
+          "type": "vertical"
+        },
+        "position": {
+          "x": 960,
+          "y": -400
+        },
+        "type": "ramp"
+      },
+      "nd_fgrid": {
+        "definitionVersion": 1,
+        "id": "nd_fgrid",
+        "label": "grid_floor",
+        "parameters": {
+          "cols": 16,
+          "count": 256,
+          "rows": 16,
+          "sizeX": 14,
+          "sizeY": 10
+        },
+        "position": {
+          "x": 0,
+          "y": 600
+        },
+        "type": "pointGrid"
+      },
+      "nd_fill": {
+        "definitionVersion": 1,
+        "id": "nd_fill",
+        "label": "light_fill",
+        "parameters": {
+          "color": [
+            0.7,
+            0.8,
+            1,
+            1
+          ],
+          "direction": [
+            0.8,
+            -0.2,
+            -0.5
+          ],
+          "intensity": 0.08,
+          "kind": "directional"
+        },
+        "position": {
+          "x": 960,
+          "y": 600
+        },
+        "type": "light"
+      },
+      "nd_flay": {
+        "definitionVersion": 1,
+        "id": "nd_flay",
+        "label": "kernel_floorlay",
+        "parameters": {
+          "attributes": "[{\"name\":\"position\",\"type\":\"vec3f\",\"semantic\":\"position\",\"default\":[0,0,0]}]",
+          "capacity": 256,
+          "kernel": "fn process(p: Point, ctx: PointCtx) -> Point {\n  var q = p;\n  q.position = vec3f(p.position.x, 0.0, p.position.y);\n  return q;\n}"
+        },
+        "position": {
+          "x": 320,
+          "y": 600
+        },
+        "type": "pointKernel"
+      },
+      "nd_gbody": {
+        "definitionVersion": 1,
+        "id": "nd_gbody",
+        "label": "geometry_body",
+        "parameters": {
+          "material": "material_body",
+          "mode": "surface",
+          "tint": {
+            "bindings": {
+              "map": {
+                "attribute": "restx",
+                "kind": "map"
+              },
+              "static": {
+                "kind": "static",
+                "value": [
+                  1,
+                  1,
+                  1,
+                  1
+                ]
+              }
+            },
+            "mode": "map"
+          }
+        },
+        "position": {
+          "x": 640,
+          "y": 200
+        },
+        "type": "geometry"
+      },
+      "nd_gbshadow": {
+        "definitionVersion": 1,
+        "id": "nd_gbshadow",
+        "label": "geometry_bodyshadow",
+        "parameters": {
+          "mode": "surface",
+          "shadowOnly": true
+        },
+        "position": {
+          "x": 960,
+          "y": 1000
+        },
+        "type": "geometry"
+      },
+      "nd_gdust": {
+        "definitionVersion": 1,
+        "id": "nd_gdust",
+        "label": "geometry_dust",
+        "parameters": {
+          "group": "p.kind > 1.5",
+          "material": "material_grain",
+          "mode": "instances",
+          "scale": {
+            "bindings": {
+              "map": {
+                "attribute": "size",
+                "kind": "map"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.0016
+              }
+            },
+            "mode": "map"
+          },
+          "shape": "octahedron",
+          "tint": {
+            "bindings": {
+              "map": {
+                "attribute": "tint",
+                "kind": "map"
+              },
+              "static": {
+                "kind": "static",
+                "value": [
+                  1,
+                  1,
+                  1,
+                  1
+                ]
+              }
+            },
+            "mode": "map"
+          }
+        },
+        "position": {
+          "x": 640,
+          "y": -600
+        },
+        "type": "geometry"
+      },
+      "nd_gfloor": {
+        "definitionVersion": 1,
+        "id": "nd_gfloor",
+        "label": "geometry_floor",
+        "parameters": {
+          "material": "material_floor",
+          "mode": "surface"
+        },
+        "position": {
+          "x": 640,
+          "y": 600
+        },
+        "type": "geometry"
+      },
+      "nd_ggrains": {
+        "definitionVersion": 1,
+        "id": "nd_ggrains",
+        "label": "geometry_grains",
+        "parameters": {
+          "group": "p.kind > 0.5 && p.kind < 1.5",
+          "material": "material_grain",
+          "mode": "instances",
+          "orient": {
+            "bindings": {
+              "map": {
+                "attribute": "orient",
+                "kind": "map"
+              },
+              "static": {
+                "kind": "static",
+                "value": [
+                  0,
+                  0,
+                  0,
+                  1
+                ]
+              }
+            },
+            "mode": "map"
+          },
+          "scale": {
+            "bindings": {
+              "map": {
+                "attribute": "size",
+                "kind": "map"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.0026
+              }
+            },
+            "mode": "map"
+          },
+          "shape": "octahedron",
+          "tint": {
+            "bindings": {
+              "map": {
+                "attribute": "tint",
+                "kind": "map"
+              },
+              "static": {
+                "kind": "static",
+                "value": [
+                  1,
+                  1,
+                  1,
+                  1
+                ]
+              }
+            },
+            "mode": "map"
+          }
+        },
+        "position": {
+          "x": 640,
+          "y": -400
+        },
+        "type": "geometry"
+      },
+      "nd_ggshadow": {
+        "definitionVersion": 1,
+        "id": "nd_ggshadow",
+        "label": "geometry_grainshadow",
+        "parameters": {
+          "group": "p.kind > 0.5",
+          "mode": "instances",
+          "scale": {
+            "bindings": {
+              "map": {
+                "attribute": "size",
+                "kind": "map"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.003
+              }
+            },
+            "mode": "map"
+          },
+          "shadowOnly": true,
+          "shape": "octahedron"
+        },
+        "position": {
+          "x": 960,
+          "y": 1200
+        },
+        "type": "geometry"
+      },
+      "nd_grains": {
+        "definitionVersion": 1,
+        "id": "nd_grains",
+        "label": "kernel_grains",
+        "parameters": {
+          "attributes": "[{\"name\": \"position\", \"type\": \"vec3f\", \"default\": [0, 0, 0], \"semantic\": \"position\"}, {\"name\": \"velocity\", \"type\": \"vec3f\", \"default\": [0, 0, 0]}, {\"name\": \"normal\", \"type\": \"vec3f\", \"default\": [0, 1, 0]}, {\"name\": \"tint\", \"type\": \"vec4f\", \"default\": [1, 1, 1, 1]}, {\"name\": \"orient\", \"type\": \"vec4f\", \"default\": [0, 0, 0, 1]}, {\"name\": \"id\", \"type\": \"u32\", \"default\": [0], \"semantic\": \"id\"}, {\"name\": \"src\", \"type\": \"u32\", \"default\": [0]}, {\"name\": \"kind\", \"type\": \"f32\", \"default\": [0]}, {\"name\": \"state\", \"type\": \"f32\", \"default\": [0]}, {\"name\": \"ero\", \"type\": \"f32\", \"default\": [0]}, {\"name\": \"last\", \"type\": \"f32\", \"default\": [0]}, {\"name\": \"size\", \"type\": \"f32\", \"default\": [1]}, {\"name\": \"size0\", \"type\": \"f32\", \"default\": [1]}, {\"name\": \"spin\", \"type\": \"f32\", \"default\": [0]}, {\"name\": \"floorY\", \"type\": \"f32\", \"default\": [0]}]",
+          "bounce": 0.22,
+          "burst": 0.3,
+          "capacity": 960000,
+          "carry": 0.85,
+          "coarse": 0.3,
+          "drag": 0.35,
+          "dragSpeed": 0.5,
+          "fine": 7,
+          "friction": 0.9,
+          "gravity": 9.81,
+          "group": "",
+          "kernel": "// The grains. One pool, two populations.\n// EMITTERS: the first SEEDS points, one per seed, immortal and never drawn (kind 0). Each\n// copies its seed's posed place, normal, surface velocity and paint every frame, and on the\n// ONE frame the progress crosses its seed's erosion value it emits. A newborn is a copy of\n// its emitter, so it is born on the body as the body is on that frame.\n// GRAINS: everything born (kind 1 coarse, kind 2 fine). From its first frame a grain is free\n// in stage space: it never reads the body again while the progress stays above its value.\n// POOL: capacity = SEEDS x (1 + perSeed at most 3). Every seed emits once per crumble and a\n// reform kills what it emitted, so the pool cannot fill; if perSeed is raised past the\n// capacity, the births that do not fit are dropped and counted by the node, nothing is\n// overwritten and nothing already flying is killed.\n// @use quat\nconst SEEDS: u32 = 240000u;\n\nstruct Params {\n  progress: f32,   // @default 0  The crumble, 0 intact to 1 gone. The same number the body's material and shell read.\n  reset: f32,      // @default 0 @choice  1 clears every grain at once and holds emission.\n  perSeed: f32,    // @default 3  Grains a seed sheds when the front crosses it, 1 to 3.\n  coarse: f32,     // @default 0.3  Share of the grains that are coarse; the rest is fine dust.\n  gravity: f32,    // @default 9.81  Metres per second squared.\n  drag: f32,       // @default 0.35  Air drag on a coarse grain at low speed, per second.\n  dragSpeed: f32,  // @default 0.5  How much the drag grows per metre per second of speed through the air.\n  fine: f32,       // @default 7  How many times more the air holds fine dust than a coarse grain.\n  turbulence: f32, // @default 0.5  Speed of the eddies the grains share, in metres per second.\n  wind: vec3f,     // @default 0  A steady draught across the stage, in metres per second.\n  carry: f32,      // @default 0.85  Share of the surface's velocity a grain leaves with.\n  burst: f32,      // @default 0.45  Speed a grain is pushed off along the surface normal, in metres per second.\n  bounce: f32,     // @default 0.22  Share of its fall a coarse grain keeps when it hits the floor.\n  friction: f32,   // @default 0.9  Floor friction: how hard a sliding grain is braked.\n  pile: f32,       // @default 0.035  Depth of the deposit where the last of the body lands, in metres.\n  reform: f32,     // @default 0.14  When the progress runs back: the stretch of it a grain takes to fly home.\n}\n\nstruct Lookup {\n  position: vec3f,\n  normal: vec3f,\n  vel: vec3f,\n  tint: vec4f,\n}\n\nfn rnd(id: u32, salt: u32) -> f32 {\n  var h = (id + 1u) * 2654435761u + salt * 1013904223u;\n  h = (h ^ (h >> 15u)) * 2246822519u;\n  h = (h ^ (h >> 13u)) * 3266489917u;\n  return f32((h ^ (h >> 16u)) >> 8u) * (1.0 / 16777216.0);\n}\n\n// The air: eddies at two sizes. No component depends on its own coordinate, so the field\n// has no divergence and cannot gather the dust into knots. Neighbours feel the same eddy.\nfn eddies(p: vec3f, t: f32) -> vec3f {\n  let big = vec3f(\n    sin(p.y * 2.1 + t * 0.7) * cos(p.z * 1.7 - t * 0.4),\n    0.35 * sin(p.x * 1.9 + t * 0.5) * cos(p.z * 2.3 + t * 0.2),\n    cos(p.x * 2.2 - t * 0.6) * sin(p.y * 1.8 + t * 0.3));\n  let small = vec3f(\n    sin(p.y * 6.3 - t * 1.3) * cos(p.z * 5.1 + t * 0.9),\n    0.35 * sin(p.x * 5.7 + t * 1.1) * cos(p.z * 6.9 - t * 0.7),\n    cos(p.x * 6.6 + t * 0.8) * sin(p.y * 5.4 - t * 1.2));\n  return big + small * 0.4;\n}\n\nfn process(p: Point, ctx: PointCtx) -> Point {\n  var q = p;\n  let now = ctx.params.progress;\n  let dt = ctx.delta;\n\n  if (ctx.firstRun == 1u) {\n    q.id = ctx.index;\n    q.spawnCount = 0u;\n    q.last = now; // new storage: whatever the front has already passed stays unemitted\n    if (ctx.index < SEEDS) {\n      q.kind = 0.0;\n      q.src = ctx.index;\n    } else {\n      q.alive = 0u;\n    }\n    return q;\n  }\n\n  if (q.kind < 0.5) {\n    // AN EMITTER.\n    let s = lookupAt(q.src);\n    q.position = s.position;\n    q.normal = s.normal;\n    q.velocity = s.vel;\n    q.tint = vec4f(s.tint.rgb, 1.0);\n    q.ero = s.tint.a;\n    // The crossing test, on two consecutive progress values: this seed's value lies between\n    // the last frame's progress and this frame's. Not \"is below\": that would emit every frame.\n    let crossed = q.last < q.ero && q.ero <= now;\n    q.spawnCount = select(0u, u32(clamp(ctx.params.perSeed, 1.0, 3.0)), crossed && ctx.params.reset < 0.5);\n    q.last = now;\n    return q;\n  }\n\n  // A GRAIN.\n  q.last = now;\n  if (ctx.params.reset > 0.5) { q.alive = 0u; return q; }\n\n  if (q.ero > now) {\n    // The progress has run back past this grain: its place on the body is whole again. It\n    // flies home to where that place is now and is gone when the front is `reform` past it.\n    let home = lookupAt(q.src).position;\n    // The stretch is never longer than the grain's own value, so at progress 0 every grain is home.\n    let u = (q.ero - now) / max(min(ctx.params.reform, q.ero), 1e-3);\n    if (u >= 1.0) { q.alive = 0u; return q; }\n    q.state = 2.0;\n    q.velocity = vec3f(0.0);\n    q.position = mix(q.position, home, 1.0 - exp(-dt * (1.5 + 14.0 * u)));\n    q.size = q.size0 * (1.0 - smoothstep(0.7, 1.0, u));\n    return q;\n  }\n  if (q.state > 1.5) { q.alive = 0u; return q; } // crumbling again: its seed emits afresh\n\n  if (q.state > 0.5) { return q; } // at rest in the deposit\n\n  let coarse = q.kind < 1.5;\n  let hold = select(ctx.params.fine, 1.0, coarse) / max(q.size0, 0.2);\n  var vel = q.velocity;\n  var pos = q.position;\n  // The air it moves through: the draught and the eddies, which die away at the floor.\n  let air = ctx.params.wind + eddies(pos, ctx.absTime) * ctx.params.turbulence * smoothstep(0.02, 0.5, pos.y);\n  // Drag rises with the speed through the air, and fine dust is held far more than a grain.\n  let k = (ctx.params.drag + ctx.params.dragSpeed * length(vel - air)) * hold;\n  vel = (vel + vec3f(0.0, -ctx.params.gravity, 0.0) * dt + air * k * dt) / (1.0 + k * dt);\n  pos += vel * dt;\n\n  if (pos.y <= q.floorY) {\n    pos.y = q.floorY;\n    let fall = -min(vel.y, 0.0);\n    vel.y = select(0.0, fall * ctx.params.bounce, coarse && fall > 0.7);\n    // Friction: the floor takes a share of the slide proportional to how hard it landed,\n    // then brakes what is left.\n    let slide = length(vel.xz);\n    let braked = max(slide - ctx.params.friction * (ctx.params.gravity * dt + fall * 0.6), 0.0);\n    vel = vec3f(vel.x * braked / max(slide, 1e-5), vel.y, vel.z * braked / max(slide, 1e-5));\n    if (braked < 0.03 && vel.y <= 0.0) {\n      vel = vec3f(0.0);\n      q.state = 1.0;\n    }\n  } else if (coarse) {\n    q.spin += dt * (2.0 + 9.0 * rnd(q.id, 21u)) * min(length(vel), 3.0);\n    let axis = normalize(vec3f(rnd(q.id, 22u), rnd(q.id, 23u), rnd(q.id, 24u)) - 0.5 + vec3f(1e-3, 0.0, 0.0));\n    q.orient = quatAxisAngle(axis, q.spin);\n  }\n  q.velocity = vel;\n  q.position = pos;\n  return q;\n}\n",
+          "perSeed": 3,
+          "pile": 0.035,
+          "progress": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('slider_take').chan.value"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "reform": 0.14,
+          "reset": 0,
+          "seed": 7,
+          "spawn": "// A newborn arrives as its emitter's copy: on the posed surface, with the surface's\n// velocity, normal, paint and erosion value of this frame. Here it becomes one grain.\nfn rnd(id: u32, salt: u32) -> f32 {\n  var h = (id + 1u) * 2654435761u + salt * 1013904223u;\n  h = (h ^ (h >> 15u)) * 2246822519u;\n  h = (h ^ (h >> 13u)) * 3266489917u;\n  return f32((h ^ (h >> 16u)) >> 8u) * (1.0 / 16777216.0);\n}\n\nfn spawn(child: Point, ctx: PointCtx) -> Point {\n  var q = child;\n  let coarse = rnd(q.id, 1u) < ctx.params.coarse;\n  q.kind = select(2.0, 1.0, coarse);\n  let big = rnd(q.id, 2u);\n  q.size0 = select(mix(0.6, 1.5, big), mix(0.55, 1.9, big * big), coarse);\n  q.size = q.size0;\n  q.state = 0.0;\n  q.spin = rnd(q.id, 3u) * 6.283;\n  let dir = normalize(vec3f(rnd(q.id, 4u), rnd(q.id, 5u), rnd(q.id, 6u)) - 0.5 + vec3f(0.0, 1e-3, 0.0));\n  // Spread over the seed's own patch of skin, a little proud of the surface.\n  q.position = child.position + (dir - child.normal * dot(dir, child.normal)) * 0.004 + child.normal * 0.002;\n  let push = ctx.params.burst * (0.2 + 0.8 * rnd(q.id, 7u));\n  q.velocity = child.velocity * ctx.params.carry * (0.75 + 0.25 * rnd(q.id, 8u)) + child.normal * push + dir * push * 0.5;\n  // Where it will lie: later grains lie on earlier ones, and the last of the body is the\n  // top of the heap, so the deposit has a little depth where most of it lands.\n  let radius = select(0.0012, 0.003, coarse) * q.size0;\n  q.floorY = radius + ctx.params.pile * child.ero * child.ero * rnd(q.id, 9u);\n  let shade = 0.82 + 0.3 * rnd(q.id, 10u);\n  q.tint = vec4f(child.tint.rgb * shade, 1.0);\n  return q;\n}\n",
+          "turbulence": 0.6,
+          "wind": [
+            0,
+            0,
+            0
+          ]
+        },
+        "position": {
+          "x": 480,
+          "y": -400
+        },
+        "type": "pointKernelAdvanced"
+      },
+      "nd_gwall": {
+        "definitionVersion": 1,
+        "id": "nd_gwall",
+        "label": "geometry_wall",
+        "parameters": {
+          "material": "material_wall",
+          "mode": "surface"
+        },
+        "position": {
+          "x": 640,
+          "y": 1000
+        },
+        "type": "geometry"
+      },
+      "nd_key": {
+        "definitionVersion": 1,
+        "id": "nd_key",
+        "label": "light_key",
+        "parameters": {
+          "color": [
+            1,
+            0.97,
+            0.92,
+            1
+          ],
+          "direction": [
+            -0.55,
+            -0.75,
+            -0.45
+          ],
+          "intensity": 1.5,
+          "kind": "directional",
+          "shadowCenter": [
+            0,
+            1,
+            0
+          ],
+          "shadowExtent": 2.6,
+          "shadowSoftness": 4,
+          "shadows": true
+        },
+        "position": {
+          "x": 960,
+          "y": 400
+        },
+        "type": "light"
+      },
+      "nd_mfloor": {
+        "definitionVersion": 1,
+        "id": "nd_mfloor",
+        "label": "material_floor",
+        "parameters": {
+          "color": [
+            0.6,
+            0.6,
+            0.62,
+            1
+          ],
+          "metallic": 0,
+          "roughness": 0.62
+        },
+        "position": {
+          "x": 640,
+          "y": 800
+        },
+        "type": "materialPbr"
+      },
+      "nd_mgrain": {
+        "definitionVersion": 1,
+        "id": "nd_mgrain",
+        "label": "material_grain",
+        "parameters": {
+          "color": [
+            1,
+            1,
+            1,
+            1
+          ],
+          "metallic": 0,
+          "roughness": 0.8
+        },
+        "position": {
+          "x": 640,
+          "y": -800
+        },
+        "type": "materialPbr"
+      },
+      "nd_mskin": {
+        "definitionVersion": 1,
+        "id": "nd_mskin",
+        "label": "material_body",
+        "parameters": {
+          "chalk": 0.07,
+          "color": [
+            1,
+            1,
+            1,
+            1
+          ],
+          "inside": [
+            0.16,
+            0.07,
+            0.1
+          ],
+          "metallic": 0,
+          "model": "pbr",
+          "progress": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('slider_take').chan.value"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "roughness": 0.7,
+          "source": "// The intact body: paint in the reference pose, and the part of it the front has not taken.\n// The Geometry maps Tint to the shell kernel's `restx`, so s.tint.xyz is this pixel's place\n// in the REFERENCE pose (interpolated across the triangle), and the paint and the erosion\n// stay on the body while it moves. Coverage: a pixel is drawn while erosionAt >= progress.\nstruct Params {\n  progress: f32,  // @default 0  The crumble, 0 intact to 1 gone. The same number the shell and the grains read.\n  width: f32,     // @default 0.45  Share of the front taken by noise: 0 is a clean line down the body, 1 is islands everywhere.\n  chalk: f32,     // @default 0.07  How far ahead of the front the paint dries out, in progress.\n  inside: vec3f,  // @default 0.1  Colour of the inside of the shell, seen through the holes.\n};\n\n// ---- THE ONE FIELD -------------------------------------------------------------------\n// This block is the same text in material_body, kernel_shell and kernel_seeds. It is a\n// function of the REFERENCE pose only (metres, floor y = 0), so a place on the body keeps\n// its value and its colour whatever the body does. erosionAt is the progress at which that\n// place leaves the body: the material discards below it, the shell drops what is wholly\n// below it, and a seed emits its grains on the frame the progress crosses it.\nfn dustHash(p: vec3f) -> f32 {\n  var q = fract(p * vec3f(0.1031, 0.1030, 0.0973));\n  q += dot(q, q.yxz + 33.33);\n  return fract((q.x + q.y) * q.z);\n}\n\nfn dustNoise(p: vec3f) -> f32 {\n  let i = floor(p);\n  let f = fract(p);\n  let u = f * f * (3.0 - 2.0 * f);\n  let a = mix(dustHash(i), dustHash(i + vec3f(1.0, 0.0, 0.0)), u.x);\n  let b = mix(dustHash(i + vec3f(0.0, 1.0, 0.0)), dustHash(i + vec3f(1.0, 1.0, 0.0)), u.x);\n  let c = mix(dustHash(i + vec3f(0.0, 0.0, 1.0)), dustHash(i + vec3f(1.0, 0.0, 1.0)), u.x);\n  let d = mix(dustHash(i + vec3f(0.0, 1.0, 1.0)), dustHash(i + vec3f(1.0, 1.0, 1.0)), u.x);\n  return mix(mix(a, b, u.y), mix(c, d, u.y), u.z);\n}\n\n// The front without its grain: head and hands go first, the feet last, and `width` is the\n// share of the range the noise takes, which is what leaves islands behind the front.\nfn erosionCoarse(rest: vec3f, width: f32) -> f32 {\n  let height = clamp(rest.y / 1.8, 0.0, 1.0);\n  let reach = clamp(length(rest.xz) / 0.6, 0.0, 1.0);\n  let order = clamp(1.0 - height - 0.2 * reach, 0.0, 1.0);\n  let islands = dustNoise(rest * 6.5 + vec3f(3.1, 7.7, 1.3)) * 0.65 + dustNoise(rest * 17.0 + vec3f(9.2, 0.4, 5.5)) * 0.35;\n  let broken = smoothstep(0.18, 0.82, islands);\n  return order * (1.0 - width) + broken * width;\n}\n\nconst DUST_GRAIN: f32 = 0.05; // the range the fine grain takes: the powdery edge of the front\n\nfn erosionAt(rest: vec3f, width: f32) -> f32 {\n  let grain = dustNoise(rest * 150.0) - 0.5;\n  return clamp(0.03 + 0.94 * (erosionCoarse(rest, width) + grain * DUST_GRAIN), 0.01, 0.99);\n}\n\n// The paint: flat shapes laid out in the reference pose. Broad diagonal bands, hooped\n// shins and forearms, and a few large discs.\nfn paletteAt(rest: vec3f) -> vec3f {\n  let coral = vec3f(0.86, 0.17, 0.11);\n  let saffron = vec3f(0.93, 0.58, 0.05);\n  let cream = vec3f(0.82, 0.76, 0.63);\n  let ink = vec3f(0.035, 0.05, 0.27);\n  let rose = vec3f(0.74, 0.07, 0.33);\n  let band = i32(floor((rest.y + rest.x * 0.6 + 4.0) / 0.2)) % 4;\n  var c = coral;\n  if (band == 1) { c = cream; }\n  if (band == 2) { c = ink; }\n  if (band == 3) { c = saffron; }\n  // Hoops below the knee and along the forearm.\n  let forearm = length(rest.xz) > 0.33 && rest.y < 1.3;\n  if (rest.y < 0.46 || forearm) {\n    let along = select(rest.y, length(rest.xz) * 1.4, forearm);\n    c = select(ink, cream, fract(along / 0.085) > 0.5);\n  }\n  // Discs: a sphere in the reference pose cuts the skin in a circle.\n  let side = vec3f(abs(rest.x), rest.y, rest.z);\n  let chest = length(rest - vec3f(0.07, 1.32, 0.1));\n  if (chest < 0.15) { c = select(rose, saffron, chest < 0.07); }\n  let hip = length(rest - vec3f(-0.12, 0.92, 0.06));\n  if (hip < 0.14) { c = select(cream, coral, hip < 0.065); }\n  let back = length(rest - vec3f(-0.05, 1.25, -0.12));\n  if (back < 0.16) { c = select(saffron, ink, back < 0.08); }\n  let knee = length(side - vec3f(0.11, 0.62, 0.03));\n  if (knee < 0.1) { c = rose; }\n  let crown = length(rest - vec3f(0.0, 1.74, 0.0));\n  if (crown < 0.13) { c = select(saffron, rose, crown < 0.075); }\n  return c;\n}\n// ---- end of the one field ------------------------------------------------------------\n\nfn surface(s: SurfaceIn, p: Params) -> SurfaceOut {\n  var o = surfaceDefaults(s);\n  let rest = s.tint.xyz;\n  let value = erosionAt(rest, p.width);\n  if (value < p.progress) { discard; }\n  var c = paletteAt(rest);\n  // Just ahead of the front the paint is dry: paler and matt, about to go.\n  let dry = (1.0 - smoothstep(0.0, p.chalk, value - p.progress)) * smoothstep(0.0, 0.03, p.progress);\n  c = mix(c, c * 0.5 + vec3f(0.34, 0.31, 0.27), dry * 0.75);\n  o.roughness = mix(0.62, 0.95, dry);\n  // The inside of the crust, where a hole shows it.\n  if (dot(s.localNormal, s.eye - s.world) < 0.0) {\n    c = p.inside;\n    o.roughness = 0.95;\n  }\n  o.albedo = vec4f(c, 1.0);\n  o.metallic = 0.0;\n  return o;\n}\n",
+          "width": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('slider_width').chan.value"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.45
+              }
+            },
+            "mode": "expression"
+          }
+        },
+        "position": {
+          "x": 640,
+          "y": 400
+        },
+        "type": "materialWgsl"
+      },
+      "nd_mwall": {
+        "definitionVersion": 1,
+        "id": "nd_mwall",
+        "label": "material_wall",
+        "parameters": {
+          "band": [
+            0.03,
+            0.2,
+            0.18
+          ],
+          "base": [
+            0.05,
+            0.3,
+            0.25
+          ],
+          "disc": [
+            0.14,
+            0.5,
+            0.4
+          ],
+          "model": "pbr",
+          "roughness": 0.88,
+          "source": "// The backdrop: painted panels in a restrained palette, laid out in world metres so the\n// figure stands in front of the same place whatever the camera does. The panels are lit\n// like the rest of the set, and each throws a thin soft shadow on the one behind it.\nstruct Params {\n  base: vec3f,   // @default 0.2  The wall's own colour.\n  disc: vec3f,   // @default 0.3  The large disc behind the figure.\n  band: vec3f,   // @default 0.1  The arc that sweeps in from one side.\n  discX: f32,    // @default -0.9  Centre of the disc across the stage, in metres.\n  discY: f32,    // @default 1.9  Height of the disc's centre, in metres.\n  discR: f32,    // @default 1.9  Radius of the disc, in metres.\n  relief: f32,   // @default 0.35  Depth of the shadow a panel throws on the one behind it.\n};\n\nfn edge(d: f32, s: SurfaceIn) -> f32 {\n  let w = max(s.footprint, 0.002);\n  return clamp(0.5 - d / w, 0.0, 1.0);\n}\n\nfn surface(s: SurfaceIn, p: Params) -> SurfaceOut {\n  var o = surfaceDefaults(s);\n  let q = s.world.xy;\n  // The light comes from the upper left, so a panel's shadow falls to the lower right.\n  let throwBy = vec2f(0.045, -0.06);\n  var c = p.base;\n  let arc = length(q - vec2f(9.5, -1.5)) - 8.6;\n  let arcShade = (1.0 - smoothstep(-0.02, 0.09, length(q - throwBy - vec2f(9.5, -1.5)) - 8.6)) * (1.0 - edge(arc, s));\n  c = mix(c * (1.0 - arcShade * p.relief), p.band, edge(arc, s));\n  let disc = length(q - vec2f(p.discX, p.discY)) - p.discR;\n  let discShade = (1.0 - smoothstep(-0.02, 0.09, length(q - throwBy - vec2f(p.discX, p.discY)) - p.discR)) * (1.0 - edge(disc, s));\n  c = mix(c * (1.0 - discShade * p.relief), p.disc, edge(disc, s));\n  // Where the wall meets the floor it stands in the floor's shade.\n  c *= mix(0.72, 1.0, smoothstep(0.0, 0.045, s.world.y));\n  // The wall's own light: a soft pool from the upper left that falls away to the corners.\n  c *= mix(0.62, 1.12, 1.0 - smoothstep(0.5, 7.5, length(q - vec2f(-1.6, 3.4))));\n  o.albedo = vec4f(c, 1.0);\n  o.roughness = 0.88;\n  o.metallic = 0.0;\n  return o;\n}\n"
+        },
+        "position": {
+          "x": 640,
+          "y": 1200
+        },
+        "type": "materialWgsl"
+      },
+      "nd_out": {
+        "definitionVersion": 1,
+        "id": "nd_out",
+        "label": "output_stage",
+        "parameters": {
+          "toneMap": "filmic"
+        },
+        "position": {
+          "x": 1920,
+          "y": 0
+        },
+        "type": "output"
+      },
+      "nd_rim": {
+        "definitionVersion": 1,
+        "id": "nd_rim",
+        "label": "light_rim",
+        "parameters": {
+          "color": [
+            1,
+            1,
+            1,
+            1
+          ],
+          "direction": [
+            0.35,
+            -0.35,
+            0.9
+          ],
+          "intensity": 0.9,
+          "kind": "directional"
+        },
+        "position": {
+          "x": 960,
+          "y": 800
+        },
+        "type": "light"
+      },
+      "nd_sblur": {
+        "definitionVersion": 1,
+        "id": "nd_sblur",
+        "label": "blur_shadow",
+        "parameters": {
+          "extend": "hold",
+          "filter": "gaussian",
+          "size": 38
+        },
+        "position": {
+          "x": 1600,
+          "y": 600
+        },
+        "type": "blur"
+      },
+      "nd_scollapse": {
+        "definitionVersion": 2,
+        "id": "nd_scollapse",
+        "label": "slider_collapse",
+        "parameters": {
+          "caption": "Take: collapse time (s)",
+          "channel": "value",
+          "defaultValue": 3.4,
+          "max": 20,
+          "min": 0.2,
+          "step": 0,
+          "value": 3.4
+        },
+        "position": {
+          "x": -640,
+          "y": -620
+        },
+        "type": "slider"
+      },
+      "nd_scue": {
+        "definitionVersion": 2,
+        "id": "nd_scue",
+        "label": "slider_cue",
+        "parameters": {
+          "caption": "Take: cue at (s)",
+          "channel": "value",
+          "defaultValue": 4.4,
+          "max": 60,
+          "min": 0,
+          "step": 0,
+          "value": 4.4
+        },
+        "position": {
+          "x": -640,
+          "y": -760
+        },
+        "type": "slider"
+      },
+      "nd_seeds": {
+        "definitionVersion": 1,
+        "id": "nd_seeds",
+        "label": "kernel_seeds",
+        "parameters": {
+          "attributes": "[{\"name\": \"position\", \"type\": \"vec3f\", \"default\": [0, 0, 0], \"semantic\": \"position\"}, {\"name\": \"normal\", \"type\": \"vec3f\", \"default\": [0, 1, 0]}, {\"name\": \"primuv\", \"type\": \"vec3f\", \"default\": [1, 0, 0]}, {\"name\": \"vel\", \"type\": \"vec3f\", \"default\": [0, 0, 0]}, {\"name\": \"lastPos\", \"type\": \"vec3f\", \"default\": [0, 0, 0]}, {\"name\": \"tint\", \"type\": \"vec4f\", \"default\": [1, 1, 1, 1]}, {\"name\": \"prim\", \"type\": \"vec4u\", \"default\": [0, 0, 0, 0]}, {\"name\": \"lastT\", \"type\": \"f32\", \"default\": [0]}]",
+          "capacity": 240000,
+          "fastest": 9,
+          "hold": 0.07,
+          "iterations": 1,
+          "kernel": "// The seeds: points sprinkled on the body by area, each bound to a triangle (prim, primuv).\n// Every frame a seed reads its three vertices on the POSED body and publishes where its\n// place is now, which way it faces, how fast the surface is moving there, its paint and its\n// erosion value. Nothing here knows the progress: the grains kernel does the crossing.\nstruct Params {\n  width: f32,    // @default 0.45  The same front width the material and the shell read.\n  hold: f32,     // @default 0.07  Seconds without a new pose after which the surface counts as held: velocity 0.\n  fastest: f32,  // @default 9  Metres per second above which a step is a cut in the input, not motion: velocity 0.\n}\n\nstruct Lookup {\n  position: vec3f,\n  normal: vec3f,\n}\n\n// ---- THE ONE FIELD -------------------------------------------------------------------\n// This block is the same text in material_body, kernel_shell and kernel_seeds. It is a\n// function of the REFERENCE pose only (metres, floor y = 0), so a place on the body keeps\n// its value and its colour whatever the body does. erosionAt is the progress at which that\n// place leaves the body: the material discards below it, the shell drops what is wholly\n// below it, and a seed emits its grains on the frame the progress crosses it.\nfn dustHash(p: vec3f) -> f32 {\n  var q = fract(p * vec3f(0.1031, 0.1030, 0.0973));\n  q += dot(q, q.yxz + 33.33);\n  return fract((q.x + q.y) * q.z);\n}\n\nfn dustNoise(p: vec3f) -> f32 {\n  let i = floor(p);\n  let f = fract(p);\n  let u = f * f * (3.0 - 2.0 * f);\n  let a = mix(dustHash(i), dustHash(i + vec3f(1.0, 0.0, 0.0)), u.x);\n  let b = mix(dustHash(i + vec3f(0.0, 1.0, 0.0)), dustHash(i + vec3f(1.0, 1.0, 0.0)), u.x);\n  let c = mix(dustHash(i + vec3f(0.0, 0.0, 1.0)), dustHash(i + vec3f(1.0, 0.0, 1.0)), u.x);\n  let d = mix(dustHash(i + vec3f(0.0, 1.0, 1.0)), dustHash(i + vec3f(1.0, 1.0, 1.0)), u.x);\n  return mix(mix(a, b, u.y), mix(c, d, u.y), u.z);\n}\n\n// The front without its grain: head and hands go first, the feet last, and `width` is the\n// share of the range the noise takes, which is what leaves islands behind the front.\nfn erosionCoarse(rest: vec3f, width: f32) -> f32 {\n  let height = clamp(rest.y / 1.8, 0.0, 1.0);\n  let reach = clamp(length(rest.xz) / 0.6, 0.0, 1.0);\n  let order = clamp(1.0 - height - 0.2 * reach, 0.0, 1.0);\n  let islands = dustNoise(rest * 6.5 + vec3f(3.1, 7.7, 1.3)) * 0.65 + dustNoise(rest * 17.0 + vec3f(9.2, 0.4, 5.5)) * 0.35;\n  let broken = smoothstep(0.18, 0.82, islands);\n  return order * (1.0 - width) + broken * width;\n}\n\nconst DUST_GRAIN: f32 = 0.05; // the range the fine grain takes: the powdery edge of the front\n\nfn erosionAt(rest: vec3f, width: f32) -> f32 {\n  let grain = dustNoise(rest * 150.0) - 0.5;\n  return clamp(0.03 + 0.94 * (erosionCoarse(rest, width) + grain * DUST_GRAIN), 0.01, 0.99);\n}\n\n// The paint: flat shapes laid out in the reference pose. Broad diagonal bands, hooped\n// shins and forearms, and a few large discs.\nfn paletteAt(rest: vec3f) -> vec3f {\n  let coral = vec3f(0.86, 0.17, 0.11);\n  let saffron = vec3f(0.93, 0.58, 0.05);\n  let cream = vec3f(0.82, 0.76, 0.63);\n  let ink = vec3f(0.035, 0.05, 0.27);\n  let rose = vec3f(0.74, 0.07, 0.33);\n  let band = i32(floor((rest.y + rest.x * 0.6 + 4.0) / 0.2)) % 4;\n  var c = coral;\n  if (band == 1) { c = cream; }\n  if (band == 2) { c = ink; }\n  if (band == 3) { c = saffron; }\n  // Hoops below the knee and along the forearm.\n  let forearm = length(rest.xz) > 0.33 && rest.y < 1.3;\n  if (rest.y < 0.46 || forearm) {\n    let along = select(rest.y, length(rest.xz) * 1.4, forearm);\n    c = select(ink, cream, fract(along / 0.085) > 0.5);\n  }\n  // Discs: a sphere in the reference pose cuts the skin in a circle.\n  let side = vec3f(abs(rest.x), rest.y, rest.z);\n  let chest = length(rest - vec3f(0.07, 1.32, 0.1));\n  if (chest < 0.15) { c = select(rose, saffron, chest < 0.07); }\n  let hip = length(rest - vec3f(-0.12, 0.92, 0.06));\n  if (hip < 0.14) { c = select(cream, coral, hip < 0.065); }\n  let back = length(rest - vec3f(-0.05, 1.25, -0.12));\n  if (back < 0.16) { c = select(saffron, ink, back < 0.08); }\n  let knee = length(side - vec3f(0.11, 0.62, 0.03));\n  if (knee < 0.1) { c = rose; }\n  let crown = length(rest - vec3f(0.0, 1.74, 0.0));\n  if (crown < 0.13) { c = select(saffron, rose, crown < 0.075); }\n  return c;\n}\n// ---- end of the one field ------------------------------------------------------------\n\nfn process(p: Point, ctx: PointCtx) -> Point {\n  var q = p;\n  let rest = p.position; // the Sprinkle's position is the reference pose, every frame\n  let a = lookupAt(p.prim.x);\n  let b = lookupAt(p.prim.y);\n  let c = lookupAt(p.prim.z);\n  let w = p.primuv;\n  let pos = a.position * w.x + b.position * w.y + c.position * w.z;\n  q.position = pos;\n  q.normal = normalize(a.normal * w.x + b.normal * w.y + c.normal * w.z + vec3f(0.0, 1e-6, 0.0));\n\n  // Surface velocity from TIMED pose differences: the step since the pose last changed over\n  // the time it took, so a 30 Hz input under a 60 Hz frame is not read as stop-go.\n  let step = pos - p.lastPos;\n  let dt = ctx.absTime - p.lastT;\n  if (ctx.firstRun == 1u || dt <= 0.0 || dt > 0.5 || length(step) > ctx.params.fastest * dt) {\n    q.vel = vec3f(0.0); // new storage, a clock that went back, a stall, or a cut\n    q.lastPos = pos;\n    q.lastT = ctx.absTime;\n  } else if (length(step) > 1e-6) {\n    q.vel = step / dt;\n    q.lastPos = pos;\n    q.lastT = ctx.absTime;\n  } else if (dt > ctx.params.hold) {\n    q.vel = vec3f(0.0); // a held pose\n    q.lastT = ctx.absTime;\n  }\n  q.tint = vec4f(paletteAt(rest), erosionAt(rest, ctx.params.width));\n  return q;\n}\n",
+          "substeps": 1,
+          "width": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('slider_width').chan.value"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.45
+              }
+            },
+            "mode": "expression"
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": -400
+        },
+        "type": "pointKernel"
+      },
+      "nd_shadowshot": {
+        "definitionVersion": 1,
+        "id": "nd_shadowshot",
+        "label": "render_shadow",
+        "parameters": {
+          "background": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "camera": "camera_stage",
+          "depthOutput": true,
+          "lights": "light_shadow",
+          "scenes": "geometry_floor geometry_bodyshadow geometry_grainshadow",
+          "shadowOutput": true
+        },
+        "position": {
+          "x": 1280,
+          "y": 600
+        },
+        "type": "render"
+      },
+      "nd_shell": {
+        "definitionVersion": 1,
+        "id": "nd_shell",
+        "label": "kernel_shell",
+        "parameters": {
+          "attributes": "[{\"name\": \"position\", \"type\": \"vec3f\", \"default\": [0, 0, 0], \"semantic\": \"position\"}, {\"name\": \"normal\", \"type\": \"vec3f\", \"default\": [0, 1, 0]}, {\"name\": \"rest\", \"type\": \"vec3f\", \"default\": [0, 0, 0]}, {\"name\": \"restx\", \"type\": \"vec4f\", \"default\": [0, 0, 0, 1]}]",
+          "capacity": 18394,
+          "iterations": 1,
+          "kernel": "// Between the body and its Geometry. Two jobs.\n// 1. It hands the material each vertex's place in the reference pose (`restx`, which the\n//    Geometry maps to Tint), so paint and erosion are per pixel in that pose.\n// 2. It removes the surface the front has passed from EVERY pass. A discard in the material\n//    cuts the lit picture only: the shadow maps, the depth output and the occlusion prepass\n//    still draw the whole body (measured 2026-12-01). So a vertex whose whole neighbourhood\n//    is below the progress is written as not-a-number, and the GPU drops every triangle\n//    that touches it. The neighbourhood is `reach` metres in the reference pose, the longest\n//    edge of the mesh, so a dropped triangle is one the material had fully discarded.\nstruct Params {\n  progress: f32,  // @default 0  The crumble, 0 intact to 1 gone. The same number the material and the grains read.\n  width: f32,     // @default 0.45  The same front width the material and the seeds read.\n  reach: f32,     // @default 0.02  Longest edge of the mesh, in metres: how far round a vertex must be gone before it is dropped.\n  nothing: f32,   // @default 0  Leave at 0. Dividing it by itself is how a dropped vertex becomes not-a-number.\n}\n\n// ---- THE ONE FIELD -------------------------------------------------------------------\n// This block is the same text in material_body, kernel_shell and kernel_seeds. It is a\n// function of the REFERENCE pose only (metres, floor y = 0), so a place on the body keeps\n// its value and its colour whatever the body does. erosionAt is the progress at which that\n// place leaves the body: the material discards below it, the shell drops what is wholly\n// below it, and a seed emits its grains on the frame the progress crosses it.\nfn dustHash(p: vec3f) -> f32 {\n  var q = fract(p * vec3f(0.1031, 0.1030, 0.0973));\n  q += dot(q, q.yxz + 33.33);\n  return fract((q.x + q.y) * q.z);\n}\n\nfn dustNoise(p: vec3f) -> f32 {\n  let i = floor(p);\n  let f = fract(p);\n  let u = f * f * (3.0 - 2.0 * f);\n  let a = mix(dustHash(i), dustHash(i + vec3f(1.0, 0.0, 0.0)), u.x);\n  let b = mix(dustHash(i + vec3f(0.0, 1.0, 0.0)), dustHash(i + vec3f(1.0, 1.0, 0.0)), u.x);\n  let c = mix(dustHash(i + vec3f(0.0, 0.0, 1.0)), dustHash(i + vec3f(1.0, 0.0, 1.0)), u.x);\n  let d = mix(dustHash(i + vec3f(0.0, 1.0, 1.0)), dustHash(i + vec3f(1.0, 1.0, 1.0)), u.x);\n  return mix(mix(a, b, u.y), mix(c, d, u.y), u.z);\n}\n\n// The front without its grain: head and hands go first, the feet last, and `width` is the\n// share of the range the noise takes, which is what leaves islands behind the front.\nfn erosionCoarse(rest: vec3f, width: f32) -> f32 {\n  let height = clamp(rest.y / 1.8, 0.0, 1.0);\n  let reach = clamp(length(rest.xz) / 0.6, 0.0, 1.0);\n  let order = clamp(1.0 - height - 0.2 * reach, 0.0, 1.0);\n  let islands = dustNoise(rest * 6.5 + vec3f(3.1, 7.7, 1.3)) * 0.65 + dustNoise(rest * 17.0 + vec3f(9.2, 0.4, 5.5)) * 0.35;\n  let broken = smoothstep(0.18, 0.82, islands);\n  return order * (1.0 - width) + broken * width;\n}\n\nconst DUST_GRAIN: f32 = 0.05; // the range the fine grain takes: the powdery edge of the front\n\nfn erosionAt(rest: vec3f, width: f32) -> f32 {\n  let grain = dustNoise(rest * 150.0) - 0.5;\n  return clamp(0.03 + 0.94 * (erosionCoarse(rest, width) + grain * DUST_GRAIN), 0.01, 0.99);\n}\n\n// The paint: flat shapes laid out in the reference pose. Broad diagonal bands, hooped\n// shins and forearms, and a few large discs.\nfn paletteAt(rest: vec3f) -> vec3f {\n  let coral = vec3f(0.86, 0.17, 0.11);\n  let saffron = vec3f(0.93, 0.58, 0.05);\n  let cream = vec3f(0.82, 0.76, 0.63);\n  let ink = vec3f(0.035, 0.05, 0.27);\n  let rose = vec3f(0.74, 0.07, 0.33);\n  let band = i32(floor((rest.y + rest.x * 0.6 + 4.0) / 0.2)) % 4;\n  var c = coral;\n  if (band == 1) { c = cream; }\n  if (band == 2) { c = ink; }\n  if (band == 3) { c = saffron; }\n  // Hoops below the knee and along the forearm.\n  let forearm = length(rest.xz) > 0.33 && rest.y < 1.3;\n  if (rest.y < 0.46 || forearm) {\n    let along = select(rest.y, length(rest.xz) * 1.4, forearm);\n    c = select(ink, cream, fract(along / 0.085) > 0.5);\n  }\n  // Discs: a sphere in the reference pose cuts the skin in a circle.\n  let side = vec3f(abs(rest.x), rest.y, rest.z);\n  let chest = length(rest - vec3f(0.07, 1.32, 0.1));\n  if (chest < 0.15) { c = select(rose, saffron, chest < 0.07); }\n  let hip = length(rest - vec3f(-0.12, 0.92, 0.06));\n  if (hip < 0.14) { c = select(cream, coral, hip < 0.065); }\n  let back = length(rest - vec3f(-0.05, 1.25, -0.12));\n  if (back < 0.16) { c = select(saffron, ink, back < 0.08); }\n  let knee = length(side - vec3f(0.11, 0.62, 0.03));\n  if (knee < 0.1) { c = rose; }\n  let crown = length(rest - vec3f(0.0, 1.74, 0.0));\n  if (crown < 0.13) { c = select(saffron, rose, crown < 0.075); }\n  return c;\n}\n// ---- end of the one field ------------------------------------------------------------\n\nfn process(p: Point, ctx: PointCtx) -> Point {\n  var q = p;\n  q.restx = vec4f(p.rest, 1.0);\n  let w = ctx.params.width;\n  let r = ctx.params.reach;\n  var last = erosionCoarse(p.rest, w);\n  last = max(last, erosionCoarse(p.rest + vec3f(r, 0.0, 0.0), w));\n  last = max(last, erosionCoarse(p.rest - vec3f(r, 0.0, 0.0), w));\n  last = max(last, erosionCoarse(p.rest + vec3f(0.0, r, 0.0), w));\n  last = max(last, erosionCoarse(p.rest - vec3f(0.0, r, 0.0), w));\n  last = max(last, erosionCoarse(p.rest + vec3f(0.0, 0.0, r), w));\n  last = max(last, erosionCoarse(p.rest - vec3f(0.0, 0.0, r), w));\n  // The same scaling erosionAt applies, with the whole of the fine grain on top.\n  let whole = 0.03 + 0.94 * (last + 0.5 * DUST_GRAIN) + 0.01;\n  if (whole < ctx.params.progress) {\n    q.position = vec3f(ctx.params.nothing / ctx.params.nothing);\n  }\n  return q;\n}\n",
+          "nothing": 0,
+          "progress": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('slider_take').chan.value"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "reach": 0.02,
+          "substeps": 1,
+          "width": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('slider_width').chan.value"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.45
+              }
+            },
+            "mode": "expression"
+          }
+        },
+        "position": {
+          "x": 320,
+          "y": 200
+        },
+        "type": "pointKernel"
+      },
+      "nd_shot": {
+        "definitionVersion": 1,
+        "id": "nd_shot",
+        "label": "render_stage",
+        "parameters": {
+          "ambientColor": [
+            0.9,
+            0.92,
+            1,
+            1
+          ],
+          "ambientIntensity": 0.02,
+          "ambientOcclusion": true,
+          "antialias": "msaa",
+          "aoIntensity": 1.4,
+          "aoQuality": "high",
+          "aoRadius": 0.6,
+          "background": [
+            0.05,
+            0.05,
+            0.06,
+            1
+          ],
+          "camera": "camera_stage",
+          "depthOutput": true,
+          "environmentIntensity": 0.22,
+          "environmentTaps": 16,
+          "lights": "light_key light_fill light_rim light_wall",
+          "scenes": "geometry_wall geometry_floor geometry_body geometry_grains geometry_dust"
+        },
+        "position": {
+          "x": 1280,
+          "y": 0
+        },
+        "type": "render"
+      },
+      "nd_sprinkle": {
+        "definitionVersion": 1,
+        "id": "nd_sprinkle",
+        "label": "sprinkle_seeds",
+        "parameters": {
+          "count": 240000,
+          "seed": 23
+        },
+        "position": {
+          "x": 160,
+          "y": -400
+        },
+        "type": "pointSprinkle"
+      },
+      "nd_sprog": {
+        "definitionVersion": 2,
+        "id": "nd_sprog",
+        "label": "slider_progress",
+        "parameters": {
+          "caption": "Crumble",
+          "channel": "value",
+          "defaultValue": 0,
+          "max": 1,
+          "min": 0,
+          "step": 0,
+          "value": 0
+        },
+        "position": {
+          "x": -640,
+          "y": -900
+        },
+        "type": "slider"
+      },
+      "nd_sreform": {
+        "definitionVersion": 2,
+        "id": "nd_sreform",
+        "label": "slider_reform",
+        "parameters": {
+          "caption": "Take: reform time (s)",
+          "channel": "value",
+          "defaultValue": 2.2,
+          "max": 20,
+          "min": 0.2,
+          "step": 0,
+          "value": 2.2
+        },
+        "position": {
+          "x": -640,
+          "y": -340
+        },
+        "type": "slider"
+      },
+      "nd_sreset": {
+        "definitionVersion": 2,
+        "id": "nd_sreset",
+        "label": "slider_reset",
+        "parameters": {
+          "caption": "Take: reset at (s)",
+          "channel": "value",
+          "defaultValue": 11.2,
+          "max": 120,
+          "min": 0,
+          "step": 0,
+          "value": 11.2
+        },
+        "position": {
+          "x": -640,
+          "y": -480
+        },
+        "type": "slider"
+      },
+      "nd_stake": {
+        "definitionVersion": 2,
+        "id": "nd_stake",
+        "label": "slider_take",
+        "parameters": {
+          "caption": "Progress (read only)",
+          "channel": "value",
+          "defaultValue": 0,
+          "max": 1,
+          "min": 0,
+          "step": 0,
+          "value": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "clamp(max(op('slider_progress').chan.value, clamp((time - op('slider_cue').chan.value) / op('slider_collapse').chan.value, 0, 1) - clamp((time - op('slider_reset').chan.value) / op('slider_reform').chan.value, 0, 1)), 0, 1)"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          }
+        },
+        "position": {
+          "x": -320,
+          "y": -900
+        },
+        "type": "slider"
+      },
+      "nd_sun": {
+        "definitionVersion": 1,
+        "id": "nd_sun",
+        "label": "light_shadow",
+        "parameters": {
+          "direction": [
+            -0.35,
+            -1,
+            -0.3
+          ],
+          "intensity": 1,
+          "kind": "directional",
+          "shadowExtent": 3.4,
+          "shadowSoftness": 4,
+          "shadows": true
+        },
+        "position": {
+          "x": 1280,
+          "y": 1000
+        },
+        "type": "light"
+      },
+      "nd_swidth": {
+        "definitionVersion": 2,
+        "id": "nd_swidth",
+        "label": "slider_width",
+        "parameters": {
+          "caption": "Front width",
+          "channel": "value",
+          "defaultValue": 0.45,
+          "max": 1,
+          "min": 0,
+          "step": 0,
+          "value": 0.45
+        },
+        "position": {
+          "x": -320,
+          "y": -760
+        },
+        "type": "slider"
+      },
+      "nd_wgrid": {
+        "definitionVersion": 1,
+        "id": "nd_wgrid",
+        "label": "grid_wall",
+        "parameters": {
+          "cols": 4,
+          "count": 16,
+          "rows": 4,
+          "sizeX": 18,
+          "sizeY": 9
+        },
+        "position": {
+          "x": 0,
+          "y": 1000
+        },
+        "type": "pointGrid"
+      },
+      "nd_wlay": {
+        "definitionVersion": 1,
+        "id": "nd_wlay",
+        "label": "kernel_walllay",
+        "parameters": {
+          "attributes": "[{\"name\":\"position\",\"type\":\"vec3f\",\"semantic\":\"position\",\"default\":[0,0,0]}]",
+          "capacity": 16,
+          "kernel": "fn process(p: Point, ctx: PointCtx) -> Point {\n  var q = p;\n  q.position = vec3f(p.position.x, p.position.y + 4.5, -3.2);\n  return q;\n}"
+        },
+        "position": {
+          "x": 320,
+          "y": 1000
+        },
+        "type": "pointKernel"
+      },
+      "nd_wlight": {
+        "definitionVersion": 1,
+        "id": "nd_wlight",
+        "label": "light_wall",
+        "parameters": {
+          "color": [
+            1,
+            0.98,
+            0.95,
+            1
+          ],
+          "intensity": 1.1,
+          "kind": "point",
+          "position": [
+            -2.2,
+            3.4,
+            -0.6
+          ],
+          "range": 9
+        },
+        "position": {
+          "x": 960,
+          "y": 1000
+        },
+        "type": "light"
+      }
+    },
+    "revision": 2
+  },
+  "name": "Pom-pom mirror: Crumble to Dust",
+  "projectId": "pom-pom-mirror",
+  "schemaVersion": 5,
+  "settings": {
+    "fps": 60,
+    "limits": {
+      "maxBufferBytes": 268435456,
+      "maxDispatch": 65535,
+      "maxResolution": 4096,
+      "memoryBudgetBytes": 1073741824
+    },
+    "outputResolution": {
+      "height": 1080,
+      "width": 1920
+    },
+    "previewFps": 20,
+    "previewLongEdge": 192,
+    "randomSeed": 1,
+    "workingFormat": "rgba16float"
+  },
+  "updatedAt": "2026-12-01T15:10:14.962Z"
+}
