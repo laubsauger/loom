@@ -1,5 +1,5 @@
 import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import type { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
@@ -65,6 +65,11 @@ import type { PassDescriptor } from "../runtime/backend/plan.ts";
  *    included when the document holds a tonal node) and read at the node's playhead on every
  *    stepped frame, through the harness's `audio` seam. Before this every audio node rendered
  *    silence here and nothing said so.
+ *
+ *  - T1895b: a Mesh File In's file is READ, from where a Movie File In's is looked for, and fed
+ *    through the harness's `meshes` seam, which prepares and measures it as the app's loader
+ *    does. A file that is not there stops the render by name. Before this a project whose
+ *    picture is a mesh rendered its background, and nothing said so.
  *
  * Nothing here writes the document: `--set` and `--quality final` change what this render reads.
  */
@@ -687,6 +692,45 @@ function mediaFeeds(
 }
 
 // ---------------------------------------------------------------------------------------------
+// Mesh File In: the node's own file, read as the app's loader reads it
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * T1895b: the GLB bytes of every Mesh File In this render holds (inside components too), by
+ * flattened node id: the harness's `meshes` feed, which prepares each through `prepareMesh`
+ * under the node's Select, Frame, Lamps and Clip and measures it as the app's loader
+ * (`use-mesh-sources.ts`) does. The file is found where a Movie File In's is (`localMediaFile`).
+ *
+ * A file that cannot be found or read THROWS, naming the node and where it looked: a mesh has
+ * no test card to stand in for it, so the render would be the background alone, in silence,
+ * which is what this render did for every mesh before this row. A node that names no file
+ * draws nothing in the app either, and the notes say so.
+ */
+function meshFeeds(project: PreparedProject, graph: GraphDocument): { meshes: Record<string, Uint8Array>; notes: string[] } {
+  const meshes: Record<string, Uint8Array> = {};
+  const notes: string[] = [];
+  const definition: NodeDefinition | undefined = project.nodes.get("meshFileIn");
+  for (const node of Object.values(graph.nodes)) {
+    if (node.type !== "meshFileIn") continue;
+    const name = nameOf(node);
+    const file = resolveStored(node, definition).get("file")?.value;
+    const url = typeof file === "string" ? file : "";
+    if (url.trim() === "") {
+      notes.push(`Mesh File In "${name}" has no file. It draws nothing in this render.`);
+      continue;
+    }
+    const local = localMediaFile(url, project.directory);
+    if ("reason" in local) throw new Error(`Mesh File In "${name}" ${local.reason}. Nothing would be drawn for it, so the render stops here.`);
+    try {
+      meshes[node.id] = new Uint8Array(readFileSync(local.path));
+    } catch (error) {
+      throw new Error(`Mesh File In "${name}": ${local.path} could not be read (${error instanceof Error ? error.message : String(error)}).`, { cause: error });
+    }
+  }
+  return { meshes, notes };
+}
+
+// ---------------------------------------------------------------------------------------------
 // Audio File In: the node's own file, heard through the app's offline analysis
 // ---------------------------------------------------------------------------------------------
 
@@ -939,6 +983,8 @@ export async function renderFrames(run: RenderRun): Promise<RenderOutcome> {
   let runUp = 0;
   const feeds = mediaFeeds(run.project, flattened, { firstSubFrame, subFps, runUp: () => runUp });
   for (const note of feeds.notes) run.onNote?.(note);
+  const bodies = meshFeeds(run.project, flattened);
+  for (const note of bodies.notes) run.onNote?.(note);
   const sound = audioFeed(run.project, flattened, { firstSubFrame, subFps, runUp: () => runUp });
   for (const note of sound.notes) run.onNote?.(note);
   let state: string[] = [];
@@ -977,6 +1023,7 @@ export async function renderFrames(run: RenderRun): Promise<RenderOutcome> {
       outputNodeId: run.outputNodeId,
       movies: feeds.movies,
       pictures: feeds.pictures,
+      meshes: bodies.meshes,
       ...(sound.audio === undefined ? {} : { audio: sound.audio }),
       warmup: (plan) => {
         state = temporalStateOf(plan, flattened, run.project.nodes);
