@@ -507,7 +507,7 @@
             -0.1,
             -0.8
           ],
-          "intensity": 0.07,
+          "intensity": 0.12,
           "kind": "directional"
         },
         "position": {
@@ -1053,17 +1053,17 @@
           "cone": 110,
           "coneSoftness": 0.5,
           "direction": [
-            0.936,
-            -0.349,
-            -0.05
+            0.775,
+            -0.35,
+            -0.525
           ],
           "falloff": "inverseSquare",
           "intensity": 34.0,
           "kind": "spot",
           "position": [
-            -3.75,
+            -3.1,
             2.4,
-            0.3
+            2.2
           ],
           "range": 12,
           "shadowExclude": "geometry_blade geometry_bladeback geometry_strip",
