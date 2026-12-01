@@ -3,11 +3,12 @@ import type { BufferBindingDescriptor, DispatchPassDescriptor } from "../../runt
 import { scratchResourceId } from "../../compiler/resources.ts";
 import { ATTRIBUTE_STRIDES, COMPONENT_COUNTS, POINT_ATTRIBUTE_TYPES, type PointAttributeSchema, type PointAttributeType } from "../../points/attributes.ts";
 import { sprinkleOffsets } from "../../points/sprinkle.ts";
+import { MAX_POINT_COUNT } from "../../points/packing.ts";
 import { parseTopology } from "../../points/topology.ts";
 import { sprinkleBindWgsl, sprinkleSampleWgsl, type SprinkleCarried, type SprinkleSource } from "../shaders/sprinkle.wgsl.ts";
 import { missingCompileResource, readCompileInputs } from "./compile-context.ts";
 import { readNumber } from "./parameter-readers.ts";
-import { packedPointStorage } from "./point-storage.ts";
+import { packedPointStorage, POINT_COUNT_RANGE } from "./point-storage.ts";
 import { resolveScalarMap } from "./points.ts";
 
 /**
@@ -49,7 +50,6 @@ const CODE = "node.points.sprinkle";
 /** never: what is written cannot be carried, whatever is wired. */
 const CARRY = "node.points.sprinkle.carry";
 /** The engine's pointset ceiling, as every producer's Capacity states it. */
-const MAX_POINTS = 1_000_000;
 /** A stage holds eight storage buffers; the sample pass keeps four for itself. */
 const MAX_SOURCE_BUFFERS = 4;
 
@@ -131,8 +131,7 @@ export const pointSprinkleNode: NodeDefinition = {
       label: "Count",
       default: 1024,
       min: 1,
-      max: MAX_POINTS,
-      range: "bounded",
+      ...POINT_COUNT_RANGE,
       step: 1,
       compileTime: true,
       description:
@@ -235,8 +234,8 @@ export const pointSprinkleNode: NodeDefinition = {
     }
 
     const count = Math.round(readNumber(parameters, "count", 1024));
-    if (count < 1 || count > MAX_POINTS) {
-      return refuse(`Count is ${count}; a pointset holds 1 to ${MAX_POINTS} points.`, undefined, "node.points.capacity");
+    if (count < 1 || count > MAX_POINT_COUNT) {
+      return refuse(`Count is ${count}; a pointset holds 1 to ${MAX_POINT_COUNT} points.`, undefined, "node.points.capacity");
     }
     const seed = Math.max(0, Math.round(readNumber(parameters, "seed", 1))) >>> 0;
 

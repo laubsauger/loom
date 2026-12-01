@@ -1,3 +1,4 @@
+import { MAX_POINT_COUNT } from "../../points/packing.ts";
 import { describe, expect, it } from "vitest";
 
 import { scratchResourceId } from "../../compiler/resources.ts";
@@ -194,9 +195,12 @@ describe("Sprinkle — what it refuses, by name (T1888b)", () => {
   });
 
   it("a Count no pointset holds", () => {
-    expect(errorOf(compile({ count: 1_000_001 }))).toMatchObject({
+    // T1894b: the bound is the engine's one sanity ceiling, not a number of this node's own.
+    // Above the old million it compiles; one past the ceiling it is refused by name.
+    expect(compile({ count: 1_000_001 }).diagnostics ?? []).toEqual([]);
+    expect(errorOf(compile({ count: MAX_POINT_COUNT + 1 }))).toMatchObject({
       code: "node.points.capacity",
-      message: 'Node "sprinkle_roots": Count is 1000001; a pointset holds 1 to 1000000 points.',
+      message: `Node "sprinkle_roots": Count is ${MAX_POINT_COUNT + 1}; a pointset holds 1 to ${MAX_POINT_COUNT} points.`,
     });
   });
 });
