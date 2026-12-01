@@ -2281,7 +2281,7 @@
       "maxBufferBytes": 268435456,
       "maxDispatch": 65535,
       "maxResolution": 4096,
-      "memoryBudgetBytes": 1073741824
+      "memoryBudgetBytes": 4294967296
     },
     "outputResolution": {
       "height": 1080,
