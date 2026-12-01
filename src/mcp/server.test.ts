@@ -426,9 +426,6 @@ describe("T597/§V39 — the headless server offers the full catalogue", () => {
       /**
        * WAIVED BY NAME (the serve.ts registration comment states each reason):
        *  - set_output: a deliberate stub on EVERY surface — no graph.setOutput exists.
-       *  - play/pause: this server has no frame loop; it renders one offline frame per
-       *    change, so a transport verb would be a button that lies (§V123).
-       *  - seek/step (T1871b): the same reason; an offline frame per change has no frame to jump to.
        *  - show_in_viewer (T1871b): there is no viewer pane in this process.
        *  - get_viewers/set_viewer_output/show_pane (T1871b part d): there is no viewer
        *    pane and no window layout in this process either.
@@ -437,13 +434,13 @@ describe("T597/§V39 — the headless server offers the full catalogue", () => {
        *    mean a second evaluator, which §V275 forbids.
        *  - import_component/export_component (T1494b): this server has no component
        *    catalogue — no component.* command is registered here at all.
+       *
+       * No longer waived (T1900b): seek and step render here, warmed as `pnpm render --at`
+       * warms; play and pause are offered and REFUSE by name (`transport.noPlayback`),
+       * saying what renders a frame instead — `serve-mesh.gpu.test.ts` holds both.
        */
       const waived = new Set([
         "set_output",
-        "play",
-        "pause",
-        "seek",
-        "step",
         "show_in_viewer",
         "get_viewers",
         "set_viewer_output",

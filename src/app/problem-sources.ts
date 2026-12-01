@@ -55,7 +55,6 @@ export const HEADLESS_ABSENT_PROBLEM_SOURCES: Readonly<Record<string, string>> =
   fileReferences: "the files a document refers to live in a browser tab's file store, and this process holds none.",
   floatMaps: "prepared numerical files load from the browser's retained file handles; headless callers supply explicit numerical media sources instead.",
   screenCapture: "screen capture is `getDisplayMedia`, a browser API.",
-  meshes: "mesh imports load from a browser tab's file store, and this process holds none.",
   nativeInputs:
     "native video inputs (Syphon, NDI, Spout) are opened through the desktop shell's bridge in a page, and this process opens none.",
   phoneCameras: "phone cameras arrive over a page's device client and phone door, and a headless session has none.",

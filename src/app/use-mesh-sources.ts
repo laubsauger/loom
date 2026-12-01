@@ -1,14 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import type { RuntimeDiagnostic } from "@domain/types/diagnostics.ts";
 import type { GraphDocument } from "@domain/types/graph.ts";
-import type { NodeId } from "@domain/types/ids.ts";
-import { GlbDecodeError, type MeshFrame } from "@domain/mesh/glb.ts";
-import { storedStaticValue } from "@domain/parameters/slots.ts";
-import { enteredThrough } from "@domain/components/addressing.ts";
-import type { GraphPatchOperation } from "@domain/types/patch.ts";
-import { meshSourceIdsFor, prepareMesh, type PreparedMesh } from "@/points/mesh.ts";
+import type { PreparedMesh } from "@/points/mesh.ts";
 import type { LoomBackend } from "@runtime/backend/index.ts";
 import type { AppRuntime } from "./app-runtime.ts";
+import { loadMeshes, meshRequests, meshRequestsKey } from "./mesh-loader.ts";
 
 /**
  * T1353b — Mesh File In, wired: the app half of `meshFileIn`.
@@ -30,6 +26,10 @@ import type { AppRuntime } from "./app-runtime.ts";
  * a second, once per file and selection; moving it to a worker is the follow-up if a
  * scene's reload makes that visible.
  *
+ * T1899b: the loop itself (read, prepare, measure, register) is `loadMeshes` in
+ * `mesh-loader.ts`, which the headless helper runs too. What stays here is what a tab owns:
+ * `fetch`, the bus this runtime holds, the caches' lifetime and the effect's cancellation.
+ *
  * VNB8: the two caches below live as long as ONE DOCUMENT, not as long as the app. They used
  * to outlive every load: rebuild a GLB on disk, open a project sized for the new export, and
  * the loader measured the bytes it had read hours earlier and wrote THEIR counts back over
@@ -43,47 +43,6 @@ export interface MeshWiring {
 }
 
 const NO_DIAGNOSTICS: readonly RuntimeDiagnostic[] = [];
-
-interface MeshRequest {
-  readonly nodeId: NodeId;
-  readonly file: string;
-  readonly select: string;
-  /** T1410b: the chosen clip and its bake rate ("" = none). */
-  readonly clip: string;
-  readonly clipRate: number;
-  /** T1424b: the Lamps groups — they add the `lamp` attribute, so they are part of the decode. */
-  readonly lamps: string;
-  /** T1581b: the frame the vertices are decoded in. */
-  readonly frame: MeshFrame;
-  /** The node's stored facts, so a written measurement re-runs the effect (T1401b: joints too — a skin changes the layout, not the counts). */
-  readonly sized: string;
-}
-
-function meshRequests(graph: GraphDocument): MeshRequest[] {
-  const requests: MeshRequest[] = [];
-  for (const node of Object.values(graph.nodes)) {
-    if (node.type !== "meshFileIn") continue;
-    const file = storedStaticValue(node.parameters["file"]);
-    if (typeof file !== "string" || file === "") continue;
-    const select = node.parameters["select"];
-    const clip = node.parameters["clip"];
-    const clipRate = node.parameters["clipRate"];
-    const lamps = node.parameters["lamps"];
-    const frame = node.parameters["frame"];
-    requests.push({
-      nodeId: node.id,
-      file,
-      select: typeof select === "string" ? select : "",
-      clip: typeof clip === "string" ? clip.trim() : "",
-      clipRate: typeof clipRate === "number" ? clipRate : 30,
-      lamps: typeof lamps === "string" ? lamps : "",
-      // T1581b: the frame the vertices are decoded in (Mesh File In's Frame).
-      frame: frame === "object" || frame === "part" ? frame : "world",
-      sized: `${String(node.parameters["vertices"])}/${String(node.parameters["triangles"])}/${String(node.parameters["parts"])}/${String(node.parameters["joints"])}/${String(node.parameters["clips"])}/${String(node.parameters["clipFrames"])}/${String(node.parameters["frameOrigin"])}`,
-    });
-  }
-  return requests.sort((a, b) => (a.nodeId < b.nodeId ? -1 : a.nodeId > b.nodeId ? 1 : 0));
-}
 
 export function useMeshSources(runtime: AppRuntime, backend: LoomBackend | null, graph: GraphDocument): MeshWiring {
   const [diagnostics, setDiagnostics] = useState<readonly RuntimeDiagnostic[]>(NO_DIAGNOSTICS);
@@ -99,7 +58,7 @@ export function useMeshSources(runtime: AppRuntime, backend: LoomBackend | null,
 
   const requests = meshRequests(graph);
   // A flat string, so an unrelated recompile does not re-open every mesh.
-  const key = requests.map((request) => `${request.nodeId}|${request.file}|${request.select}|${request.clip}@${request.clipRate}|${request.lamps}|${request.frame}|${request.sized}`).join("\n");
+  const key = meshRequestsKey(requests);
 
   useEffect(() => {
     if (backend === null || key === "") {
@@ -108,7 +67,6 @@ export function useMeshSources(runtime: AppRuntime, backend: LoomBackend | null,
     }
     let cancelled = false;
     const unregisters: Array<() => void> = [];
-    const found: RuntimeDiagnostic[] = [];
     if (cachedForRef.current !== documentIdentity) {
       cachedForRef.current = documentIdentity;
       filesRef.current.clear();
@@ -127,104 +85,24 @@ export function useMeshSources(runtime: AppRuntime, backend: LoomBackend | null,
       return loading;
     };
 
-    /**
-     * True when the node is already sized for this file. Otherwise writes the facts (the
-     * write changes `sized`, which re-runs this effect) and answers false: registering
-     * now would offer the stand-in's one-vertex buffer a whole file's bytes.
-     */
-    const sizedFor = async (nodeId: NodeId, facts: PreparedMesh["facts"]): Promise<boolean> => {
-      const bus = runtimeRef.current.bus;
-      const stored = runtimeRef.current.flattened.current().graph.nodes[nodeId];
-      if (stored === undefined) {
-        found.push({
-          severity: "error",
-          code: "node.missing",
-          message: `Mesh "${nodeId}" no longer exists in the flattened document.`,
-          nodeId,
-        });
-        return false;
-      }
-      const writeFacts = async (parameters: Extract<GraphPatchOperation, { op: "setParameters" }>["parameters"]): Promise<void> => {
-        const address = enteredThrough(nodeId);
-        const operation: GraphPatchOperation = { op: "setParameters", nodeId: address?.instance ?? nodeId, parameters,
-          ...(address === undefined ? {} : { internalNodeId: address.rest }),
-        };
-        const result = await bus.execute("graph.applyPatch", {
-          baseRevision: bus.store.getRevision(), label: "Measure mesh", operations: [operation],
-        }, runtimeRef.current.invocation);
-        if (result.status !== "applied") found.push(...result.diagnostics);
-      };
-      const parameters = stored.parameters;
-      // An unskinned node may never have stored Joints at all: absent reads as the empty table.
-      const joints = typeof parameters["joints"] === "string" ? parameters["joints"] : "";
-      // T1410b: absent clip facts read as the no-clip file's ("" and 0).
-      const clips = typeof parameters["clips"] === "string" ? parameters["clips"] : "";
-      const clipFrames = typeof parameters["clipFrames"] === "number" ? parameters["clipFrames"] : 0;
-      // T1581b: absent reads as the world frame's (empty).
-      const frameOrigin = typeof parameters["frameOrigin"] === "string" ? parameters["frameOrigin"] : "";
-      if (
-        parameters["vertices"] === facts.vertices &&
-        parameters["triangles"] === facts.triangles &&
-        parameters["parts"] === facts.parts &&
-        joints === facts.joints &&
-        clips === facts.clips &&
-        clipFrames === facts.clipFrames &&
-        frameOrigin === facts.frameOrigin
-      ) {
-        /* T1598b: Bounds sizes NOTHING, so it is not part of "sized for this file": a
-           document saved before it existed, or a mesh inside a component, still feeds.
-           It is written beside the facts, and on its own when it is all that is missing. */
-        if (parameters["bounds"] !== facts.bounds) {
-          await writeFacts({ bounds: facts.bounds });
-        }
-        return true;
-      }
-      await writeFacts({ ...facts });
-      return false;
-    };
-
     void (async () => {
-      for (const request of requests) {
-        const preparedKey = `${request.file}|${request.select}|${request.clip}@${request.clipRate}|${request.lamps}|${request.frame}`;
-        let prepared: PreparedMesh | null;
-        try {
-          const cached = preparedRef.current.get(preparedKey);
-          prepared = cached !== undefined ? cached : prepareMesh(await readFile(request.file), request.select, request.clip === "" ? {} : { name: request.clip, rate: request.clipRate }, request.lamps, request.frame);
-          preparedRef.current.set(preparedKey, prepared);
-        } catch (error) {
-          found.push({
-            severity: "error",
-            code: error instanceof GlbDecodeError ? "mesh.decode" : "mesh.read",
-            message: `Mesh "${request.nodeId}": ${error instanceof Error ? error.message : String(error)}`,
-            nodeId: request.nodeId,
-          });
-          continue;
-        }
-        if (cancelled) return;
-        if (prepared === null) {
-          found.push({
-            severity: "warning",
-            code: "mesh.empty",
-            message: `Mesh "${request.nodeId}": ${request.select === "" ? "the file holds no triangles" : `Select "${request.select}" matches no triangles`}.`,
-            nodeId: request.nodeId,
-          });
-          continue;
-        }
-        for (const warning of prepared.mesh.warnings) {
-          found.push({ severity: "info", code: "mesh.note", message: `Mesh "${request.nodeId}": ${warning}`, nodeId: request.nodeId });
-        }
-        if (!await sizedFor(request.nodeId, prepared.facts)) continue;
-        if (cancelled) return;
-        const ids = meshSourceIdsFor(request.nodeId);
-        const points = prepared.points;
-        const indices = prepared.indices;
-        unregisters.push(backend.registerMediaSource(ids.points, { currentFrame: () => ({ frameId: 1, bytes: points }) }));
-        unregisters.push(backend.registerMediaSource(ids.indices, { currentFrame: () => ({ frameId: 1, bytes: indices }) }));
-        // T1410b: the chosen clip's baked poses.
-        const pose = prepared.pose;
-        if (pose !== undefined) unregisters.push(backend.registerMediaSource(ids.pose, { currentFrame: () => ({ frameId: 1, bytes: pose }) }));
-      }
-      if (!cancelled) setDiagnostics(found.length === 0 ? NO_DIAGNOSTICS : [...found]);
+      const found = await loadMeshes(requests, {
+        readFile,
+        prepared: preparedRef.current,
+        storedNode: (nodeId) => runtimeRef.current.flattened.current().graph.nodes[nodeId],
+        applyPatch: async (operation) => {
+          const bus = runtimeRef.current.bus;
+          const result = await bus.execute("graph.applyPatch", {
+            baseRevision: bus.store.getRevision(), label: "Measure mesh", operations: [operation],
+          }, runtimeRef.current.invocation);
+          return result.status !== "applied" ? result.diagnostics : [];
+        },
+        register: (sourceId, bytes) => {
+          unregisters.push(backend.registerMediaSource(sourceId, { currentFrame: () => ({ frameId: 1, bytes }) }));
+        },
+        cancelled: () => cancelled,
+      });
+      if (found !== null) setDiagnostics(found.length === 0 ? NO_DIAGNOSTICS : [...found]);
     })();
 
     return () => {
