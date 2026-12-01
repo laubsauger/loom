@@ -244,7 +244,64 @@ export interface SceneShadingOptions {
    * before any runs. Absent emits the text without it, byte for byte (§V309).
    */
   readonly depth?: SceneDepthWrite;
+  /**
+   * T1915b: this draw READS the Render's mirror plane (its material's Mirror, on a Render
+   * with Mirror Plane on): the mirror picture's five levels are bound, and where the fragment
+   * lies on the plane the mirrored picture stands in for the environment's specular term, by
+   * the model's own Fresnel. Phong and PBR. Absent emits the text without it, byte for byte.
+   */
+  readonly mirror?: boolean;
+  /**
+   * T1915b: this draw is IN the mirror picture. The one thing it does differently is the
+   * alpha it writes: the length of the mirrored ray from the plane to the fragment, coded
+   * t / (1 + t) (`MIRROR_TRAVEL_WGSL`), which the reading draw picks its blur by.
+   */
+  readonly mirrorPass?: boolean;
 }
+
+/** T1915b: the levels of the mirror picture a reading draw binds, `mirrorMap0..`, from this binding. */
+export const MIRROR_TEXTURE_BINDING = 160;
+/** T1915b: what a draw in the mirror picture declares beside its params block. `params.eye` is the MIRRORED eye. */
+const MIRROR_PLANE_FIELD = "  mirrorPlane: vec4f,      // T1915b: xyz = the plane's unit normal, w = minus its distance along it\n";
+const MIRROR_TRAVEL_WGSL = `/* T1915b: how far the mirrored ray runs from the plane to this place, coded t / (1 + t).
+   The ray is the one toward the mirrored eye: it crosses the plane where the reflection is seen. */
+fn mirrorTravel(world: vec3f) -> f32 {
+  let height = max(dot(params.mirrorPlane.xyz, world) + params.mirrorPlane.w, 0.0);
+  let down = max(-dot(params.mirrorPlane.xyz, normalize(params.eye.xyz - world)), 1e-4);
+  let travel = height / down;
+  return travel / (1.0 + travel);
+}
+`;
+const MIRROR_READ_FIELDS = `  mirror: vec4f,           // T1915b: x = Reflection, y = Mirror Tolerance, zw = mirror texels per pixel of this target
+  mirrorLens: vec4f,       // x = mirror pixels per radian (perspective), y = per world unit (orthographic), z = far plane
+  mirrorPlane: vec4f,      // xyz = the plane's unit normal, w = minus its distance along it
+`;
+/** T1915b: the reading draw's bindings and its lookup. The pyramid read is the glass's own text under other names (§V349). */
+function mirrorReadDeclarationsWgsl(): string {
+  const bindings = Array.from({ length: GLASS_PYRAMID_LEVELS }, (_, level) => `@group(0) @binding(${MIRROR_TEXTURE_BINDING + level}) var mirrorMap${level}: texture_2d<f32>;\n`).join("");
+  const pyramid = glassPyramidWgsl().replaceAll("samplePyramid", "mirrorPyramid").replaceAll("samplePyr", "mirrorLevel").replaceAll("pyr", "mirrorMap");
+  return `${bindings}${pyramid}
+/* T1915b: the mirror picture at this pixel. Its alpha is the mirrored ray's length t, coded
+   t / (1 + t); a cone of half-angle spread at the plane is seen from the eye, a distance e
+   away, under spread · t / (e + t), and the level read is the one that wide in mirror pixels. */
+fn mirrorRead(pixel: vec2f, eyeDistance: f32, spread: f32) -> vec3f {
+  let size = vec2f(textureDimensions(mirrorMap0, 0));
+  let near = textureLoad(mirrorMap0, vec2i(clamp(pixel, vec2f(0.0), size - vec2f(1.0))), 0);
+  let code = clamp(near.a, 0.0, 1.0);
+  let share = code / max(code + eyeDistance * (1.0 - code), 1e-6);
+  let travel = min(code / max(1.0 - code, 1e-6), params.mirrorLens.z);
+  let radius = spread * (share * params.mirrorLens.x + travel * params.mirrorLens.y);
+  if (radius <= 1.0) { return near.rgb; }
+  return mirrorPyramid(pixel / size, log2(radius));
+}
+`;
+}
+const MIRROR_READ_WGSL = `  /* T1915b: on the mirror plane, and seen from its front, the mirrored picture is the reflection. */
+  let mirrorHeight = dot(params.mirrorPlane.xyz, input.world) + params.mirrorPlane.w;
+  let mirrorSide = dot(params.mirrorPlane.xyz, params.eye.xyz) + params.mirrorPlane.w;
+  let mirrorWeight = (1.0 - smoothstep(1.0, 2.0, abs(mirrorHeight) / max(params.mirror.y, 1e-6))) * step(0.0, mirrorSide);
+  let mirrorColor = mirrorRead(input.position.xy * params.mirror.zw, length(params.eye.xyz - input.world), roughness * roughness);
+`;
 
 /** T1910b: what the depth variant stores, in `DepthPassOptions`' own terms. */
 export interface SceneDepthWrite {
@@ -1897,7 +1954,18 @@ function buildSceneSurfaceModule(asked: SceneShadingOptions): SceneSurfaceModule
     options.model === "unlit" ? [] : options.projectors ?? [],
     aoBinding + (ambientOcclusion ? 1 : 0),
   );
-  const envTerm = environment
+  /* T1915b: a draw in the mirror picture reads no mirror, and nor does a layer or a sweep. */
+  const mirrorPass = options.mirrorPass === true && options.gbuffer === undefined && options.depth === undefined;
+  const mirror = options.mirror === true && !mirrorPass && (options.model === "phong" || options.model === "pbr") && options.gbuffer === undefined && options.depth === undefined;
+  const mirrorTerm = `  lit += mirrorColor * params.specular.rgb * envFresnel * params.mirror.x * mirrorWeight${aoTerm};\n`;
+  const envTerm = mirror
+    ? environment
+      ? `${MIRROR_READ_WGSL}  let envColor = ${prefiltered ? "sampleEnvironmentPrefiltered" : "sampleEnvironmentCone"}(reflect(-viewDir, normal), roughness * roughness);
+${FRESNEL_WGSL}  lit += envColor * params.specular.rgb * envFresnel * params.environment.x * (1.0 - mirrorWeight)${aoTerm};
+${mirrorTerm}${prefiltered ? IRRADIANCE_PREFILTERED_WGSL : IRRADIANCE_WGSL}  lit += irradiance * albedo.rgb * (1.0 - envFresnel) * (1.0 - params.material.x) * params.environment.x${aoTerm};
+`
+      : `${MIRROR_READ_WGSL}${FRESNEL_WGSL}${mirrorTerm}`
+    : environment
     ? `  let envColor = ${prefiltered ? "sampleEnvironmentPrefiltered" : "sampleEnvironmentCone"}(reflect(-viewDir, normal), roughness * roughness);
 ${FRESNEL_WGSL}  lit += envColor * params.specular.rgb * envFresnel * params.environment.x${aoTerm};
 ${prefiltered ? IRRADIANCE_PREFILTERED_WGSL : IRRADIANCE_WGSL}  lit += irradiance * albedo.rgb * (1.0 - envFresnel) * (1.0 - params.material.x) * params.environment.x${aoTerm};
@@ -2036,14 +2104,14 @@ ${
 `;
 
   const lightGridLoop = lightGrid ? perVertex(lightTableWalkWgsl((rows) => lightBlock(-1, rows, lightGuardWgsl(0)))) : "";
-  const needsViewDir = lightCount > 0 || environment || lightGrid;
+  const needsViewDir = lightCount > 0 || environment || lightGrid || mirror;
   const emissiveTerm =
     custom !== undefined ? "  lit += shaded.emissive;\n" : options.mesh?.emissive === true ? "  lit += input.emissive;\n" : "";
   const aoLookup = ambientOcclusion
     ? `  let occlusion = textureLoad(occlusionMap, vec2i(input.position.xy), 0).r;\n`
     : "";
   /* T1411b: an additive draw writes alpha 0 — the one/one blend then keeps dst coverage. */
-  const alphaOut = options.additive === true ? "0.0" : "albedo.a * cover";
+  const alphaOut = options.additive === true ? "0.0" : mirrorPass ? "mirrorTravel(input.world)" : "albedo.a * cover";
   const hairShading = !hair
     ? ""
     : `${HAIR_SETUP_WGSL}  let ambient = params.ambientColor.rgb * params.ambientColor.a * lineLight * hairRootShade;
@@ -2307,10 +2375,10 @@ ${modelFields}  eye: vec4f,
   specular: vec4f,          // rgb specular colour, w = shininess
   material: vec4f,          // x = metallic, y = roughness, zw reserved
   grid: vec4f,              // cols, rows, wrapU, wrapV
-${lines === undefined ? "" : LINES_PARAM_FIELDS}${hair ? `${HAIR_PARAM_FIELDS}${options.hair?.lobes === undefined ? "" : HAIR_LOBES_FIELD}` : ""}${lightField}${shadowFields}${envField}${projectors.fields}${customFields}${lightGrid ? LIGHT_GRID_FIELDS_WGSL : ""}${depthFields}};
+${lines === undefined ? "" : LINES_PARAM_FIELDS}${hair ? `${HAIR_PARAM_FIELDS}${options.hair?.lobes === undefined ? "" : HAIR_LOBES_FIELD}` : ""}${lightField}${shadowFields}${envField}${projectors.fields}${customFields}${lightGrid ? LIGHT_GRID_FIELDS_WGSL : ""}${mirror ? MIRROR_READ_FIELDS : mirrorPass ? MIRROR_PLANE_FIELD : ""}${depthFields}};
 
 @group(0) @binding(0) var<uniform> params: SceneParams;
-${pointBindings}${mapBindings}${shadowBindings}${envDeclarations}${aoDeclarations}${projectors.bindings}${meshDeclarations}${lightGrid ? lightGridDeclarationsWgsl() : ""}${customTextures}`;
+${mirror ? mirrorReadDeclarationsWgsl() : mirrorPass ? MIRROR_TRAVEL_WGSL : ""}${pointBindings}${mapBindings}${shadowBindings}${envDeclarations}${aoDeclarations}${projectors.bindings}${meshDeclarations}${lightGrid ? lightGridDeclarationsWgsl() : ""}${customTextures}`;
   const text = wgsl`${top}${customDeclarations}
 ${vertexStage}
 
@@ -2522,6 +2590,8 @@ function buildSceneInstancesWgsl(options: {
    * anything has. The scene loop skips it in the depth pass and says so there.
    */
   beam?: boolean;
+  /** T1915b: a draw in the mirror picture — see SceneShadingOptions.mirrorPass. */
+  mirrorPass?: boolean;
   /**
    * T723: a vec4f attribute holding a unit QUATERNION turns each instance. Instances
    * only — a billboard faces the camera by construction and a beam takes its axis from
@@ -2694,9 +2764,10 @@ ${
   const aoLookup = ambientOcclusion
     ? `  let occlusion = textureLoad(occlusionMap, vec2i(input.position.xy), 0).r;\n`
     : "";
+  const alphaOut = options.mirrorPass === true ? "mirrorTravel(input.world)" : "albedo.a * cover";
   const shading =
     options.model === "unlit"
-      ? `  return vec4f(albedo.rgb * cover, albedo.a * cover);`
+      ? `  return vec4f(albedo.rgb * cover, ${alphaOut});`
       : `${aoLookup}  let ambient = params.ambientColor.rgb * params.ambientColor.a${aoTerm};
   var lit = albedo.rgb * ambient;
 ${
@@ -2704,7 +2775,7 @@ ${
     ? ""
     : `  let viewDir = normalize(params.eye.xyz - input.world);
 ${Array.from({ length: lightCount }, (_, index) => lightBlock(index)).join("")}`
-}${projectors.term}${envTerm}  return vec4f(lit * cover, albedo.a * cover);`;
+}${projectors.term}${envTerm}  return vec4f(lit * cover, ${alphaOut});`;
 
   return wgsl`struct SceneParams {
   viewProjection: mat4x4f,
@@ -2714,10 +2785,10 @@ ${Array.from({ length: lightCount }, (_, index) => lightBlock(index)).join("")}`
   specular: vec4f,
   material: vec4f,
   instance: vec4f,          // x = scale (beam: HALF-WIDTH), y = shape (0 quad, 1 box, 2 octahedron), z = beam taper, w = soft profile (T917)
-${billboard ? "  billboardRight: vec4f,\n  billboardUp: vec4f,\n" : ""}${lightField}${shadowFields}${envField}${projectors.fields}${options.cameraDepth ? "  depthRow: vec4f,\n  depthRange: vec4f,\n" : ""}};
+${billboard ? "  billboardRight: vec4f,\n  billboardUp: vec4f,\n" : ""}${lightField}${shadowFields}${envField}${projectors.fields}${options.mirrorPass === true ? MIRROR_PLANE_FIELD : ""}${options.cameraDepth ? "  depthRow: vec4f,\n  depthRange: vec4f,\n" : ""}};
 
 @group(0) @binding(0) var<uniform> params: SceneParams;
-@group(0) @binding(1) var<storage, read> positions: array<vec3f>;
+${options.mirrorPass === true ? MIRROR_TRAVEL_WGSL : ""}@group(0) @binding(1) var<storage, read> positions: array<vec3f>;
 ${pointColor ? "@group(0) @binding(2) var<storage, read> pointColors: array<vec4f>;\n" : ""}${
     /* T680: bindings 3 and 4 have always been free here — the shadow maps start at 5 and
        everything optional is numbered after them — so the beam's second position buffer
@@ -3360,6 +3431,24 @@ fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
   return (a + b + c + d) * 0.25;
 }`;
 
+/** T1915b: the mirror picture into the Mirror port, held (nearest) where it is smaller. */
+export const MIRROR_OUT_WGSL = wgsl`struct MirrorOut { scale: vec4f };
+@group(0) @binding(0) var<uniform> params: MirrorOut;
+@group(0) @binding(1) var sourceTex: texture_2d<f32>;
+@vertex
+fn vs(@builtin(vertex_index) v: u32) -> @builtin(position) vec4f {
+  var corners = array<vec2f, 6>(
+    vec2f(-1.0, -1.0), vec2f(1.0, -1.0), vec2f(-1.0, 1.0),
+    vec2f(-1.0, 1.0), vec2f(1.0, -1.0), vec2f(1.0, 1.0),
+  );
+  return vec4f(corners[v], 0.0, 1.0);
+}
+@fragment
+fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
+  let size = vec2i(textureDimensions(sourceTex, 0));
+  return textureLoad(sourceTex, clamp(vec2i(position.xy * params.scale.xy), vec2i(0), size - vec2i(1)), 0);
+}`;
+
 export const GLASS_BLIT_WGSL = wgsl`@group(0) @binding(0) var sourceTex: texture_2d<f32>;
 @vertex
 fn vs(@builtin(vertex_index) v: u32) -> @builtin(position) vec4f {
@@ -3660,6 +3749,7 @@ const ALL_SURFACE_FEATURES: SceneShadingOptions = {
   mesh: { uv: true, surface: true, emissive: true },
   custom: { code: "fn surface(s: SurfaceIn, p: Params) -> SurfaceOut { return surfaceDefaults(s); }", paramsDeclaration: "", fields: [] },
   lightGrid: true,
+  mirror: true,
 };
 
 /**
@@ -3690,7 +3780,7 @@ const ALL_LINES_FEATURES: SceneShadingOptions = (() => {
 })();
 
 export const SURFACE_RESERVED_NAMES: ReadonlySet<string> = new Set(
-  [ALL_SURFACE_FEATURES, ALL_INSTANCED_FEATURES, ALL_LINES_FEATURES, { ...ALL_LINES_FEATURES, model: "hair" as const, hair: { attenuate: true, lobes: "full" as const } }]
+  [ALL_SURFACE_FEATURES, ALL_INSTANCED_FEATURES, ALL_LINES_FEATURES, { ...ALL_LINES_FEATURES, model: "hair" as const, hair: { attenuate: true, lobes: "full" as const } }, { ...ALL_SURFACE_FEATURES, mirror: false, mirrorPass: true }]
     .flatMap((features) => declaredNames(String(sceneSurfaceWgsl(features))))
     .filter((name) => name !== "surface"),
 );
@@ -3705,7 +3795,7 @@ const MODULE_SCOPE_NAME = /^(?:@group\([^)]*\)\s*@binding\([^)]*\)\s*)?(?:var(?:
 const SURFACE_BOUND_NAMES: ReadonlySet<string> = new Set(
   [ALL_SURFACE_FEATURES, ALL_INSTANCED_FEATURES, ALL_LINES_FEATURES].flatMap((features) => [...String(sceneSurfaceWgsl(features)).matchAll(MODULE_SCOPE_NAME)].map((match) => match[1] as string)),
 );
-const SURFACE_BOUND_FAMILIES = /^(shadowMap|projectorCookie|projectorDepth|packed)\d+$/;
+const SURFACE_BOUND_FAMILIES = /^(shadowMap|projectorCookie|projectorDepth|packed|mirrorMap)\d+$/;
 export const isSurfaceBoundName = (name: string): boolean => SURFACE_BOUND_NAMES.has(name) || SURFACE_BOUND_FAMILIES.test(name);
 
 /**

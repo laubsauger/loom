@@ -376,6 +376,7 @@
           "material": "material_photo_white1",
           "materialOverrides": "",
           "minPixelWidth": 1,
+          "mirrorSubdivisions": 1,
           "mode": "points",
           "objectScale": [
             1,
@@ -552,6 +553,23 @@
           "environmentTaps": 8,
           "lightDepthOutput": false,
           "lights": "",
+          "mirrorAntialias": "none",
+          "mirrorExclude": "",
+          "mirrorNormal": [
+            0,
+            1,
+            0
+          ],
+          "mirrorOutput": false,
+          "mirrorPlane": false,
+          "mirrorPoint": [
+            0,
+            0,
+            0
+          ],
+          "mirrorResolution": "full",
+          "mirrorScenes": "",
+          "mirrorTolerance": 0.01,
           "normalOutput": false,
           "projectors": "",
           "scenes": "geometry_photo_points1",

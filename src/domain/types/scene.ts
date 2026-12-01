@@ -279,6 +279,8 @@ export interface GeometryPayload {
      */
     readonly subdivisions?: number;
     readonly shadowSubdivisions?: number;
+    /** T1915b: Subdivisions for the draw in a Render's mirror picture. Structure. Absent is 1. */
+    readonly mirrorSubdivisions?: number;
     /** Lines drawn wider by 1 ÷ density, so a thinned coat covers what the whole one did. A value. */
     readonly keepCoverage?: boolean;
     /**
@@ -470,6 +472,12 @@ export interface MaterialPayload {
    * it was.
    */
   readonly mapExtend?: { readonly u: MapExtend; readonly v: MapExtend };
+  /**
+   * T1915b: present exactly when the material READS a Render's mirror plane (its Mirror):
+   * `reflection` scales the mirrored picture it adds by Fresnel, a value. Structure by its
+   * presence: a material without it is the payload, and draws by the text, it always was.
+   */
+  readonly mirror?: { readonly reflection: number };
   /**
    * T725 — present exactly when model === "glass": screen-space transmission. The
    * surface SAMPLES what was already rendered behind it (§V644: sampled light, never

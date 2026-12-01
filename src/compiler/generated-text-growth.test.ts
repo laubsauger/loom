@@ -358,6 +358,20 @@ function scene(spec: Scene): Fixture {
   return { graph: doc, subject: "render_shot", drivers: own?.drivers ?? [] };
 }
 
+/** T1915b: that scene with a Mirror Plane and a floor of its own that reads it (the floor is the mirror, and is not drawn in it). */
+const mirrored = (render: Record<string, unknown>, geometry: Record<string, unknown> = {}, geometries = 16): Fixture =>
+  scene({
+    geometries,
+    geometry: () => geometry,
+    points: {
+      nodes: [mk("grid_floor", "pointGrid", { cols: 8, rows: 8 }), mk("material_mirror", "materialPbr", { mirror: true }), mk("geometry_mirror", "geometry", { mode: "surface", material: "material_mirror" })],
+      wires: [["grid_floor", "out", "geometry_mirror", "points"]],
+      last: "grid_floor",
+      drivers: [],
+    },
+    render: { mirrorPlane: true, scenes: ["geometry_mirror", ...named("geometry_g", geometries)].join(" "), ...render },
+  });
+
 interface LampSets {
   /** How many Lights in Points mode the Render lists, each over a kernel of its own. */
   readonly sets?: number;
@@ -1189,6 +1203,17 @@ const LEDGER: Readonly<Record<string, Row>> = {
     counts: [1, 2, 4, 14, 15],
     build: (count) => scene({ geometries: 16, light: () => ({ kind: "directional", shadows: true, shadowExclude: named("geometry_g", count).join(" ") }) }),
   }),
+  /* T1915b: the Render's mirror plane draws a named geometry once more, with the lit draw's own text. */
+  "render.mirrorScenes": flat("which geometries the mirror picture draws.", {
+    passes: 1,
+    build: (count) => mirrored({ mirrorScenes: named("geometry_g", count).join(" ") }),
+  }),
+  "render.mirrorExclude": flat("which geometries the mirror picture leaves out.", {
+    passes: -1,
+    /* Fifteen of sixteen at most, as Shadow Exclude: the last one out takes the mirrored view's light grid with it. */
+    counts: [1, 2, 4, 14, 15],
+    build: (count) => mirrored({ mirrorExclude: named("geometry_g", count).join(" ") }),
+  }),
   /* T1589b: a Light in Points mode, and the Render's light table. Every light of the app becomes a row of that table (T1623b), so these rows are what the path must keep. */
   "light.points": flat("a Light in Points mode reads the attributes it maps, by name; the others on the edge reach no text of the Light's or of the Render's.", {
     build: (count) => lampSets({ attributes: count }),
@@ -1241,6 +1266,12 @@ const LEDGER: Readonly<Record<string, Row>> = {
     law: "branch",
     why: "as Subdivisions, for a light's own sweep of the lines.",
     build: (count) => scene({ geometry: () => ({ mode: "lines", shadowSubdivisions: count }), light: () => ({ kind: "directional", shadows: true }) }),
+    counts: [1, 2, 3, 4],
+  },
+  "geometry.mirrorSubdivisions": {
+    law: "branch",
+    why: "as Subdivisions, for the lines' draw in a Render's mirror picture (T1915b).",
+    build: (count) => mirrored({}, { mode: "lines", mirrorSubdivisions: count }, 1),
     counts: [1, 2, 3, 4],
   },
   "geometry.mesh": flat("as Points."),

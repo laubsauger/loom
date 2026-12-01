@@ -1673,7 +1673,7 @@ export function compileGraphRetaining(request: CompileRequest): CompileGraphResu
         );
       }
       for (const raw of entries) {
-        const entry = raw as { key?: unknown; scale?: unknown; format?: unknown; kind?: unknown; stride?: unknown; capacity?: unknown; sourceId?: unknown; frames?: unknown; layers?: unknown; swap?: unknown; usage?: unknown; depth?: unknown };
+        const entry = raw as { key?: unknown; scale?: unknown; format?: unknown; kind?: unknown; stride?: unknown; capacity?: unknown; sourceId?: unknown; frames?: unknown; layers?: unknown; swap?: unknown; usage?: unknown; depth?: unknown; msaa?: unknown };
         const key = typeof entry.key === "string" && entry.key !== "" ? entry.key : undefined;
         // T121/T176: a bufferPair scratch entry — SoA point storage. One identity per
         // attribute; the compiler appends its swap after all consumers (§V22), and T143
@@ -1916,6 +1916,8 @@ export function compileGraphRetaining(request: CompileRequest): CompileGraphResu
           // T481: a scratch target may carry a depth attachment (structural, T295) —
           // the shadow map's draws are depth-tested like any scene draw.
           ...(entry.depth === true ? { depth: true } : {}),
+          // T1915b: and be multisampled, as an output may (a Render's mirror picture).
+          ...(entry.msaa === true ? { msaa: true } : {}),
           label: `${nodeId} scratch ${key}`,
         });
       }

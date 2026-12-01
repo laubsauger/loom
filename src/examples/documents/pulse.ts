@@ -229,7 +229,7 @@ export const pulseDocument = document(
         label: "camera_A",
         parameters: { "eye.x": drivenSlot("lfo_orbAx", 0), "eye.z": drivenSlot("lfo_orbAz", 2.9) },
       }),
-      node("shotA", "render", [-1400, -330], {
+      node("shotA", "render", [-1400, -346], {
         scenes: "geometry_dots geometry_links", camera: "camera_A", lights: "",
       }, { label: "render_shotA" }),
 

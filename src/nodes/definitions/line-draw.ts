@@ -26,6 +26,8 @@ export function lineStorage(
   half?: "read" | "write",
   shading = true,
   fromLight = false,
+  /** T1915b: the draw is in a Render's mirror picture, which has its own count of pieces. */
+  mirrored = false,
 ): { readonly option: SceneLinesOption; readonly buffers: BufferBindingDescriptor[]; readonly strips: StripSet; readonly vertexCount: number; readonly subdivisions: number } | undefined {
   if (payload.mode !== "lines" || payload.lines === undefined) return undefined;
   const strips = stripsOf(typeof payload.topology === "string" ? parseTopology(payload.topology) : (payload.topology ?? null));
@@ -44,7 +46,7 @@ export function lineStorage(
   const bound = !shading
     ? []
     : (payload.lines.fields ?? []).flatMap((field) => (isPackedType(field.type) ? [[field.name, { ...groups.read(at(field.source), field.type), ...(field.channel === undefined ? {} : { channel: field.channel }) }] as const] : []));
-  const subdivisions = Math.max(1, Math.min(4, Math.round((fromLight ? payload.lines.shadowSubdivisions : payload.lines.subdivisions) ?? 1)));
+  const subdivisions = Math.max(1, Math.min(4, Math.round((fromLight ? payload.lines.shadowSubdivisions : mirrored ? payload.lines.mirrorSubdivisions : payload.lines.subdivisions) ?? 1)));
   const option = {
     position: groups.read(at(position), "vec3f"),
     ...(widthRead === undefined ? {} : { width: widthRead }),

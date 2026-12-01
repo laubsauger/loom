@@ -416,8 +416,16 @@ export function lightTablePlan(request: {
   readonly surface: readonly [number, number];
   readonly camera: CameraPayload;
   readonly viewProjection: ArrayLike<number>;
+  /**
+   * T1915b: a SECOND table of the same Render, for another view of it (its mirror plane's):
+   * the same rows, a grid over that view. Names its buffers and its passes; absent, they are
+   * the ones they were.
+   */
+  readonly view?: string;
 }): LightTablePlan | { readonly diagnostics: RuntimeDiagnostic[] } {
   const { nodeId, named, sources, camera } = request;
+  const view = request.view ?? "";
+  const passName = view === "" ? "" : `:${view}`;
   const refuse = (code: string, message: string, suggestion: string): { diagnostics: RuntimeDiagnostic[] } => ({
     diagnostics: [{ severity: "error", code, message: `Node "${nodeId}": ${message}`, nodeId, suggestion }],
   });
@@ -431,8 +439,8 @@ export function lightTablePlan(request: {
     );
   }
   const grid = lightGridDimensions(request.resolution);
-  const table = lightTableStorage(nodeId, slots, grid);
-  const rows = lightNamedStorage(nodeId, namedRoom);
+  const table = lightTableStorage(nodeId, slots, grid, view);
+  const rows = lightNamedStorage(nodeId, namedRoom, view);
   const tableBuffer: BufferBindingDescriptor = { binding: LIGHT_TABLE_BINDING, resourceId: table.resourceId };
 
   /* The named rows, by the walk each is for; each class in list order. */
@@ -479,7 +487,7 @@ export function lightTablePlan(request: {
   /* ONE text for every gather: what differs is the set it binds and three values. */
   const gather = (index: number, set: string, room: number, source: number[]): DispatchPassDescriptor => ({
     kind: "dispatch",
-    id: `${nodeId}:lights:gather:${index}`,
+    id: `${nodeId}:lights${passName}:gather:${index}`,
     shader: lightGatherWgsl(),
     entryPoint: "main",
     workgroups: [Math.ceil(room / LIGHT_WORKGROUP), 1, 1],
@@ -490,7 +498,7 @@ export function lightTablePlan(request: {
   });
   const header: BufferWritePassDescriptor = {
     kind: "write",
-    id: `${nodeId}:lights:header`,
+    id: `${nodeId}:lights${passName}:header`,
     nodeId,
     resourceId: table.resourceId,
     offset: 0,
@@ -500,7 +508,7 @@ export function lightTablePlan(request: {
   };
   const namedRows: BufferWritePassDescriptor = {
     kind: "write",
-    id: `${nodeId}:lights:named`,
+    id: `${nodeId}:lights${passName}:named`,
     nodeId,
     resourceId: rows.resourceId,
     offset: 0,
@@ -510,7 +518,7 @@ export function lightTablePlan(request: {
   };
   const build: DispatchPassDescriptor = {
     kind: "dispatch",
-    id: `${nodeId}:lights:grid`,
+    id: `${nodeId}:lights${passName}:grid`,
     shader: lightGridWgsl(),
     entryPoint: "main",
     workgroups: [Math.ceil(table.cells / LIGHT_WORKGROUP), 1, 1],
