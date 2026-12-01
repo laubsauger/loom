@@ -32,6 +32,7 @@ import { BYTES_PER_PIXEL, clamp01, decodeHalf, linearToSrgb, srgbToLinear } from
 import { PNG_SIGNATURE, pngChunk } from "../runtime/export/png.ts";
 import { renderHeadless, type AccumulateTarget, type RenderFinding } from "../tests/headless/render-harness.ts";
 import { localMediaFile } from "./local-media-file.ts";
+import { bodyTakeRequests } from "../devices/body-take.ts";
 
 export { temporalStateOf };
 
@@ -719,6 +720,42 @@ function meshFeeds(project: PreparedProject, graph: GraphDocument): { meshes: Re
 }
 
 // ---------------------------------------------------------------------------------------------
+// Body Mesh In: a take, played at the render's clock
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * T1922b: the take bytes of every Body Mesh In whose Source is Take (inside components too), by
+ * flattened node id: the harness's `bodyTakes` feed, which measures each and plays it at every
+ * frame's absolute clock through the live body's playout. A take that cannot be found THROWS,
+ * as a mesh does: the render would hold no body. A Live one draws nothing here, and says so.
+ */
+function bodyTakeFeeds(project: PreparedProject, graph: GraphDocument): { takes: Record<string, Uint8Array>; notes: string[] } {
+  const takes: Record<string, Uint8Array> = {};
+  const notes: string[] = [];
+  const requests = bodyTakeRequests(graph.nodes);
+  for (const node of Object.values(graph.nodes)) {
+    if (node.type === "bodyMeshIn" && !requests.some((request) => request.nodeId === node.id)) {
+      notes.push(`Body Mesh In "${nameOf(node)}" is Live: this render has no stream, so it draws nothing. Record a take (pnpm body:record) and set its Source to Take to render a body.`);
+    }
+  }
+  for (const request of requests) {
+    if (request.file === "") {
+      notes.push(`Body Mesh In "${request.label}" is set to Take and names no take. It draws nothing in this render.`);
+      continue;
+    }
+    const local = localMediaFile(request.file, project.directory);
+    if ("reason" in local) throw new Error(`Body Mesh In "${request.label}"'s take ${local.reason}. Nothing would be drawn for it, so the render stops here.`);
+    try {
+      takes[request.nodeId] = new Uint8Array(readFileSync(local.path));
+    } catch (error) {
+      throw new Error(`Body Mesh In "${request.label}": ${local.path} could not be read (${error instanceof Error ? error.message : String(error)}).`, { cause: error });
+    }
+    notes.push(`Body Mesh In "${request.label}": take ${local.path}, at ${request.timing.speed}× from ${request.timing.offsetSeconds} s${request.timing.loop ? ", looped" : ""}.`);
+  }
+  return { takes, notes };
+}
+
+// ---------------------------------------------------------------------------------------------
 // Audio File In: the node's own file, heard through the app's offline analysis
 // ---------------------------------------------------------------------------------------------
 
@@ -920,6 +957,8 @@ export async function renderFrames(run: RenderRun): Promise<RenderOutcome> {
   for (const note of feeds.notes) run.onNote?.(note);
   const bodies = meshFeeds(run.project, flattened);
   for (const note of bodies.notes) run.onNote?.(note);
+  const takes = bodyTakeFeeds(run.project, flattened);
+  for (const note of takes.notes) run.onNote?.(note);
   const sound = audioFeed(run.project, flattened, { firstSubFrame, subFps, runUp: () => runUp });
   for (const note of sound.notes) run.onNote?.(note);
   let state: string[] = [];
@@ -959,6 +998,7 @@ export async function renderFrames(run: RenderRun): Promise<RenderOutcome> {
       movies: feeds.movies,
       pictures: feeds.pictures,
       meshes: bodies.meshes,
+      bodyTakes: takes.takes,
       ...(sound.audio === undefined ? {} : { audio: sound.audio }),
       warmup: (plan) => {
         state = temporalStateOf(plan, flattened, run.project.nodes);

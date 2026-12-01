@@ -44,7 +44,26 @@ RTP jitter buffer): render the past at a fixed delay, between the two samples th
   the stamp is the previous stamp plus a period, moved 1/8 of the way toward the arrival. On the
   measured arrivals: consecutive stamps 0.63 to 0.67 ms (sd) from a period apart, against 8.5 to
   8.9 ms for the raw arrivals; arrival minus stamp p95 8 ms, max 18 ms. A gap of four periods or a
-  discontinuity starts the lock again.
+  discontinuity starts the lock again. The first arrivals of a run average their phase (gain 1/n)
+  before the lock settles at 1/8, and a residual larger than a period moves it by a period at most.
+- **HMR Studio's frame number and clock** (hmr-studio 46fcb84 sends `frameId` and `ts`). With
+  them, skipped frames are counted exactly (`frameId` steps), a frame number that goes back or
+  leaps more than four is a discontinuity (the replay looped), a late arrival with the next frame
+  number is only late (no restart on a page stall), and the period is fitted to HMR Studio's clock
+  instead of to the arrivals. The stamps stay locked to the page clock. Measured in the browser
+  lane (20 s, 598 samples, 600 presented frames, one page stall of 145 ms), replaying the arrivals
+  through three stampings:
+
+  | stamping | consecutive stamp steps, sd | arrival minus stamp, p95 / max | underflow frames at Delay 1 / 1.5 / 2 periods |
+  | --- | --- | --- | --- |
+  | arrivals only (an older HMR Studio) | 4.96 ms (the stall restarts the lock) | 13.0 / 39.5 ms | 127 / 4 / 3 |
+  | frameId and HMR's clock for the period (the default now) | 0.97 ms | 9.8 / 111.8 ms (the stall) | 120 / 15 / 8 |
+  | HMR's `ts` as the time base, offset locked | 2.98 ms | 9.2 / 101 ms | 121 / 10 / 8 |
+
+  `ts` itself steps 33.3 ms with an sd of 3.6 ms (13 to 55 ms; the replay reader's clock, not a
+  steady capture clock), so taking it as the time base puts that jitter into the playout; the
+  frame number with a fitted period does not. The underflows at 1.5 and 2 periods are the one
+  page stall (held) and seven extrapolated frames at 1.5 periods.
 - **The time shown.** A frame presented at `now` shows the body at `T = now − D`, mixed between the
   two samples whose stamps bracket T. D (Delay) defaults to two periods (67 ms at 30 Hz): one to mix
   between, one of room for a late sample. Replaying the measured arrivals: no underflow at 1.5 or 2
@@ -96,9 +115,10 @@ section 4-byte aligned:
 ```
 "LOOMTAKE"  u32 headerBytes  JSON header (space-padded to 4)
 faces       u32 × 3T, the triangles once
-events      32 bytes each: f64 arrivalMs (from the take's start), u32 kind (1 frame, 2 empty,
-            3 open, 4 closed), u32 persons, u32 dataOffset, u32 dataBytes, u32 previewOffset,
-            u32 previewBytes
+events      48 bytes each: f64 arrivalMs (from the take's first frame), u32 kind (1 frame,
+            2 empty, 3 open, 4 closed), u32 persons, u32 dataOffset, u32 dataBytes,
+            u32 pictureOffset, u32 pictureBytes, f64 frameId, f64 sourceTs (HMR Studio's frame
+            number and its own clock's seconds; NaN from an HMR Studio that sends neither)
 data        per frame, per person: u32 flags (1: trackId present), i32 trackId, f32 score,
             f32 step (metres per unit), f32 origin x y z, f32 bbox × 4 (image fraction),
             f32 joints2d J × 2 (image fraction), then joints3d J × 3 and vertices V × 3,
@@ -114,8 +134,22 @@ count, and the section offsets.
 vertices' centroid when the joints are unnamed; the step is 2⁻¹⁴ m (0.061 mm), a box of ±2 m, which
 holds any pose about the hips. A power of two decodes exactly in f32 (`origin + q × step` is one
 rounding). A person who does not fit is stored with a coarser power of two for that sample, never
-clamped. Measured error on the recorded 20 s take: see the T1922b report. `f32` keeps the stream
-bit for bit.
+clamped. `f32` keeps the stream bit for bit.
+
+Measured on a 20 s f32 take of the replay (599 frames, 55,527 coordinates a frame), re-encoded:
+position error max 0.0305 mm (half a step), RMS 0.0176 mm; the false velocity the quantisation
+adds between frames RMS 1.3 mm/s, max 3.0 mm/s, against the stream's own mean vertex speed of
+597 mm/s and 87 mm/s on its stillest frame. The groom cannot see it.
+
+Size at 30 Hz, one person: 3.33 MB/s int16 (6.73 f32); with the camera picture (480 px JPEG,
+about 17 KB) 3.85 MB/s. Asking HMR Studio for the picture changed neither its rate (30.0 frames a
+second either way) nor its logged compute (10.7 to 11.1 ms without, 11.1 to 11.4 ms with): the JPEG
+is encoded on the bridge's thread. A 20 s take with pictures is 75.5 MB.
+
+**The take's zero is its first frame.** A take that started at the socket's open showed nothing for
+its first two or three frames, and the show's coat bound its roots to that empty body (Sprinkle binds
+once per topology, §T1923b): the Long Pom-Pom look rendered a bare black body. From its first
+frame, a take shows a body on its first rendered frame, as a stream does once its first sample is in.
 
 ## 5. Replay
 
@@ -133,10 +167,19 @@ The hosts that read the file: the app (fetched), `pnpm render` and the headless 
 disk, measured before the first compile as Mesh File In is), the headless helper (read and measured
 through the bus). Recording: the node's Record pulse records Record Seconds of the live stream and
 downloads the file; `pnpm body:record <out> --seconds S [--url …]` records from HMR Studio directly.
+`pnpm body:frames <take> <outdir> --fps 30 [--from S --seconds S] [--keypoints]` writes the take's
+camera pictures as a sequence, each the picture of the sample the playback shows at that frame
+(the nearer of the two it mixes), with the 2D joints and box drawn by ffmpeg on request: frame N of
+it and frame N of a render of the take are one instant.
+
+In the headless helper a Live node dials HMR Studio from the helper's own process and a `step`
+renders the body as it is then; a Take node plays like `pnpm render`.
 
 ## Follow-ups
 
-- HMR Studio's mesh frame carries no frame id and no capture time (`snap.frame_id`, `snap.ts` exist
-  server-side; `encode_mesh` does not send them). With `frameId` the skip count would be exact
-  instead of inferred; with a capture time the stamps would be the source's own.
-- A live camera texture on Body Mesh In (the JPEG decoded in the page) for a live quad.
+- A live camera texture on Body Mesh In for a live quad: an output port of texture type sized
+  from the JPEG, the bytes decoded in the page (`createImageBitmap` on the picture the client
+  already receives when asked) and fed as an image media source; headless, the take's JPEGs
+  decoded by ffmpeg as `pnpm render` decodes a movie. About a day; not built here.
+- A `ts` that is a steady capture clock (a live camera's) could become the time base; on the
+  replay it is not steadier than the fitted period.

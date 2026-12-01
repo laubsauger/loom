@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import { scratchResourceId } from "../../compiler/resources.ts";
+import type { PlayoutSettings } from "../../devices/body-playout.ts";
+import { createTakePlayer, createTakeRecorder, readTake, type BodyTake } from "../../devices/body-take.ts";
 import { bodySourceFeeds, createHmrStudioClient, type BodySourceKey, type HmrStudioClient } from "../../devices/hmr-studio.ts";
 import { startFakeHmrStudio, type FakeHmrStudio, type FakePerson } from "../../devices/hmr-studio.fixture.ts";
 import { frameFromClock } from "../../domain/types/frame.ts";
@@ -54,14 +56,17 @@ interface Stage {
   readonly client: HmrStudioClient;
   /** The client's clock, in milliseconds: when a sample arrives, when a frame is presented. */
   readonly clock: { arrival: number; present: number };
-  build(parameters?: Record<string, unknown>): Promise<void>;
+  /** Compiles the graph around Body Mesh In `node` (default the live one). */
+  build(parameters?: Record<string, unknown>, node?: string): Promise<void>;
+  /** T1922b: feeds Body Mesh In `node` from a take, as the hosts do (`createTakePlayer`). */
+  feedTake(node: string, take: BodyTake, playout: PlayoutSettings): void;
   /** Sends one frame and waits until the client has taken it. */
   deliver(persons: FakePerson[]): Promise<void>;
   /** Delivers one frame of each of these bodies, one period apart from `start` (ms). */
   stream(start: number, bodies: Vec3[][], trackId?: number): Promise<void>;
-  /** Renders one frame presented at this time (ms on the client's clock). */
-  frame(presentMs: number): void;
-  read(): Promise<Read>;
+  /** Renders one frame presented at this time (ms on the client's clock), at this absolute clock (s). */
+  frame(presentMs: number, absTimeSeconds?: number): void;
+  read(node?: string): Promise<Read>;
 }
 
 let cleanup: Array<() => Promise<void> | void> = [];
@@ -101,7 +106,8 @@ async function onStage(): Promise<Stage> {
     fake,
     client,
     clock,
-    async build(parameters = {}) {
+    async build(parameters = {}, BODY_NODE = BODY) {
+      const BODY = BODY_NODE;
       const sink = drawnTo("sprinkle_roots", SPRINKLE_COUNT);
       const nodes: GraphNode[] = [
         curveNode(BODY, "bodyMeshIn", { vertices: 4, triangles: 2, joints: "0:a 1:b 2:c", recenter: "off", ...parameters }),
@@ -122,6 +128,12 @@ async function onStage(): Promise<Stage> {
       const delay = parameters["delay"];
       client.session.configure({ interpolate: parameters["interpolate"] !== false, delayMs: typeof delay === "number" ? delay * 1000 : 0 });
     },
+    feedTake(node, take, playout) {
+      const player = createTakePlayer(take, { playout });
+      const takeFeeds = player.feeds(() => ({ speed: 1, offsetSeconds: 0, loop: false }));
+      const takeIds = bodySourceIdsFor(node);
+      for (const key of Object.keys(takeFeeds) as BodySourceKey[]) backend.registerMediaSource(takeIds[key], { currentFrame: (frame) => takeFeeds[key](frame) });
+    },
     async deliver(persons) {
       const before = fake.pulls();
       await fake.send(persons);
@@ -133,13 +145,13 @@ async function onStage(): Promise<Stage> {
         await stage.deliver([person(vertices, trackId)]);
       }
     },
-    frame(presentMs) {
+    frame(presentMs, absTimeSeconds) {
       if (compiled === undefined) throw new Error("build first");
       clock.present = presentMs;
       backend.render(compiled, {
         frame: frameFromClock({
           timeSeconds: frameIndex / 60, deltaSeconds: 1 / 60, frameIndex, mode: "realtime", randomSeed: 7, fps: 60,
-          absTimeSeconds: frameIndex / 60, absFrameIndex: frameIndex,
+          absTimeSeconds: absTimeSeconds ?? frameIndex / 60, absFrameIndex: frameIndex,
         }),
         pointer: { x: 0, y: 0, buttons: 0 },
         resolution: [16, 16],
@@ -147,9 +159,9 @@ async function onStage(): Promise<Stage> {
       frameIndex += 1;
       if (errors.length > 0) throw new Error(`the device refused the frame: ${errors.join(" | ")}`);
     },
-    async read() {
-      const points = await backend.readBuffer(scratchResourceId(BODY, BODY_MESH_KEYS.points));
-      const joints = await backend.readBuffer(scratchResourceId(BODY, BODY_MESH_KEYS.joints));
+    async read(node = BODY) {
+      const points = await backend.readBuffer(scratchResourceId(node, BODY_MESH_KEYS.points));
+      const joints = await backend.readBuffer(scratchResourceId(node, BODY_MESH_KEYS.joints));
       const sprinkle = await backend.readBuffer(pointStorageId("sprinkle_roots"));
       const region = (raw: ArrayBuffer, schema: typeof BODY_POINT_ATTRIBUTES, count: number, name: string) =>
         rows(pointRegionSlice(raw, schema, count, name).floats, count, 3);
@@ -356,6 +368,45 @@ describe("Body Mesh In on Dawn, fed over a socket (T1891b, T1922b)", () => {
     await stage.stream(0, [quad(0, 0), quad(1, 0), quad(2, 0), quad(3, 0)]);
     stage.frame(140.625);
     expect((await stage.read()).position).toEqual(shifted(quad(), [-0.5, 0, 0]));
+  });
+
+  it("a take recorded from the live stream replays, at the frame clock, exactly the positions the live body showed for the same arrivals", async () => {
+    const stage = await onStage();
+    await stage.build({ delay: 0.0625 });
+    // Recorded from the client as it receives, from the take's zero at 0 ms on its clock.
+    const recorder = createTakeRecorder({ startedAt: 0, source: stage.fake.url, ready: stage.client.model()! });
+    stage.client.listen((event) => recorder.add(event));
+    const late = [0, 12, 3, 0, 15, 1, 16, 0, 4, 13];
+    const presented: number[] = [];
+    const live: number[][][] = [];
+    const liveJoints: number[][][] = [];
+    for (let index = 0; index < 20; index += 1) {
+      stage.clock.arrival = index * PERIOD + late[index % late.length]!;
+      // A new track half way: a discontinuity the take must carry.
+      await stage.deliver([person(quad(index < 12 ? 0 : 3, index / 32), index < 12 ? 1 : 2, shifted(JOINTS, [0, index / 32, 0]) as unknown as Vec3[])]);
+      if (index < 2) continue;
+      // Presented half a period after each arrival is due: (2i + 1) / 64 s, exact in ms and in s.
+      const at = (2 * index + 1) * (PERIOD / 2);
+      stage.frame(at);
+      presented.push(at);
+      const read = await stage.read();
+      live.push(read.position);
+      liveJoints.push(read.jointPosition);
+    }
+    const take = readTake(recorder.finish());
+    expect(take.header.frames).toBe(20);
+
+    // Replayed into another node, nothing from the socket: the frame's absolute clock is the take's.
+    await stage.build({ delay: 0.0625, source: "take" }, "body_replay");
+    stage.feedTake("body_replay", take, { interpolate: true, delayMs: 62.5 });
+    for (const [index, at] of presented.entries()) {
+      stage.frame(-1, at / 1000);
+      const read = await stage.read("body_replay");
+      expect(read.position).toEqual(live[index]);
+      expect(read.jointPosition).toEqual(liveJoints[index]);
+    }
+    // And it moved: the positions were not one held pose.
+    expect(new Set(live.map((pose) => pose[0]![1])).size).toBeGreaterThan(10);
   });
 
   it("with nothing fed, publishes nothing: the outputs stay zero", async () => {
