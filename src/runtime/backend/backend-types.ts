@@ -359,6 +359,10 @@ export interface LoomBackend extends RenderBackend {
    * the picture is the same either way; this is for a person measuring a pass, and whoever
    * shows per-pass figures asks for it while they are on screen. Same plan, same picture,
    * nothing rebuilt. Optional so a backend without runs need not stub it.
+   *
+   * T1916b: a run into a MULTISAMPLED target stays one pass even then, and its draws keep
+   * sharing its span: a pass per draw resolves such a target by another routine on this
+   * device and would not be the same picture (`renderPassRuns` says what was measured).
    */
   setExactPassTiming?(exact: boolean): void;
 

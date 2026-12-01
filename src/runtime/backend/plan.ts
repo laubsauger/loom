@@ -1485,19 +1485,24 @@ export const SPAN_ITERATION_SEPARATOR = "~";
  * is written, never off the expanded order, where the body's last draw would sit next to
  * its own first.
  *
- * A MULTISAMPLED target is the exception: its draws stay a pass each. MEASURED, not
- * reasoned: with them grouped, sentinel-bot's colour (Dawn on Metal, rgba16float, 4× MSAA,
- * 640 × 360) differed from one pass per draw on 0 to 8 of 230,400 pixels a frame, each by
- * one unit in the last place of one channel, where two mesh-instanced geometries meet (the
- * claws on the last rings). Every single-sampled target was byte-identical. The cause was
- * NOT established: it did not need the document's own materials (the stock one showed it
- * too), and a built scene of 8,192 interpenetrating instanced meshes under three casting
- * lights did not show it at all. So this is a rule about what was seen, on the safe side of
- * it. Nobody could see
- * one unit in the last place; but the frame would then depend on `setExactPassTiming`,
- * that is on whether someone had the performance panel open, and every byte-exact gate
- * assumes it does not. Pass the plan's resources to have the rule applied; without them no
- * target is known to be multisampled.
+ * A MULTISAMPLED target is a target like any other here (T1916b). From T1604b until then it
+ * was the exception, a pass per draw, and that cost more than any other pass boundary: each
+ * device pass into such a target loads and stores every SAMPLE and resolves the whole
+ * target, so a Render of five geometries resolved five times a frame. One run resolves once,
+ * when it ends, and it ends before anything can read the resolve: a pass that samples the
+ * target is not a draw into it, and anything that is not a draw into it ends the run.
+ *
+ * Why it was the exception, kept because the encoder still answers to it: grouped,
+ * sentinel-bot's colour (Dawn on Metal, rgba16float, 4× MSAA) differed from one pass per
+ * draw on 0 to 8 of 230,400 pixels a frame by one unit in the last place, cause not found.
+ * The cause (measured on the device, `merged-multisample-runs.gpu.test.ts`): no sample
+ * differs. The device has two resolve routines for a float target, one for a texel the pass
+ * wrote a sample of and one for a texel it only loaded, and they round about one texel in
+ * six thousand whose samples differ to neighbouring halves. A pass per draw ends on a pass
+ * that writes only where the last draw is. So the two encodings cannot be the same bytes,
+ * and the frame must not depend on which is asked for (the performance panel asks):
+ * `setExactPassTiming` therefore leaves a multisampled target's run whole (the backend's
+ * encoder), and this function knows nothing of sample counts.
  *
  * Pure, and the ONE definition: the encoder groups by it, and anything that describes what
  * the device does (the telemetry hub, the pipeline inspector) reads it rather than
@@ -1512,14 +1517,7 @@ export interface RenderPassRun {
   readonly nodeId: string | undefined;
 }
 
-export function renderPassRuns(
-  passes: ReadonlyArray<PassDescriptor>,
-  resources: ReadonlyArray<ResourceDescriptor> = [],
-): ReadonlyArray<RenderPassRun> {
-  const multisampled = new Set<string>();
-  for (const resource of resources) {
-    if (resource.kind === "target" && resource.msaa === true) multisampled.add(resource.id);
-  }
+export function renderPassRuns(passes: ReadonlyArray<PassDescriptor>): ReadonlyArray<RenderPassRun> {
   const runs: Array<{ passIds: string[]; target: string; layer?: number; nodeId: string | undefined }> = [];
   let open: (typeof runs)[number] | undefined;
   for (const pass of passes) {
@@ -1527,7 +1525,7 @@ export function renderPassRuns(
       open = undefined;
       continue;
     }
-    if (open !== undefined && pass.clear === false && pass.target === open.target && pass.layer === open.layer && pass.nodeId === open.nodeId && !multisampled.has(pass.target)) {
+    if (open !== undefined && pass.clear === false && pass.target === open.target && pass.layer === open.layer && pass.nodeId === open.nodeId) {
       open.passIds.push(pass.id);
       continue;
     }

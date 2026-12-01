@@ -407,12 +407,12 @@ describe("T1589b: what the lights cost the device in passes", () => {
     expect(points.renderPasses).toBe(single.renderPasses);
 
     // And in the plan: the device's render passes are the runs they were under a Light in
-    // Single mode, draw for draw. The backdrop's run still reaches the first lit draw: none
-    // of the table's passes stands between them (T1604b).
+    // Single mode, draw for draw. The backdrop's run reaches the lit draws: none of the
+    // table's passes stands between them (T1604b), and neither does the floor's swap (T1916b).
     const runs = (options: LampsScene): string[][] => renderPassRuns(compiled(options).passes).map((run) => run.passIds.map(bare));
     const two = "geometry_floor geometry_wall";
     expect(runs({ scenes: two })).toEqual(runs({ scenes: two, light: { mode: "single" }, unwired: true }));
-    expect(runs({ scenes: two })[0]).toEqual(["render_shot:backdrop", "render_shot:scene:0"]);
+    expect(runs({ scenes: two })[0]).toEqual(["render_shot:backdrop", "render_shot:scene:0", "render_shot:scene:1"]);
   });
 });
 
@@ -667,13 +667,21 @@ describe("T1589b slice 2: a spot is a kind of row, and its cone and its aim are 
  * (frames 0 and 60, the Render's own target, main against this slice). E13 has no casting
  * light and did not move. Before: E33 9aefeca06bc7bde5, E28 393eb505a3d99752, E69
  * 923972675c8cd9d1, E79 921e038a3a933358.
+ *
+ * RE-TAKEN ON PURPOSE BY T1916b (2026-12-01), all five, AND FOR NO PASS'S CONTENT: a pair's
+ * swap stands behind the run its last reader is in, where it stood right behind that reader,
+ * so the swap passes sit elsewhere in the list and nothing else moved. Checked over every
+ * shipped example, main against this change: the passes that are not swaps are the same
+ * list in the same order, text, bindings and values included, and the swaps are the same
+ * set. Before: E13 f6cab593f8e8d50a, E33 744b970a16cfaded, E28 de0f0fc3267944b4, E69
+ * 2ab7ef7524fc78db, E79 9ae189909229718d.
  */
 const PINNED: ReadonlyArray<readonly [example: string, fingerprint: string, casting: number, table: boolean]> = [
-  ["E13-Prism", "f6cab593f8e8d50a", 0, false],
-  ["E33-Obol", "744b970a16cfaded", 1, true],
-  ["E28-Sundial", "de0f0fc3267944b4", 1, true],
-  ["E69-Burnish", "2ab7ef7524fc78db", 1, true],
-  ["E79-Crucible", "9ae189909229718d", 2, true],
+  ["E13-Prism", "b68c3d4fe0fe86b2", 0, false],
+  ["E33-Obol", "95847142d98c2921", 1, true],
+  ["E28-Sundial", "4a788f33d7591270", 1, true],
+  ["E69-Burnish", "501f6a1dab7bb67f", 1, true],
+  ["E79-Crucible", "809a939aa0790fcd", 2, true],
 ];
 
 function examplePlan(name: string) {

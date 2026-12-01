@@ -162,7 +162,7 @@ describe("T1623b slice 4: a casting light's map is a layer of one of two layered
 
   it("keeps a light's sweep the runs of draws it was: one device pass a directional map, one a cube atlas of six faces", () => {
     const plan = compiled([SUN, LAMP, LAMP]);
-    const runs = renderPassRuns(plan.passes, plan.resources).filter((run) => run.target.includes(":shadow"));
+    const runs = renderPassRuns(plan.passes).filter((run) => run.target.includes(":shadow"));
     expect(runs.map((run) => [run.target.replace("scratch:render_shot:", ""), run.layer, run.passIds.length])).toEqual([
       ["shadowMaps", 0, 3],
       // Six faces, a draw a caster a face, behind one clear: one run, as it was when the atlas was a target of its own.

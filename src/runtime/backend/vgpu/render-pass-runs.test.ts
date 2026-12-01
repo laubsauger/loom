@@ -4,6 +4,7 @@ import { compileGraph } from "../../../compiler/index.ts";
 import type { FrameInputs, LogicalExecutionPlan } from "../../../domain/types/backend.ts";
 import { allNodeDefinitions } from "../../../nodes/definitions/index.ts";
 import { castersScene, type CastersScene } from "../../../nodes/definitions/shadow-casters.fixture.ts";
+import { mixedScene, type MixedScene } from "./mixed-render.fixture.ts";
 import { createNodeRegistry } from "../../../nodes/registry/registry.ts";
 import { readExecutionPlan, renderPassRuns, runSpanName, spanBasePassId, spanSharedPasses } from "../plan.ts";
 import { wgsl } from "../wgsl.ts";
@@ -260,7 +261,7 @@ describe("T1604b: a Render's frame is a handful of device render passes", () => 
   };
   /** Each run as "where it draws: how many draws", in plan order. A layered target is named with the run's layer (T1623b slice 4). */
   const shape = (plan: ReturnType<typeof compiledScene>): string[] =>
-    renderPassRuns(plan.passes, plan.resources).map(
+    renderPassRuns(plan.passes).map(
       (run) => `${run.target.replace(/^(scratch|target):render_shot:/, "")}${run.layer === undefined ? "" : `@${String(run.layer)}`}: ${String(run.passIds.length)}`,
     );
 
@@ -296,16 +297,89 @@ describe("T1604b: a Render's frame is a handful of device render passes", () => 
     const plan = compiledScene({ geometry: { lid: { blend: "additive" } } });
     // The lid casts no shadow either: each atlas is a clear and 6 × 3 casters.
     expect(shape(plan)).toEqual(["shadowCubes@0: 19", "shadowCubes@1: 19", "depth: 4", "out: 5", "normal: 4"]);
-    const colour = renderPassRuns(plan.passes, plan.resources).find((run) => run.target === "target:render_shot:out");
+    const colour = renderPassRuns(plan.passes).find((run) => run.target === "target:render_shot:out");
     // Geometry 2 is the lid: last, after the far cube (3).
     expect(colour?.passIds.map((id) => id.replace("render_shot#render_shot:", ""))).toEqual(["backdrop", "scene:0", "scene:1", "scene:3", "scene:2"]);
   });
 
-  it("leaves a multisampled colour target one pass per draw, and still groups everything else", () => {
-    // Measured on a project's scene: grouped, a multisampled target differed from one pass per
-    // draw by one unit in the last place on a few pixels (see `renderPassRuns`). The picture
-    // must not depend on who is measuring, so such a target is left alone.
+  it("groups a multisampled colour target as it groups every other (T1916b)", () => {
+    // Until T1916b such a target was left a pass per draw (five here), each of which loads,
+    // stores and resolves every sample. `merged-multisample-runs.gpu.test.ts` holds the picture.
     const plan = compiledScene({ render: { antialias: "msaa" } });
-    expect(shape(plan)).toEqual(["shadowCubes@0: 25", "shadowCubes@1: 25", "depth: 5", "out: 1", "out: 1", "out: 1", "out: 1", "out: 1", "normal: 5"]);
+    expect(plan.resources.filter((resource) => resource.kind === "target" && resource.msaa === true).map((resource) => resource.id)).toEqual(["target:render_shot:out"]);
+    expect(shape(plan)).toEqual(["shadowCubes@0: 25", "shadowCubes@1: 25", "depth: 5", "out: 5", "normal: 5"]);
+  });
+
+  it("leaves a multisampled target's run whole under exact pass timing, so the picture is the same with the panel open (T1916b)", async () => {
+    const { backend, seen } = await rig();
+    try {
+      const compiled = await backend.compile(compiledScene({ render: { antialias: "msaa" } }));
+      expect(during(seen, () => backend.render(compiled, input))).toEqual({ renderPasses: 6, clears: 6, draws: 35, pipelines: 0 });
+      // One pass per draw everywhere else: 35 draws, of which the colour's five stay one pass.
+      backend.setExactPassTiming(true);
+      expect(during(seen, () => backend.render(compiled, input))).toEqual({ renderPasses: 31, clears: 6, draws: 35, pipelines: 0 });
+    } finally {
+      backend.dispose();
+      vi.restoreAllMocks();
+    }
+  });
+});
+
+/*
+ * T1916b — THE SWAPS STAND BEHIND THE RUN. A pointset is a buffer pair, and its swap is
+ * placed after the last pass that binds it (T297): for a pointset only a Render draws, that
+ * is its lit draw, in the middle of the colour's draws. A swap is not a draw, so it ended
+ * the device pass there. The scene is `mixed-render.fixture.ts`: nine geometries of every
+ * kind, each pointset through a kernel of its own.
+ */
+describe("T1916b: a pair's swap does not stand between the draws of a run", () => {
+  const registry = createNodeRegistry(allNodeDefinitions).view();
+  const SETTINGS = { outputResolution: { width: 64, height: 64 }, workingFormat: "rgba16float", randomSeed: 7, previewLongEdge: 192, previewFps: 20, limits: { maxResolution: 4096, maxDispatch: 65535, maxBufferBytes: 268_435_456, memoryBudgetBytes: 1_073_741_824 } } as never;
+  const CAPABILITIES = { tier: "B", features: [], formats: ["rgba8unorm", "rgba8unorm-srgb", "rgba16float", "r32float", "depth24plus"], timestampQuery: false, limits: { maxTextureDimension2D: 8192 } } as never;
+  const compiledMixed = (options: MixedScene = {}) => {
+    const plan = compileGraph({ graph: mixedScene(options), settings: SETTINGS, registry, capabilities: CAPABILITIES });
+    expect(plan.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    return plan;
+  };
+  const bare = (id: string): string => id.replace("render_shot#render_shot:", "");
+  const colourRuns = (plan: ReturnType<typeof compiledMixed>): string[][] =>
+    renderPassRuns(plan.passes).filter((run) => run.target === "target:render_shot:out").map((run) => run.passIds.map(bare));
+
+  it.each(["msaa", "none"] as const)("antialias %s: the colour is one run for the opaque draws and one for the glass and the additive after it", (antialias) => {
+    const plan = compiledMixed({ render: { antialias } });
+    expect(colourRuns(plan)).toEqual([
+      // Floor, wall, mesh, mesh instances, boxes, lines, points: seven geometries, six of them a kernel's pointset with a swap of its own.
+      ["backdrop", "scene:0", "scene:1", "scene:2", "scene:3", "scene:4", "scene:5", "scene:8"],
+      // The glass reads the opaque picture (its pyramid is drawn between, into other targets), so it cannot be in the first run.
+      ["glass:7", "scene:6"],
+    ]);
+  });
+
+  it("is one run with no glass in the scene: nothing reads the colour until it is finished", () => {
+    expect(colourRuns(compiledMixed({ render: { antialias: "msaa" }, without: ["pane"] }))).toEqual([
+      ["backdrop", "scene:0", "scene:1", "scene:2", "scene:3", "scene:4", "scene:5", "scene:7", "scene:6"],
+    ]);
+  });
+
+  it("still swaps every pair after the last pass that binds it, and exactly once (T297)", () => {
+    const plan = compiledMixed({ render: { antialias: "msaa" } });
+    const binds = (pass: (typeof plan.passes)[number], id: string): boolean =>
+      (pass.kind === "draw" || pass.kind === "dispatch") && (pass.buffers ?? []).some((buffer) => buffer.resourceId === id);
+    const swaps = plan.passes.flatMap((pass, at) => (pass.kind === "swap" ? [{ id: pass.resourceId, at }] : []));
+    // Twelve kernels and grids, twelve pairs.
+    expect(swaps).toHaveLength(12);
+    expect(new Set(swaps.map((swap) => swap.id)).size).toBe(12);
+    for (const swap of swaps) {
+      const readers = plan.passes.flatMap((pass, at) => (binds(pass, swap.id) ? [at] : []));
+      expect(readers.length, `${swap.id} is bound by no pass`).toBeGreaterThan(0);
+      expect([swap.id, Math.max(...readers) < swap.at]).toEqual([swap.id, true]);
+    }
+    // And the five whose last reader is a lit draw of the first run stand right behind that run, not inside it
+    // (the mesh instances' pair is read last by their own resolve dispatch, before any draw).
+    const run = colourRuns(plan)[0] as string[];
+    const end = plan.passes.findIndex((pass) => bare(pass.id) === run[run.length - 1]);
+    const behind: string[] = [];
+    for (let at = end + 1; plan.passes[at]?.kind === "swap"; at += 1) behind.push((plan.passes[at] as { resourceId: string }).resourceId.replace(/^scratch:(.*):@points$/, "$1"));
+    expect(behind).toEqual(["kernel_cubes", "kernel_dust", "kernel_floor", "kernel_hair", "kernel_wall"]);
   });
 });

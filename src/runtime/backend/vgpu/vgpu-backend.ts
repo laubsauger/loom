@@ -213,6 +213,8 @@ interface Program {
    * built with the program and never moved by a value.
    */
   readonly runs: ReadonlyMap<string, { readonly run: RenderPassRun; readonly at: number }>;
+  /** T1916b: the multisampled targets, whose runs `setExactPassTiming` leaves whole (see the encoder). */
+  readonly multisampled: ReadonlySet<string>;
   /**
    * T1583b: the dispatches a kernel region steps, by DISPATCH pass id. Read off the plan
    * whenever it is installed or its values move (`prepare` is a value).
@@ -1795,8 +1797,19 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
            * every reader of `renderPassRuns` cannot disagree about where a pass ends — and a
            * loop body's last draw never joins its own first, one iteration on.
            */
+          /*
+           * T1916b: EXACT PASS TIMING LEAVES A MULTISAMPLED TARGET'S RUN WHOLE. On such a
+           * target a pass per draw is not the same picture. Every sample is (read back one
+           * by one, they are the same bytes), but this device resolves a texel its pass
+           * wrote no sample of by another routine than a texel it wrote, and the two round
+           * about one texel in six thousand whose samples differ to neighbouring halves.
+           * One pass per draw ends on the last draw's pass, which writes only where that
+           * draw is. So the picture would depend on whether the performance panel is open,
+           * which T1604b ruled it must not: the run's draws share its span there, as they
+           * do unmeasured (`merged-multisample-runs.gpu.test.ts`, the last describe).
+           */
           let last = index;
-          const placed = exactPassTiming ? undefined : active.runs.get(pass.id);
+          const placed = exactPassTiming && !active.multisampled.has(pass.target) ? undefined : active.runs.get(pass.id);
           if (placed !== undefined) {
             for (;;) {
               const next = passes[last + 1];
@@ -2962,7 +2975,8 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
           ),
         ),
         skipped: planSkippedDraws(read.passes),
-        runs: new Map(renderPassRuns(read.passes, read.resources).flatMap((run) => run.passIds.map((passId, at) => [passId, { run, at }] as const))),
+        runs: new Map(renderPassRuns(read.passes).flatMap((run) => run.passIds.map((passId, at) => [passId, { run, at }] as const))),
+        multisampled: new Set(read.resources.flatMap((resource) => (resource.kind === "target" && resource.msaa === true ? [resource.id] : []))),
         stepped: steppedDispatches(read.passes),
         stepRuns: new Map(),
         compiled: { id, logical: plan },

@@ -232,11 +232,20 @@ describe("§T1618b: Map Extend picks how a map is read past its edge, and Hold i
  * and the lit draws' `shadowMap{s}` binding name that resource and that layer. Each one's
  * picture is the bytes it was at frames 0 and 60. E20 and E25 have no casting light and did
  * not move. Before: E34 14199392299ab466, E75 20539dddac39162c, E76 cb73eea6156d7eb0.
+ *
+ * RE-TAKEN ON PURPOSE BY T1916b (2026-12-01), E25 and E34, and for no pass's content: a
+ * pair's swap stands behind the run its last reader is in, so the swap passes sit elsewhere
+ * in the list. Over every shipped example, main against that change, the passes that are
+ * not swaps are the same list in the same order (text, bindings and values included) and
+ * the swaps are the same set. E20 has no swap that moved. Before: E25 85b151e8582f5a44, E34
+ * 599df12eea639426. E75 AND E76 ARE NOT RE-TAKEN HERE: they were already off their pins on
+ * main at `c5609b6d` (reading 63e1a356722a6632 and b4b9bae5f172fdb1) by a change that is not
+ * that row's to bless; with the swaps moved they read 49d87ab64c4e524e and 7a370be954525951.
  */
 const MAPPED: ReadonlyArray<readonly [example: string, fingerprint: string]> = [
   ["E20-Gooeyball", "1fbe0a8bf6618eb3"],
-  ["E25-Stage", "85b151e8582f5a44"],
-  ["E34-Lidar", "599df12eea639426"],
+  ["E25-Stage", "b2e9a24ada61256c"],
+  ["E34-Lidar", "dee0f7d6d39729ca"],
   ["E75-Resonance", "e01198d733cec059"],
   ["E76-Verdant-Lotus", "b88c8f5482d239b8"],
 ];

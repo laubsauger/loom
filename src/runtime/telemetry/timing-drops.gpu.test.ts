@@ -116,7 +116,7 @@ async function renderE47(mode: "awaited" | "back-to-back") {
        head and for how many passes share it. Every pass of the run is timed by that span, so
        all of them count as named — and the name must cover exactly the run, or a pass would
        be timed by nothing and nobody would be told. */
-    const runByHead = new Map(renderPassRuns(plan.passes, plan.resources).map((run) => [run.passIds[0] as string, run.passIds]));
+    const runByHead = new Map(renderPassRuns(plan.passes).map((run) => [run.passIds[0] as string, run.passIds]));
     const miscounted: string[] = [];
     let lastArrival = performance.now();
     backend.onGpuTimings((spans, frame) => {
