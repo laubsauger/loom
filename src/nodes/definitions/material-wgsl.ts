@@ -162,16 +162,34 @@ function ownParameters(): ParameterSchema {
   return materialWgslNode.parameters;
 }
 
+/**
+ * T1915b — THE STOCK KEYS THAT YIELD. A field of the author's `struct Params` is the author's:
+ * a stock key added to this node after their source was written must not take its name, change
+ * its type and refuse a document that loaded yesterday (it did: `mirror`, in a saved component).
+ * A key listed here gives way: where the source declares a field of that name, the field is the
+ * parameter, the stock feature behind the key is off for that material, and the node says so.
+ * The keys this node has always had (Color, Metallic, Roughness, Model, the Hair rows) stay
+ * reserved, with the refusal they always had (`reflectedParamCollisions`).
+ */
+const YIELDING_KEYS: ReadonlySet<string> = new Set(Object.keys(MIRROR_PARAMETERS));
+/** This node's own parameters for a source: all of them, less the yielding keys its `struct Params` took. */
+function ownParametersFor(fields: ReadonlyArray<{ readonly name: string }>): ParameterSchema {
+  const own = ownParameters();
+  const taken = new Set(fields.flatMap((field) => (YIELDING_KEYS.has(field.name) ? [field.name] : [])));
+  return taken.size === 0 ? own : Object.fromEntries(Object.entries(own).filter(([key]) => !taken.has(key)));
+}
+
 const schemasBySource = new Map<string, ParameterSchema>();
 
 function reflectedSchema(source: string): ParameterSchema {
   const hit = schemasBySource.get(source);
   if (hit !== undefined) return hit;
-  const own = ownParameters();
+  const fields = reflectParamsStruct(source);
+  const own = ownParametersFor(fields);
   return remember(
     schemasBySource,
     source,
-    codeParametersLast({ ...own, ...reflectedParamSchema(reflectParamsStruct(source), new Set(Object.keys(own))) }),
+    codeParametersLast({ ...own, ...reflectedParamSchema(fields, new Set(Object.keys(own))) }),
   );
 }
 
@@ -273,8 +291,11 @@ export const materialWgslNode: NodeDefinition = {
     const raw = parameters[SHADER_SOURCE_PARAMETER];
     const source = typeof raw === "string" ? raw : MATERIAL_WGSL_DEFAULT_SOURCE;
     const fields = reflectParamsStruct(source);
-    const collisions = reflectedParamCollisions(nodeId, fields, new Set(Object.keys(ownParameters())), MATERIAL_WGSL_PARAM_CODE);
+    const collisions = reflectedParamCollisions(nodeId, fields, new Set(Object.keys(ownParametersFor(fields))), MATERIAL_WGSL_PARAM_CODE);
     if (collisions.length > 0) return { passes: [], diagnostics: collisions };
+    /* T1915b: a field that took a yielding key (`YIELDING_KEYS`): it is the author's, and it is said. */
+    const yielded = fields.filter((field) => YIELDING_KEYS.has(field.name));
+    const mirrorYielded = yielded.length > 0;
 
     const shared = resolveSharedModules(source);
     if (shared.missing.length > 0) {
@@ -434,7 +455,7 @@ export const materialWgslNode: NodeDefinition = {
         roughness: readNumber(values, "roughness", 0.5),
         maps: {},
         // T1915b: the stock read of a Render's mirror plane, after this code's roughness and normal.
-        ...((model === "phong" || model === undefined || model === "pbr") && values["mirror"] === true ? { mirror: { reflection: Math.max(0, readNumber(values, "mirrorReflection", 1)) } } : {}),
+        ...(!mirrorYielded && model !== "lambert" && model !== "unlit" && model !== "hair" && values["mirrorPlane"] === true ? { mirror: { reflection: Math.max(0, readNumber(values, "mirrorPlaneReflection", 1)) } } : {}),
         custom: {
           code,
           paramsDeclaration: declaration,
@@ -451,7 +472,20 @@ export const materialWgslNode: NodeDefinition = {
       passes: [],
       scene: { out: payloadAt(parameters) },
       values: (next: NodeCompileContext) => ({ passes: [], scene: { out: payloadAt(readValueInputs(next).parameters) } }),
-      ...(unread.length === 0 ? {} : { diagnostics: unread }),
+      ...(unread.length === 0 && yielded.length === 0
+        ? {}
+        : {
+            diagnostics: [
+              ...unread,
+              ...yielded.map((field) => ({
+                severity: "info" as const,
+                code: MATERIAL_WGSL_PARAM_CODE,
+                message: `Node "${nodeId}": struct Params declares "${field.name}", which is also the name of this node's own ${String(MIRROR_PARAMETERS[field.name]?.label ?? field.name)} parameter. The field is yours and keeps its value; this material does not read a Render's Mirror Plane while it has that name.`,
+                nodeId,
+                suggestion: `To read a Mirror Plane with this material, rename the field, e.g. "${field.name}Amount".`,
+              })),
+            ],
+          }),
     } as CompiledNodeDescription;
   },
 };

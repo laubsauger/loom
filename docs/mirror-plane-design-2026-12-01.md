@@ -61,8 +61,13 @@ levels). A reading fragment takes the ray length t from level 0 and reads the le
 pixels per radian: a cone of the GGX lobe's width (the environment cone's own `roughness²`),
 seen from the eye. A foot's reflection is sharp where it meets the foot and soft further out.
 
-**Reading it.** Material · Phong, PBR and WGSL get Mirror (structure: a material that does not
-read it has the text and the bindings it had) and Reflection (strength, a value). The term is
+**Reading it.** Material · Phong, PBR and WGSL get Mirror Plane (`mirrorPlane`, structure: a
+material that does not read it has the text and the bindings it had) and Mirror Plane Reflection
+(`mirrorPlaneReflection`, strength, a value). The keys carry the feature's name: they were first
+`mirror` and `mirrorReflection`, and `mirror` was a field of a saved Material · WGSL's own
+`struct Params`, whose project then failed to open. On Material · WGSL these two keys YIELD: a
+Params field of the same name is the author's parameter, the material then reads no mirror plane,
+and the node says so (info). The keys the node always had stay reserved, with their refusal. The term is
 `mirror · specular tint · Fresnel · Reflection`, and it stands in for the environment's specular
 term where the fragment is on the plane (the mirror picture's backdrop is the environment when
 one is wired, the Background colour otherwise).
