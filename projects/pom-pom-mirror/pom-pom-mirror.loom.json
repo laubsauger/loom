@@ -1,0 +1,963 @@
+{
+  "assets": [],
+  "createdAt": "2026-12-01T15:09:06.443Z",
+  "graph": {
+    "edges": {
+      "ed_00_body_out_sprinkle_points": {
+        "id": "ed_00_body_out_sprinkle_points",
+        "source": {
+          "nodeId": "nd_body",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_sprinkle",
+          "portId": "points"
+        }
+      },
+      "ed_01_sprinkle_out_roots_in": {
+        "id": "ed_01_sprinkle_out_roots_in",
+        "source": {
+          "nodeId": "nd_sprinkle",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_roots",
+          "portId": "in"
+        }
+      },
+      "ed_02_body_out_roots_lookup": {
+        "id": "ed_02_body_out_roots_lookup",
+        "source": {
+          "nodeId": "nd_body",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_roots",
+          "portId": "lookup"
+        }
+      },
+      "ed_03_roots_out_guides_lookup": {
+        "id": "ed_03_roots_out_guides_lookup",
+        "source": {
+          "nodeId": "nd_roots",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_guides",
+          "portId": "lookup"
+        }
+      },
+      "ed_04_guides_out_gguides_points": {
+        "id": "ed_04_guides_out_gguides_points",
+        "source": {
+          "nodeId": "nd_guides",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_gguides",
+          "portId": "points"
+        }
+      },
+      "ed_05_body_out_gbody_points": {
+        "id": "ed_05_body_out_gbody_points",
+        "source": {
+          "nodeId": "nd_body",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_gbody",
+          "portId": "points"
+        }
+      },
+      "ed_06_fgrid_out_flay_in": {
+        "id": "ed_06_fgrid_out_flay_in",
+        "source": {
+          "nodeId": "nd_fgrid",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_flay",
+          "portId": "in"
+        }
+      },
+      "ed_07_flay_out_gfloor_points": {
+        "id": "ed_07_flay_out_gfloor_points",
+        "source": {
+          "nodeId": "nd_flay",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_gfloor",
+          "portId": "points"
+        }
+      },
+      "ed_08_wgrid_out_wlay_in": {
+        "id": "ed_08_wgrid_out_wlay_in",
+        "source": {
+          "nodeId": "nd_wgrid",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_wlay",
+          "portId": "in"
+        }
+      },
+      "ed_09_wlay_out_gwall_points": {
+        "id": "ed_09_wlay_out_gwall_points",
+        "source": {
+          "nodeId": "nd_wlay",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_gwall",
+          "portId": "points"
+        }
+      },
+      "ed_10_body_out_gbshadow_points": {
+        "id": "ed_10_body_out_gbshadow_points",
+        "source": {
+          "nodeId": "nd_body",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_gbshadow",
+          "portId": "points"
+        }
+      },
+      "ed_11_roots_out_gfshadow_points": {
+        "id": "ed_11_roots_out_gfshadow_points",
+        "source": {
+          "nodeId": "nd_roots",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_gfshadow",
+          "portId": "points"
+        }
+      },
+      "ed_12_shot_out_comp_input": {
+        "id": "ed_12_shot_out_comp_input",
+        "source": {
+          "nodeId": "nd_shot",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_comp",
+          "portId": "input"
+        }
+      },
+      "ed_13_shadowshot_shadow_sblur_input": {
+        "id": "ed_13_shadowshot_shadow_sblur_input",
+        "source": {
+          "nodeId": "nd_shadowshot",
+          "portId": "shadow"
+        },
+        "target": {
+          "nodeId": "nd_sblur",
+          "portId": "input"
+        }
+      },
+      "ed_14_sblur_out_comp_more": {
+        "id": "ed_14_sblur_out_comp_more",
+        "source": {
+          "nodeId": "nd_sblur",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_comp",
+          "portId": "more"
+        }
+      },
+      "ed_15_shot_depth_comp_more": {
+        "id": "ed_15_shot_depth_comp_more",
+        "source": {
+          "nodeId": "nd_shot",
+          "portId": "depth"
+        },
+        "target": {
+          "nodeId": "nd_comp",
+          "portId": "more"
+        }
+      },
+      "ed_16_shadowshot_depth_comp_more": {
+        "id": "ed_16_shadowshot_depth_comp_more",
+        "source": {
+          "nodeId": "nd_shadowshot",
+          "portId": "depth"
+        },
+        "target": {
+          "nodeId": "nd_comp",
+          "portId": "more"
+        }
+      },
+      "ed_17_env_out_shot_environment": {
+        "id": "ed_17_env_out_shot_environment",
+        "source": {
+          "nodeId": "nd_env",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_shot",
+          "portId": "environment"
+        }
+      },
+      "ed_18_comp_out_out_input": {
+        "id": "ed_18_comp_out_out_input",
+        "source": {
+          "nodeId": "nd_comp",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_out",
+          "portId": "input"
+        }
+      }
+    },
+    "groups": {},
+    "nodes": {
+      "nd_body": {
+        "definitionVersion": 1,
+        "id": "nd_body",
+        "label": "mesh_body",
+        "parameters": {
+          "clip": "loop",
+          "clipLoop": true,
+          "clipRate": 30,
+          "file": "media/pom-pom-mirror/fixture.glb"
+        },
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "type": "meshFileIn"
+      },
+      "nd_cam": {
+        "definitionVersion": 1,
+        "id": "nd_cam",
+        "label": "camera_stage",
+        "parameters": {
+          "eye": [
+            0,
+            1.0,
+            4.3
+          ],
+          "fov": 34,
+          "lookAt": [
+            0,
+            0.92,
+            0
+          ]
+        },
+        "position": {
+          "x": 960,
+          "y": -200
+        },
+        "type": "camera"
+      },
+      "nd_comp": {
+        "definitionVersion": 1,
+        "id": "nd_comp",
+        "label": "wgsl_floorshadow",
+        "parameters": {
+          "shadowTint": [
+            0.12,
+            0.13,
+            0.2
+          ],
+          "source": "// The floor's soft shadow. Input: the lit picture. More: 1 the shadow matte, blurred by a Blur upstream of the\n// floor-only pass, 2 the picture's depth, 3 the floor-only pass's depth. A pixel takes the\n// shadow only where the picture shows the floor itself (both depths agree).\nstruct Params {\n  amount: f32,\n  strength: f32,    // @default 0.6  How dark the shadow is at its core.\n  debug: f32,       // @default 0 @choice  1 shows the matte (red), the floor mask (green) and the depth difference (blue).\n  shadowTint: vec3f, // @default 0.3  Colour the floor falls to inside the shadow.\n};\n@group(0) @binding(0) var inputSampler: sampler;\n@group(0) @binding(1) var inputTexture: texture_2d<f32>;\n@group(0) @binding(3) var<uniform> params: Params;\n@group(0) @binding(4) var inputTexture1: texture_2d<f32>;\n@group(0) @binding(5) var inputTexture2: texture_2d<f32>;\n@group(0) @binding(6) var inputTexture3: texture_2d<f32>;\n\nfn texel(t: texture_2d<f32>, uv: vec2f) -> vec4f {\n  let size = vec2i(textureDimensions(t));\n  return textureLoad(t, clamp(vec2i(uv * vec2f(size)), vec2i(0), size - vec2i(1)), 0);\n}\n\n@fragment\nfn fs(@location(0) uv: vec2f) -> @location(0) vec4f {\n  let color = textureSampleLevel(inputTexture, inputSampler, uv, 0.0);\n  let matte = textureSampleLevel(inputTexture1, inputSampler, uv, 0.0).r;\n  let seen = texel(inputTexture2, uv).r;\n  let floorDepth = texel(inputTexture3, uv).r;\n  let onFloor = step(abs(seen - floorDepth), 0.002 * max(floorDepth, 1.0)) * step(0.0001, floorDepth);\n  let shade = clamp(matte * params.strength * params.amount, 0.0, 1.0) * onFloor;\n  if (params.debug > 0.5) { return vec4f(matte, onFloor, abs(seen - floorDepth) * 10.0, 1.0); }\n  return vec4f(mix(color.rgb, color.rgb * params.shadowTint, shade), color.a);\n}\n",
+          "strength": 1.0
+        },
+        "position": {
+          "x": 1600,
+          "y": 0
+        },
+        "type": "customWgslMulti"
+      },
+      "nd_env": {
+        "definitionVersion": 1,
+        "id": "nd_env",
+        "label": "ramp_studio",
+        "parameters": {
+          "interp": "linear",
+          "period": 1,
+          "phase": 0,
+          "stops": [
+            {
+              "color": [
+                1.5,
+                1.5,
+                1.55,
+                1
+              ],
+              "position": 0
+            },
+            {
+              "color": [
+                1.1,
+                1.1,
+                1.15,
+                1
+              ],
+              "position": 0.3
+            },
+            {
+              "color": [
+                0.5,
+                0.52,
+                0.56,
+                1
+              ],
+              "position": 0.5
+            },
+            {
+              "color": [
+                0.28,
+                0.28,
+                0.3,
+                1
+              ],
+              "position": 0.62
+            },
+            {
+              "color": [
+                0.16,
+                0.16,
+                0.17,
+                1
+              ],
+              "position": 1
+            }
+          ],
+          "type": "vertical"
+        },
+        "position": {
+          "x": 960,
+          "y": -400
+        },
+        "type": "ramp"
+      },
+      "nd_fgrid": {
+        "definitionVersion": 1,
+        "id": "nd_fgrid",
+        "label": "grid_floor",
+        "parameters": {
+          "cols": 16,
+          "count": 256,
+          "rows": 16,
+          "sizeX": 14,
+          "sizeY": 10
+        },
+        "position": {
+          "x": 0,
+          "y": 600
+        },
+        "type": "pointGrid"
+      },
+      "nd_fill": {
+        "definitionVersion": 1,
+        "id": "nd_fill",
+        "label": "light_fill",
+        "parameters": {
+          "color": [
+            0.7,
+            0.8,
+            1,
+            1
+          ],
+          "direction": [
+            0.8,
+            -0.2,
+            -0.5
+          ],
+          "intensity": 0.3,
+          "kind": "directional"
+        },
+        "position": {
+          "x": 960,
+          "y": 600
+        },
+        "type": "light"
+      },
+      "nd_flay": {
+        "definitionVersion": 1,
+        "id": "nd_flay",
+        "label": "kernel_floorlay",
+        "parameters": {
+          "attributes": "[{\"name\":\"position\",\"type\":\"vec3f\",\"semantic\":\"position\",\"default\":[0,0,0]}]",
+          "capacity": 256,
+          "kernel": "fn process(p: Point, ctx: PointCtx) -> Point {\n  var q = p;\n  q.position = vec3f(p.position.x, 0.0, p.position.y);\n  return q;\n}"
+        },
+        "position": {
+          "x": 320,
+          "y": 600
+        },
+        "type": "pointKernel"
+      },
+      "nd_gbody": {
+        "definitionVersion": 1,
+        "id": "nd_gbody",
+        "label": "geometry_body",
+        "parameters": {
+          "material": "material_skin",
+          "mode": "surface"
+        },
+        "position": {
+          "x": 640,
+          "y": 200
+        },
+        "type": "geometry"
+      },
+      "nd_gbshadow": {
+        "definitionVersion": 1,
+        "id": "nd_gbshadow",
+        "label": "geometry_bodyshadow",
+        "parameters": {
+          "mode": "surface",
+          "shadowOnly": true
+        },
+        "position": {
+          "x": 960,
+          "y": 1000
+        },
+        "type": "geometry"
+      },
+      "nd_gfloor": {
+        "definitionVersion": 1,
+        "id": "nd_gfloor",
+        "label": "geometry_floor",
+        "parameters": {
+          "material": "material_floor",
+          "mode": "surface"
+        },
+        "position": {
+          "x": 640,
+          "y": 600
+        },
+        "type": "geometry"
+      },
+      "nd_gfshadow": {
+        "definitionVersion": 1,
+        "id": "nd_gfshadow",
+        "label": "geometry_furshadow",
+        "parameters": {
+          "mode": "instances",
+          "scale": 0.035,
+          "shadowOnly": true,
+          "shape": "octahedron"
+        },
+        "position": {
+          "x": 960,
+          "y": 1200
+        },
+        "type": "geometry"
+      },
+      "nd_gguides": {
+        "definitionVersion": 1,
+        "id": "nd_gguides",
+        "label": "geometry_guides",
+        "parameters": {
+          "endpoint": "next",
+          "material": "material_fur",
+          "mode": "beam",
+          "scale": {
+            "bindings": {
+              "map": {
+                "attribute": "width",
+                "kind": "map"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.0016
+              }
+            },
+            "mode": "map"
+          },
+          "taper": 1,
+          "tint": {
+            "bindings": {
+              "map": {
+                "attribute": "tint",
+                "kind": "map"
+              },
+              "static": {
+                "kind": "static",
+                "value": [
+                  1,
+                  1,
+                  1,
+                  1
+                ]
+              }
+            },
+            "mode": "map"
+          }
+        },
+        "position": {
+          "x": 640,
+          "y": 0
+        },
+        "type": "geometry"
+      },
+      "nd_guides": {
+        "definitionVersion": 1,
+        "id": "nd_guides",
+        "label": "kernel_guides",
+        "parameters": {
+          "attributes": "[{\"name\":\"position\",\"type\":\"vec3f\",\"semantic\":\"position\",\"default\":[0,0,0]},{\"name\":\"velocity\",\"type\":\"vec3f\",\"default\":[0,0,0]},{\"name\":\"next\",\"type\":\"vec3f\",\"default\":[0,0,0]},{\"name\":\"tint\",\"type\":\"vec4f\",\"default\":[1,1,1,1]},{\"name\":\"width\",\"type\":\"f32\",\"default\":[1]}]",
+          "capacity": 880000,
+          "colorA": [
+            0.85,
+            0.08,
+            0.25
+          ],
+          "colorB": [
+            0.12,
+            0.25,
+            0.9
+          ],
+          "colorC": [
+            0.95,
+            0.55,
+            0.05
+          ],
+          "colorD": [
+            0.5,
+            0.1,
+            0.75
+          ],
+          "colorful": 1,
+          "curl": 0.5,
+          "eye": [
+            0,
+            1.0,
+            4.3
+          ],
+          "held": 0.25,
+          "kernel": "// The coat. One strand per root, STATIONS points each: strand = index / STATIONS.\n// One thread per point walks its own strand from the root, so every point of a strand\n// computes the same chain and no two threads write one point.\nstruct Params {\n  length: f32,     // @default 0.1  Strand length in metres, before the groom mask and the per-strand variation.\n  lift: f32,       // @default 0.22  How far a strand stands off the skin at its root: 0 lies flat along the comb, 1 stands straight out.\n  curl: f32,       // @default 0.5  How much the strand turns back toward the skin and the floor along its length.\n  stiffness: f32,  // @default 60  How hard a strand is held to its groomed shape at the root, per second.\n  tipLoose: f32,   // @default 0.12  Share of that hold left at the tip: lower swings more.\n  held: f32,       // @default 1  Share of the strand, from the root, over which the hold fades to its tip value: short for long hair that hangs.\n  gravity: f32,    // @default 9.81  Metres per second squared toward the floor.\n  damping: f32,    // @default 3  How fast a point's speed falls away in still air, per second.\n  drag: f32,       // @default 2.5  Air resistance that grows with speed, per metre: a fast strand is slowed hard, a slow one barely. Tips feel it most.\n  friction: f32,   // @default 0.6  How much a strand lying on the body is carried with it instead of sliding: 0 is ice, 1 sticks.\n  floorY: f32,     // @default 0  Height of the floor in metres.\n  torso: f32,      // @default 0.15  Radius of the torso every strand stays out of, in metres.\n  margin: f32,     // @default 0.012  How far above the body a strand rides, in metres.\n  rootColor: vec3f, // @default 0.05  Colour at the root.\n  tipColor: vec3f,  // @default 0.6  Colour at the tip.\n  vary: f32,       // @default 0.3  How much strands differ in brightness from one another.\n  colorful: f32,   // @default 0  How much of the tip takes its tuft's colour from the four below: 0 is one coat colour.\n  colorA: vec3f,   // @default 0.8  First tuft colour.\n  colorB: vec3f,   // @default 0.6  Second tuft colour.\n  colorC: vec3f,   // @default 0.4  Third tuft colour.\n  colorD: vec3f,   // @default 0.2  Fourth tuft colour.\n  keyDir: vec3f,   // @default 0.5  Direction the key light travels (a stand-in until the Hair lighting model lands, T1889b).\n  eye: vec3f,      // @default 0  Where the camera stands, for the rim.\n  wrap: f32,       // @default 0.45  How far the key wraps round the body's form.\n  rim: f32,        // @default 0.5  Brightness of the edge against the light.\n  shade: f32,      // @default 0.25  Brightness of the side the key does not reach.\n  sky: f32,        // @default 0.35  Soft light from above, on skin that faces up.\n  sheen: f32,      // @default 0.6  Strength of the highlight that runs along the fibres.\n  gloss: f32,      // @default 28  How tight that highlight is.\n  keyColor: vec3f, // @default 1  Colour and strength of the key.\n  rimColor: vec3f, // @default 1  Colour and strength of the rim.\n}\n\nstruct Lookup {\n  position: vec3f,\n  normal: vec3f,\n  groom: vec3f,\n  seed: f32,\n  len: f32,\n  tuft: f32,\n  partA: vec3f,\n  partB: vec3f,\n  partR: f32,\n  torsoA: vec3f,\n  torsoB: vec3f,\n  rootVel: vec3f,\n}\n\nconst STATIONS: u32 = 8u;\n\n// Moves a point out of a capsule, to its surface plus a margin.\nfn outOf(x: vec3f, a: vec3f, b: vec3f, radius: f32) -> vec3f {\n  let ab = b - a;\n  let s = clamp(dot(x - a, ab) / max(dot(ab, ab), 1e-8), 0.0, 1.0);\n  let d = x - (a + ab * s);\n  let len = length(d);\n  if (len >= radius) { return x; }\n  return x + d * ((radius - len) / max(len, 1e-5));\n}\n\nfn process(p: Point, ctx: PointCtx) -> Point {\n  var q = p;\n  let strand = ctx.index / STATIONS;\n  let station = ctx.index % STATIONS;\n  let base = strand * STATIONS;\n  let r = lookupAt(strand);\n  let root = r.position;\n  let n = r.normal;\n  let down = vec3f(0.0, -1.0, 0.0);\n  let segment = ctx.params.length * r.len * (0.65 + 0.7 * r.seed) / f32(STATIONS - 1u);\n  let t = f32(station) / f32(STATIONS - 1u);\n\n  // Colour and the body's form. The key, the rim and the shade are read off the skin under\n  // the strand, so the coat shows the volume of what wears it.\n  let own = 1.0 + (r.seed - 0.5) * 2.0 * ctx.params.vary;\n  let lot = r.tuft * 4.0;\n  var tuftColor = ctx.params.colorA;\n  if (lot >= 3.0) { tuftColor = ctx.params.colorD; } else if (lot >= 2.0) { tuftColor = ctx.params.colorC; } else if (lot >= 1.0) { tuftColor = ctx.params.colorB; }\n  let tip = mix(ctx.params.tipColor, tuftColor, ctx.params.colorful);\n  let along = mix(ctx.params.rootColor, tip, pow(t, 0.7));\n\n  let dt = ctx.delta;\n  let first = ctx.firstRun == 1u;\n  if (!first && dt <= 0.0) { return q; }\n\n  let keep = exp(-ctx.params.damping * dt);\n  let last = min(station + 1u, STATIONS - 1u);\n  var prev = root;\n  var here = root;\n  var hereVelocity = vec3f(0.0);\n  var after = root;\n  for (var i = 1u; i <= last; i += 1u) {\n    let ti = f32(i) / f32(STATIONS - 1u);\n    // The groomed shape: off the skin at the root, then over into the comb and the floor.\n    let out = mix(ctx.params.lift, ctx.params.lift * (1.0 - ctx.params.curl), ti);\n    let shape = normalize(r.groom * (1.0 - out) + n * out + down * ctx.params.curl * ti * 0.5);\n    let rest = prev + shape * segment;\n    var x = rest;\n    var oldPosition = rest;\n    if (!first) {\n      let old = pointAt(base + i);\n      oldPosition = old.position;\n      var velocity = old.velocity * keep + down * ctx.params.gravity * dt;\n      // Air: resistance rises with speed, and a fine tip has more of it for its weight than a root.\n      velocity = velocity / (1.0 + ctx.params.drag * length(velocity) * dt * (0.4 + 1.2 * ti));\n      x = old.position + velocity * dt;\n      let grip = mix(1.0, ctx.params.tipLoose, smoothstep(0.0, max(ctx.params.held, 0.02), ti));\n      x = mix(x, rest, 1.0 - exp(-ctx.params.stiffness * grip * dt));\n    }\n    // The strand lies on the body: its own part and the torso, then keeps its length, twice.\n    for (var round = 0; round < 2; round += 1) {\n      let free = x;\n      x = outOf(x, r.partA, r.partB, r.partR + ctx.params.margin);\n      x = outOf(x, r.torsoA, r.torsoB, ctx.params.torso + ctx.params.margin);\n      // Where it touches, the body carries it: friction against the skin's own motion.\n      if (!first && round == 0 && dot(x - free, x - free) > 1e-10) {\n        x = mix(x, oldPosition + r.rootVel * dt, ctx.params.friction * 0.5);\n      }\n      x.y = max(x.y, ctx.params.floorY + 0.003);\n      var d = x - prev;\n      // Near the root it also stays on the outer side of the skin it grows from.\n      let inside = dot(d, n);\n      if (inside < 0.0) { d -= n * inside * (1.0 - smoothstep(0.1, 0.35, ti)); }\n      x = prev + d * (segment / max(length(d), 1e-6));\n    }\n    if (i == station) {\n      here = x;\n      hereVelocity = (x - oldPosition) / max(dt, 1e-4);\n      if (first) { hereVelocity = vec3f(0.0); }\n    }\n    if (i == last) { after = x; }\n    prev = x;\n  }\n  if (station == 0u) {\n    here = root;\n    hereVelocity = vec3f(0.0);\n  }\n  if (station == STATIONS - 1u) { after = here; }\n  // Thick at the root, fine at the tip.\n  q.width = mix(1.0, 0.25, t);\n  q.position = here;\n  q.velocity = hereVelocity;\n  q.next = after;\n\n  // Light. The body's form comes from the skin under the strand, the highlight from the\n  // fibre's own direction (Kajiya-Kay): it moves when the strand does.\n  let toLight = -normalize(ctx.params.keyDir);\n  let toEye = normalize(ctx.params.eye - here);\n  var fibre = after - here;\n  if (station == STATIONS - 1u) { fibre = here - pointAt(base + station - 1u).position; }\n  let tangent = normalize(fibre + n * 1e-5);\n  let facing = dot(n, toLight);\n  let lit = clamp((facing + ctx.params.wrap) / (1.0 + ctx.params.wrap), 0.0, 1.0);\n  // Deep in the coat less light arrives: the root is in its neighbours' shade.\n  let depth = mix(0.12, 1.0, smoothstep(0.0, 0.7, t));\n  let tl = dot(tangent, toLight);\n  let diffuse = sqrt(max(1.0 - tl * tl, 0.0));\n  let half = normalize(toLight + toEye);\n  let th = dot(tangent, half);\n  let glint = pow(sqrt(max(1.0 - th * th, 0.0)), ctx.params.gloss) * ctx.params.sheen * lit;\n  let edge = pow(1.0 - abs(dot(n, toEye)), 3.0) * ctx.params.rim;\n  let skyLight = clamp(n.y * 0.5 + 0.5, 0.0, 1.0) * ctx.params.sky;\n  let key = ctx.params.keyColor * (lit * lit * mix(0.55, 1.0, diffuse));\n  let light = (key + vec3f(ctx.params.shade + skyLight)) * depth + ctx.params.rimColor * edge * depth;\n  q.tint = vec4f(along * own * light + ctx.params.keyColor * glint * depth * 0.5, 1.0);\n  return q;\n}\n",
+          "keyColor": [
+            1.15,
+            1.1,
+            1.02
+          ],
+          "keyDir": [
+            -0.55,
+            -0.75,
+            -0.45
+          ],
+          "length": 0.3,
+          "lift": 0.35,
+          "rim": 0.4,
+          "rimColor": [
+            0.55,
+            0.6,
+            0.7
+          ],
+          "rootColor": [
+            0.08,
+            0.02,
+            0.07
+          ],
+          "shade": 0.1,
+          "sky": 0.22,
+          "stiffness": 30,
+          "substeps": 2,
+          "tipColor": [
+            0.42,
+            0.43,
+            0.47
+          ],
+          "tipLoose": 0.02
+        },
+        "position": {
+          "x": 320,
+          "y": 0
+        },
+        "type": "pointKernel"
+      },
+      "nd_gwall": {
+        "definitionVersion": 1,
+        "id": "nd_gwall",
+        "label": "geometry_wall",
+        "parameters": {
+          "material": "material_wall",
+          "mode": "surface"
+        },
+        "position": {
+          "x": 640,
+          "y": 1000
+        },
+        "type": "geometry"
+      },
+      "nd_key": {
+        "definitionVersion": 1,
+        "id": "nd_key",
+        "label": "light_key",
+        "parameters": {
+          "color": [
+            1,
+            0.97,
+            0.92,
+            1
+          ],
+          "direction": [
+            -0.55,
+            -0.75,
+            -0.45
+          ],
+          "intensity": 1.15,
+          "kind": "directional"
+        },
+        "position": {
+          "x": 960,
+          "y": 400
+        },
+        "type": "light"
+      },
+      "nd_mfloor": {
+        "definitionVersion": 1,
+        "id": "nd_mfloor",
+        "label": "material_floor",
+        "parameters": {
+          "color": [
+            0.46,
+            0.46,
+            0.48,
+            1
+          ],
+          "metallic": 0,
+          "roughness": 0.62
+        },
+        "position": {
+          "x": 640,
+          "y": 800
+        },
+        "type": "materialPbr"
+      },
+      "nd_mfur": {
+        "definitionVersion": 1,
+        "id": "nd_mfur",
+        "label": "material_fur",
+        "parameters": {
+          "color": [
+            1,
+            1,
+            1,
+            1
+          ]
+        },
+        "position": {
+          "x": 640,
+          "y": -200
+        },
+        "type": "materialUnlit"
+      },
+      "nd_mskin": {
+        "definitionVersion": 1,
+        "id": "nd_mskin",
+        "label": "material_skin",
+        "parameters": {
+          "color": [
+            0.08,
+            0.02,
+            0.07,
+            1
+          ],
+          "roughness": 0.9,
+          "shininess": 8,
+          "specular": [
+            0.1,
+            0.1,
+            0.1,
+            1
+          ]
+        },
+        "position": {
+          "x": 640,
+          "y": 400
+        },
+        "type": "materialPhong"
+      },
+      "nd_mwall": {
+        "definitionVersion": 1,
+        "id": "nd_mwall",
+        "label": "material_wall",
+        "parameters": {
+          "band": [
+            0.03,
+            0.2,
+            0.18
+          ],
+          "base": [
+            0.05,
+            0.3,
+            0.25
+          ],
+          "disc": [
+            0.14,
+            0.5,
+            0.4
+          ],
+          "model": "pbr",
+          "roughness": 0.88,
+          "source": "// The backdrop: painted panels in a restrained palette, laid out in world metres so the\n// figure stands in front of the same place whatever the camera does. The panels are lit\n// like the rest of the set, and each throws a thin soft shadow on the one behind it.\nstruct Params {\n  base: vec3f,   // @default 0.2  The wall's own colour.\n  disc: vec3f,   // @default 0.3  The large disc behind the figure.\n  band: vec3f,   // @default 0.1  The arc that sweeps in from one side.\n  discX: f32,    // @default -0.9  Centre of the disc across the stage, in metres.\n  discY: f32,    // @default 1.9  Height of the disc's centre, in metres.\n  discR: f32,    // @default 1.9  Radius of the disc, in metres.\n  relief: f32,   // @default 0.35  Depth of the shadow a panel throws on the one behind it.\n};\n\nfn edge(d: f32, s: SurfaceIn) -> f32 {\n  let w = max(s.footprint, 0.002);\n  return clamp(0.5 - d / w, 0.0, 1.0);\n}\n\nfn surface(s: SurfaceIn, p: Params) -> SurfaceOut {\n  var o = surfaceDefaults(s);\n  let q = s.world.xy;\n  // The light comes from the upper left, so a panel's shadow falls to the lower right.\n  let throwBy = vec2f(0.045, -0.06);\n  var c = p.base;\n  let arc = length(q - vec2f(9.5, -1.5)) - 8.6;\n  let arcShade = (1.0 - smoothstep(-0.02, 0.09, length(q - throwBy - vec2f(9.5, -1.5)) - 8.6)) * (1.0 - edge(arc, s));\n  c = mix(c * (1.0 - arcShade * p.relief), p.band, edge(arc, s));\n  let disc = length(q - vec2f(p.discX, p.discY)) - p.discR;\n  let discShade = (1.0 - smoothstep(-0.02, 0.09, length(q - throwBy - vec2f(p.discX, p.discY)) - p.discR)) * (1.0 - edge(disc, s));\n  c = mix(c * (1.0 - discShade * p.relief), p.disc, edge(disc, s));\n  // Where the wall meets the floor it stands in the floor's shade.\n  c *= mix(0.45, 1.0, smoothstep(0.0, 0.16, s.world.y));\n  // The wall's own light: a soft pool from the upper left that falls away to the corners.\n  c *= mix(0.62, 1.12, 1.0 - smoothstep(0.5, 7.5, length(q - vec2f(-1.6, 3.4))));\n  o.albedo = vec4f(c, 1.0);\n  o.roughness = 0.88;\n  o.metallic = 0.0;\n  return o;\n}\n"
+        },
+        "position": {
+          "x": 640,
+          "y": 1200
+        },
+        "type": "materialWgsl"
+      },
+      "nd_out": {
+        "definitionVersion": 1,
+        "id": "nd_out",
+        "label": "output_stage",
+        "parameters": {
+          "toneMap": "filmic"
+        },
+        "position": {
+          "x": 1920,
+          "y": 0
+        },
+        "type": "output"
+      },
+      "nd_rim": {
+        "definitionVersion": 1,
+        "id": "nd_rim",
+        "label": "light_rim",
+        "parameters": {
+          "color": [
+            1,
+            1,
+            1,
+            1
+          ],
+          "direction": [
+            0.35,
+            -0.35,
+            0.9
+          ],
+          "intensity": 0.6,
+          "kind": "directional"
+        },
+        "position": {
+          "x": 960,
+          "y": 800
+        },
+        "type": "light"
+      },
+      "nd_roots": {
+        "definitionVersion": 1,
+        "id": "nd_roots",
+        "label": "kernel_roots",
+        "parameters": {
+          "attributes": "[{\"name\":\"position\",\"type\":\"vec3f\",\"semantic\":\"position\",\"default\":[0,0,0]},{\"name\":\"normal\",\"type\":\"vec3f\",\"default\":[0,1,0]},{\"name\":\"primuv\",\"type\":\"vec3f\",\"default\":[1,0,0]},{\"name\":\"prim\",\"type\":\"vec4u\",\"default\":[0,0,0,0]},{\"name\":\"seed\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"groom\",\"type\":\"vec3f\",\"default\":[0,-1,0]},{\"name\":\"tuft\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"partA\",\"type\":\"vec3f\",\"default\":[0,0,0]},{\"name\":\"partB\",\"type\":\"vec3f\",\"default\":[0,1,0]},{\"name\":\"torsoA\",\"type\":\"vec3f\",\"default\":[0,0,0]},{\"name\":\"torsoB\",\"type\":\"vec3f\",\"default\":[0,1,0]},{\"name\":\"partR\",\"type\":\"f32\",\"default\":[0.05]},{\"name\":\"rootVel\",\"type\":\"vec3f\",\"default\":[0,0,0]},{\"name\":\"last\",\"type\":\"vec3f\",\"default\":[0,0,0]},{\"name\":\"len\",\"type\":\"f32\",\"default\":[1]}]",
+          "capacity": 110000,
+          "feet": 0.6,
+          "forearms": 0.05,
+          "hands": 0.6,
+          "head": 0.85,
+          "hips": 0.1,
+          "kernel": "// Roots ride the posed body. Each root is bound to a triangle by the Sprinkle upstream\n// (prim = three vertex slots, primuv = their weights) and reads those vertices this frame.\n// The groom is authored in the reference pose and carried into the pose by the triangle's\n// own frame, so a lock combed down the forearm stays combed down the forearm when it lifts.\n// The landmarks are the fixture's rest pose (fixture-joints.json), in metres.\nstruct Params {\n  shoulders: f32, // @default 0.35  Extra length around the shoulders, as a share.\n  forearms: f32,  // @default 0.3  Extra length along the forearms, as a share.\n  hips: f32,      // @default 0.25  Extra length around the hips, as a share.\n  head: f32,      // @default 0.75  Length kept on the head, as a share.\n  hands: f32,     // @default 0.45  Length kept on the hands, as a share.\n  feet: f32,      // @default 0.5  Length kept at the feet, as a share.\n  outward: f32,   // @default 0.35  How much the comb runs away from the body's axis rather than straight down.\n  torso: f32,     // @default 0.15  Radius of the torso the strands lie on, in metres.\n  skull: f32,     // @default 0.105  Radius of the head, in metres.\n  arm: f32,       // @default 0.055  Radius of the upper arm; the forearm is a little less.\n  leg: f32,       // @default 0.085  Radius of the thigh; the shin is less.\n  tuft: f32,      // @default 0.09  Size of a tuft in metres: roots in one cell of the reference pose share a colour lot.\n}\n\nstruct Lookup {\n  position: vec3f,\n  normal: vec3f,\n  rest: vec3f,\n}\n\nfn toSegment(p: vec3f, a: vec3f, b: vec3f) -> f32 {\n  let ab = b - a;\n  let t = clamp(dot(p - a, ab) / dot(ab, ab), 0.0, 1.0);\n  return length(p - (a + ab * t));\n}\n\n// A joint's centre in the pose: the midpoint of two skin vertices on either side of it.\n// The vertex numbers are the fixture's (fixture-joints.json); the live body brings joints.\nfn joint(a: u32, b: u32) -> vec3f {\n  return (lookupAt(a).position + lookupAt(b).position) * 0.5;\n}\n\nfn process(p: Point, ctx: PointCtx) -> Point {\n  var q = p;\n  let rest = vec3f(abs(p.position.x), p.position.y, p.position.z);\n  let shoulder = 1.0 - smoothstep(0.08, 0.26, length(rest - vec3f(0.187, 1.42, 0.02)));\n  let forearm = 1.0 - smoothstep(0.05, 0.14, toSegment(rest, vec3f(0.355, 1.207, 0.018), vec3f(0.47, 1.1, 0.18)));\n  let hip = 1.0 - smoothstep(0.1, 0.3, length(rest - vec3f(0.12, 0.93, 0.0)));\n  let hand = smoothstep(0.03, 0.2, length(rest - vec3f(0.52, 1.02, 0.27)));\n  let foot = smoothstep(0.04, 0.32, rest.y);\n  let head = smoothstep(1.76, 1.6, rest.y);\n  var len = 1.0 + shoulder * ctx.params.shoulders + forearm * ctx.params.forearms + hip * ctx.params.hips;\n  len *= mix(ctx.params.head, 1.0, head);\n  len *= mix(ctx.params.hands, 1.0, hand);\n  len *= mix(ctx.params.feet, 1.0, foot);\n  q.len = len;\n  // The tuft a root belongs to: a cell of the reference pose, so it stays with the body.\n  let cell = vec3u(vec3i(floor(p.position / max(ctx.params.tuft, 0.005))) + vec3i(512));\n  var h = (cell.x * 73856093u) ^ (cell.y * 19349663u) ^ (cell.z * 83492791u);\n  h = (h ^ (h >> 15u)) * 2246822519u;\n  h = (h ^ (h >> 13u)) * 3266489917u;\n  q.tuft = f32((h ^ (h >> 16u)) >> 8u) * (1.0 / 16777216.0);\n\n  let a = lookupAt(p.prim.x);\n  let b = lookupAt(p.prim.y);\n  let c = lookupAt(p.prim.z);\n  let w = p.primuv;\n\n  // The comb in the reference pose: down the surface, leaning away from the body's axis.\n  let restNormal = normalize(cross(b.rest - a.rest, c.rest - a.rest) + vec3f(0.0, 1e-9, 0.0));\n  let away = vec3f(p.position.x, 0.0, p.position.z);\n  let want = vec3f(0.0, -1.0, 0.0) + away / max(length(away), 0.05) * ctx.params.outward;\n  var comb = want - restNormal * dot(want, restNormal);\n  if (length(comb) < 0.05) { comb = away - restNormal * dot(away, restNormal) + vec3f(1e-4, 0.0, 0.0); }\n  comb = normalize(comb);\n  // Its two coordinates in the reference triangle's edges, then the same two in the posed one.\n  let e1 = b.rest - a.rest;\n  let e2 = c.rest - a.rest;\n  let d11 = dot(e1, e1);\n  let d12 = dot(e1, e2);\n  let d22 = dot(e2, e2);\n  let det = max(d11 * d22 - d12 * d12, 1e-12);\n  let c1 = dot(comb, e1);\n  let c2 = dot(comb, e2);\n  let u = (d22 * c1 - d12 * c2) / det;\n  let v = (d11 * c2 - d12 * c1) / det;\n  let posed = (b.position - a.position) * u + (c.position - a.position) * v;\n\n  q.position = a.position * w.x + b.position * w.y + c.position * w.z;\n  q.normal = normalize(a.normal * w.x + b.normal * w.y + c.normal * w.z + vec3f(0.0, 1e-6, 0.0));\n  q.groom = normalize(posed - q.normal * dot(posed, q.normal) + q.normal * 1e-4);\n\n  // The body part under this root, as a capsule in the pose, for the strands to lie on.\n  // The part is chosen in the reference pose, so it never changes while the body moves.\n  let left = p.position.x >= 0.0;\n  let shoulderL = joint(17623u, 8325u);\n  let shoulderR = joint(18340u, 1653u);\n  let hipL = joint(10917u, 16735u);\n  let hipR = joint(4287u, 13888u);\n  let neck = joint(857u, 799u);\n  let top = lookupAt(881u).position;\n  q.torsoA = (shoulderL + shoulderR) * 0.5;\n  q.torsoB = (hipL + hipR) * 0.5;\n  var endA = q.torsoA;\n  var endB = q.torsoB;\n  var radius = ctx.params.torso;\n  var best = toSegment(rest, vec3f(0.0, 1.4, 0.02), vec3f(0.0, 0.94, 0.0)) - ctx.params.torso;\n  let dHead = toSegment(rest, vec3f(0.0, 1.61, 0.035), vec3f(0.0, 1.66, 0.04)) - 0.1;\n  if (dHead < best) { best = dHead; endA = mix(neck, top, 0.45); endB = mix(neck, top, 0.62); radius = ctx.params.skull; }\n  let dUpper = toSegment(rest, vec3f(0.187, 1.401, 0.019), vec3f(0.355, 1.207, 0.018)) - 0.055;\n  if (dUpper < best) {\n    best = dUpper; radius = ctx.params.arm;\n    if (left) { endA = shoulderL; endB = joint(10037u, 10051u); } else { endA = shoulderR; endB = joint(3369u, 3383u); }\n  }\n  let dFore = toSegment(rest, vec3f(0.355, 1.207, 0.018), vec3f(0.53, 1.03, 0.27)) - 0.045;\n  if (dFore < best) {\n    best = dFore; radius = ctx.params.arm * 0.85;\n    if (left) { endA = joint(10037u, 10051u); endB = joint(10561u, 10582u); } else { endA = joint(3369u, 3383u); endB = joint(3896u, 3917u); }\n    endB = endB + (endB - endA) * 0.35;\n  }\n  let dThigh = toSegment(rest, vec3f(0.109, 0.936, -0.006), vec3f(0.152, 0.506, 0.028)) - 0.085;\n  if (dThigh < best) {\n    best = dThigh; radius = ctx.params.leg;\n    if (left) { endA = hipL; endB = joint(17132u, 11245u); } else { endA = hipR; endB = joint(17914u, 4627u); }\n  }\n  let dShin = toSegment(rest, vec3f(0.152, 0.506, 0.028), vec3f(0.197, 0.072, 0.015)) - 0.055;\n  if (dShin < best) {\n    best = dShin; radius = ctx.params.leg * 0.68;\n    if (left) { endA = joint(17132u, 11245u); endB = joint(12940u, 13036u); } else { endA = joint(17914u, 4627u); endB = joint(6343u, 6440u); }\n  }\n  // How fast the skin under the root is moving, for friction where a strand lies on it.\n  if (ctx.firstRun == 1u || ctx.delta <= 0.0) { q.rootVel = vec3f(0.0); } else { q.rootVel = (q.position - p.last) / ctx.delta; }\n  q.last = q.position;\n  q.partA = endA;\n  q.partB = endB;\n  q.partR = radius;\n  return q;\n}\n",
+          "outward": 0.2,
+          "shoulders": 0.1,
+          "tuft": 0.14
+        },
+        "position": {
+          "x": 320,
+          "y": -200
+        },
+        "type": "pointKernel"
+      },
+      "nd_sblur": {
+        "definitionVersion": 1,
+        "id": "nd_sblur",
+        "label": "blur_shadow",
+        "parameters": {
+          "extend": "hold",
+          "filter": "gaussian",
+          "size": 38
+        },
+        "position": {
+          "x": 1600,
+          "y": 600
+        },
+        "type": "blur"
+      },
+      "nd_shadowshot": {
+        "definitionVersion": 1,
+        "id": "nd_shadowshot",
+        "label": "render_shadow",
+        "parameters": {
+          "background": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "camera": "camera_stage",
+          "depthOutput": true,
+          "lights": "light_shadow",
+          "scenes": "geometry_floor geometry_bodyshadow geometry_furshadow",
+          "shadowOutput": true
+        },
+        "position": {
+          "x": 1280,
+          "y": 600
+        },
+        "type": "render"
+      },
+      "nd_shot": {
+        "definitionVersion": 1,
+        "id": "nd_shot",
+        "label": "render_stage",
+        "parameters": {
+          "ambientColor": [
+            0.9,
+            0.92,
+            1,
+            1
+          ],
+          "ambientIntensity": 0.04,
+          "ambientOcclusion": true,
+          "antialias": "msaa",
+          "aoIntensity": 1.4,
+          "aoQuality": "high",
+          "aoRadius": 0.6,
+          "background": [
+            0.05,
+            0.05,
+            0.06,
+            1
+          ],
+          "camera": "camera_stage",
+          "depthOutput": true,
+          "environmentIntensity": 0.5,
+          "environmentTaps": 16,
+          "lights": "light_key light_fill light_rim",
+          "scenes": "geometry_wall geometry_floor geometry_body geometry_guides"
+        },
+        "position": {
+          "x": 1280,
+          "y": 0
+        },
+        "type": "render"
+      },
+      "nd_sprinkle": {
+        "definitionVersion": 1,
+        "id": "nd_sprinkle",
+        "label": "sprinkle_roots",
+        "parameters": {
+          "count": 110000,
+          "seed": 11
+        },
+        "position": {
+          "x": 160,
+          "y": -200
+        },
+        "type": "pointSprinkle"
+      },
+      "nd_sun": {
+        "definitionVersion": 1,
+        "id": "nd_sun",
+        "label": "light_shadow",
+        "parameters": {
+          "direction": [
+            -0.35,
+            -1,
+            -0.3
+          ],
+          "intensity": 1,
+          "kind": "directional",
+          "shadowExtent": 3.4,
+          "shadowSoftness": 4,
+          "shadows": true
+        },
+        "position": {
+          "x": 1280,
+          "y": 1000
+        },
+        "type": "light"
+      },
+      "nd_wgrid": {
+        "definitionVersion": 1,
+        "id": "nd_wgrid",
+        "label": "grid_wall",
+        "parameters": {
+          "cols": 4,
+          "count": 16,
+          "rows": 4,
+          "sizeX": 18,
+          "sizeY": 9
+        },
+        "position": {
+          "x": 0,
+          "y": 1000
+        },
+        "type": "pointGrid"
+      },
+      "nd_wlay": {
+        "definitionVersion": 1,
+        "id": "nd_wlay",
+        "label": "kernel_walllay",
+        "parameters": {
+          "attributes": "[{\"name\":\"position\",\"type\":\"vec3f\",\"semantic\":\"position\",\"default\":[0,0,0]}]",
+          "capacity": 16,
+          "kernel": "fn process(p: Point, ctx: PointCtx) -> Point {\n  var q = p;\n  q.position = vec3f(p.position.x, p.position.y + 4.5, -3.2);\n  return q;\n}"
+        },
+        "position": {
+          "x": 320,
+          "y": 1000
+        },
+        "type": "pointKernel"
+      },
+      "nd_wlight": {
+        "definitionVersion": 1,
+        "id": "nd_wlight",
+        "label": "light_wall",
+        "parameters": {
+          "color": [
+            1,
+            0.98,
+            0.95,
+            1
+          ],
+          "intensity": 1.1,
+          "kind": "point",
+          "position": [
+            -2.2,
+            3.4,
+            -0.6
+          ],
+          "range": 9
+        },
+        "position": {
+          "x": 960,
+          "y": 1000
+        },
+        "type": "light"
+      }
+    },
+    "revision": 2
+  },
+  "name": "pom-pom-mirror",
+  "projectId": "pom-pom-mirror",
+  "schemaVersion": 5,
+  "settings": {
+    "fps": 60,
+    "limits": {
+      "maxBufferBytes": 268435456,
+      "maxDispatch": 65535,
+      "maxResolution": 4096,
+      "memoryBudgetBytes": 1073741824
+    },
+    "outputResolution": {
+      "height": 1080,
+      "width": 1920
+    },
+    "previewFps": 20,
+    "previewLongEdge": 192,
+    "randomSeed": 1,
+    "workingFormat": "rgba16float"
+  },
+  "updatedAt": "2026-12-01T15:10:14.962Z"
+}
