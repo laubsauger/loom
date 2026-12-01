@@ -62,6 +62,10 @@ File In's: Vertices, Triangles, Joints (`index:name`).
 
 ### Timing: a glide, not a lerp between raw samples
 
+**Replaced by T1922b's playout buffer** ([`body-playout-and-takes-2026-12-01.md`](body-playout-and-takes-2026-12-01.md)):
+at 30 fps nearly every frame saw a new sample and restarted the glide at weight 0, so the body
+stood still on 429 of 448 frames. What follows is the design as it shipped in T1891b.
+
 Two samples are kept on the GPU: the pose that was SHOWN when the newest sample arrived (`from`,
 latched by the pose pass on the first frame that sees the sample) and the newest sample. The shown pose
 is `mix(from, newest, clamp((absTime − start) ÷ T))`, where `start` is that frame's absolute clock and T
