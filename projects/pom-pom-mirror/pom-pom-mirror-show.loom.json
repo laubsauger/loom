@@ -4718,7 +4718,7 @@
   "projectId": "pom-pom-mirror-show",
   "schemaVersion": 5,
   "settings": {
-    "fps": 60,
+    "fps": 30,
     "limits": {
       "maxBufferBytes": 268435456,
       "maxDispatch": 65535,
