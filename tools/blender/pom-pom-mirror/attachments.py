@@ -4,8 +4,8 @@
     $B --background --factory-startup --python tools/blender/pom-pom-mirror/attachments.py -- \
        --out public/media/pom-pom-mirror
 
-Writes leaf.glb (objects leaf_a, leaf_b, leaf_c, 180 triangles each) and scale.glb (scale_a,
-scale_b, 160 each). Deterministic:
+Writes leaf.glb (objects leaf_a, leaf_b, leaf_c, 180 triangles each) and scale.glb (scale_a for the
+torso and head, scale_b hollowed deeper for a limb, 160 each). Deterministic:
 no random numbers, the same bytes every run.
 
 The frame every shape is authored in, as the GLB holds it (+Y up) and as a Geometry in
@@ -117,26 +117,26 @@ def leaf(left, right, peak, crease, curl, sweep, twist, wave, phase):
     return solid(rings, (sweep, -curl - 0.004, 1.0))
 
 
-def scale(width, taper, dome, lip, point):
-    """A scale or petal as a domed lens: about 0.035 of its length thick at the centre (3 mm
-    on a 9 cm scale), a rolled rim, arched across its width and nearly straight along its
-    length, so one lies cleanly on the next. Its root is narrow so the row above covers it.
-    point > 0 draws the free end to a tip (a petal). Rings crowd toward the free end so the
-    outline there is round, not faceted."""
+def scale(width, cup, lip, point):
+    """A scale or petal: a long rounded tongue, nearly flat, 0.02 of its length thick (2 mm on
+    a 10 cm scale) with a soft rounded edge and a faint ridge down its middle. Its under face
+    is hollow across the width by `cup` (the drop of the edges below the middle line, for a
+    half-width of 1), so it sits on the round of the body under it: a shallow cup for the
+    torso and head, a deeper one for a limb. Straight along its length, so one lies flat on
+    the next; `lip` dips the free end a little onto the row below. point > 0 draws the free
+    end to a tip. Rings crowd toward the free end so the outline there is round."""
     rings = []
-    for t in (0.0, 0.12, 0.3, 0.5, 0.68, 0.82, 0.92, 0.98):
-        root = lerp(taper, 1.0, smooth(0.0, 0.45, t))
-        end = math.sqrt(max(0.0, 1.0 - max(0.0, (t - 0.5) / 0.5) ** (2.0 - point)))
+    for t in (0.0, 0.1, 0.28, 0.5, 0.7, 0.84, 0.93, 0.985):
+        root = lerp(0.62, 1.0, smooth(0.0, 0.35, t))
+        end = math.sqrt(max(0.0, 1.0 - max(0.0, (t - 0.62) / 0.38) ** (2.0 - point)))
         half = max(0.02, width * root * end)
-        thin = lerp(1.0, 0.5, smooth(0.6, 1.0, t)) * lerp(0.6, 1.0, smooth(0.0, 0.2, t))
-        thick, rim = 0.035 * thin, 0.01 * thin
-        arch = dome * (half / width) ** 2
+        thin = lerp(1.0, 0.6, smooth(0.7, 1.0, t))
+        thick, rim = 0.02 * thin, 0.007 * thin
         ring = []
-        for (x, y) in section(half, half, 0.0, thick, rim, 0.0):
-            u = max(-1.0, min(1.0, x / half))
-            ring.append((x, y + arch * (1.0 - u * u) - lip * t * t, t))
+        for (x, y) in section(half, half, 0.0, thick, rim, -0.004 * thin):
+            ring.append((x, y - cup * x * x / width - lip * t * t, t))
         rings.append(ring)
-    return solid(rings, (0.0, -lip - 0.012, 1.0))
+    return solid(rings, (0.0, -lip - 0.008, 1.0))
 
 
 def add(name, shape):
@@ -188,8 +188,9 @@ def main():
     ]
     export(os.path.join(out, "leaf.glb"), leaves)
     scales = [
-        add("scale_a", scale(0.34, 0.5, 0.045, 0.02, 0.0)),
-        add("scale_b", scale(0.3, 0.42, 0.04, 0.025, 0.55)),
+        # the same tongue hollowed for the torso and head, and for a limb
+        add("scale_a", scale(0.25, 0.1, 0.015, 0.0)),
+        add("scale_b", scale(0.25, 0.3, 0.015, 0.0)),
     ]
     export(os.path.join(out, "scale.glb"), scales)
 
