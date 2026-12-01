@@ -14,6 +14,7 @@ import type { DrawPassDescriptor, PassDescriptor, ResourceDescriptor } from "../
 import type { ParameterResolution } from "./validate.ts";
 import type { ColorSpace } from "./color-space.ts";
 import type { PreviewOrbit } from "../runtime/previews/orbit.ts";
+import type { PreviewDensityCap } from "../runtime/previews/density.ts";
 
 /**
  * Compiler surface types (§P track E).
@@ -195,6 +196,12 @@ export interface ResolvedOutput {
       readonly aspect?: number;
       readonly passIds: ReadonlyArray<string>;
     };
+    /**
+     * T1919b: the draws among `passes` that repeat per point or per line, and what a tile
+     * draws of each. `passes` already states the cap against the nominal tile; the preview
+     * program restates it against the tile it was granted (`previews/density.ts`).
+     */
+    readonly density?: ReadonlyArray<PreviewDensityCap>;
   };
   /**
    * §T1311b(a) — THE VIEW CAMERA of a VIEWPORT row.

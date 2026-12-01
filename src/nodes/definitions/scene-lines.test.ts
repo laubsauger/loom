@@ -120,6 +120,58 @@ describe("T1889b: what Lines mode puts in the plan", () => {
   });
 });
 
+describe("T1919b: a Lines tile of more lines than it has pixels for", () => {
+  /** Lines of three points under a Hair material with every lobe, drawn at three pieces a segment. */
+  const coat = (rows: number) =>
+    curveGraph(
+      [
+        curveNode("line_coat", "pointLine", { count: rows * 3 }),
+        curveNode("topology_coat", "pointTopology", { connectivity: "strips", cols: 3, rows }),
+        curveNode("material_coat", "materialHair", { lobes: "full" }),
+        curveNode("geometry_coat", "geometry", { mode: "lines", material: "material_coat", subdivisions: 3, scale: 0.01 }),
+        curveNode("camera_shot", "camera", { eye: [0, 0, 4], lookAt: [0, 0, 0] }),
+        curveNode("render_shot", "render", { scenes: "geometry_coat", camera: "camera_shot", lights: "" }),
+        curveNode("output_probe", "output"),
+      ],
+      [curveEdge(["line_coat", "out"], ["topology_coat", "points"]), curveEdge(["topology_coat", "out"], ["geometry_coat", "points"]), curveEdge(["render_shot", "out"], ["output_probe", "input"])],
+    );
+  const tileOf = (rows: number) => {
+    const plan = compileCurveGraph(coat(rows), 64, [{ nodeId: "geometry_coat", portId: "out" }]);
+    expect(errorsOf(plan)).toEqual([]);
+    const row = plan.outputs.find((output) => output.resourceId === "preview:scene:geometry_coat:out");
+    const object = (row?.synthesis?.passes ?? []).find((pass) => pass.id.includes("#scenePreview:")) as DrawPassDescriptor;
+    return { plan, row, object };
+  };
+
+  it("draws every second of 50,000 lines, at one piece a segment, twice as wide, under the primary lobe", () => {
+    const { plan, row, object } = tileOf(50_000);
+    const [render] = draws(plan, "render_shot:scene:");
+    /* The Render still draws the coat it was asked for: all of it, three pieces a segment. */
+    expect([render?.instances, render?.vertexCount]).toEqual([50_000, 14]);
+    /* The tile is 384 x 384 here: room for 36,864 lines at one to four pixels, so every second line. */
+    expect([object.instances, object.vertexCount]).toEqual([25_000, 6]);
+    expect(object.uniforms?.["grid"]).toEqual([3, 50_000, 0, 2]);
+    /* Half the lines, each twice as wide: the area the coat covers is what it was. */
+    expect((object.uniforms?.["line"] as number[])[0]).toBe(2 * (render?.uniforms?.["line"] as number[])[0]!);
+    expect(String(object.shader)).toContain("drawn * max(u32(params.grid.w), 1u)");
+    /* The lobes beyond the primary are the Render's; this tile does not pay for them. */
+    expect(String(render?.shader)).toContain("hairMore");
+    expect(String(object.shader)).not.toContain("hairMore");
+    expect(row?.synthesis?.density?.map((cap) => [cap.passId, cap.count, cap.perPixel])).toEqual([[object.id, 50_000, 0.25]]);
+  });
+
+  it("a set the tile has room for is the Render's own draw, uncapped: same count, same pieces, same lobes", () => {
+    const { plan, row, object } = tileOf(1000);
+    const [render] = draws(plan, "render_shot:scene:");
+    expect([object.instances, object.vertexCount]).toEqual([render?.instances, render?.vertexCount]);
+    expect(object.uniforms?.["grid"]).toEqual(render?.uniforms?.["grid"]);
+    expect((object.uniforms?.["line"] as number[])[0]).toBe((render?.uniforms?.["line"] as number[])[0]);
+    expect(String(object.shader)).toContain("hairMore");
+    expect(String(object.shader)).not.toContain("params.grid.w");
+    expect(row?.synthesis?.density).toBeUndefined();
+  });
+});
+
 describe("T1889b slice 5: Subdivisions and Keep Coverage in the plan", () => {
   it("Subdivisions is the draw's vertex count; a light's sweep draws Shadow Subdivisions, 1 unless said", () => {
     const plan = compileCurveGraph(graph({ light: true, geometry: { subdivisions: 3 }, render: { ambientOcclusion: true } }), 64);

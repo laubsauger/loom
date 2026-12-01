@@ -15,6 +15,7 @@ import {
 import { pointSplatNdcExtent } from "../../nodes/shaders/points-preview.wgsl.ts";
 import { createTileAtlas } from "./tile-atlas.ts";
 import type { TileAtlas } from "./tile-atlas.ts";
+import { capDensity } from "./density.ts";
 import { previewKey } from "./types.ts";
 import type { AllocatedPreview, PreviewProgram } from "./types.ts";
 
@@ -119,11 +120,15 @@ export function buildPreviewProgram(
        * rewritten the target descriptor above and forced the reinstall that uploads it.
        */
       for (const pass of synthesis.passes) {
-        passes.push(
+        const sized =
           pass.uniforms?.["pointSize"] === undefined
             ? pass
-            : { ...pass, uniforms: { ...pass.uniforms, pointSize: pointSplatNdcExtent(size) } },
-        );
+            : { ...pass, uniforms: { ...pass.uniforms, pointSize: pointSplatNdcExtent(size) } };
+        /* T1919b: and what the tile draws of a per-element pass, for the same reason: how
+           many pixels there are is decided here. A tile change has already forced the
+           reinstall that carries the new count. */
+        const cap = synthesis.density?.find((entry) => entry.passId === pass.id);
+        passes.push(cap === undefined ? sized : capDensity(sized, cap, size));
       }
     }
     passes.push({
