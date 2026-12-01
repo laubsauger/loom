@@ -69,7 +69,7 @@ describe("HMR Studio client (T1891b)", () => {
 
     const session = on.client.session;
     expect(session.topology()).toEqual({ vertices: 4, triangles: 2, joints: "0:joint0 1:joint1 2:joint2", jointCount: 3 });
-    const sample = session.sample();
+    const sample = session.newest();
     expect(sample?.frameId).toBe(1);
     // Joints first, then vertices: the wire's order, the GPU's slots.
     expect(payload(sample!.bytes)).toEqual([...JOINTS.flat(), ...quad().flat()]);
@@ -89,27 +89,27 @@ describe("HMR Studio client (T1891b)", () => {
     const person = (trackId: number, lift = 0): FakePerson => ({ trackId, joints: JOINTS, vertices: quad(lift) });
     await deliver(on, [person(1)]);
     await deliver(on, [person(1, 0.5)]);
-    expect(header(on.client.session.sample()!.bytes)).toMatchObject({ seq: 2, motion: 1, generation: 1 });
+    expect(header(on.client.session.newest()!.bytes)).toMatchObject({ seq: 2, motion: 1, generation: 1 });
 
     await deliver(on, [person(2)]);
-    expect(header(on.client.session.sample()!.bytes)).toMatchObject({ seq: 3, motion: 2, generation: 2 });
+    expect(header(on.client.session.newest()!.bytes)).toMatchObject({ seq: 3, motion: 2, generation: 2 });
 
     // Nobody: the sample is HELD (same bytes, same id) and the channel says stale.
     await deliver(on, []);
-    expect(on.client.session.sample()?.frameId).toBe(3);
+    expect(on.client.session.newest()?.frameId).toBe(3);
     expect(on.client.session.channels()).toMatchObject({ tracked: 0, persons: 0, trackId: 2 });
     await deliver(on, [person(2)]);
-    expect(header(on.client.session.sample()!.bytes)).toMatchObject({ seq: 4, motion: 3, generation: 3 });
+    expect(header(on.client.session.newest()!.bytes)).toMatchObject({ seq: 4, motion: 3, generation: 3 });
 
     // A depth-empty is a stall: held, and found again is a discontinuity.
     await on.fake.sendEmpty();
     await until(() => on.client.session.channels().tracked === 0, "the stall");
     await deliver(on, [person(2)]);
-    expect(header(on.client.session.sample()!.bytes)).toMatchObject({ seq: 5, motion: 4, generation: 4 });
+    expect(header(on.client.session.newest()!.bytes)).toMatchObject({ seq: 5, motion: 4, generation: 4 });
 
     on.client.session.capture();
     await deliver(on, [person(2, 0.25)]);
-    expect(header(on.client.session.sample()!.bytes)).toMatchObject({ seq: 6, motion: 4, generation: 5 });
+    expect(header(on.client.session.newest()!.bytes)).toMatchObject({ seq: 6, motion: 4, generation: 5 });
     expect(on.client.session.reference()?.frameId).toBe(2);
     expect(payload(on.client.session.reference()!.bytes)).toEqual([...JOINTS.flat(), ...quad(0.25).flat()]);
   });
@@ -119,17 +119,17 @@ describe("HMR Studio client (T1891b)", () => {
     const a: FakePerson = { trackId: 3, joints: JOINTS, vertices: quad(0) };
     const b: FakePerson = { trackId: 9, joints: JOINTS, vertices: quad(2) };
     await deliver(on, [a, b]);
-    expect(payload(on.client.session.sample()!.bytes).slice(9)).toEqual(quad(0).flat());
+    expect(payload(on.client.session.newest()!.bytes).slice(9)).toEqual(quad(0).flat());
     on.client.session.select({ by: "track", trackId: 9 });
     await deliver(on, [a, b]);
-    expect(payload(on.client.session.sample()!.bytes).slice(9)).toEqual(quad(2).flat());
-    expect(header(on.client.session.sample()!.bytes)).toMatchObject({ motion: 2 });
+    expect(payload(on.client.session.newest()!.bytes).slice(9)).toEqual(quad(2).flat());
+    expect(header(on.client.session.newest()!.bytes)).toMatchObject({ motion: 2 });
     // Track 9 now first in the frame: still found by its id, no discontinuity.
     await deliver(on, [b, a]);
-    expect(header(on.client.session.sample()!.bytes)).toMatchObject({ seq: 3, motion: 2 });
+    expect(header(on.client.session.newest()!.bytes)).toMatchObject({ seq: 3, motion: 2 });
   });
 
-  it("writes the median arrival interval of the run as the glide time", async () => {
+  it("fits the source's period to the arrivals of the run (T1922b), and counts the age of the newest", async () => {
     const clock = { t: 0 };
     const on = await connected(clock);
     const person: FakePerson = { trackId: 1, joints: JOINTS, vertices: quad() };
@@ -137,9 +137,9 @@ describe("HMR Studio client (T1891b)", () => {
       clock.t = t;
       await deliver(on, [person]);
     }
-    // Intervals 30, 40, 30: the median is 30 ms.
-    expect(header(on.client.session.sample()!.bytes).interval).toBe(Math.fround(0.03));
-    expect(on.client.session.channels().intervalMs).toBeCloseTo(30, 9);
+    // Frames 0..3 at 0, 30, 70, 100 ms: the least-squares line through them rises 34 ms a frame.
+    expect(header(on.client.session.newest()!.bytes).interval).toBe(Math.fround(0.034));
+    expect(on.client.session.channels()).toMatchObject({ intervalMs: 34, delayMs: 68 });
     clock.t = 112;
     expect(on.client.session.channels().ageMs).toBe(12);
   });
@@ -154,7 +154,7 @@ describe("HMR Studio client (T1891b)", () => {
     const opened = client;
     await until(() => opened.state() === "closed", "the refusal");
     expect(opened.error()).toContain(url);
-    expect(opened.session.sample()).toBeUndefined();
+    expect(opened.session.newest()).toBeUndefined();
     expect(opened.session.channels()).toMatchObject({ connected: 0, tracked: 0, frames: 0 });
   });
 

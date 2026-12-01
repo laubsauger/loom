@@ -2,30 +2,26 @@ import { wgsl } from "../../runtime/backend/wgsl.ts";
 import { BODY_HEADER_WORDS } from "../../points/body-stream.ts";
 
 /**
- * T1891b — BODY MESH IN's three passes. The bytes are `points/body-stream.ts`'s: a sample
- * and a reference, each a 16-word header then J joints and V vertices as f32 triples, read
- * here as `array<u32>` and bitcast, so a word arrives exactly as the client wrote it.
+ * T1891b — BODY MESH IN's two passes. The bytes are `points/body-stream.ts`'s: two slots and a
+ * reference, each a 16-word header then J joints and V vertices as f32 triples, read here as
+ * `array<u32>` and bitcast, so a word arrives exactly as the client wrote it; and a selector.
  *
  * Thread `i` of the pose pass is slot `i` of the wire: joints first (0..J−1), then the
  * vertices. A joint writes the `joints` pointset, a vertex the `out` pointset.
  *
- * ## The glide (design note `docs/live-body-mesh-design-2026-12-01.md`)
+ * ## The playout (T1922b, `devices/body-playout.ts`)
  *
- * The first frame that sees a new sample (its `seq` differs from the one `state` recorded)
- * LATCHES the pose that frame would have shown — last frame's output, still in the buffer —
- * into `latched`, and the advance pass records that frame's absolute clock as the start. The
- * shown pose is then `mix(latched, newest, (absTime − start) ÷ interval)`, clamped. It cannot
- * jump under jitter: an early sample starts its glide from wherever the last one had got to.
- * A change of `motion` (a new person, a reconnect, a topology change), the first sample ever
- * and Interpolate off SNAP: the latch is the newest sample itself.
+ * Which two samples a frame shows, and how far between them, is decided outside the graph
+ * for the frame's presentation time, and arrives in the selector: the slot shown as `from`,
+ * the slot shown as `to`, the weight. The pose is `mix(from, to, weight)`, placed. Nothing
+ * carries from one frame to the next: a frame is a function of its selector and its slots.
  */
 
-/** The block the pose and advance passes share; fields by name (the backend fills by name). */
+/** The block the pose pass reads; fields by name (the backend fills by name). */
 const POSE_PARAMS = `struct PoseParams {
   vertices: u32,
   joints: u32,
   recenter: u32,
-  interpolate: u32,
   pointX: f32,
   pointY: f32,
   pointZ: f32,
@@ -34,34 +30,40 @@ const POSE_PARAMS = `struct PoseParams {
   positionAt: u32,
   restAt: u32,
   jointRestAt: u32,
-  absTimeSeconds: f32,
 };`;
 
 export const BODY_POSE_WGSL = wgsl`${POSE_PARAMS}
 
 @group(0) @binding(0) var<uniform> params: PoseParams;
-@group(0) @binding(2) var<storage, read> sample: array<u32>;
-@group(0) @binding(3) var<storage, read> reference: array<u32>;
-@group(0) @binding(4) var<storage, read> state: array<u32>;
-@group(0) @binding(5) var<storage, read_write> latched: array<vec4f>;
+@group(0) @binding(2) var<storage, read> slot0: array<u32>;
+@group(0) @binding(3) var<storage, read> slot1: array<u32>;
+@group(0) @binding(4) var<storage, read> selector: array<u32>;
+@group(0) @binding(5) var<storage, read> reference: array<u32>;
 @group(0) @binding(6) var<storage, read_write> points: array<vec4f>;
 @group(0) @binding(7) var<storage, read_write> joints: array<vec4f>;
 
-// Header words (BODY_HEADER in points/body-stream.ts): 0 seq, 1 motion, 3 interval, 4..6 anchor.
+// Header words (BODY_HEADER in points/body-stream.ts): 4..6 anchor.
 const HEADER = ${BODY_HEADER_WORDS}u;
 
-fn sampleVec(slot: u32) -> vec3f {
+fn slotWord(which: u32, at: u32) -> f32 {
+  if (which == 0u) {
+    return bitcast<f32>(slot0[at]);
+  }
+  return bitcast<f32>(slot1[at]);
+}
+
+fn slotVec(which: u32, slot: u32) -> vec3f {
   let at = HEADER + slot * 3u;
-  return vec3f(bitcast<f32>(sample[at]), bitcast<f32>(sample[at + 1u]), bitcast<f32>(sample[at + 2u]));
+  return vec3f(slotWord(which, at), slotWord(which, at + 1u), slotWord(which, at + 2u));
+}
+
+fn slotAnchor(which: u32) -> vec3f {
+  return vec3f(slotWord(which, 4u), slotWord(which, 5u), slotWord(which, 6u));
 }
 
 fn referenceVec(slot: u32) -> vec3f {
   let at = HEADER + slot * 3u;
   return vec3f(bitcast<f32>(reference[at]), bitcast<f32>(reference[at + 1u]), bitcast<f32>(reference[at + 2u]));
-}
-
-fn sampleAnchor() -> vec3f {
-  return vec3f(bitcast<f32>(sample[4]), bitcast<f32>(sample[5]), bitcast<f32>(sample[6]));
 }
 
 fn referenceAnchor() -> vec3f {
@@ -85,80 +87,31 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   if (slot >= params.joints + params.vertices) {
     return;
   }
-  let seq = sample[0];
-  // Nothing has arrived: the outputs keep what they hold (zero until the first sample).
-  if (seq == 0u) {
+  // Nothing chosen yet: the outputs keep what they hold (zero until the first sample).
+  if (selector[3] == 0u) {
     return;
   }
+  let fromSlot = selector[0];
+  let toSlot = selector[1];
+  let weight = bitcast<f32>(selector[2]);
   let referenced = reference[0] != 0u;
-  var anchor = sampleAnchor();
+  var anchor = mix(slotAnchor(fromSlot), slotAnchor(toSlot), weight);
   if (params.recenter == 1u && referenced) {
     anchor = referenceAnchor();
   }
-  let goal = place(sampleVec(slot), anchor);
-  var rest = goal;
+  let posed = place(mix(slotVec(fromSlot, slot), slotVec(toSlot, slot), weight), anchor);
+  var rest = posed;
   if (referenced) {
     rest = place(referenceVec(slot), referenceAnchor());
   }
 
-  let isJoint = slot < params.joints;
-  var outAt = params.positionAt + slot - params.joints;
-  var restAt = params.restAt + slot - params.joints;
-  if (isJoint) {
-    outAt = slot;
-    restAt = params.jointRestAt + slot;
-  }
-  var shown = vec3f(0.0);
-  if (isJoint) {
-    shown = joints[outAt].xyz;
+  if (slot < params.joints) {
+    joints[slot] = vec4f(posed, 0.0);
+    joints[params.jointRestAt + slot] = vec4f(rest, 0.0);
   } else {
-    shown = points[outAt].xyz;
+    points[params.positionAt + slot - params.joints] = vec4f(posed, 0.0);
+    points[params.restAt + slot - params.joints] = vec4f(rest, 0.0);
   }
-
-  let fresh = seq != state[0];
-  let snap = state[0] == 0u || sample[1] != state[1] || params.interpolate == 0u;
-  var start = bitcast<f32>(state[2]);
-  var origin = latched[slot].xyz;
-  if (fresh) {
-    origin = select(shown, goal, snap);
-    latched[slot] = vec4f(origin, 0.0);
-    start = params.absTimeSeconds;
-  }
-  let interval = bitcast<f32>(sample[3]);
-  var alpha = 1.0;
-  if (params.interpolate != 0u && interval > 0.0 && params.absTimeSeconds >= start) {
-    alpha = clamp((params.absTimeSeconds - start) / interval, 0.0, 1.0);
-  }
-  let posed = mix(origin, goal, alpha);
-
-  if (isJoint) {
-    joints[outAt] = vec4f(posed, 0.0);
-    joints[restAt] = vec4f(rest, 0.0);
-  } else {
-    points[outAt] = vec4f(posed, 0.0);
-    points[restAt] = vec4f(rest, 0.0);
-  }
-}`;
-
-/**
- * One thread, after the pose pass: record the newest sample as seen, with this frame's
- * clock as its glide's start. Separate so no pose thread reads a state another one wrote.
- */
-export const BODY_ADVANCE_WGSL = wgsl`${POSE_PARAMS}
-
-@group(0) @binding(0) var<uniform> params: PoseParams;
-@group(0) @binding(2) var<storage, read> sample: array<u32>;
-@group(0) @binding(3) var<storage, read_write> state: array<u32>;
-
-@compute @workgroup_size(1)
-fn main() {
-  let seq = sample[0];
-  if (seq == 0u || seq == state[0]) {
-    return;
-  }
-  state[0] = seq;
-  state[1] = sample[1];
-  state[2] = bitcast<u32>(params.absTimeSeconds);
 }`;
 
 /**

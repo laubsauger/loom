@@ -1,0 +1,316 @@
+import { BODY_SELECTOR_BYTES } from "../points/body-stream.ts";
+
+/**
+ * T1922b — THE PLAYOUT BUFFER for a live body: which recent sample, or which two and how far
+ * between, a frame shows. Pure: no socket and no clock; every time is handed in. The session
+ * (`hmr-studio.ts`) feeds it the samples as they arrive; a take (`body-take.ts`) feeds it the
+ * same samples at their recorded arrival times, so a take plays back exactly as live did.
+ *
+ * Network interpolation's standard answer (a jitter buffer, as a game client or an RTP
+ * receiver keeps one):
+ *
+ *  - each sample gets a DE-JITTERED timestamp at arrival, locked to the source's steady
+ *    cadence: the period is the least-squares slope of the last {@link FIT_WINDOW} arrivals of
+ *    the run against their frame numbers (a frame number counts the frames a slow pull
+ *    skipped), and each stamp is the last one plus a period, moved {@link PHASE_GAIN} of the way
+ *    toward the arrival. A sample the page took late, because its main thread was busy, is
+ *    stamped where the cadence puts it. A gap longer than {@link GAP_PERIODS} periods or a
+ *    discontinuity starts again from the arrival.
+ *  - a frame presented at `now` shows the body at `T = now − D`: the two samples whose stamps
+ *    bracket T, mixed by where T falls between them. D is the delay: Delay ms, or (0, the
+ *    default) {@link AUTO_DELAY_PERIODS} periods of the fitted cadence, which leaves one period of
+ *    room for a sample that arrives late before the frame has nothing to go to.
+ *  - nothing after T (underflow: the stream is late or has stopped): the last two samples are
+ *    EXTRAPOLATED for at most {@link EXTRAPOLATE_PERIODS} of a period past the newest, then the
+ *    newest is HELD. The mode says which.
+ *  - a discontinuity (a new person, one lost and found, a reconnect, a new topology) is never
+ *    crossed: the old pose holds until T reaches the new sample, which then shows whole.
+ *
+ * The pose is then a function of the presentation time alone: no frame carries a glide into
+ * the next, so frames that see two samples, or none, cannot beat against the source's clock.
+ */
+
+/** Arrivals the cadence fit runs over: about a second at 30 Hz. */
+export const FIT_WINDOW = 30;
+/** The fewest arrivals a period is fitted through; before that it is the run's mean interval. */
+export const FIT_MIN = 4;
+/**
+ * How far a stamp moves toward its sample's arrival: a phase-locked loop on the fitted period.
+ * Measured on HMR Studio's replay in the browser (15 s, 450 arrivals whose intervals ran 14 to
+ * 58 ms): a gain of 1/8 left consecutive stamps 0.9 ms (sd) from a period apart, against 2.5 ms
+ * for the fitted line's own endpoint and 8.9 ms for the raw arrivals.
+ */
+export const PHASE_GAIN = 1 / 8;
+/** An interval longer than this many periods counts the frames it skipped. */
+export const SKIP_PERIODS = 1.8;
+/** An interval longer than this many periods is a stall: the fit starts again. */
+export const GAP_PERIODS = 4;
+/** The default delay, in periods of the fitted cadence. */
+export const AUTO_DELAY_PERIODS = 2;
+/** How far past the newest sample an underflow extrapolates, in periods, before it holds. */
+export const EXTRAPOLATE_PERIODS = 0.5;
+
+/** One sample as the playout keeps it. `bytes` is the GPU slot's layout (`points/body-stream.ts`). */
+export interface PlayoutSample {
+  readonly seq: number;
+  readonly motion: number;
+  readonly generation: number;
+  /** When it arrived, on the caller's clock (ms). */
+  readonly arrival: number;
+  /** The de-jittered time the playout places it at (ms, same clock). */
+  readonly stamp: number;
+  readonly bytes: Uint8Array;
+}
+
+export interface PlayoutSettings {
+  /** Off: every frame shows the newest sample, as it lands. */
+  readonly interpolate: boolean;
+  /** The delay D in ms; 0 is automatic ({@link AUTO_DELAY_PERIODS} periods). */
+  readonly delayMs: number;
+}
+
+export const DEFAULT_PLAYOUT: PlayoutSettings = { interpolate: true, delayMs: 0 };
+
+/** A Body Mesh In's Interpolate and Delay (seconds) as the playout reads them. */
+export function playoutFromParameters(parameters: Readonly<Record<string, unknown>>): PlayoutSettings {
+  const delay = parameters["delay"];
+  return {
+    interpolate: parameters["interpolate"] !== false,
+    delayMs: typeof delay === "number" && Number.isFinite(delay) ? Math.max(0, delay) * 1000 : 0,
+  };
+}
+
+/** 0 nothing yet; 1 between two samples; 2 extrapolating past the newest; 3 holding one sample. */
+export type PlayoutMode = 0 | 1 | 2 | 3;
+export const PLAYOUT_NONE: PlayoutMode = 0;
+export const PLAYOUT_INTERPOLATE: PlayoutMode = 1;
+export const PLAYOUT_EXTRAPOLATE: PlayoutMode = 2;
+export const PLAYOUT_HOLD: PlayoutMode = 3;
+
+export interface BodyPlayout {
+  readonly from: PlayoutSample;
+  readonly to: PlayoutSample;
+  /** 0 is `from`, 1 is `to`; above 1 while extrapolating. */
+  readonly weight: number;
+  readonly mode: PlayoutMode;
+  /** The delay in use (ms). */
+  readonly delayMs: number;
+  /** The newest sample's stamp less the time shown: how much later a sample may still come. Negative in underflow. */
+  readonly marginMs: number;
+}
+
+/**
+ * The de-jitter of one stream: a sample's stamp from its arrival. `restart` begins a new run
+ * (a discontinuity); a gap restarts it on its own.
+ */
+export interface Cadence {
+  stamp(arrival: number): number;
+  restart(): void;
+  /** The fitted period (ms), or undefined before two arrivals of one run. */
+  period(): number | undefined;
+}
+
+export function createCadence(): Cadence {
+  let frames: number[] = [];
+  let arrivals: number[] = [];
+  /** The run's newest stamp, or undefined at the start of a run. */
+  let runStamp: number | undefined;
+  /** The newest stamp of any run: stamps never go backwards across runs either. */
+  let lastStamp: number | undefined;
+  let slope: number | undefined;
+  /** The last period any run measured: a new run counts its first frames in it. */
+  let knownPeriod: number | undefined;
+
+  /** The least-squares slope of arrival against frame number over the window. */
+  const fitSlope = (): number | undefined => {
+    const count = frames.length;
+    if (count < FIT_MIN) return undefined;
+    let sumN = 0;
+    let sumA = 0;
+    for (let index = 0; index < count; index += 1) {
+      sumN += frames[index] as number;
+      sumA += arrivals[index] as number;
+    }
+    const meanN = sumN / count;
+    const meanA = sumA / count;
+    let covariance = 0;
+    let variance = 0;
+    for (let index = 0; index < count; index += 1) {
+      const dn = (frames[index] as number) - meanN;
+      covariance += dn * ((arrivals[index] as number) - meanA);
+      variance += dn * dn;
+    }
+    if (variance === 0) return undefined;
+    const fitted = covariance / variance;
+    return fitted > 0 ? fitted : undefined;
+  };
+
+  const runPeriod = (): number | undefined => {
+    if (slope !== undefined) return slope;
+    const count = arrivals.length;
+    if (count >= 2) return ((arrivals[count - 1] as number) - (arrivals[0] as number)) / ((frames[count - 1] as number) - (frames[0] as number));
+    return knownPeriod;
+  };
+
+  const restart = (): void => {
+    frames = [];
+    arrivals = [];
+    slope = undefined;
+    runStamp = undefined;
+  };
+
+  return {
+    stamp(arrival) {
+      let period = runPeriod();
+      const count = arrivals.length;
+      const interval = count === 0 ? 0 : arrival - (arrivals[count - 1] as number);
+      if (count > 0 && period !== undefined && interval > GAP_PERIODS * period) restart();
+      period = runPeriod();
+      let stamp = arrival;
+      if (arrivals.length === 0 || runStamp === undefined) {
+        frames = [0];
+        arrivals = [arrival];
+      } else {
+        // A frame a slow pull skipped is counted only when the interval is clearly two: a long
+        // interval of a jittery pair (50 ms, then 17) is one frame late, not one frame lost.
+        const steps = period !== undefined && interval > SKIP_PERIODS * period ? Math.round(interval / period) : 1;
+        frames.push((frames[frames.length - 1] as number) + steps);
+        arrivals.push(arrival);
+        if (arrivals.length > FIT_WINDOW) {
+          frames.shift();
+          arrivals.shift();
+        }
+        if (period !== undefined) {
+          const predicted = runStamp + steps * period;
+          stamp = predicted + PHASE_GAIN * (arrival - predicted);
+        }
+      }
+      slope = fitSlope();
+      const measured = runPeriod();
+      if (measured !== undefined && arrivals.length >= 2) knownPeriod = measured;
+      // Never before the stamp ahead of it: the playout walks the samples in stamp order.
+      if (lastStamp !== undefined) stamp = Math.max(stamp, lastStamp + 0.25 * (measured ?? 0));
+      runStamp = stamp;
+      lastStamp = stamp;
+      return stamp;
+    },
+    restart,
+    period: () => (arrivals.length >= 2 ? runPeriod() : knownPeriod),
+  };
+}
+
+/** The delay a frame shows the body at, for these settings and this period. */
+export function playoutDelay(settings: PlayoutSettings, periodMs: number | undefined): number {
+  if (!settings.interpolate) return 0;
+  if (settings.delayMs > 0) return settings.delayMs;
+  return periodMs === undefined ? 0 : AUTO_DELAY_PERIODS * periodMs;
+}
+
+/**
+ * What a frame presented at `now` shows, from `samples` in arrival order (oldest first).
+ * Undefined while there are none.
+ */
+export function choosePlayout(
+  samples: readonly PlayoutSample[],
+  now: number,
+  settings: PlayoutSettings,
+  periodMs: number | undefined,
+): BodyPlayout | undefined {
+  const newest = samples[samples.length - 1];
+  if (newest === undefined) return undefined;
+  const delayMs = playoutDelay(settings, periodMs);
+  const at = now - delayMs;
+  const hold = (sample: PlayoutSample, mode: PlayoutMode): BodyPlayout => ({ from: sample, to: sample, weight: 0, mode, delayMs, marginMs: newest.stamp - at });
+  if (!settings.interpolate) return hold(newest, PLAYOUT_HOLD);
+  let index = -1;
+  for (let candidate = samples.length - 1; candidate >= 0; candidate -= 1) {
+    if ((samples[candidate] as PlayoutSample).stamp <= at) {
+      index = candidate;
+      break;
+    }
+  }
+  // Earlier than anything kept: the oldest, held (the first moments of a stream).
+  if (index < 0) return hold(samples[0] as PlayoutSample, PLAYOUT_HOLD);
+  const current = samples[index] as PlayoutSample;
+  const next = samples[index + 1];
+  if (next === undefined) {
+    // Underflow: nothing after the time shown yet.
+    const previous = samples[index - 1];
+    if (previous === undefined || previous.motion !== current.motion || periodMs === undefined) return hold(current, PLAYOUT_HOLD);
+    const span = current.stamp - previous.stamp;
+    const limit = current.stamp + EXTRAPOLATE_PERIODS * periodMs;
+    const weight = (Math.min(at, limit) - previous.stamp) / span;
+    return { from: previous, to: current, weight, mode: at <= limit ? PLAYOUT_EXTRAPOLATE : PLAYOUT_HOLD, delayMs, marginMs: newest.stamp - at };
+  }
+  // A discontinuity is never crossed: this pose holds until the next one is due.
+  if (next.motion !== current.motion) return hold(current, PLAYOUT_INTERPOLATE);
+  return {
+    from: current,
+    to: next,
+    weight: (at - current.stamp) / (next.stamp - current.stamp),
+    mode: PLAYOUT_INTERPOLATE,
+    delayMs,
+    marginMs: newest.stamp - at,
+  };
+}
+
+/** One fed buffer's newest bytes; `frameId` advances when they change (§V1025). */
+export interface PlayoutFeed {
+  readonly frameId: number;
+  readonly bytes: Uint8Array;
+}
+
+/**
+ * The two GPU slots a pose pass mixes, and the selector that says which is which and how far
+ * between. A sample is uploaded once, into the slot the pair does not need, when the pair first
+ * needs it; the selector (16 bytes) changes every frame.
+ */
+export interface GpuSlots {
+  assign(playout: BodyPlayout): void;
+  slot(index: 0 | 1): PlayoutFeed | undefined;
+  selector(): PlayoutFeed | undefined;
+  /** These bytes are about to be overwritten: a slot that holds them is emptied. */
+  release(bytes: Uint8Array): void;
+}
+
+export function createGpuSlots(): GpuSlots {
+  const held: Array<PlayoutSample | undefined> = [undefined, undefined];
+  const versions = [0, 0];
+  const selector = new Uint8Array(BODY_SELECTOR_BYTES);
+  const view = new DataView(selector.buffer);
+  let selectorVersion = 0;
+  let assigned = false;
+
+  const place = (sample: PlayoutSample, keep: PlayoutSample): number => {
+    const found = held.findIndex((entry) => entry === sample);
+    if (found >= 0) return found;
+    const free = held[0] === keep ? 1 : 0;
+    held[free] = sample;
+    versions[free] = (versions[free] as number) + 1;
+    return free;
+  };
+
+  return {
+    assign(playout) {
+      const from = place(playout.from, playout.to);
+      const to = place(playout.to, playout.from);
+      const words = [from, to];
+      const weight = Math.fround(playout.weight);
+      if (assigned && view.getUint32(0, true) === words[0] && view.getUint32(4, true) === words[1] && view.getFloat32(8, true) === weight) return;
+      view.setUint32(0, from, true);
+      view.setUint32(4, to, true);
+      view.setFloat32(8, weight, true);
+      view.setUint32(12, 1, true);
+      selectorVersion += 1;
+      assigned = true;
+    },
+    slot(index) {
+      const sample = held[index];
+      return sample === undefined ? undefined : { frameId: versions[index] as number, bytes: sample.bytes };
+    },
+    selector: () => (assigned ? { frameId: selectorVersion, bytes: selector } : undefined),
+    release(bytes) {
+      for (let index = 0; index < 2; index += 1) if (held[index]?.bytes === bytes) held[index] = undefined;
+    },
+  };
+}

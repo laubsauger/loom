@@ -2191,13 +2191,15 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
    * larger than the buffer, or not a whole number of 4-byte words, is refused by name
    * and not written — a truncated vertex list is a plausible wrong shape. Changed ids
    * join the media-dirty set, so the idle skip sees a mesh arrive.
+   *
+   * T1922b: each source is handed the frame being rendered, one object for all of them.
    */
-  function uploadExternalBuffers(active: Program, changed: Set<string>): void {
+  function uploadExternalBuffers(active: Program, changed: Set<string>, rendering: FrameEvaluationInput): void {
     if (active.resources.externalBuffers.size === 0) return;
     for (const [resourceId, cursor] of active.resources.externalBuffers) {
       const registered = mediaSources.get(cursor.sourceId);
       if (registered === undefined) continue;
-      const frame = registered.source.currentFrame();
+      const frame = registered.source.currentFrame(rendering);
       if (frame === undefined || frame.bytes === undefined ||
           (frame.frameId === cursor.lastFrameId && registered.token === cursor.lastSourceToken)) continue;
       cursor.lastSourceToken = registered.token;
@@ -3155,7 +3157,7 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
       }
       rebindDynamicTextures(active);
       const mediaDirty = uploadExternalTextures(active);
-      uploadExternalBuffers(active, mediaDirty);
+      uploadExternalBuffers(active, mediaDirty, frameInputs.frame);
       writeBufferRegions(active);
       active.mediaDirty = mediaDirty;
 

@@ -539,8 +539,15 @@ export interface MediaSourceFrame {
  * Transport concerns (play/pause/seek for files) live on the SOURCE's owner, not here.
  */
 export interface MediaSource {
-  /** Latest decoded frame, or undefined before the first one. */
-  currentFrame(): MediaSourceFrame | undefined;
+  /**
+   * Latest decoded frame, or undefined before the first one.
+   *
+   * T1922b: a BUFFER source is also told the frame being rendered (the same object for every
+   * source in one render), so a source that plays a stream out for that frame's time, a live
+   * body's playout buffer or a recorded take, answers every one of its buffers for one frame
+   * and one time. A texture source is asked without it.
+   */
+  currentFrame(frame?: FrameEvaluationInput): MediaSourceFrame | undefined;
   /** True once no further frames will ever come. Optional: absent means "unknown/live". */
   readonly ended?: boolean;
 }
