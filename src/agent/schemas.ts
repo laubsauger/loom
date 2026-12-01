@@ -379,6 +379,8 @@ export const SHOW_PANE_ROLES = [
   "agent",
 ] as const;
 export const showPaneInput = z.object({ role: z.enum(SHOW_PANE_ROLES) }).strict();
+/** T1919b: `on` is required: an agent cannot see the button, so it says which state it wants. */
+export const setPerformModeInput = z.object({ on: z.boolean() }).strict();
 
 /** T1871b: most frames one contact sheet holds, and most outputs one sheet lays side by side. */
 export const PREVIEW_MAX_FRAMES = 12;
@@ -659,6 +661,7 @@ export type StepInput = z.infer<typeof stepInput>;
 export type ShowInViewerInput = z.infer<typeof showInViewerInput>;
 export type SetViewerOutputInput = z.infer<typeof setViewerOutputInput>;
 export type ShowPaneInput = z.infer<typeof showPaneInput>;
+export type SetPerformModeInput = z.infer<typeof setPerformModeInput>;
 export type MeasureOutputInput = z.infer<typeof measureOutputInput>;
 export type ReadPointsInput = z.infer<typeof readPointsInput>;
 export type EmptyInput = z.infer<typeof emptyInput>;

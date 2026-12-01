@@ -39,6 +39,7 @@ import {
 // T502: the BASE tile every preview is guaranteed (§V454). A synthesized preview and the
 // tile it fills are one picture, so one constant sizes both halves.
 import { MAX_TILE_SCALE } from "../runtime/previews/geometry.ts";
+import { LINES_PER_TILE_PIXEL, POINTS_PER_TILE_PIXEL, capDensity, previewStride, type PreviewDensityCap } from "../runtime/previews/density.ts";
 import type { ColorSpace } from "./color-space.ts";
 import { colorSpaceForFormat, resolveColorSpace } from "./color-space.ts";
 import { declaredColorSpace } from "../domain/graph/port-compat.ts";
@@ -1322,6 +1323,13 @@ export function compileGraphRetaining(request: CompileRequest): CompileGraphResu
   const storageClaims: StorageClaim[] = [];
   /** T296: what each pointset OUTPUT resolved to, published by the producing node's compile. */
   const pointsetInfoByOutput = new Map<string, PointsetEdgeInfo>();
+  /** T1919b: what a tile draws of a splat of `count` points (`previews/density.ts`). */
+  const pointsDensityCap = (passId: string, count: number): PreviewDensityCap => ({
+    passId,
+    count,
+    perPixel: POINTS_PER_TILE_PIXEL,
+    stride: { uniform: "stride", component: 0 },
+  });
   /** T373: synthesized preview targets, later swapped into the outputs projection. */
   const pointsPreviewOutputs = new Map<string, ResolvedOutput>();
   /**
@@ -1348,6 +1356,8 @@ export function compileGraphRetaining(request: CompileRequest): CompileGraphResu
       aspect: previewAspect,
       passIds: [`${rowNodeId}#pointsPreview:${portId}`],
     });
+    // T1919b: the tile draws every stride-th point, about four to a tile pixel.
+    const pointsCap = pointsDensityCap(`${rowNodeId}#pointsPreview:${portId}`, info.capacity);
     return {
       nodeId: rowNodeId,
       portId,
@@ -1371,14 +1381,16 @@ export function compileGraphRetaining(request: CompileRequest): CompileGraphResu
         // declares un-orbitable must land as an ABSENT key — that is what "not
         // orbitable" means to every reader downstream (`types.ts`, `graph-pane.tsx`).
         ...(pointsOrbit === undefined ? {} : { orbit: pointsOrbit }),
+        density: [pointsCap],
         passes: [
-          {
+          capDensity({
             kind: "draw",
             id: `${rowNodeId}#pointsPreview:${portId}`,
             nodeId: rowNodeId,
             shader: pointsPreviewWgsl({ counted: info.count !== undefined }),
             target: previewId,
             topology: "triangle-list",
+            // The whole set; `capDensity` below states what the tile draws of it.
             instances: info.capacity,
             vertexCount: POINTS_PREVIEW_VERTEX_COUNT,
             buffers: [
@@ -1395,10 +1407,11 @@ export function compileGraphRetaining(request: CompileRequest): CompileGraphResu
               // VALUE update — the uniform is data, never structure (§V5, §V330).
               viewProjection: Array.from(pointsPreviewCamera(previewAspect)),
               pointSize: pointSplatNdcExtent(previewSize),
+              stride: 1,
             },
             uniformBinding: "params",
             blend: "alpha",
-          },
+          }, pointsCap, previewSize),
         ],
       },
     };
@@ -2198,6 +2211,8 @@ export function compileGraphRetaining(request: CompileRequest): CompileGraphResu
       // T563: the target and these passes belong to the PREVIEW PROGRAM (see the
       // `synthesis` docblock in types.ts) — the main plan carries neither.
       const synthPasses: DrawPassDescriptor[] = [];
+      /** T1919b: the per-element draws among them, and what a tile draws of each. */
+      const synthDensity: PreviewDensityCap[] = [];
       const passBase = {
         kind: "draw" as const,
         id: `${nodeId}#scenePreview:${port.id}`,
@@ -2327,7 +2342,10 @@ export function compileGraphRetaining(request: CompileRequest): CompileGraphResu
           attributeBinding("positions", position, "read"),
         ];
         if (payload.mode === "points") {
-          synthPasses.push({
+          // T1919b: the pointset tile's own cap: every stride-th point, about four to a tile pixel.
+          const cap = pointsDensityCap(passBase.id, payload.capacity);
+          synthDensity.push(cap);
+          synthPasses.push(capDensity({
             ...passBase,
             clear: false,
             shader: pointsPreviewWgsl({ counted: payload.count !== undefined }),
@@ -2342,9 +2360,10 @@ export function compileGraphRetaining(request: CompileRequest): CompileGraphResu
             uniforms: {
               viewProjection: Array.from(pointsPreviewCamera(previewAspect)),
               pointSize: pointSplatNdcExtent(previewSize),
+              stride: 1,
             },
             blend: "alpha",
-          });
+          }, cap, previewSize));
         } else if (payload.instanceMesh !== undefined) {
           /* T1581b: MESH instances. The tile's object draw is slice D of that row; until it
              lands the tile is the backdrop alone — an honest empty frame, never the box
@@ -2375,9 +2394,18 @@ export function compileGraphRetaining(request: CompileRequest): CompileGraphResu
              rows), so the tile and the render cannot differ about what a line looks like.
              The ribbons face the tile's eye, which the orbit writes. No strips on the edge
              is the Geometry's own refusal: backdrop only. */
-          const storage = lineStorage(payload, "read");
+          /* T1919b: a set of more lines than the tile has room for (a coat of fur is 125,000)
+             is drawn as every stride-th line, each wider by the stride so the area the set
+             covers stays; at one piece a segment and under the primary lobe alone, because
+             a curve inside a segment and a second lobe are detail no such tile resolves. A
+             set that fits is the Render's draw as it was, to the byte. */
+          const fits = lineStorage(payload, "read");
+          const capped = fits !== undefined && previewStride(fits.strips.rows, previewSize, LINES_PER_TILE_PIXEL).stride > 1;
+          const storage = capped && payload.lines !== undefined ? lineStorage({ ...payload, lines: { ...payload.lines, subdivisions: 1 } }, "read") : fits;
           if (storage !== undefined) {
-            synthPasses.push({
+            const lobes = !capped && material.model === "hair" && (material.hair?.lobes === "secondary" || material.hair?.lobes === "full") ? material.hair.lobes : undefined;
+            const rows = lineUniforms(payload, storage.strips, previewSize[1], storage.subdivisions);
+            const pass: DrawPassDescriptor = {
               ...passBase,
               clear: false,
               topology: "triangle-strip",
@@ -2385,9 +2413,9 @@ export function compileGraphRetaining(request: CompileRequest): CompileGraphResu
               shader: sceneSurfaceWgsl({
                 /* T1889b: lines under a Material · Hair are lit by it in the tile too. */
                 model: material.model === "hair" ? "hair" : geometryModel,
-                ...(material.model === "hair" && (material.hair?.lobes === "secondary" || material.hair?.lobes === "full") ? { hair: { lobes: material.hair.lobes } } : {}),
+                ...(lobes === undefined ? {} : { hair: { lobes } }),
                 lightCount: 2,
-                lines: storage.option,
+                lines: capped ? { ...storage.option, stride: true } : storage.option,
                 ...(payload.blend === "additive" ? { additive: true } : {}),
                 ...(payload.colorAttribute === undefined ? {} : { pointColor: true }),
               }),
@@ -2398,10 +2426,23 @@ export function compileGraphRetaining(request: CompileRequest): CompileGraphResu
                 ...geometryUniforms,
                 model: identityMatrix(),
                 modelNormal: identityMatrix(),
-                ...lineUniforms(payload, storage.strips, previewSize[1], storage.subdivisions),
+                ...rows,
                 ...(material.model === "hair" ? hairUniforms(material) : {}),
               },
-            });
+            };
+            if (capped) {
+              const cap: PreviewDensityCap = {
+                passId: pass.id,
+                count: storage.strips.rows,
+                perPixel: LINES_PER_TILE_PIXEL,
+                stride: { uniform: "grid", component: 3 },
+                widen: { uniform: "line", component: 0, base: rows["line"]?.[0] ?? 0 },
+              };
+              synthDensity.push(cap);
+              synthPasses.push(capDensity(pass, cap, previewSize));
+            } else {
+              synthPasses.push(pass);
+            }
           }
         } else if (payload.mode === "beam") {
           /*
@@ -2661,7 +2702,7 @@ export function compileGraphRetaining(request: CompileRequest): CompileGraphResu
         space: colorSpaceForFormat("rgba8unorm"),
         temporal: false,
         previewCamera: previewCameraControl(payload.kind, orbit),
-        synthesis: { kind: payload.kind, depth: true, passes: synthPasses, ...(orbit === undefined ? {} : { orbit }) },
+        synthesis: { kind: payload.kind, depth: true, passes: synthPasses, ...(orbit === undefined ? {} : { orbit }), ...(synthDensity.length === 0 ? {} : { density: synthDensity }) },
       });
     }
   }

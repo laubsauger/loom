@@ -126,6 +126,12 @@ export interface AgentRuntimeMetrics {
     | { readonly kind: "paused"; readonly realtime: false }
     | { readonly kind: "browser-throttled"; readonly observedFps: number; readonly realtime: false; readonly suggestion: string }
     | { readonly kind: "running-behind"; readonly observedFps: number; readonly realtime: false; readonly suggestion: string };
+  /**
+   * T1919b: whether Perform is on (`set_perform_mode`): the editor's own pictures (preview
+   * tiles, the graph background) are held, so the frame figures here are the network's
+   * own. Absent where there is no editor to hold (the headless server).
+   */
+  readonly performMode?: boolean;
   /** False when the device has no timestamp query — every ms figure is then null (§V86). */
   readonly timingAvailable: boolean;
   readonly framesRendered: number;

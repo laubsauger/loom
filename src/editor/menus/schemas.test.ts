@@ -130,6 +130,11 @@ const APP_REGISTERED = [
   // T1820b: registered beside them by the mounted graph canvas (`wire-style-command.ts`): how
   // the data wires are drawn, persisted per person. Live, not planned: View ▸ Wires ▸ rows.
   "view.setWireStyle",
+  // T1919b: registered by the app shell (`usePerformMode` in `src/app/perform-mode.ts`,
+  // from `app.tsx`): whether the editor draws its own pictures is a property of this
+  // person's session, never of the graph. Live, not planned: View ▸ Perform, the top
+  // bar's button and `mod+alt+o` are its doors.
+  "perform.mode",
   // T1514b: registered by the composition root (`registerControlCommands` in
   // `app-runtime.ts`), like the component commands — the plans live with the controls
   // editor, not in the domain. Live, not planned: the parameter menu's three control rows.

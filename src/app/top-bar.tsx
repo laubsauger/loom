@@ -24,6 +24,13 @@ export interface TopBarProps {
    */
   onToggleLoop?: (() => void) | undefined;
   looping?: boolean;
+  /**
+   * T1919b: Perform (`perform-mode.ts`). A MODE of the session, like loop, so it sits with
+   * the transport: the editor stops drawing its own pictures (preview tiles, the graph
+   * background) and the viewer and the outputs go on. The button shows the state.
+   */
+  onTogglePerform?: (() => void) | undefined;
+  performing?: boolean;
   /** Metrics arrive from the telemetry pipe, never from the document store (V16). */
   fps?: number | null;
   gpuMs?: number | null;
@@ -85,6 +92,8 @@ export function TopBar({
   onResetTime,
   onToggleLoop,
   looping = false,
+  onTogglePerform,
+  performing = false,
   onRenderRange,
   rendering = false,
   renderFrames = 0,
@@ -154,6 +163,20 @@ export function TopBar({
           >
             <span className={cx(styles.glyph, looping && styles.glyphLive)} aria-hidden="true">
               ⟳
+            </span>
+          </Button>
+        </Tooltip>
+        <Tooltip label={performing ? "Leave Perform: node previews draw again" : "Perform: hold node previews, keep the viewer and outputs"}>
+          <Button
+            className={styles.transportButton}
+            aria-label="Perform"
+            aria-pressed={performing}
+            data-testid="perform-mode"
+            onClick={onTogglePerform ?? undefined}
+            disabled={!onTogglePerform}
+          >
+            <span className={cx(styles.glyph, performing && styles.glyphLive)} aria-hidden="true">
+              ▣
             </span>
           </Button>
         </Tooltip>

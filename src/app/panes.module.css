@@ -52,6 +52,13 @@
   pointer-events: none;
 }
 
+/* T1919b — PERFORM: the tiles and the background hold the picture they had, and say so by
+   standing back. Opacity on the element, never in the pixels (the note above). */
+.previewSurface[data-held="true"],
+.graphBackground[data-held="true"] {
+  opacity: 0.45;
+}
+
 /* T463: the graph BACKGROUND surface — React Flow's negative-z slot, after the dot
    Background in the DOM, so it paints above the dots and beneath every node and edge.
    FULL brightness on the owner's call — TouchDesigner does not dim its network

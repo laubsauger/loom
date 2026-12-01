@@ -9,7 +9,8 @@ import type {
   PointerEvent as ReactPointerEvent,
 } from "react";
 import { DRAG_THRESHOLD_PX } from "@ui/controls/drag-math.ts";
-import { flattenedNodeId, presentsPicture } from "@compiler/index.ts";
+import { flattenedNodeId, ownsSinkTarget, presentsPicture } from "@compiler/index.ts";
+import { DEFAULT_BINDINGS } from "@editor/keymap/defaults.ts";
 import type { CompiledGraph } from "@compiler/index.ts";
 import type { UnknownParameter } from "@domain/project/index.ts";
 import type { RuntimeDiagnostic } from "@domain/types/diagnostics.ts";
@@ -70,6 +71,13 @@ import { NO_CAMERA_TO_FLY, VIEWER_NO_CAMERA_MESSAGE } from "./viewer-commands.ts
 import type { GraphActions, PortDragOrigin } from "./graph-pane.tsx";
 import type { GpuStatus } from "./gpu-status.ts";
 import styles from "./panes.module.css";
+
+/**
+ * T1919b: the key the viewer's "preview is off" sentence names, read from the keymap's own
+ * row. It said "P" while the row said `d`; a second spelling of a key is a second answer
+ * waiting to differ.
+ */
+const PREVIEW_TOGGLE_KEY = (DEFAULT_BINDINGS.find((binding) => binding.id === "node.toggleDisplay")?.keys ?? "d").toUpperCase();
 
 /** The three panes around the canvas: catalogue, inspector, viewer. */
 
@@ -1074,6 +1082,22 @@ export function ViewerPane({
    */
   const orbitNodeId = (selected?.nodeId ?? null) as NodeId | null;
   const requestedNodeId = (requested?.nodeId ?? orbitNodeId) as NodeId | null;
+  /*
+   * T1919b — THE VIEWER DOES NOT ANSWER TO A TILE'S SWITCH WHERE THE PLAN ALREADY DRAWS THE
+   * PICTURE. A node's preview flag turns off its TILE, and with it the sink that keeps an
+   * intermediate node's target alive: for such a node off means there is nothing to show,
+   * and the viewer says so (T763). An Output or a Window Out draws into a target of its own
+   * in the main plan whatever the flag says (it is what the plan is FOR), so turning its
+   * tile off to save the tile blanked the one picture that was costing nothing extra.
+   */
+  const previewOffNote = useMemo(() => {
+    if (requestedNodeId === null) return false;
+    const node = graph.nodes[requestedNodeId];
+    if (node?.ui?.preview !== false) return false;
+    const definition = registry.get(node.type);
+    const drawnByThePlan = definition !== undefined && ownsSinkTarget(definition) && selected !== null && selected.nodeId === requestedNodeId;
+    return !drawnByThePlan;
+  }, [graph, registry, requestedNodeId, selected]);
   /* T756: publish the presented node as preview interest; clear on unmount and on
      switching away, so a closed viewer stops pinning anything. */
   useEffect(() => {
@@ -1665,9 +1689,9 @@ export function ViewerPane({
             node), but a silent black rectangle is the reader-that-cannot-see pointed
             at the user: they toggled P, later pointed the viewer here, and nothing
             connects the two. No auto-enable, no prompt — the switch is named. */}
-        {requestedNodeId !== null && graph.nodes[requestedNodeId]?.ui?.preview === false ? (
+        {previewOffNote ? (
           <p className={styles.note} data-testid="viewer-preview-off">
-            Preview is off for this node (P re-enables)
+            Preview is off for this node ({PREVIEW_TOGGLE_KEY} on the node re-enables)
           </p>
         ) : selected === null ? (
           <p className={styles.note}>No output</p>

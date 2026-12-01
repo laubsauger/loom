@@ -68,6 +68,12 @@ export interface SceneLinesOption {
    * station a point, and the text a line had (§V309).
    */
   readonly spline?: boolean;
+  /**
+   * T1919b: the draw is of EVERY N-TH LINE: instance i is line i x `grid.w` (a value, 1 or
+   * more). A node's own preview tile, where the set has more lines than the tile has
+   * pixels for. Absent: instance i is line i, and the text a draw had.
+   */
+  readonly stride?: boolean;
 }
 
 /** The stations a line of `cols` points is drawn with at this subdivision: two vertices each. */
@@ -214,6 +220,11 @@ fn lineHash(line: u32) -> f32 {
   return f32(x >> 8u) / 16777216.0;
 }
 
+/* The line an instance of the draw is (T1919b: a strided draw's is every grid.w-th). */
+fn lineRow(drawn: u32) -> u32 {
+  return ${lines.stride === true ? "drawn * max(u32(params.grid.w), 1u)" : "drawn"};
+}
+
 fn linePointWorld(slot: u32) -> vec3f {
   return (params.model * vec4f(linePointPosition(slot), 1.0)).xyz;
 }
@@ -322,7 +333,8 @@ ${carriesLocal ? "  @location(6) local: vec3f,\n  @location(7) localNormal: vec3
 
 ${linesVisibilityWgsl("params.viewProjection", "vec4f(params.eye.xyz, 1.0)")}
 @vertex
-fn vs(@builtin(vertex_index) vertex: u32, @builtin(instance_index) line: u32) -> VertexOut {
+fn vs(@builtin(vertex_index) vertex: u32, @builtin(instance_index) drawn: u32) -> VertexOut {
+  let line = lineRow(drawn);
   let placed = lineVertex(line, vertex);
   var out: VertexOut;
   out.position = params.viewProjection * vec4f(placed.world, 1.0);

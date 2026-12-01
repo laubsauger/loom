@@ -4,6 +4,7 @@ import {
   seekInput,
   setViewerOutputInput,
   showInViewerInput,
+  setPerformModeInput,
   showPaneInput,
   stepInput,
   type EmptyInput,
@@ -11,6 +12,7 @@ import {
   type SeekInput,
   type SetViewerOutputInput,
   type ShowInViewerInput,
+  type SetPerformModeInput,
   type ShowPaneInput,
   type StepInput,
 } from "../schemas.ts";
@@ -313,6 +315,30 @@ export const showPane: AgentTool<ShowPaneInput, { shown: boolean; role: string |
   },
 };
 
+/**
+ * T1919b: Perform, for an agent that measures. With the graph on screen a frame also pays
+ * for the editor's own pictures (a tile a node); Perform holds them, so a frame rate read
+ * afterwards is the network's own.
+ */
+export const setPerformMode: AgentTool<SetPerformModeInput, { on: boolean }> = {
+  name: "set_perform_mode",
+  title: "Set Perform mode",
+  description:
+    "Turn Perform on or off in the app. On: node preview tiles hold the picture they have and the graph background is not drawn, while the viewer and every output keep presenting and the graph stays editable. Turn it on before reading a frame rate or frameGpuMs from get_runtime_metrics when the question is what the NETWORK costs, and off again afterwards; get_runtime_metrics reports the state as performMode. It is the top bar's Perform button. It changes the editor for the person watching, not the document, and is off at every start.",
+  kind: "workflow",
+  inputSchema: setPerformModeInput,
+  requires: { commands: ["perform.mode"] },
+  capabilities: [],
+  mutates: false,
+  async run(input, runtime) {
+    const dispatched = await runtime.execute<{ on: boolean }>("perform.mode", { on: input.on });
+    return result("set_perform_mode", dispatched.status === "applied" ? "ok" : "rejected", dispatched.output ?? null, {
+      diagnostics: dispatched.diagnostics,
+      revision: dispatched.revision,
+    });
+  },
+};
+
 export const workflowTools: readonly AgentTool[] = [
   validateProject,
   compileProject,
@@ -324,5 +350,6 @@ export const workflowTools: readonly AgentTool[] = [
   getViewers,
   setViewerOutput,
   showPane,
+  setPerformMode,
   saveProject,
 ] as readonly AgentTool[];

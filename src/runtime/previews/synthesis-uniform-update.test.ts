@@ -345,7 +345,7 @@ describe("§B176 — a synthesized preview's own uniforms reach the GPU", () => 
       ...request,
       synthesis: {
         ...synthesis,
-        passes: synthesis.passes.map(pass => ({ ...pass, uniforms: { pointSize: [1, 1] } })),
+        passes: synthesis.passes.map(pass => ({ ...pass, uniforms: { pointSize: [1, 1], stride: 1 } })),
       },
     }])).toThrow(/preview orbit pass .* declares no viewProjection uniform/);
   });
@@ -428,9 +428,10 @@ describe("§B176 — a synthesized preview's own uniforms reach the GPU", () => 
   /**
    * The pointset entry's `null` is a MEASUREMENT, and this is the measurement.
    *
-   * A splat's block is exactly the two values the runtime owns — the stock rig's matrix
-   * (§T373, moved by the inspection orbit, never by the document) and the disc restated
-   * against the granted tile (§T952). The day a splat gains a parameter-fed uniform this
+   * A splat's block is exactly the three values the runtime owns — the stock rig's matrix
+   * (§T373, moved by the inspection orbit, never by the document), the disc restated
+   * against the granted tile (§T952) and the stride the tile draws the set at, restated
+   * the same way (§T1919b). The day a splat gains a parameter-fed uniform this
    * fails, and `FIXTURES.pointset.edit` has to stop being `null`.
    */
   it("pointset — the exemption is measured: its block is runtime-owned, not document-owned", () => {
@@ -438,7 +439,7 @@ describe("§B176 — a synthesized preview's own uniforms reach the GPU", () => 
     const compiled = compile(fixture.graph, fixture.nodeId);
     const passes = synthesizedRow(compiled, fixture.nodeId).synthesis?.passes ?? [];
     expect(passes.map((pass) => Object.keys(pass.uniforms ?? {}).sort())).toEqual([
-      ["pointSize", "viewProjection"],
+      ["pointSize", "stride", "viewProjection"],
     ]);
   });
 

@@ -7,6 +7,7 @@ import type {
   CapabilityGrantRoute,
 } from "@agent/index.ts";
 import { frameClockVerdict } from "@runtime/telemetry/frame-clock.ts";
+import { performModeFor } from "./perform-mode.ts";
 import { attachStateSources } from "@domain/commands/index.ts";
 import type { ValueChannelsSnapshot } from "@domain/commands/index.ts";
 import type { Actor, CapabilityClass } from "@domain/types/commands.ts";
@@ -194,6 +195,8 @@ export function useAgentSurface(
         });
         return {
           frameClock,
+          // T1919b: so a frame rate is read knowing whether the editor's tiles were in it.
+          performMode: performModeFor(runtime.bus).on(),
           timingAvailable: snapshot.timingAvailable,
           framesRendered: snapshot.framesRendered,
           lastFrameIndex: snapshot.lastFrameIndex,

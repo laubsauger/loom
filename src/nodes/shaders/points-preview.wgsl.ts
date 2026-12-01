@@ -119,7 +119,7 @@ export function pointsPreviewWgsl(options?: {
     ? `@group(0) @binding(2) var<storage, read> counts: array<u32>;\n`
     : "";
   const countGate = counted
-    ? `  if (instance >= counts[0u]) {
+    ? `  if (point >= counts[0u]) {
     var dead: VertexOut;
     dead.position = vec4f(2.0, 2.0, 0.0, 1.0);
     dead.uv = vec2f(0.0, 0.0);
@@ -132,6 +132,8 @@ export function pointsPreviewWgsl(options?: {
   /* NDC half-extent per axis (T952) — see 'pointSplatNdcExtent'. Per-axis, because one
      NDC unit is width/2 texels across and height/2 down: a scalar drew an ellipse. */
   pointSize: vec2f,
+  /* T1919b: the tile draws every 'stride'-th point ('previews/density.ts'): 1 draws them all. */
+  stride: f32,
 };
 
 @group(0) @binding(0) var<uniform> params: PreviewParams;
@@ -153,8 +155,10 @@ fn quadCorner(v: u32) -> vec2f {
 
 @vertex
 fn vs(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u32) -> VertexOut {
+  /* T1919b: instance i is point i x stride: the same points on every frame, spread over the set. */
+  let point = instance * max(u32(params.stride), 1u);
 ${countGate}  let corner = quadCorner(vertex % 6u);
-  let clip = params.viewProjection * vec4f(positions[instance], 1.0);
+  let clip = params.viewProjection * vec4f(positions[point], 1.0);
   var out: VertexOut;
   /* Clip-space billboard: offset scaled by w keeps the disc a constant screen size —
      and 'pointSize' is now a per-axis NDC extent standing for a fixed DEVICE-PIXEL

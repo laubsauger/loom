@@ -68,6 +68,7 @@ const MODULES: readonly HolderEntry[] = [
   { label: "view.frameAll", path: "src/app/view-commands.ts", load: () => import("@/app/view-commands.ts"), accessor: "viewHolderFor" },
   { label: "view.toggleFullscreen", path: "src/app/fullscreen-commands.ts", load: () => import("@/app/fullscreen-commands.ts"), accessor: "fullscreenHolderFor" },
   { label: "perform.toggle", path: "src/app/perform-commands.ts", load: () => import("@/app/perform-commands.ts"), accessor: "performHolderFor" },
+  { label: "perform.mode", path: "src/app/perform-mode.ts", load: () => import("@/app/perform-mode.ts"), accessor: "performModeFor" },
   { label: "transport.togglePlay", path: "src/app/transport-commands.ts", load: () => import("@/app/transport-commands.ts"), accessor: "transportHolderFor" },
   { label: "project.save", path: "src/app/project-commands.ts", load: () => import("@/app/project-commands.ts"), accessor: "projectHolderFor" },
   /*

@@ -51,6 +51,25 @@ export interface ScheduleInput {
   readonly previewFps: number;
   /** `ProjectSettings.previewLongEdge` — sets the tile resolution cap. */
   readonly previewLongEdge: number;
+  /**
+   * T1919b — THE FRAME IS RUNNING BEHIND (the frame clock's own verdict, `frame-clock.ts`:
+   * playing, visible, and under half the project's rate). While it is, SYNTHESIZED
+   * previews take turns: one of them refreshes per preview interval, the one that has
+   * waited longest. Tiles of a texture are not rationed: each is one blit of a target the
+   * plan already made, and a synthesized one is a draw of the node's own points or lines.
+   *
+   * Turns and not a stop, because a tile that stops while the network plays reads as a
+   * broken node (§V437's lesson), and a network that is behind for good (the owner's fur,
+   * 18 frames a second of a 60 project) would never see its points again. A turn bounds
+   * the cost at one tile an interval however many there are; a stop would save that one
+   * tile more and lose the picture.
+   */
+  readonly runningBehind?: boolean;
+  /**
+   * T1919b — PERFORM: every tile holds the picture it has. Nothing is due, and no refresh
+   * clock moves, so the first tick after the hold is a refresh of everything.
+   */
+  readonly hold?: boolean;
 }
 
 export interface PreviewSchedulerOptions {
@@ -115,6 +134,8 @@ export function createPreviewScheduler(options: PreviewSchedulerOptions): Previe
    * shrinks only after the ask has fallen a FULL rung below it.
    */
   const grantedStep = new Map<string, number>();
+  /** T1919b: when a synthesized preview last took its turn under a frame running behind. */
+  let lastTurn: number | undefined;
 
   return {
     capacity,
@@ -298,18 +319,48 @@ export function createPreviewScheduler(options: PreviewSchedulerOptions): Previe
       }
 
       const time = input.frame.timeSeconds;
+      const intervalOf = (request: PreviewRequest): number => 1 / Math.max(1, request.fps ?? input.previewFps);
+      // Never consults the main output's rate: a 60 fps output with 15 fps previews renders
+      // previews on roughly every fourth frame, and the two are free to diverge.
+      // `time < last` is a clock rebase (T100 rebases f32 time to keep precision). Treating
+      // it as "not due" would stall every preview until the clock caught up again.
+      const dueByClock = (request: PreviewRequest): boolean => {
+        const last = lastRefresh.get(previewKey(request.ref));
+        return last === undefined || time < last || time - last >= intervalOf(request) - REFRESH_EPSILON_SECONDS;
+      };
+
+      /*
+       * T1919b: whose turn it is, when the frame runs behind. Of the synthesized previews
+       * the clock says are due, the one refreshed longest ago (the key breaks a tie, so
+       * the order is one a person could predict), and only when an interval has passed
+       * since the last turn. A preview that has never drawn does not wait for a turn: an
+       * empty tile is not a slow one.
+       */
+      let turn: string | undefined;
+      if (input.runningBehind === true && input.hold !== true) {
+        let waited: PreviewRequest | undefined;
+        for (const request of kept) {
+          if (request.synthesis === undefined || !dueByClock(request)) continue;
+          const key = previewKey(request.ref);
+          const last = lastRefresh.get(key);
+          if (last === undefined) continue;
+          const stalest = waited === undefined ? undefined : lastRefresh.get(previewKey(waited.ref));
+          if (waited === undefined || stalest === undefined || last < stalest || (last === stalest && key < previewKey(waited.ref))) waited = request;
+        }
+        if (
+          waited !== undefined &&
+          (lastTurn === undefined || time < lastTurn || time - lastTurn >= intervalOf(waited) - REFRESH_EPSILON_SECONDS)
+        ) {
+          turn = previewKey(waited.ref);
+          lastTurn = time;
+        }
+      }
 
       const active: ScheduledPreview[] = kept.map((request) => {
         const key = previewKey(request.ref);
-        const fps = Math.max(1, request.fps ?? input.previewFps);
-        const interval = 1 / fps;
-        const last = lastRefresh.get(key);
-        // Never consults the main output's rate: a 60 fps output with 15 fps previews renders
-        // previews on roughly every fourth frame, and the two are free to diverge.
-        // `time < last` is a clock rebase (T100 rebases f32 time to keep precision). Treating
-        // it as "not due" would stall every preview until the clock caught up again.
-        const due =
-          last === undefined || time < last || time - last >= interval - REFRESH_EPSILON_SECONDS;
+        const rationed =
+          input.runningBehind === true && request.synthesis !== undefined && lastRefresh.get(key) !== undefined && key !== turn;
+        const due = input.hold !== true && !rationed && dueByClock(request);
         if (due) lastRefresh.set(key, time);
         return { ref: request.ref, request, tileSize: boostedTileFor(request), due };
       });
@@ -329,6 +380,7 @@ export function createPreviewScheduler(options: PreviewSchedulerOptions): Previe
     reset(): void {
       lastRefresh.clear();
       grantedStep.clear();
+      lastTurn = undefined;
     },
   };
 }

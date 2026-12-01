@@ -429,6 +429,8 @@ describe("T597/§V39 — the headless server offers the full catalogue", () => {
        *  - show_in_viewer (T1871b): there is no viewer pane in this process.
        *  - get_viewers/set_viewer_output/show_pane (T1871b part d): there is no viewer
        *    pane and no window layout in this process either.
+       *  - set_perform_mode (T1919b): there is no editor in this process, so no preview
+       *    tile and no graph background to hold.
        *  - get_channels (T1299): it reads the bags the app's per-frame value evaluation
        *    published, and this server runs no value graph — attaching a source here would
        *    mean a second evaluator, which §V275 forbids.
@@ -445,6 +447,7 @@ describe("T597/§V39 — the headless server offers the full catalogue", () => {
         "get_viewers",
         "set_viewer_output",
         "show_pane",
+        "set_perform_mode",
         "get_channels",
         "import_component",
         "export_component",

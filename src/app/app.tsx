@@ -89,6 +89,7 @@ import { useGpuStatus } from "./use-gpu-status.ts";
 import { useGpuRecovery } from "./use-gpu-recovery.ts";
 import { useFrameLoop } from "./use-frame-loop.ts";
 import { useFullscreenSurface } from "./fullscreen-commands.ts";
+import { usePerformMode } from "./perform-mode.ts";
 import { useAudioInput } from "./use-audio-input.ts";
 import { useAudioTrack } from "./use-audio-track.ts";
 import { absTimeSecondsOf } from "@domain/types/frame.ts";
@@ -1212,6 +1213,12 @@ export function App({
   const onToggleLoop = useCallback(() => {
     void runtime.bus.execute("transport.toggleLoop", {}, runtime.invocation).then(reportRefusal);
   }, [reportRefusal, runtime]);
+  // T1919b: Perform, the same way: the button, `mod+alt+o`, the menu row and the agent's
+  // tool are callers of one command.
+  const performing = usePerformMode(runtime.bus);
+  const onTogglePerform = useCallback(() => {
+    void runtime.bus.execute("perform.mode", {}, runtime.invocation).then(reportRefusal);
+  }, [reportRefusal, runtime]);
   const [renderVideoOpen, setRenderVideoOpen] = useState(false);
   /** T1884b: the list of this project's autosaves, from the file menu. */
   const [autosavesOpen, setAutosavesOpen] = useState(false);
@@ -2298,6 +2305,8 @@ export function App({
         onResetTime={onResetTime}
         onToggleLoop={onToggleLoop}
         looping={frameLoop.looping}
+        onTogglePerform={onTogglePerform}
+        performing={performing}
         tempo={<TempoControl bus={runtime.bus} invocation={runtime.invocation} tempo={runtime.tempo} bpm={tempoBpm} source={tempoSource} onResult={reportRefusal} />}
         scrubber={
           <TimelineScrubber
@@ -2364,6 +2373,8 @@ export function App({
       onStepFrame,
       onToggleAudioTrack,
       onToggleLoop,
+      onTogglePerform,
+      performing,
       openHelp,
       openSettings,
       dirty.dirty,

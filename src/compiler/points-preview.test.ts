@@ -184,7 +184,8 @@ describe("a watched point generator previews as its own splat (T373, §V85, T563
     // The gate is IN the shader (§V219-style degenerate collapse), driven by the live
     // count the lifecycle keeps on the GPU — no readback, no indirect-args plumbing.
     expect(pass?.shader).toContain("counts");
-    expect(pass?.shader).toContain("instance >= counts[0u]");
+    // T1919b: gated on the POINT an instance draws (instance x stride), which is what is live or dead.
+    expect(pass?.shader).toContain("point >= counts[0u]");
     const countsBinding = pass?.buffers?.find((binding) => binding.binding === "counts");
     expect(countsBinding).toBeDefined();
   });
