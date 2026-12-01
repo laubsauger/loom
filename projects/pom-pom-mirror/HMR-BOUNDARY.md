@@ -38,7 +38,7 @@ relying on any line here.
 - Pushed rig JSON (`rig-subscribe`): `frameId`, `ts`, the floor, and per person `trackId`, `score`,
   `root`, `rootFloor`, `footLocked`, `mhrParams[204]`, `shapeParams[45]`. No vertices and no joints.
 - Pulled binary frame (`depth-step`): per person `joints2d` 70 x 2, `joints3d` 70 x 3 and
-  `vertices` 18,439 x 3 as 32-bit floats. It has no timestamp and no frame id.
+  `vertices` 18,439 x 3 as 32-bit floats; `frameId` and `ts` in its header since 46fcb84.
 - The triangles arrive once, in the answer to a `model` request.
 - Stage frame `studio-y-up`: right, up, minus forward, with the floor at y = 0. Grounding and foot lock
   are applied on the server, once, to the root, the joints and the vertices together.
@@ -48,7 +48,9 @@ relying on any line here.
 
 Against [handoff/HMR-INPUT.md](handoff/HMR-INPUT.md):
 
-1. A **pushed** frame that carries the vertices and the joints with `frameId` and `ts`.
+1. A **pushed** frame that carries the vertices and the joints. Since hmr-studio 46fcb84 (2026-12-01, asked
+   for by Loom) the pulled mesh frame's header carries `frameId` (steps by 1) and `ts` (the source's own
+   clock in seconds: replay time on a replay, so Loom uses its differences, never its absolute value).
 2. The rest-pose vertices as a reference mesh, and a topology key.
 3. A discontinuity or generation signal, and a stale or held flag.
 4. A monotonic capture clock. Today `ts` is wall clock, receive time or replay time, depending on the
@@ -81,3 +83,10 @@ Whatever the transport, the groom does not change: the boundary stays a posed ve
 
 Loom has no node today that takes a live vertex buffer from another process. That node is Phase 2
 engine work, and its upload path has not been measured.
+
+## Loom's consumer (2026-12-01)
+
+Body Mesh In (`bodyMeshIn`, SPEC T1891b, T1922b) pulls frames, stamps them against the source cadence and
+plays them out from a buffer two sample periods (about 67 ms) behind, blended between the two samples
+around each presented frame. Measured against the replay: 30 samples a second, 222 KB each; HMR's compute
+goes from about 7 to 12 ms a frame once a client pulls meshes.
