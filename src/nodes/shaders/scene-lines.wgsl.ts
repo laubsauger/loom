@@ -400,13 +400,22 @@ export const LINES_FADE_COVER_WGSL = `  let lineSoft = params.lineShape.z;
  * THE COVERAGE MASK, the fragment stage of a line's depth prepass (`linesCoverageWgsl` in
  * `scene-render.wgsl.ts`). A line thinner than a pixel is drawn a pixel wide (the floor) and
  * covers only its share of it. That share is written as a SAMPLE MASK: of the target's
- * `samples` samples, `floor(alpha × samples + d)` are kept, d a number in [0, 1) of the
- * line's own and the pixel's, so over neighbouring pixels the kept share IS alpha; which
- * samples, by a turn of the line's own. Opaque: the kept samples write depth and the rest
- * are whoever is behind, so a coat of thin lines is soft and overlaps need no order.
+ * `samples` samples, `floor(alpha × samples + d)` are kept; which samples, by a turn of the
+ * line's own. Opaque: the kept samples write depth and the rest are whoever is behind, so a
+ * coat of thin lines is soft and overlaps need no order.
  *
- * The numbers are the line's and the pixel's and never the frame's: a still line has a still
- * mask. At one sample (no antialiasing, or each sample of a supersampled scratch) the mask is
+ * d IS THE LINE'S OWN NUMBER AND THE SAME IN EVERY PIXEL OF IT, so a line keeps one count of
+ * samples for as long as its width holds: a line three tenths of a pixel wide is one sample
+ * in four from end to end (in a fifth of such lines, two), a thin line that is CONTINUOUS.
+ * The share alpha is met over the lines of a coat and not over the pixels of one line. Where
+ * a line tapers, its count steps down, and it ENDS where alpha × samples + d falls under 1:
+ * a tip thinner than a sample is drawn shorter, each line by its own number, and never as
+ * dots. (d was the line's and the pixel's until 2026-12-01: every pixel of a line then drew
+ * its own count, a line a tenth of a pixel wide was one sample in some pixels and none in the
+ * next, and a coat's fringe was sand with single pixels standing off it.)
+ *
+ * The numbers are the line's and never the frame's or the pixel's: a still line has a still
+ * mask, and a line that moves carries its mask with it. At one sample (no antialiasing, or each sample of a supersampled scratch) the mask is
  * one bit and the ribbon's own edge is worked out (`across` and the drawn half-width, in
  * pixels) where the rasteriser's samples would have given it.
  *
@@ -423,8 +432,7 @@ export function linesMaskWgsl(samples: number): string {
 @fragment
 fn fs(input: VertexOut) -> CoverageOut {
   let alpha = ${LINES_ALPHA_WGSL}${edge};
-  let pixel = vec2u(input.position.xy);
-  let dither = lineHash(input.lineId ^ (pixel.x * 1973u + pixel.y * 9277u + 26699u));
+  let dither = lineHash(input.lineId + 26699u);
   let kept = min(u32(floor(alpha * ${count}.0 + dither)), ${count}u);
   let turn = min(u32(lineHash(input.lineId + 15485863u) * ${count}.0), ${count - 1}u);
   let run = (1u << kept) - 1u;

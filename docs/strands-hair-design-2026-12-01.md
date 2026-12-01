@@ -816,7 +816,7 @@ Built in that order, by what the consumer's picture gains (`projects/pom-pom-mir
 
 - Thin Lines: Coverage is **two draws**: `linesCoverageWgsl` (the lit draw's own representation and visibility texts, the mask for a fragment stage) writes depth at the samples each line keeps; the lit draw has `depthEqual` and no depth write, and both positions are `@invariant`. `DrawPassDescriptor` gains `depthEqual`.
 - **The split draw was not built.** At the consumer's framing a hair of 1.1 mm radius is 0.9 pixels wide at its root and 0.3 at its tip: nearly every line is under the floor, so a draw of the wide ones alone would hold almost nothing.
-- The mask is `floor(alpha × samples + d)` samples, d a hash of the line's number and the pixel (D9 had the line's number alone in the rotation and the pixel in the count: as built). Alpha is `thin` times a fade over the last twentieth of the line.
+- The mask is `floor(alpha × samples + d)` samples, d a hash of the line's number and the pixel (D9 had the line's number alone in the rotation and the pixel in the count: as built). Since 11.6, d is the line's number alone. Alpha is `thin` times a fade over the last twentieth of the line.
 - The Depth output and the occlusion prepass keep the solid floor (a dithered depth is noise to what reads it). Shadow sweeps keep their stochastic casters.
 - Additive lines have no prepass: their colour carries the coverage.
 - The Hair lobe is `2 − thin` times as wide.
@@ -830,6 +830,16 @@ Built in that order, by what the consumer's picture gains (`projects/pom-pom-mir
 - **Reading of the consumer** (`slice6`): the fringe is lighter than the body of the coat against the rim, and the shaded sides stay pink, violet and orange where they went dull. The whole coat is brighter; the look's lights were set for one lobe.
 
 **Measured on the consumer.** The machine was shared and loaded through all of this (the same plan read 23 ms alone and 46 to 76 ms beside other sessions' work), so only ratios inside one run mean anything: Subdivisions 3 about 1.03 times the frame as shipped; with Thin Lines: Coverage as well 1.15 times; with Lobes: Full as well, no more that the noise showed (1.00 in its run). The network without its coat is about half the frame; the coat's cost is its 130 shadow taps a fragment (Softness 3 and 4 on two lights), which a look can halve before it touches anything here. A clean figure needs the machine to itself.
+
+### 11.6 The fringe's grain, 2026-12-01: the count is the line's, not the pixel's
+
+The owner, on the coat at high zoom: grain where strands thin out, and single pixels and short dotted runs standing off the edge, which the solid coat did not have.
+
+- **Cause.** The mask's count was `floor(alpha × samples + d)` with d a hash of the line's number AND the pixel (11.5 above, and D9's "dithers in space"). Every pixel of a line drew its own count, so a line 0.3 of a pixel wide was one sample here and two there, and a line 0.12 wide was one sample in some pixels and none in the next: measured on Dawn down one such line, `1001101110111110110000011111`. A coat's fringe is where its lines are that thin (Tip Width 0.35 of a sub-pixel root).
+- **Not the cause.** The mask against the samples the rasteriser covered: a line across the boundary of two rows, a quarter of a pixel off, and tilted holds exactly `alpha × 4` samples in every column at alpha 0.5, because the floored ribbon is a pixel wide and each sample index lies in exactly one of the pixels it crosses. The prepass against the lit draw: every count read back is a count of LIT samples and equals the mask's, so the lit draw shades the samples the prepass wrote and no others.
+- **The fix.** d is the line's own number, the same in every pixel of it. A line keeps one count of samples for as long as its width holds; the share alpha is met over the lines of a coat (the mean of four thousand lines' counts is the share within a hundredth) and not over the pixels of one line. Where a line tapers its count steps down, and it ends where `alpha × samples + d` falls under 1: a tip thinner than a sample is drawn SHORTER, each line by its own number, and not as dots. Nothing an author sets changed.
+- **What is left.** The rasteriser places vertices on its own grid, so a nearly axis-aligned line can be one sample short in a single column where a sample passes from one row to the next (measured: one column in 28, on one sample index of four). A line at one sample in four is a continuous line a quarter as strong as its colour, in stair steps, as any one-pixel line without antialiasing is. The resolve is before the Output's tone curve; that was not changed and no bright stray pixel was traced to it.
+- **Measured on the consumer** (frame 108, the region x 700 to 1260, y 240 to 800; coat-coloured pixels with no coat-coloured neighbour): Solid 2, coverage as it was 56, coverage now 4. Pixels in islands of three or fewer: 7, 109, 12. Picture: `renders/pom-pom-mirror/lines/consumer/fringe-compare.png`.
 
 ## 12. Sources
 
