@@ -47,39 +47,6 @@
           "portId": "points"
         }
       },
-      "ed_09_wgrid_out_wlay_in": {
-        "id": "ed_09_wgrid_out_wlay_in",
-        "source": {
-          "nodeId": "nd_wgrid",
-          "portId": "out"
-        },
-        "target": {
-          "nodeId": "nd_wlay",
-          "portId": "in"
-        }
-      },
-      "ed_10_wlay_out_gwall_points": {
-        "id": "ed_10_wlay_out_gwall_points",
-        "source": {
-          "nodeId": "nd_wlay",
-          "portId": "out"
-        },
-        "target": {
-          "nodeId": "nd_gwall",
-          "portId": "points"
-        }
-      },
-      "ed_18_env_out_shot_environment": {
-        "id": "ed_18_env_out_shot_environment",
-        "source": {
-          "nodeId": "nd_env",
-          "portId": "out"
-        },
-        "target": {
-          "nodeId": "nd_shot",
-          "portId": "environment"
-        }
-      },
       "ed_20_body_out_sprinkle_points": {
         "id": "ed_20_body_out_sprinkle_points",
         "source": {
@@ -166,6 +133,17 @@
         "target": {
           "nodeId": "nd_gcrust",
           "portId": "points"
+        }
+      },
+      "ed_b0_mirrored": {
+        "id": "ed_b0_mirrored",
+        "source": {
+          "nodeId": "nd_wgsl_reflect",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_blur_reflect",
+          "portId": "input"
         }
       },
       "ed_c0_nd_tcrumble_rate": {
@@ -262,6 +240,28 @@
           "portId": "in"
         }
       },
+      "ed_cyc0": {
+        "id": "ed_cyc0",
+        "source": {
+          "nodeId": "nd_grid_cyclamps",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_kernel_cyclamps",
+          "portId": "in"
+        }
+      },
+      "ed_cyc1": {
+        "id": "ed_cyc1",
+        "source": {
+          "nodeId": "nd_kernel_cyclamps",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_light_cyc",
+          "portId": "points"
+        }
+      },
       "ed_d0_ramp_prog": {
         "id": "ed_d0_ramp_prog",
         "order": 0,
@@ -284,6 +284,105 @@
         "target": {
           "nodeId": "nd_xprog",
           "portId": "in"
+        }
+      },
+      "ed_env0_ramp_studio": {
+        "id": "ed_env0_ramp_studio",
+        "source": {
+          "nodeId": "nd_env",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_wgsl_studio",
+          "portId": "input"
+        }
+      },
+      "ed_env1_studio_render": {
+        "id": "ed_env1_studio_render",
+        "source": {
+          "nodeId": "nd_wgsl_studio",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_shot",
+          "portId": "environment"
+        }
+      },
+      "ed_f0_picture": {
+        "id": "ed_f0_picture",
+        "source": {
+          "nodeId": "nd_shot",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_wgsl_floor",
+          "portId": "input"
+        }
+      },
+      "ed_f1_mirrored": {
+        "id": "ed_f1_mirrored",
+        "source": {
+          "nodeId": "nd_wgsl_reflect",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_wgsl_floor",
+          "portId": "more"
+        }
+      },
+      "ed_f2_depth": {
+        "id": "ed_f2_depth",
+        "source": {
+          "nodeId": "nd_shot",
+          "portId": "depth"
+        },
+        "target": {
+          "nodeId": "nd_wgsl_floor",
+          "portId": "more"
+        }
+      },
+      "ed_f3_soft": {
+        "id": "ed_f3_soft",
+        "source": {
+          "nodeId": "nd_blur_reflect",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_wgsl_floor",
+          "portId": "more"
+        }
+      },
+      "ed_h0_picture": {
+        "id": "ed_h0_picture",
+        "source": {
+          "nodeId": "nd_wgsl_floor",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_wgsl_haze",
+          "portId": "input"
+        }
+      },
+      "ed_h1_depth": {
+        "id": "ed_h1_depth",
+        "source": {
+          "nodeId": "nd_shot",
+          "portId": "depth"
+        },
+        "target": {
+          "nodeId": "nd_wgsl_haze",
+          "portId": "more"
+        }
+      },
+      "ed_o0_out": {
+        "id": "ed_o0_out",
+        "source": {
+          "nodeId": "nd_wgsl_haze",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_out",
+          "portId": "input"
         }
       },
       "ed_p0_nd_tcrumble_panel": {
@@ -418,15 +517,81 @@
           "portId": "controls"
         }
       },
-      "ed_stage_out": {
-        "id": "ed_stage_out",
+      "ed_r0_picture": {
+        "id": "ed_r0_picture",
         "source": {
           "nodeId": "nd_shot",
           "portId": "out"
         },
         "target": {
-          "nodeId": "nd_out",
+          "nodeId": "nd_wgsl_reflect",
           "portId": "input"
+        }
+      },
+      "ed_r1_depth": {
+        "id": "ed_r1_depth",
+        "source": {
+          "nodeId": "nd_shot",
+          "portId": "depth"
+        },
+        "target": {
+          "nodeId": "nd_wgsl_reflect",
+          "portId": "more"
+        }
+      },
+      "ed_set_a_blade": {
+        "id": "ed_set_a_blade",
+        "source": {
+          "nodeId": "nd_mesh_blade",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_geometry_blade",
+          "portId": "points"
+        }
+      },
+      "ed_set_a_bladeback": {
+        "id": "ed_set_a_bladeback",
+        "source": {
+          "nodeId": "nd_mesh_bladeback",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_geometry_bladeback",
+          "portId": "points"
+        }
+      },
+      "ed_set_a_cove": {
+        "id": "ed_set_a_cove",
+        "source": {
+          "nodeId": "nd_mesh_cove",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_geometry_cyc",
+          "portId": "points"
+        }
+      },
+      "ed_set_a_row": {
+        "id": "ed_set_a_row",
+        "source": {
+          "nodeId": "nd_mesh_row",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_geometry_row",
+          "portId": "points"
+        }
+      },
+      "ed_set_a_strip": {
+        "id": "ed_set_a_strip",
+        "source": {
+          "nodeId": "nd_mesh_strip",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_geometry_strip",
+          "portId": "points"
         }
       }
     },
@@ -447,6 +612,21 @@
           "y": -620
         },
         "type": "button"
+      },
+      "nd_blur_reflect": {
+        "definitionVersion": 1,
+        "id": "nd_blur_reflect",
+        "label": "blur_reflect",
+        "parameters": {
+          "extend": "hold",
+          "filter": "gaussian",
+          "size": 14
+        },
+        "position": {
+          "x": 3040,
+          "y": -520
+        },
+        "type": "blur"
       },
       "nd_body": {
         "definitionVersion": 1,
@@ -480,12 +660,12 @@
           "eye": [
             0,
             1.0,
-            4.3
+            4.7
           ],
           "fov": 34,
           "lookAt": [
             0,
-            0.92,
+            1.0,
             0
           ]
         },
@@ -536,45 +716,36 @@
           "stops": [
             {
               "color": [
-                1.5,
-                1.5,
-                1.55,
+                0.05,
+                0.05,
+                0.06,
                 1
               ],
               "position": 0
             },
             {
               "color": [
-                1.1,
-                1.1,
-                1.15,
+                0.03,
+                0.03,
+                0.035,
                 1
               ],
-              "position": 0.3
+              "position": 0.45
             },
             {
               "color": [
-                0.5,
-                0.52,
-                0.56,
+                0.02,
+                0.02,
+                0.02,
                 1
               ],
               "position": 0.5
             },
             {
               "color": [
-                0.28,
-                0.28,
-                0.3,
-                1
-              ],
-              "position": 0.62
-            },
-            {
-              "color": [
-                0.16,
-                0.16,
-                0.17,
+                0.05,
+                0.048,
+                0.045,
                 1
               ],
               "position": 1
@@ -596,8 +767,8 @@
           "cols": 16,
           "count": 256,
           "rows": 16,
-          "sizeX": 14,
-          "sizeY": 10
+          "sizeX": 22,
+          "sizeY": 14
         },
         "position": {
           "x": 0,
@@ -611,17 +782,17 @@
         "label": "light_fill",
         "parameters": {
           "color": [
-            0.7,
-            0.8,
+            0.45,
+            0.6,
             1,
             1
           ],
           "direction": [
-            0.8,
-            -0.2,
-            -0.5
+            -0.55,
+            -0.1,
+            -0.8
           ],
-          "intensity": 0.08,
+          "intensity": 0.07,
           "kind": "directional"
         },
         "position": {
@@ -753,6 +924,76 @@
         "position": {
           "x": 640,
           "y": -600
+        },
+        "type": "geometry"
+      },
+      "nd_geometry_blade": {
+        "definitionVersion": 1,
+        "id": "nd_geometry_blade",
+        "label": "geometry_blade",
+        "parameters": {
+          "material": "material_blade",
+          "mode": "surface"
+        },
+        "position": {
+          "x": 4000,
+          "y": -960
+        },
+        "type": "geometry"
+      },
+      "nd_geometry_bladeback": {
+        "definitionVersion": 1,
+        "id": "nd_geometry_bladeback",
+        "label": "geometry_bladeback",
+        "parameters": {
+          "material": "material_flag",
+          "mode": "surface"
+        },
+        "position": {
+          "x": 3360,
+          "y": -960
+        },
+        "type": "geometry"
+      },
+      "nd_geometry_cyc": {
+        "definitionVersion": 1,
+        "id": "nd_geometry_cyc",
+        "label": "geometry_cyc",
+        "parameters": {
+          "material": "material_cyc",
+          "mode": "surface"
+        },
+        "position": {
+          "x": 3360,
+          "y": -1180
+        },
+        "type": "geometry"
+      },
+      "nd_geometry_row": {
+        "definitionVersion": 1,
+        "id": "nd_geometry_row",
+        "label": "geometry_row",
+        "parameters": {
+          "material": "material_flag",
+          "mode": "surface"
+        },
+        "position": {
+          "x": 4000,
+          "y": -1180
+        },
+        "type": "geometry"
+      },
+      "nd_geometry_strip": {
+        "definitionVersion": 1,
+        "id": "nd_geometry_strip",
+        "label": "geometry_strip",
+        "parameters": {
+          "material": "material_strip",
+          "mode": "surface"
+        },
+        "position": {
+          "x": 2720,
+          "y": -960
         },
         "type": "geometry"
       },
@@ -912,51 +1153,287 @@
         },
         "type": "pointKernelAdvanced"
       },
-      "nd_gwall": {
+      "nd_grid_cyclamps": {
         "definitionVersion": 1,
-        "id": "nd_gwall",
-        "label": "geometry_wall",
+        "id": "nd_grid_cyclamps",
+        "label": "grid_cyclamps",
         "parameters": {
-          "material": "material_wall",
-          "mode": "surface"
+          "cols": 13,
+          "count": 13,
+          "rows": 1,
+          "sizeX": 9,
+          "sizeY": 0
         },
         "position": {
-          "x": 640,
-          "y": 1000
+          "x": 3360,
+          "y": -740
         },
-        "type": "geometry"
+        "type": "pointGrid"
       },
-      "nd_key": {
+      "nd_kernel_cyclamps": {
         "definitionVersion": 1,
-        "id": "nd_key",
+        "id": "nd_kernel_cyclamps",
+        "label": "kernel_cyclamps",
+        "parameters": {
+          "attributes": "[{\"name\": \"position\", \"type\": \"vec3f\", \"semantic\": \"position\", \"default\": [0, 0, 0]}, {\"name\": \"tint\", \"type\": \"vec4f\", \"default\": [1, 1, 1, 1]}]",
+          "capacity": 13,
+          "depth": -2.66,
+          "height": 0.19,
+          "kernel": "// The ground row's lamps: one every step along the back of the flag, each with its own\n// colour, low to one side and high to the other, so the cyc is washed in a graded band.\nstruct Params {\n  height: f32,   // @default 0.1  Height of the lamps above the floor, in metres.\n  depth: f32,    // @default -2.95  Where the row stands (z), in metres.\n  left: vec3f,   // @default 1  Colour of the lamps at stage right (camera left).\n  right: vec3f,  // @default 1  Colour of the lamps at stage left (camera right).\n  middle: f32,   // @default 1  Brightness of the lamps behind the figure against the ends.\n};\n\nfn process(p: Point, ctx: PointCtx) -> Point {\n  var q = p;\n  let x = p.position.x;\n  q.position = vec3f(x, ctx.params.height, ctx.params.depth);\n  let side = smoothstep(-3.5, 3.5, x);\n  let mid = mix(1.0, ctx.params.middle, 1.0 - smoothstep(0.0, 2.2, abs(x)));\n  q.tint = vec4f(mix(ctx.params.left, ctx.params.right, side) * mid, 1.0);\n  return q;\n}\n",
+          "left": [
+            0.1,
+            0.25,
+            1
+          ],
+          "middle": 1,
+          "right": [
+            1,
+            0.25,
+            0.4
+          ]
+        },
+        "position": {
+          "x": 3680,
+          "y": -740
+        },
+        "type": "pointKernel"
+      },
+      "nd_light_cyc": {
+        "definitionVersion": 1,
+        "id": "nd_light_cyc",
+        "label": "light_cyc",
+        "parameters": {
+          "color": {
+            "bindings": {
+              "map": {
+                "attribute": "tint",
+                "kind": "map"
+              },
+              "static": {
+                "kind": "static",
+                "value": [
+                  1,
+                  1,
+                  1,
+                  1
+                ]
+              }
+            },
+            "mode": "map"
+          },
+          "cone": 150,
+          "coneSoftness": 0.5,
+          "direction": [
+            0,
+            0.5,
+            -1
+          ],
+          "falloff": "inverseSquare",
+          "intensity": 14,
+          "kind": "spot",
+          "mode": "points",
+          "range": 6
+        },
+        "position": {
+          "x": 4000,
+          "y": -740
+        },
+        "type": "light"
+      },
+      "nd_light_edge": {
+        "definitionVersion": 1,
+        "id": "nd_light_edge",
+        "label": "light_edge",
+        "parameters": {
+          "color": [
+            0.55,
+            0.75,
+            1,
+            1
+          ],
+          "falloff": "inverseSquare",
+          "intensity": 30,
+          "kind": "point",
+          "position": [
+            -4.3,
+            1.7,
+            -1.3
+          ],
+          "range": 10,
+          "shadowExclude": "geometry_blade geometry_bladeback geometry_strip",
+          "shadowExtent": 10,
+          "shadowSoftness": 1,
+          "shadows": true
+        },
+        "position": {
+          "x": 3040,
+          "y": -740
+        },
+        "type": "light"
+      },
+      "nd_light_key": {
+        "definitionVersion": 1,
+        "id": "nd_light_key",
         "label": "light_key",
         "parameters": {
           "color": [
             1,
-            0.97,
+            0.93,
+            0.82,
+            1
+          ],
+          "falloff": "inverseSquare",
+          "intensity": 34.0,
+          "kind": "point",
+          "position": [
+            -3.75,
+            2.4,
+            0.3
+          ],
+          "range": 12,
+          "shadowExclude": "geometry_blade geometry_bladeback geometry_strip",
+          "shadowExtent": 12,
+          "shadowSoftness": 3,
+          "shadows": true
+        },
+        "position": {
+          "x": 3040,
+          "y": -1400
+        },
+        "type": "light"
+      },
+      "nd_light_kick": {
+        "definitionVersion": 1,
+        "id": "nd_light_kick",
+        "label": "light_kick",
+        "parameters": {
+          "color": [
+            1,
+            0.72,
+            0.5,
+            1
+          ],
+          "color.b": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_rim').par.color.b"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.5
+              }
+            },
+            "mode": "expression"
+          },
+          "color.g": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_rim').par.color.g"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.72
+              }
+            },
+            "mode": "expression"
+          },
+          "color.r": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_rim').par.color.r"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1
+              }
+            },
+            "mode": "expression"
+          },
+          "falloff": "inverseSquare",
+          "intensity": 0.7,
+          "kind": "point",
+          "position": [
+            2.8,
+            0.45,
+            -1.8
+          ],
+          "range": 3.2,
+          "shadowExclude": "geometry_blade geometry_bladeback geometry_strip",
+          "shadowExtent": 3.2,
+          "shadowSoftness": 3,
+          "shadows": false
+        },
+        "position": {
+          "x": 2720,
+          "y": -740
+        },
+        "type": "light"
+      },
+      "nd_light_rim": {
+        "definitionVersion": 1,
+        "id": "nd_light_rim",
+        "label": "light_rim",
+        "parameters": {
+          "color": [
+            1,
+            0.72,
+            0.5,
+            1
+          ],
+          "falloff": "inverseSquare",
+          "intensity": 30,
+          "kind": "point",
+          "position": [
+            2.85,
+            2.3,
+            -1.84
+          ],
+          "range": 9,
+          "shadowExclude": "geometry_blade geometry_bladeback geometry_strip",
+          "shadowExtent": 9,
+          "shadowSoftness": 1,
+          "shadows": true
+        },
+        "position": {
+          "x": 2400,
+          "y": -740
+        },
+        "type": "light"
+      },
+      "nd_light_top": {
+        "definitionVersion": 1,
+        "id": "nd_light_top",
+        "label": "light_top",
+        "parameters": {
+          "color": [
+            0.85,
             0.92,
+            1,
             1
           ],
           "direction": [
-            -0.55,
-            -0.75,
-            -0.45
+            0.05,
+            -1,
+            0.1
           ],
-          "intensity": 1.25,
+          "intensity": 0.22,
           "kind": "directional",
           "shadowCenter": [
             0,
             0.9,
             0
           ],
-          "shadowExclude": "geometry_wall geometry_floor",
-          "shadowExtent": 1.9,
-          "shadowSoftness": 3,
+          "shadowExclude": "geometry_blade geometry_bladeback geometry_strip",
+          "shadowExtent": 2.4,
+          "shadowSoftness": 4,
           "shadows": true
         },
         "position": {
-          "x": 960,
-          "y": 400
+          "x": 3360,
+          "y": -1400
         },
         "type": "light"
       },
@@ -972,6 +1449,208 @@
           "y": -900
         },
         "type": "valueLag"
+      },
+      "nd_material_blade": {
+        "definitionVersion": 1,
+        "id": "nd_material_blade",
+        "label": "material_blade",
+        "parameters": {
+          "gain": 1.0,
+          "glowColor": [
+            1,
+            0.72,
+            0.5
+          ],
+          "glowColor.b": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_rim').par.color.b"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.5
+              }
+            },
+            "mode": "expression"
+          },
+          "glowColor.g": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_rim').par.color.g"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.72
+              }
+            },
+            "mode": "expression"
+          },
+          "glowColor.r": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_rim').par.color.r"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1
+              }
+            },
+            "mode": "expression"
+          },
+          "model": "pbr",
+          "source": "// A surface that is a lamp: a lit panel, tube or strip. It shows its own light and takes\n// almost none; the light it throws on the set comes from the Light that stands at it.\nstruct Params {\n  glowColor: vec3f,  // @default 1  Colour of the lamp's face.\n  gain: f32,    // @default 4  Brightness of the face (above 1 it blooms in a Halo).\n};\n\nfn surface(s: SurfaceIn, p: Params) -> SurfaceOut {\n  var o = surfaceDefaults(s);\n  o.albedo = vec4f(0.02, 0.02, 0.02, 1.0);\n  o.roughness = 0.6;\n  o.metallic = 0.0;\n  o.emissive = p.glowColor * p.gain;\n  return o;\n}\n"
+        },
+        "position": {
+          "x": 2720,
+          "y": -1180
+        },
+        "type": "materialWgsl"
+      },
+      "nd_material_cyc": {
+        "definitionVersion": 1,
+        "id": "nd_material_cyc",
+        "label": "material_cyc",
+        "parameters": {
+          "color": [
+            0.22,
+            0.22,
+            0.24,
+            1
+          ],
+          "metallic": 0,
+          "roughness": 0.92
+        },
+        "position": {
+          "x": 3680,
+          "y": -1400
+        },
+        "type": "materialPbr"
+      },
+      "nd_material_flag": {
+        "definitionVersion": 1,
+        "id": "nd_material_flag",
+        "label": "material_flag",
+        "parameters": {
+          "color": [
+            0.36,
+            0.36,
+            0.38,
+            1
+          ],
+          "metallic": 0,
+          "roughness": 0.4
+        },
+        "position": {
+          "x": 4000,
+          "y": -1400
+        },
+        "type": "materialPbr"
+      },
+      "nd_material_strip": {
+        "definitionVersion": 1,
+        "id": "nd_material_strip",
+        "label": "material_strip",
+        "parameters": {
+          "gain": 1.2,
+          "left": [
+            0.1,
+            0.25,
+            1
+          ],
+          "left.x": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('kernel_cyclamps').par.left.x"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.1
+              }
+            },
+            "mode": "expression"
+          },
+          "left.y": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('kernel_cyclamps').par.left.y"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.25
+              }
+            },
+            "mode": "expression"
+          },
+          "left.z": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('kernel_cyclamps').par.left.z"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1
+              }
+            },
+            "mode": "expression"
+          },
+          "model": "pbr",
+          "right": [
+            1,
+            0.25,
+            0.4
+          ],
+          "right.x": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('kernel_cyclamps').par.right.x"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1
+              }
+            },
+            "mode": "expression"
+          },
+          "right.y": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('kernel_cyclamps').par.right.y"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.25
+              }
+            },
+            "mode": "expression"
+          },
+          "right.z": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('kernel_cyclamps').par.right.z"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.4
+              }
+            },
+            "mode": "expression"
+          },
+          "source": "// The strip of light along the trough: a lamp's face whose colour runs from one end's colour\n// to the other's, as the cyc lamps that stand at it do (bound to kernel_cyclamps).\nstruct Params {\n  left: vec3f,   // @default 1  The lamps' colour at stage right (camera left).\n  right: vec3f,  // @default 1  The lamps' colour at stage left (camera right).\n  gain: f32,     // @default 1.2  Brightness of the strip's face.\n};\n\nfn surface(s: SurfaceIn, p: Params) -> SurfaceOut {\n  var o = surfaceDefaults(s);\n  o.albedo = vec4f(0.02, 0.02, 0.02, 1.0);\n  o.roughness = 0.6;\n  o.metallic = 0.0;\n  o.emissive = mix(p.left, p.right, smoothstep(-3.5, 3.5, s.world.x)) * p.gain;\n  return o;\n}\n"
+        },
+        "position": {
+          "x": 2400,
+          "y": -1180
+        },
+        "type": "materialWgsl"
       },
       "nd_mcrust": {
         "definitionVersion": 1,
@@ -1057,19 +1736,129 @@
         },
         "type": "materialPbr"
       },
+      "nd_mesh_blade": {
+        "definitionVersion": 1,
+        "id": "nd_mesh_blade",
+        "label": "mesh_blade",
+        "parameters": {
+          "bounds": "2.9093,1.715,-1.918,1.7213",
+          "clipFrames": 0,
+          "clips": "",
+          "file": "media/pom-pom-mirror/set.glb",
+          "frameOrigin": "",
+          "joints": "",
+          "parts": "",
+          "select": "a_blade",
+          "triangles": 2,
+          "vertices": 4
+        },
+        "position": {
+          "x": 3680,
+          "y": -960
+        },
+        "type": "meshFileIn"
+      },
+      "nd_mesh_bladeback": {
+        "definitionVersion": 1,
+        "id": "nd_mesh_bladeback",
+        "label": "mesh_bladeback",
+        "parameters": {
+          "bounds": "2.95,1.72,-1.95,1.7526",
+          "clipFrames": 0,
+          "clips": "",
+          "file": "media/pom-pom-mirror/set.glb",
+          "frameOrigin": "",
+          "joints": "",
+          "parts": "",
+          "select": "a_bladeback",
+          "triangles": 12,
+          "vertices": 24
+        },
+        "position": {
+          "x": 3040,
+          "y": -960
+        },
+        "type": "meshFileIn"
+      },
+      "nd_mesh_cove": {
+        "definitionVersion": 1,
+        "id": "nd_mesh_cove",
+        "label": "mesh_cove",
+        "parameters": {
+          "bounds": "0,3.5,-3.4,11.5711",
+          "clipFrames": 0,
+          "clips": "",
+          "file": "media/pom-pom-mirror/set.glb",
+          "frameOrigin": "",
+          "joints": "",
+          "parts": "",
+          "select": "a_cove",
+          "triangles": 200,
+          "vertices": 130
+        },
+        "position": {
+          "x": 3040,
+          "y": -1180
+        },
+        "type": "meshFileIn"
+      },
+      "nd_mesh_row": {
+        "definitionVersion": 1,
+        "id": "nd_mesh_row",
+        "label": "mesh_row",
+        "parameters": {
+          "bounds": "0,0.06,-2.65,5.2122",
+          "clipFrames": 0,
+          "clips": "",
+          "file": "media/pom-pom-mirror/set.glb",
+          "frameOrigin": "",
+          "joints": "",
+          "parts": "",
+          "select": "a_row",
+          "triangles": 8,
+          "vertices": 16
+        },
+        "position": {
+          "x": 3680,
+          "y": -1180
+        },
+        "type": "meshFileIn"
+      },
+      "nd_mesh_strip": {
+        "definitionVersion": 1,
+        "id": "nd_mesh_strip",
+        "label": "mesh_strip",
+        "parameters": {
+          "bounds": "0,0.132,-2.64,5.0001",
+          "clipFrames": 0,
+          "clips": "",
+          "file": "media/pom-pom-mirror/set.glb",
+          "frameOrigin": "",
+          "joints": "",
+          "parts": "",
+          "select": "a_strip",
+          "triangles": 12,
+          "vertices": 24
+        },
+        "position": {
+          "x": 2400,
+          "y": -960
+        },
+        "type": "meshFileIn"
+      },
       "nd_mfloor": {
         "definitionVersion": 1,
         "id": "nd_mfloor",
         "label": "material_floor",
         "parameters": {
           "color": [
-            0.6,
-            0.6,
-            0.62,
+            0.17,
+            0.17,
+            0.185,
             1
           ],
           "metallic": 0,
-          "roughness": 0.62
+          "roughness": 0.3
         },
         "position": {
           "x": 640,
@@ -1161,36 +1950,6 @@
         },
         "type": "materialWgsl"
       },
-      "nd_mwall": {
-        "definitionVersion": 1,
-        "id": "nd_mwall",
-        "label": "material_wall",
-        "parameters": {
-          "band": [
-            0.03,
-            0.2,
-            0.18
-          ],
-          "base": [
-            0.05,
-            0.3,
-            0.25
-          ],
-          "disc": [
-            0.14,
-            0.5,
-            0.4
-          ],
-          "model": "pbr",
-          "roughness": 0.88,
-          "source": "// The backdrop: painted panels in a restrained palette, laid out in world metres so the\n// figure stands in front of the same place whatever the camera does. The panels are lit\n// like the rest of the set, and each throws a thin soft shadow on the one behind it.\nstruct Params {\n  base: vec3f,   // @default 0.2  The wall's own colour.\n  disc: vec3f,   // @default 0.3  The large disc behind the figure.\n  band: vec3f,   // @default 0.1  The arc that sweeps in from one side.\n  discX: f32,    // @default -0.9  Centre of the disc across the stage, in metres.\n  discY: f32,    // @default 1.9  Height of the disc's centre, in metres.\n  discR: f32,    // @default 1.9  Radius of the disc, in metres.\n  relief: f32,   // @default 0.35  Depth of the shadow a panel throws on the one behind it.\n};\n\nfn edge(d: f32, s: SurfaceIn) -> f32 {\n  let w = max(s.footprint, 0.002);\n  return clamp(0.5 - d / w, 0.0, 1.0);\n}\n\nfn surface(s: SurfaceIn, p: Params) -> SurfaceOut {\n  var o = surfaceDefaults(s);\n  let q = s.world.xy;\n  // The light comes from the upper left, so a panel's shadow falls to the lower right.\n  let throwBy = vec2f(0.045, -0.06);\n  var c = p.base;\n  let arc = length(q - vec2f(9.5, -1.5)) - 8.6;\n  let arcShade = (1.0 - smoothstep(-0.02, 0.09, length(q - throwBy - vec2f(9.5, -1.5)) - 8.6)) * (1.0 - edge(arc, s));\n  c = mix(c * (1.0 - arcShade * p.relief), p.band, edge(arc, s));\n  let disc = length(q - vec2f(p.discX, p.discY)) - p.discR;\n  let discShade = (1.0 - smoothstep(-0.02, 0.09, length(q - throwBy - vec2f(p.discX, p.discY)) - p.discR)) * (1.0 - edge(disc, s));\n  c = mix(c * (1.0 - discShade * p.relief), p.disc, edge(disc, s));\n  // Where the wall meets the floor it stands in the floor's shade.\n  c *= mix(0.72, 1.0, smoothstep(0.0, 0.045, s.world.y));\n  // The wall's own light: a soft pool from the upper left that falls away to the corners.\n  c *= mix(0.62, 1.12, 1.0 - smoothstep(0.5, 7.5, length(q - vec2f(-1.6, 3.4))));\n  o.albedo = vec4f(c, 1.0);\n  o.roughness = 0.88;\n  o.metallic = 0.0;\n  return o;\n}\n"
-        },
-        "position": {
-          "x": 640,
-          "y": 1200
-        },
-        "type": "materialWgsl"
-      },
       "nd_out": {
         "definitionVersion": 1,
         "id": "nd_out",
@@ -1233,31 +1992,6 @@
           "y": -1080
         },
         "type": "valueSpeed"
-      },
-      "nd_rim": {
-        "definitionVersion": 1,
-        "id": "nd_rim",
-        "label": "light_rim",
-        "parameters": {
-          "color": [
-            1,
-            1,
-            1,
-            1
-          ],
-          "direction": [
-            0.35,
-            -0.35,
-            0.9
-          ],
-          "intensity": 0.9,
-          "kind": "directional"
-        },
-        "position": {
-          "x": 960,
-          "y": 800
-        },
-        "type": "light"
       },
       "nd_sband": {
         "definitionVersion": 2,
@@ -1421,24 +2155,25 @@
             1,
             1
           ],
-          "ambientIntensity": 0.02,
-          "ambientOcclusion": true,
+          "ambientIntensity": 0.0,
+          "ambientOcclusion": false,
           "antialias": "msaa",
-          "aoIntensity": 1.4,
-          "aoQuality": "high",
-          "aoRadius": 0.6,
+          "aoIntensity": 1.3,
+          "aoQuality": "medium",
+          "aoRadius": 0.5,
           "background": [
-            0.05,
-            0.05,
-            0.06,
+            0.004,
+            0.004,
+            0.005,
             1
           ],
           "camera": "camera_stage",
-          "depthOutput": false,
-          "environmentIntensity": 0.22,
+          "depthOutput": true,
+          "environmentFilter": "prefiltered",
+          "environmentIntensity": 0.035,
           "environmentTaps": 1,
-          "lights": "light_key light_top light_fill light_rim",
-          "scenes": "geometry_wall geometry_floor geometry_body geometry_inner geometry_grains geometry_dust"
+          "lights": "light_key light_top light_fill light_rim light_kick light_edge light_cyc",
+          "scenes": "geometry_floor geometry_cyc geometry_row geometry_strip geometry_bladeback geometry_blade geometry_body geometry_inner geometry_grains geometry_dust"
         },
         "position": {
           "x": 1280,
@@ -1590,40 +2325,6 @@
         },
         "type": "toggle"
       },
-      "nd_top": {
-        "definitionVersion": 1,
-        "id": "nd_top",
-        "label": "light_top",
-        "parameters": {
-          "color": [
-            0.92,
-            0.96,
-            1,
-            1
-          ],
-          "direction": [
-            0.06,
-            -1,
-            0.12
-          ],
-          "intensity": 0.7,
-          "kind": "directional",
-          "shadowCenter": [
-            0,
-            0.9,
-            0
-          ],
-          "shadowExclude": "geometry_wall geometry_floor",
-          "shadowExtent": 1.7,
-          "shadowSoftness": 4,
-          "shadows": true
-        },
-        "position": {
-          "x": 960,
-          "y": 200
-        },
-        "type": "light"
-      },
       "nd_ttake": {
         "definitionVersion": 2,
         "id": "nd_ttake",
@@ -1640,63 +2341,742 @@
         },
         "type": "toggle"
       },
-      "nd_wgrid": {
+      "nd_wgsl_floor": {
         "definitionVersion": 1,
-        "id": "nd_wgrid",
-        "label": "grid_wall",
+        "id": "nd_wgsl_floor",
+        "label": "wgsl_floor",
         "parameters": {
-          "cols": 4,
-          "count": 16,
-          "rows": 4,
-          "sizeX": 18,
-          "sizeY": 9
-        },
-        "position": {
-          "x": 0,
-          "y": 1000
-        },
-        "type": "pointGrid"
-      },
-      "nd_wlay": {
-        "definitionVersion": 1,
-        "id": "nd_wlay",
-        "label": "kernel_walllay",
-        "parameters": {
-          "attributes": "[{\"name\":\"position\",\"type\":\"vec3f\",\"semantic\":\"position\",\"default\":[0,0,0]}]",
-          "capacity": 16,
-          "kernel": "fn process(p: Point, ctx: PointCtx) -> Point {\n  var q = p;\n  q.position = vec3f(p.position.x, p.position.y + 4.5, -3.2);\n  return q;\n}"
-        },
-        "position": {
-          "x": 320,
-          "y": 1000
-        },
-        "type": "pointKernel"
-      },
-      "nd_wlight": {
-        "definitionVersion": 1,
-        "id": "nd_wlight",
-        "label": "light_wall",
-        "parameters": {
-          "color": [
+          "amount": 1,
+          "eye": [
+            0,
+            1.0,
+            4.7
+          ],
+          "eye.x": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_stage').par.eye.x"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "eye.y": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_stage').par.eye.y"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1.0
+              }
+            },
+            "mode": "expression"
+          },
+          "eye.z": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_stage').par.eye.z"
+              },
+              "static": {
+                "kind": "static",
+                "value": 4.7
+              }
+            },
+            "mode": "expression"
+          },
+          "facing": 0.06,
+          "far": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_stage').par.far"
+              },
+              "static": {
+                "kind": "static",
+                "value": 100
+              }
+            },
+            "mode": "expression"
+          },
+          "fov": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_stage').par.fov"
+              },
+              "static": {
+                "kind": "static",
+                "value": 34
+              }
+            },
+            "mode": "expression"
+          },
+          "gloss": 0.7,
+          "lookAt": [
+            0,
+            1.0,
+            0
+          ],
+          "lookAt.x": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_stage').par.lookAt.x"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "lookAt.y": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_stage').par.lookAt.y"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1.0
+              }
+            },
+            "mode": "expression"
+          },
+          "lookAt.z": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_stage').par.lookAt.z"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "satin": 0.6,
+          "source": "// The floor's finish. Input: the lit picture. More: 1 the mirrored picture from\n// wgsl_reflect (rgb colour, a ray distance), 2 the Render's depth. On floor pixels the\n// reflection is added by the floor's Fresnel: weak looking down, strong at a glancing\n// angle. More 3 is the mirrored picture through a Blur: the reflection goes from the sharp\n// one to the soft one with the distance the mirrored ray travelled, so a foot's reflection\n// is sharp where it meets the foot and soft further out, as a satin floor's is.\nstruct Params {\n  amount: f32,\n  eye: vec3f,      // @default 0  The camera's Eye (bound to camera_stage).\n  lookAt: vec3f,   // @default 0  The camera's Look At (bound to camera_stage).\n  fov: f32,        // @default 34  The camera's field of view, degrees.\n  far: f32,        // @default 100  The camera's far plane.\n  gloss: f32,      // @default 0.55  How much of the mirrored light the floor returns at a glancing angle.\n  facing: f32,     // @default 0.05  How much it returns seen from straight above.\n  satin: f32,      // @default 0.6  The length of mirrored ray, in metres, by which the reflection has gone from sharp to soft.\n  tint: vec3f,     // @default 1  Colour of the floor's reflection (a lacquer's own colour).\n};\n@group(0) @binding(0) var inputSampler: sampler;\n@group(0) @binding(1) var inputTexture: texture_2d<f32>;\n@group(0) @binding(3) var<uniform> params: Params;\n@group(0) @binding(4) var inputTexture1: texture_2d<f32>;\n@group(0) @binding(5) var inputTexture2: texture_2d<f32>;\n@group(0) @binding(6) var inputTexture3: texture_2d<f32>;\n\nfn mirrored(uv: vec2f) -> vec4f {\n  let size = vec2i(textureDimensions(inputTexture1));\n  return textureLoad(inputTexture1, clamp(vec2i(uv * vec2f(size)), vec2i(0), size - vec2i(1)), 0);\n}\n\n@fragment\nfn fs(@location(0) uv: vec2f) -> @location(0) vec4f {\n  let color = textureSampleLevel(inputTexture, inputSampler, uv, 0.0);\n  let dsize = vec2i(textureDimensions(inputTexture2));\n  let z = textureLoad(inputTexture2, clamp(vec2i(uv * vec2f(dsize)), vec2i(0), dsize - vec2i(1)), 0).r * params.far;\n  if (z <= 0.0) { return color; }\n  let size = vec2f(textureDimensions(inputTexture));\n  let aspect = size.x / size.y;\n  let tanHalf = tan(radians(params.fov) * 0.5);\n  let fwd = normalize(params.lookAt - params.eye);\n  let right = normalize(cross(fwd, vec3f(0.0, 1.0, 0.0)));\n  let up = cross(right, fwd);\n  let ndc = vec2f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);\n  let ray = fwd + right * ndc.x * tanHalf * aspect + up * ndc.y * tanHalf;\n  let world = params.eye + ray * z;\n  if (abs(world.y) > 0.02 || ray.y >= 0.0) { return color; }\n  // Sharp where the mirrored ray is short (a foot on its own reflection), soft where it is long.\n  let sharp = mirrored(uv);\n  let softSize = vec2i(textureDimensions(inputTexture3));\n  let soft = textureLoad(inputTexture3, clamp(vec2i(uv * vec2f(softSize)), vec2i(0), softSize - vec2i(1)), 0);\n  let travelled = max(sharp.a, soft.a);\n  let reflection = mix(sharp.rgb, soft.rgb, smoothstep(0.0, params.satin, travelled));\n  let grazing = pow(1.0 - clamp(-normalize(ray).y, 0.0, 1.0), 5.0);\n  let fresnel = mix(params.facing, params.gloss, grazing);\n  return vec4f(color.rgb + reflection * params.tint * fresnel * params.amount, color.a);\n}\n",
+          "tint": [
             1,
-            0.98,
+            1,
+            1
+          ]
+        },
+        "position": {
+          "x": 2720,
+          "y": -520
+        },
+        "type": "customWgslMulti"
+      },
+      "nd_wgsl_haze": {
+        "definitionVersion": 1,
+        "id": "nd_wgsl_haze",
+        "label": "wgsl_haze",
+        "parameters": {
+          "amount": 1,
+          "colorA": [
+            1,
+            0.72,
+            0.5
+          ],
+          "colorA.b": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_rim').par.color.b"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.5
+              }
+            },
+            "mode": "expression"
+          },
+          "colorA.g": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_rim').par.color.g"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.72
+              }
+            },
+            "mode": "expression"
+          },
+          "colorA.r": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_rim').par.color.r"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1
+              }
+            },
+            "mode": "expression"
+          },
+          "colorB": [
+            1,
+            0.72,
+            0.5
+          ],
+          "colorB.b": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_kick').par.color.b"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.5
+              }
+            },
+            "mode": "expression"
+          },
+          "colorB.g": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_kick').par.color.g"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.72
+              }
+            },
+            "mode": "expression"
+          },
+          "colorB.r": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_kick').par.color.r"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1
+              }
+            },
+            "mode": "expression"
+          },
+          "colorC": [
+            0.55,
+            0.75,
+            1
+          ],
+          "colorC.b": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_edge').par.color.b"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1
+              }
+            },
+            "mode": "expression"
+          },
+          "colorC.g": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_edge').par.color.g"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.75
+              }
+            },
+            "mode": "expression"
+          },
+          "colorC.r": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_edge').par.color.r"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.55
+              }
+            },
+            "mode": "expression"
+          },
+          "density": 0.003,
+          "eye": [
+            0,
+            1.0,
+            4.7
+          ],
+          "eye.x": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_stage').par.eye.x"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "eye.y": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_stage').par.eye.y"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1.0
+              }
+            },
+            "mode": "expression"
+          },
+          "eye.z": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_stage').par.eye.z"
+              },
+              "static": {
+                "kind": "static",
+                "value": 4.7
+              }
+            },
+            "mode": "expression"
+          },
+          "far": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_stage').par.far"
+              },
+              "static": {
+                "kind": "static",
+                "value": 100
+              }
+            },
+            "mode": "expression"
+          },
+          "fov": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_stage').par.fov"
+              },
+              "static": {
+                "kind": "static",
+                "value": 34
+              }
+            },
+            "mode": "expression"
+          },
+          "lampA": [
+            2.85,
+            2.3,
+            -1.84
+          ],
+          "lampA.x": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_rim').par.position.x"
+              },
+              "static": {
+                "kind": "static",
+                "value": 2.85
+              }
+            },
+            "mode": "expression"
+          },
+          "lampA.y": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_rim').par.position.y"
+              },
+              "static": {
+                "kind": "static",
+                "value": 2.3
+              }
+            },
+            "mode": "expression"
+          },
+          "lampA.z": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_rim').par.position.z"
+              },
+              "static": {
+                "kind": "static",
+                "value": -1.84
+              }
+            },
+            "mode": "expression"
+          },
+          "lampB": [
+            2.8,
+            0.45,
+            -1.8
+          ],
+          "lampB.x": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_kick').par.position.x"
+              },
+              "static": {
+                "kind": "static",
+                "value": 2.8
+              }
+            },
+            "mode": "expression"
+          },
+          "lampB.y": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_kick').par.position.y"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.45
+              }
+            },
+            "mode": "expression"
+          },
+          "lampB.z": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_kick').par.position.z"
+              },
+              "static": {
+                "kind": "static",
+                "value": -1.8
+              }
+            },
+            "mode": "expression"
+          },
+          "lampC": [
+            -4.3,
+            1.7,
+            -1.3
+          ],
+          "lampC.x": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_edge').par.position.x"
+              },
+              "static": {
+                "kind": "static",
+                "value": -4.3
+              }
+            },
+            "mode": "expression"
+          },
+          "lampC.y": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_edge').par.position.y"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1.7
+              }
+            },
+            "mode": "expression"
+          },
+          "lampC.z": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_edge').par.position.z"
+              },
+              "static": {
+                "kind": "static",
+                "value": -1.3
+              }
+            },
+            "mode": "expression"
+          },
+          "lookAt": [
+            0,
+            1.0,
+            0
+          ],
+          "lookAt.x": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_stage').par.lookAt.x"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "lookAt.y": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_stage').par.lookAt.y"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1.0
+              }
+            },
+            "mode": "expression"
+          },
+          "lookAt.z": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_stage').par.lookAt.z"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "powerA": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_rim').par.intensity"
+              },
+              "static": {
+                "kind": "static",
+                "value": 30
+              }
+            },
+            "mode": "expression"
+          },
+          "powerB": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_kick').par.intensity"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.7
+              }
+            },
+            "mode": "expression"
+          },
+          "powerC": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_edge').par.intensity"
+              },
+              "static": {
+                "kind": "static",
+                "value": 30
+              }
+            },
+            "mode": "expression"
+          },
+          "source": "// A light haze in the room, from the picture's depth. Input: the picture. More: 1 the\n// Render's depth. Two things air does: it takes a little of what is far away (the backdrop\n// sits back), and it is lit by the lamps it hangs round. For a lamp that shines every way\n// with inverse-square falloff, the light scattered toward the eye along a sight line has a\n// closed form, (atan(b / h) - atan(a / h)) / h for a line passing the lamp at distance h,\n// so there is no march. The sight line ends at what the picture shows, so a lamp behind\n// the figure glows round it and not through it. The haze is not shadowed: no shafts.\nstruct Params {\n  amount: f32,\n  eye: vec3f,      // @default 0  The camera's Eye (bound to camera_stage).\n  lookAt: vec3f,   // @default 0  The camera's Look At (bound to camera_stage).\n  fov: f32,        // @default 34  The camera's field of view, degrees.\n  far: f32,        // @default 100  The camera's far plane.\n  density: f32,    // @default 0.012  How much haze hangs in the room: the share of light scattered per metre.\n  lampA: vec3f,    // @default 0  Where the first lamp stands (bound to light_rim).\n  lampB: vec3f,    // @default 0  Where the second lamp stands (bound to light_kick).\n  lampC: vec3f,    // @default 0  Where the third lamp stands (bound to light_edge).\n  colorA: vec3f,    // @default 1  The first lamp's colour.\n  colorB: vec3f,    // @default 1  The second lamp's colour.\n  colorC: vec3f,    // @default 1  The third lamp's colour.\n  powerA: f32,     // @default 0  The first lamp's intensity.\n  powerB: f32,     // @default 0  The second lamp's intensity.\n  powerC: f32,     // @default 0  The third lamp's intensity.\n};\n@group(0) @binding(0) var inputSampler: sampler;\n@group(0) @binding(1) var inputTexture: texture_2d<f32>;\n@group(0) @binding(3) var<uniform> params: Params;\n@group(0) @binding(4) var inputTexture1: texture_2d<f32>;\n\n// Light scattered toward the eye from a lamp, along origin + dir * [0, reach].\nfn scattered(origin: vec3f, dir: vec3f, reach: f32, lamp: vec3f) -> f32 {\n  let toLamp = lamp - origin;\n  let along = dot(toLamp, dir);\n  let h = max(length(toLamp - dir * along), 0.3);\n  return (atan((reach - along) / h) - atan(-along / h)) / h;\n}\n\n@fragment\nfn fs(@location(0) uv: vec2f) -> @location(0) vec4f {\n  let color = textureSampleLevel(inputTexture, inputSampler, uv, 0.0);\n  let size = vec2f(textureDimensions(inputTexture));\n  let dsize = vec2i(textureDimensions(inputTexture1));\n  let stored = textureLoad(inputTexture1, clamp(vec2i(uv * vec2f(dsize)), vec2i(0), dsize - vec2i(1)), 0).r * params.far;\n  let aspect = size.x / size.y;\n  let tanHalf = tan(radians(params.fov) * 0.5);\n  let fwd = normalize(params.lookAt - params.eye);\n  let right = normalize(cross(fwd, vec3f(0.0, 1.0, 0.0)));\n  let up = cross(right, fwd);\n  let ndc = vec2f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);\n  let ray = fwd + right * ndc.x * tanHalf * aspect + up * ndc.y * tanHalf;\n  let dir = normalize(ray);\n  // Nothing in the picture: the sight line runs on into the room, 14 m of it.\n  let reach = select(14.0, stored * length(ray), stored > 0.0);\n  var glow = params.colorA * params.powerA * scattered(params.eye, dir, reach, params.lampA);\n  glow += params.colorB * params.powerB * scattered(params.eye, dir, reach, params.lampB);\n  glow += params.colorC * params.powerC * scattered(params.eye, dir, reach, params.lampC);\n  let d = params.density * params.amount;\n  let kept = exp(-d * reach);\n  return vec4f(color.rgb * kept + glow * d * 0.0796, color.a);\n}\n"
+        },
+        "position": {
+          "x": 3360,
+          "y": -520
+        },
+        "type": "customWgslMulti"
+      },
+      "nd_wgsl_reflect": {
+        "definitionVersion": 1,
+        "id": "nd_wgsl_reflect",
+        "label": "wgsl_reflect",
+        "parameters": {
+          "amount": 1,
+          "eye": [
+            0,
+            1.0,
+            4.7
+          ],
+          "eye.x": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_stage').par.eye.x"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "eye.y": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_stage').par.eye.y"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1.0
+              }
+            },
+            "mode": "expression"
+          },
+          "eye.z": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_stage').par.eye.z"
+              },
+              "static": {
+                "kind": "static",
+                "value": 4.7
+              }
+            },
+            "mode": "expression"
+          },
+          "far": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_stage').par.far"
+              },
+              "static": {
+                "kind": "static",
+                "value": 100
+              }
+            },
+            "mode": "expression"
+          },
+          "fov": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_stage').par.fov"
+              },
+              "static": {
+                "kind": "static",
+                "value": 34
+              }
+            },
+            "mode": "expression"
+          },
+          "lookAt": [
+            0,
+            1.0,
+            0
+          ],
+          "lookAt.x": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_stage').par.lookAt.x"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "lookAt.y": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_stage').par.lookAt.y"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1.0
+              }
+            },
+            "mode": "expression"
+          },
+          "lookAt.z": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_stage').par.lookAt.z"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "reach": 7,
+          "source": "// What the floor mirrors, found in the picture itself. Input: the lit picture. More: 1 the\n// Render's depth (view distance over the camera's far plane). For every pixel that shows the\n// floor (the plane y = 0) the mirrored ray is walked through the depth picture; where it\n// lands on something, that pixel's colour is the reflection. Out: rgb the reflected colour,\n// a the distance the ray travelled (0: nothing found). The floor pass reads it.\nstruct Params {\n  amount: f32,\n  eye: vec3f,      // @default 0  The camera's Eye (bound to camera_stage).\n  lookAt: vec3f,   // @default 0  The camera's Look At (bound to camera_stage).\n  fov: f32,        // @default 34  The camera's field of view, degrees.\n  far: f32,        // @default 100  The camera's far plane.\n  reach: f32,      // @default 7  How far a mirrored ray is followed, in metres.\n  thickness: f32,  // @default 0.4  How deep a thing in the picture is taken to be, in metres.\n};\n@group(0) @binding(0) var inputSampler: sampler;\n@group(0) @binding(1) var inputTexture: texture_2d<f32>;\n@group(0) @binding(3) var<uniform> params: Params;\n@group(0) @binding(4) var inputTexture1: texture_2d<f32>;\n\nconst STEPS = 40;\n\nfn depthAt(uv: vec2f) -> f32 {\n  let size = vec2i(textureDimensions(inputTexture1));\n  return textureLoad(inputTexture1, clamp(vec2i(uv * vec2f(size)), vec2i(0), size - vec2i(1)), 0).r * params.far;\n}\n\n@fragment\nfn fs(@location(0) uv: vec2f) -> @location(0) vec4f {\n  let size = vec2f(textureDimensions(inputTexture));\n  let aspect = size.x / size.y;\n  let tanHalf = tan(radians(params.fov) * 0.5);\n  let fwd = normalize(params.lookAt - params.eye);\n  let right = normalize(cross(fwd, vec3f(0.0, 1.0, 0.0)));\n  let up = cross(right, fwd);\n  let z = depthAt(uv);\n  if (z <= 0.0) { return vec4f(0.0); }\n  let ndc = vec2f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);\n  let ray = fwd + right * ndc.x * tanHalf * aspect + up * ndc.y * tanHalf;\n  let world = params.eye + ray * z;\n  if (abs(world.y) > 0.02 || ray.y >= 0.0) { return vec4f(0.0); }\n  let dir = reflect(normalize(ray), vec3f(0.0, 1.0, 0.0));\n  // Steps grow with distance: a foot is found within millimetres, a wall within decimetres.\n  var t0 = 0.0;\n  var t1 = 0.0;\n  var found = false;\n  var hitUv = vec2f(0.0);\n  for (var i = 1; i <= STEPS; i++) {\n    let f = f32(i) / f32(STEPS);\n    let t = params.reach * f * f + 0.012 * f32(i);\n    let q = world + dir * t - params.eye;\n    let vz = dot(q, fwd);\n    if (vz <= 0.01) { break; }\n    let suv = vec2f(dot(q, right) / (vz * tanHalf * aspect), dot(q, up) / (vz * tanHalf)) * vec2f(0.5, -0.5) + vec2f(0.5);\n    if (suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0) { break; }\n    let seen = depthAt(suv);\n    if (seen > 0.0 && seen < vz - 0.01 && seen > vz - params.thickness - (t - t0)) {\n      t1 = t; found = true; hitUv = suv; break;\n    }\n    t0 = t;\n  }\n  if (!found) { return vec4f(0.0); }\n  // Halve the last step five times: the reflection meets the foot it belongs to.\n  for (var k = 0; k < 5; k++) {\n    let t = 0.5 * (t0 + t1);\n    let q = world + dir * t - params.eye;\n    let vz = dot(q, fwd);\n    let suv = vec2f(dot(q, right) / (vz * tanHalf * aspect), dot(q, up) / (vz * tanHalf)) * vec2f(0.5, -0.5) + vec2f(0.5);\n    let seen = depthAt(suv);\n    if (seen > 0.0 && seen < vz - 0.01) { t1 = t; hitUv = suv; } else { t0 = t; }\n  }\n  // Fade where the ray is about to leave the picture: nothing is known beyond it.\n  let margin = min(min(hitUv.x, 1.0 - hitUv.x), min(hitUv.y, 1.0 - hitUv.y));\n  let c = textureSampleLevel(inputTexture, inputSampler, hitUv, 0.0).rgb;\n  return vec4f(c * smoothstep(0.0, 0.04, margin) * params.amount, t1);\n}\n",
+          "thickness": 0.4
+        },
+        "position": {
+          "x": 2400,
+          "y": -520
+        },
+        "type": "customWgslMulti"
+      },
+      "nd_wgsl_studio": {
+        "definitionVersion": 1,
+        "id": "nd_wgsl_studio",
+        "label": "wgsl_studio",
+        "parameters": {
+          "amount": 1,
+          "fillColor": [
+            0.55,
+            0.7,
+            1
+          ],
+          "fillPanel": 0.6,
+          "keyBox": 8,
+          "keyColor": [
+            1,
+            0.93,
+            0.82
+          ],
+          "overhead": 5,
+          "overheadColor": [
+            0.9,
             0.95,
             1
           ],
-          "intensity": 1.1,
-          "kind": "point",
-          "position": [
-            -2.2,
-            3.4,
-            -0.6
+          "room": 1,
+          "source": "// The studio the scene stands in, as the Render's environment (an equirect: u is the way\n// round, 0.5 looking away from the camera past the figure; v is 0 straight up). It is what\n// the floor and every glossy surface reflect and where the soft fill comes from: a large\n// overhead softbox, the key's softbox camera left, a dim fill panel camera right, two strips\n// behind, and black flags everywhere else. Input: a ramp, used as the room's own darkness.\nstruct Params {\n  amount: f32,\n  overhead: f32,     // @default 2.2  Radiance of the overhead softbox.\n  keyBox: f32,       // @default 3  Radiance of the key's softbox, camera left.\n  fillPanel: f32,    // @default 0.35  Radiance of the fill panel, camera right.\n  strips: f32,       // @default 1.6  Radiance of the two strip lights behind.\n  room: f32,         // @default 1  Level of the room itself (the ramp).\n  overheadColor: vec3f, // @default 1  Colour of the overhead softbox.\n  keyColor: vec3f,   // @default 1  Colour of the key's softbox.\n  fillColor: vec3f,  // @default 1  Colour of the fill panel.\n  stripColor: vec3f, // @default 1  Colour of the strips behind.\n};\n@group(0) @binding(0) var inputSampler: sampler;\n@group(0) @binding(1) var inputTexture: texture_2d<f32>;\n@group(0) @binding(3) var<uniform> params: Params;\n\n// A soft-edged rectangle seen from the origin: its centre direction, its right and up axes,\n// and its half-sizes as tangents.\nfn panel(d: vec3f, centre: vec3f, up: vec3f, half: vec2f, soft: f32) -> f32 {\n  let c = normalize(centre);\n  let r = normalize(cross(up, c));\n  let u = cross(c, r);\n  let along = dot(d, c);\n  if (along <= 0.0) { return 0.0; }\n  let q = vec2f(dot(d, r), dot(d, u)) / along;\n  let e = (half - abs(q)) / soft;\n  return clamp(e.x, 0.0, 1.0) * clamp(e.y, 0.0, 1.0);\n}\n\n@fragment\nfn fs(@location(0) uv: vec2f) -> @location(0) vec4f {\n  let theta = uv.y * 3.14159265;\n  let phi = (uv.x - 0.5) * 6.2831853;\n  let d = vec3f(sin(theta) * sin(phi), cos(theta), -sin(theta) * cos(phi));\n  var c = textureSampleLevel(inputTexture, inputSampler, uv, 0.0).rgb * params.room;\n  c += params.overheadColor * params.overhead * panel(d, vec3f(0.0, 1.0, 0.08), vec3f(0.0, 0.0, -1.0), vec2f(0.75, 0.5), 0.12);\n  c += params.keyColor * params.keyBox * panel(d, vec3f(-0.62, 0.42, 0.66), vec3f(0.0, 1.0, 0.0), vec2f(0.3, 0.38), 0.06);\n  c += params.fillColor * params.fillPanel * panel(d, vec3f(0.85, 0.12, 0.5), vec3f(0.0, 1.0, 0.0), vec2f(0.7, 0.6), 0.2);\n  c += params.stripColor * params.strips * panel(d, vec3f(0.8, 0.35, -0.5), vec3f(0.0, 1.0, 0.0), vec2f(0.05, 0.5), 0.03);\n  c += params.stripColor * params.strips * panel(d, vec3f(-0.85, 0.3, -0.45), vec3f(0.0, 1.0, 0.0), vec2f(0.05, 0.5), 0.03);\n  return vec4f(c * params.amount, 1.0);\n}\n",
+          "stripColor": [
+            1,
+            1,
+            1
           ],
-          "range": 9
+          "strips": 5
         },
         "position": {
-          "x": 960,
-          "y": 1000
+          "x": 2720,
+          "y": -1400
         },
-        "type": "light"
+        "type": "customWgslMulti"
       },
       "nd_xprog": {
         "definitionVersion": 1,
@@ -1729,7 +3109,7 @@
     },
     "revision": 2
   },
-  "name": "Pom-pom mirror: Crumble to Dust",
+  "name": "pom-pom-mirror stage a",
   "projectId": "pom-pom-mirror",
   "schemaVersion": 5,
   "settings": {
