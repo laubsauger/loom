@@ -1063,13 +1063,13 @@
         "parameters": {
           "eye": [
             0,
-            1.0,
+            1,
             4.7
           ],
           "fov": 34,
           "lookAt": [
             0,
-            1.0,
+            1,
             0
           ]
         },
@@ -1128,7 +1128,7 @@
         "type": "cueList"
       },
       "nd_env": {
-        "definitionVersion": 1,
+        "definitionVersion": 2,
         "id": "nd_env",
         "label": "ramp_studio",
         "parameters": {
@@ -1137,40 +1137,22 @@
           "phase": 0,
           "stops": [
             {
+              "position": 0,
               "color": [
-                0.05,
-                0.05,
-                0.06,
+                0,
+                0,
+                0,
                 1
-              ],
-              "position": 0
+              ]
             },
             {
+              "position": 1,
               "color": [
-                0.03,
-                0.03,
-                0.035,
+                1,
+                1,
+                1,
                 1
-              ],
-              "position": 0.45
-            },
-            {
-              "color": [
-                0.02,
-                0.02,
-                0.02,
-                1
-              ],
-              "position": 0.5
-            },
-            {
-              "color": [
-                0.05,
-                0.048,
-                0.045,
-                1
-              ],
-              "position": 1
+              ]
             }
           ],
           "type": "vertical"
@@ -2582,7 +2564,7 @@
             -0.525
           ],
           "falloff": "inverseSquare",
-          "intensity": 34.0,
+          "intensity": 34,
           "kind": "spot",
           "position": [
             -3.1,
@@ -2761,7 +2743,7 @@
         "id": "nd_material_blade",
         "label": "material_blade",
         "parameters": {
-          "gain": 1.0,
+          "gain": 1,
           "glowColor": [
             1,
             0.72,
@@ -3363,7 +3345,7 @@
           ],
           "metallic": 0,
           "mirrorPlane": true,
-          "mirrorPlaneReflection": 2.0,
+          "mirrorPlaneReflection": 2,
           "roughness": 0.3
         },
         "position": {
@@ -3896,7 +3878,7 @@
             1,
             1
           ],
-          "ambientIntensity": 0.0,
+          "ambientIntensity": 0,
           "ambientOcclusion": false,
           "antialias": "msaa",
           "aoIntensity": 1.3,
@@ -4371,7 +4353,7 @@
           "density": 0.003,
           "eye": [
             0,
-            1.0,
+            1,
             4.7
           ],
           "eye.x": {
@@ -4395,7 +4377,7 @@
               },
               "static": {
                 "kind": "static",
-                "value": 1.0
+                "value": 1
               }
             },
             "mode": "expression"
@@ -4573,7 +4555,7 @@
           },
           "lookAt": [
             0,
-            1.0,
+            1,
             0
           ],
           "lookAt.x": {
@@ -4597,7 +4579,7 @@
               },
               "static": {
                 "kind": "static",
-                "value": 1.0
+                "value": 1
               }
             },
             "mode": "expression"
