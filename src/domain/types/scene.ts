@@ -273,6 +273,15 @@ export interface GeometryPayload {
     /** Multiplies the light a lit model receives on the lines; a mapped `occlusion` multiplies it per point. */
     readonly occlusion: number;
     /**
+     * T1889b slice 5: the stations a segment between two points is drawn with (1 to 4), on
+     * the Catmull-Rom spline through the points, in every pass but a light's own sweep, which
+     * draws `shadowSubdivisions`. Structure: it is the draw's vertex count. Absent is 1.
+     */
+    readonly subdivisions?: number;
+    readonly shadowSubdivisions?: number;
+    /** Lines drawn wider by 1 ÷ density, so a thinned coat covers what the whole one did. A value. */
+    readonly keepCoverage?: boolean;
+    /**
      * What the lines' points carry for a material to read, each mapped by name on the
      * Geometry and absent when it is not: where a point is along its line (0 to 1), the
      * line's own number (read at its first point), the direction a material shades by, the

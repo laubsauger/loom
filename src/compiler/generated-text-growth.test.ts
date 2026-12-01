@@ -1216,6 +1216,19 @@ const LEDGER: Readonly<Record<string, Row>> = {
         render: { ambientOcclusion: true },
       }),
   }),
+  /* T1889b slice 5: how many pieces a line's segment is drawn with. A value of the pass (`grid.z`) and the draw's vertex count. */
+  "geometry.subdivisions": {
+    law: "branch",
+    why: "Lines mode: at 1 a station is a point and the text is the one a line had; from 2 up a station is a place on the spline through the points, one text whatever the count (it is read from the pass's block).",
+    build: (count) => scene({ geometry: () => ({ mode: "lines", subdivisions: count }), render: { ambientOcclusion: true } }),
+    counts: [1, 2, 3, 4],
+  },
+  "geometry.shadowSubdivisions": {
+    law: "branch",
+    why: "as Subdivisions, for a light's own sweep of the lines.",
+    build: (count) => scene({ geometry: () => ({ mode: "lines", shadowSubdivisions: count }), light: () => ({ kind: "directional", shadows: true }) }),
+    counts: [1, 2, 3, 4],
+  },
   "geometry.mesh": flat("as Points."),
   "geometry.shadowMesh": flat("as Points: a shadow sweep binds the position and the normal of the mesh it draws, whatever else that mesh carries (T1689b)."),
   "geometry.endpoint": notACount(A_NAME),

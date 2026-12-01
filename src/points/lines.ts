@@ -66,11 +66,50 @@ export interface LineStation {
   readonly along: number;
 }
 
+/** The stations a line of `cols` points is drawn with at this subdivision. */
+export const lineStations = (cols: number, subdivisions = 1): number => (Math.max(cols, 1) - 1) * subdivisions + 1;
+
+/**
+ * A subdivided line's station: a place on the uniform Catmull-Rom spline through the
+ * points, the line's ends mirrored, and the spline's own derivative there. At a point it is
+ * the point, and the tangent the unsubdivided line has.
+ */
+function splineStation(points: ReadonlyArray<Vec3>, station: number, shape: LineShape, line: number, widths: ReadonlyArray<number> | undefined, subdivisions: number): LineStation {
+  const last = Math.max(points.length, 1) - 1;
+  const k = Math.min(Math.floor(station / subdivisions), last);
+  const f = Math.floor(station / subdivisions) >= last ? 0 : (station % subdivisions) / subdivisions;
+  const p1 = points[k] as Vec3;
+  const p2 = points[Math.min(k + 1, last)] as Vec3;
+  const p0 = k === 0 ? sub(scale(p1, 2), p2) : (points[k - 1] as Vec3);
+  const p3 = k + 2 > last ? sub(scale(p2, 2), p1) : (points[k + 2] as Vec3);
+  const a = add(add(sub(scale(p0, 2), scale(p1, 5)), scale(p2, 4)), scale(p3, -1));
+  const b = add(add(add(scale(p0, -1), scale(p1, 3)), scale(p2, -3)), p3);
+  const position = scale(add(add(add(scale(p1, 2), scale(sub(p2, p0), f)), scale(a, f * f)), scale(b, f * f * f)), 0.5);
+  let along = scale(add(add(sub(p2, p0), scale(a, 2 * f)), scale(b, 3 * f * f)), 0.5);
+  let back = Math.max(k, 1) - 1;
+  for (let steps = 0; steps < points.length && dot(along, along) < 1e-20 && back > 0; steps += 1) {
+    back -= 1;
+    along = sub(p2, points[back] as Vec3);
+  }
+  const length2 = dot(along, along);
+  const u = (k + f) / Math.max(last, 1);
+  const taper = 1 + (shape.tipWidth - 1) * smoothstep(shape.taperFrom, 1, u);
+  const width = (widths?.[k] ?? 1) + ((widths?.[Math.min(k + 1, last)] ?? 1) - (widths?.[k] ?? 1)) * f;
+  return {
+    position,
+    tangent: length2 >= 1e-20 ? scale(along, 1 / Math.sqrt(length2)) : [0, 0, 1],
+    along: u,
+    radius: lineKept(line, shape.density) ? Math.max(shape.radius * width * taper, 0) : 0,
+  };
+}
+
 /**
  * THE REPRESENTATION: station `k` of one line. `points` are the line's points in world
  * space, `widths` the mapped width per point (absent: 1), `line` its row in the claim.
+ * `subdivisions` above 1: `k` counts the stations of the subdivided line (`lineStations`).
  */
-export function lineStation(points: ReadonlyArray<Vec3>, k: number, shape: LineShape, line = 0, widths?: ReadonlyArray<number>): LineStation {
+export function lineStation(points: ReadonlyArray<Vec3>, k: number, shape: LineShape, line = 0, widths?: ReadonlyArray<number>, subdivisions = 1): LineStation {
+  if (subdivisions > 1) return splineStation(points, k, shape, line, widths, subdivisions);
   const cols = Math.max(points.length, 1);
   const at = Math.min(k, cols - 1);
   const ahead = points[Math.min(at + 1, cols - 1)] as Vec3;
@@ -128,11 +167,11 @@ export const lineCasts = (line: number, thin: number, shadowDensity: number): bo
  * `shadowDensity` present: the view is a light's sweep, and a station that does not cast
  * (`lineCasts`) has no width.
  */
-export function lineRibbon(points: ReadonlyArray<Vec3>, shape: LineShape, view: LineView, line = 0, widths?: ReadonlyArray<number>, shadowDensity?: number): LineEdge[] {
+export function lineRibbon(points: ReadonlyArray<Vec3>, shape: LineShape, view: LineView, line = 0, widths?: ReadonlyArray<number>, shadowDensity?: number, subdivisions = 1): LineEdge[] {
   const m = view.matrix;
   const rowY = Math.hypot(m[1] ?? 0, m[5] ?? 0, m[9] ?? 0);
-  return points.map((_, k) => {
-    const station = lineStation(points, k, shape, line, widths);
+  return Array.from({ length: lineStations(points.length, subdivisions) }, (_, k) => {
+    const station = lineStation(points, k, shape, line, widths, subdivisions);
     const p = station.position;
     const side = lineSide(station.tangent, p, view.viewer);
     const depth = Math.max(Math.abs((m[3] ?? 0) * p[0] + (m[7] ?? 0) * p[1] + (m[11] ?? 0) * p[2] + (m[15] ?? 0)), 1e-6);

@@ -2387,14 +2387,14 @@ export function compileGraphRetaining(request: CompileRequest): CompileGraphResu
                 ...(payload.blend === "additive" ? { additive: true } : {}),
                 ...(payload.colorAttribute === undefined ? {} : { pointColor: true }),
               }),
-              vertexCount: storage.strips.cols * 2,
+              vertexCount: storage.vertexCount,
               instances: storage.strips.rows,
               buffers: storage.buffers,
               uniforms: {
                 ...geometryUniforms,
                 model: identityMatrix(),
                 modelNormal: identityMatrix(),
-                ...lineUniforms(payload, storage.strips, previewSize[1]),
+                ...lineUniforms(payload, storage.strips, previewSize[1], storage.subdivisions),
                 ...(material.model === "hair" ? hairUniforms(material) : {}),
               },
             });

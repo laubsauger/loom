@@ -393,3 +393,64 @@ describe("T1889b: a line is lit as a round tube, and is a body in the camera's d
     );
   }, 60_000);
 });
+
+describe("T1889b slice 5: Subdivisions draws a line as a curve through its points, and Keep Coverage holds a thinned coat's width", () => {
+  /* Three points, a bend at the middle one. Off the pixel grid: the curve's edges are not on any centre. */
+  const BENT: ReadonlyArray<Vec3> = [[-0.613, -0.3117, 0], [0.007, 0.3013, 0], [0.627, -0.3117, 0]];
+  const shape: LineShape = { ...SHAPE, radius: 0.03 };
+  const masked = (strips: ReadonlyArray<ReadonlyArray<Vec3>>, matrix: ArrayLike<number>, subdivisions: number): Uint8Array => {
+    const mask = new Uint8Array(SIZE * SIZE);
+    strips.forEach((points, line) => {
+      lineCoverage(lineRibbon(points, shape, { matrix, height: SIZE, viewer: [0, 0, 4, 1] }, line, undefined, undefined, subdivisions), matrix, SIZE, SIZE).forEach((value, index) => {
+        if (value === 1) mask[index] = 1;
+      });
+    });
+    return mask;
+  };
+
+  it("at 4 the picture is the reference's spline, pixel for pixel, and it is not the polyline", async () => {
+    const curved = await render({ strips: [BENT], geometry: { scale: 0.03, subdivisions: 4 } }, (image, session) => {
+      const mask = litMask(image);
+      expect(Array.from(mask)).toEqual(Array.from(masked([BENT], viewProjectionOf(session), 4)));
+      return mask;
+    });
+    const straight = await render({ strips: [BENT], geometry: { scale: 0.03 } }, (image, session) => {
+      const mask = litMask(image);
+      expect(Array.from(mask)).toEqual(Array.from(masked([BENT], viewProjectionOf(session), 1)));
+      return mask;
+    });
+    /* The curve passes through the middle point, as the polyline does: (0.007, 0.3013) is pixel (32, 22). */
+    expect([curved[22 * SIZE + 32], straight[22 * SIZE + 32]]).toEqual([1, 1]);
+    /* Half way along the first segment the polyline is at (−0.303, −0.005), pixel (22, 32). The
+       spline bows outside the corner there: it is higher, and the polyline's pixels are not its. */
+    const column = (mask: Uint8Array, x: number): number[] => Array.from({ length: SIZE }, (_, y) => y).filter((y) => mask[y * SIZE + x] === 1);
+    expect(Math.min(...column(curved, 22))).toBeLessThan(Math.min(...column(straight, 22)));
+    expect(count(curved)).toBeGreaterThan(count(straight));
+  }, 120_000);
+
+  it("the Depth output follows the same curve", async () => {
+    await render(
+      { strips: [BENT], geometry: { scale: 0.03, subdivisions: 4 }, render: { depthOutput: true } },
+      async (image, session) => {
+        const depth = await session.readPort(DEPTH.nodeId, DEPTH.portId);
+        const lit = litMask(image);
+        const drawn = Array.from({ length: SIZE * SIZE }, (_, pixel) => ((depth.bytes[Math.floor(pixel / SIZE) * depth.rowStride + (pixel % SIZE) * 4] as number) !== 255 ? 1 : 0));
+        expect(drawn).toEqual(Array.from(lit));
+      },
+      [DEPTH],
+    );
+  }, 60_000);
+
+  it("Keep Coverage draws the lines Density leaves wider by 1 ÷ Density; without it they are as they were", async () => {
+    /* One line, and its number is 0.03: kept at every Density used here. Eight pixels wide at full count. */
+    expect(lineKept(0, 0.25)).toBe(true);
+    for (const [density, rows] of [[1, 8], [0.5, 16], [0.25, 32]] as const) {
+      await render({ strips: [ACROSS], geometry: { density, keepCoverage: true } }, (image) => {
+        expect([density, count(litMask(image))]).toEqual([density, rows * 32]);
+      });
+    }
+    await render({ strips: [ACROSS], geometry: { density: 0.25 } }, (image) => {
+      expect(count(litMask(image))).toBe(8 * 32);
+    });
+  }, 180_000);
+});

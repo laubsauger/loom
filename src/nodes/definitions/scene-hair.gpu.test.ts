@@ -258,6 +258,20 @@ describe("T1889b: the highlight travels along the fibers with the light", () => 
     expect(plain - forward).toBeGreaterThanOrEqual(3);
     expect(backward - plain).toBeGreaterThanOrEqual(3);
   }, 240_000);
+
+  it("slice 5: on a subdivided line the highlight follows the curve between the points", async () => {
+    /* The same arc from FIVE points, each segment drawn in four pieces: the spline's own tangent is what is shaded. */
+    const coarse = [0, 10, 20, 30, 40].map((k) => ARC[k] as Vec3);
+    for (const degrees of [10, 30]) {
+      const picture = await shoot({ strips: [coarse], geometry: { subdivisions: 4 }, hair: { ...lobe, shift: 0 }, light: { direction: lightAt(degrees) } });
+      const peak = peakOf((column) => picture(column, ROW)[0]);
+      expect([degrees, Math.abs(peak - referencePeak(degrees, 0, false)) <= 2]).toEqual([degrees, true]);
+      /* One band, not one a segment: away from the peak the row only falls. */
+      const row = Array.from({ length: 40 }, (_, k) => picture(12 + k, ROW)[0]);
+      const rises = row.slice(peak - 12 + 2).filter((value, k, rest) => k > 0 && value > (rest[k - 1] as number) * 1.05 + 1e-3).length;
+      expect([degrees, rises]).toEqual([degrees, 0]);
+    }
+  }, 120_000);
 });
 
 describe("T1889b: what the points carry reaches the model by name", () => {

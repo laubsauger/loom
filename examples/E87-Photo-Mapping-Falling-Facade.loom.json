@@ -365,6 +365,7 @@
             0,
             0
           ],
+          "keepCoverage": false,
           "lineAlong": 0,
           "lineId": 0,
           "lineTangent": [
@@ -419,9 +420,11 @@
           ],
           "shadowDensity": 1,
           "shadowOnly": false,
+          "shadowSubdivisions": 1,
           "shape": "box",
           "soft": 1,
           "spherical": false,
+          "subdivisions": 1,
           "taper": 1,
           "taperFrom": 0.6,
           "tint": {

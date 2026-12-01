@@ -120,6 +120,36 @@ describe("T1889b: what Lines mode puts in the plan", () => {
   });
 });
 
+describe("T1889b slice 5: Subdivisions and Keep Coverage in the plan", () => {
+  it("Subdivisions is the draw's vertex count; a light's sweep draws Shadow Subdivisions, 1 unless said", () => {
+    const plan = compileCurveGraph(graph({ light: true, geometry: { subdivisions: 3 }, render: { ambientOcclusion: true } }), 64);
+    expect(errorsOf(plan)).toEqual([]);
+    /* Three points, two segments, three pieces each: seven stations, two vertices a station. */
+    expect(draws(plan, "render_shot:scene:")[0]?.vertexCount).toBe(14);
+    expect(draws(plan, "ao:depth:").find((pass) => pass.topology === "triangle-strip")?.vertexCount).toBe(14);
+    expect(draws(plan, "shadow:").find((pass) => pass.topology === "triangle-strip")?.vertexCount).toBe(6);
+    const both = compileCurveGraph(graph({ light: true, geometry: { subdivisions: 3, shadowSubdivisions: 2 } }), 64);
+    expect(draws(both, "shadow:").find((pass) => pass.topology === "triangle-strip")?.vertexCount).toBe(10);
+  });
+
+  it("at 1 the text is the one a line had, and above it another", () => {
+    const text = (geometry: Record<string, unknown>): string => String(draws(compileCurveGraph(graph({ geometry }), 64), "render_shot:scene:")[0]?.shader);
+    expect(text({ subdivisions: 1 })).toBe(text({}));
+    expect(text({})).not.toContain("3.0 * b * (f * f)");
+    expect(text({ subdivisions: 2 })).toContain("3.0 * b * (f * f)");
+    /* How many pieces is a value: one text from 2 up. */
+    expect(text({ subdivisions: 2 })).toBe(text({ subdivisions: 4 }));
+  });
+
+  it("Keep Coverage is a value: the radius the pass is handed, 1 ÷ Density wider and never more than ten times", () => {
+    const radius = (geometry: Record<string, unknown>): number => (draws(compileCurveGraph(graph({ geometry: { scale: 0.01, ...geometry } }), 64), "render_shot:scene:")[0]?.uniforms?.["line"] as number[])[0] as number;
+    expect(radius({ density: 0.5 })).toBe(0.01);
+    expect(radius({ density: 0.5, keepCoverage: true })).toBeCloseTo(0.02, 12);
+    expect(radius({ density: 0.01, keepCoverage: true })).toBeCloseTo(0.1, 12);
+    expect(radius({ density: 1, keepCoverage: true })).toBe(0.01);
+  });
+});
+
 describe("T1889b: what Lines mode refuses, by name", () => {
   const refusal = (options: Parameters<typeof graph>[0]): string => errorsOf(compileCurveGraph(graph(options), 64)).map((entry) => `${entry.code}: ${entry.message}`).join(" | ");
 
