@@ -524,7 +524,7 @@ describe("per-point colour and counted sets reach the SCENE (T478)", () => {
     expect(refusal?.message).toContain("scale");
   });
 
-  const countedGraph = (mode: "surface" | "instances"): GraphDocument => {
+  const countedGraph = (mode: "surface" | "instances" | "points" | "beam"): GraphDocument => {
     const graph = sceneGraph();
     (graph.nodes as Record<string, GraphNode>)["sim"] = node("sim", "pointKernelAdvanced", {}, "sim1") as never;
     delete (graph.nodes as Record<string, unknown>)["grid"];
@@ -550,11 +550,25 @@ describe("per-point colour and counted sets reach the SCENE (T478)", () => {
     expect(args).toBeDefined();
   });
 
+  it("a counted set renders as POINTS too: six vertices a billboard, as many as are alive (T1911b)", () => {
+    const compiled = compile(countedGraph("points"));
+    expect(compiled.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    const draw = drawOf(compiled);
+    expect(draw.instances).toEqual({ indirect: "scratch:shot:drawArgs0" });
+    expect(draw.vertexCount).toBe(6);
+    // The arguments are written for a billboard's six vertices, off the producer's own count.
+    const args = compiled.passes.find((pass) => pass.kind === "dispatch" && String(pass.id).includes("drawArgs")) as { uniforms?: Record<string, unknown>; buffers?: Array<{ binding: string }> } | undefined;
+    expect(args?.uniforms?.["vertexCount"]).toBe(6);
+    expect(args?.buffers?.map((buffer) => buffer.binding)).toEqual(["liveCount", "drawArgs"]);
+  });
+
   it("a counted SURFACE still refuses by name — topology over dead points is a lie", () => {
     const compiled = compile(countedGraph("surface"));
     const refusal = compiled.diagnostics.find((d) => d.code === "node.scene.geometry");
     expect(refusal?.message).toContain("live count");
     expect(refusal?.message).toContain("instances");
+    // T1911b: and so does a beam, whose far end is a slot of its own.
+    expect(compile(countedGraph("beam")).diagnostics.some((d) => d.code === "node.scene.geometry" && d.message.includes("live count"))).toBe(true);
   });
 });
 

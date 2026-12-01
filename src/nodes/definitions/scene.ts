@@ -1078,7 +1078,7 @@ const GEOMETRY_PARAMETERS: ParameterSchema = {
     default: false,
     compileTime: true,
     description:
-      "T940b: points mode — each billboard reads as a tiny lit sphere: round soft splat plus a shaded side, lit from the azimuth the tint attribute's ALPHA carries (radians; a kernel writes the direction light arrives from). Squares become motes.",
+      "T940b: points mode — each billboard reads as a tiny lit sphere: a round splat (coverage (1 − r) ÷ Soft of its radius, hard at Soft 0) times a shaded side, 0.25 + 0.75 × the lambert of a sphere lit from the azimuth the tint attribute's ALPHA carries (0..1 is −π..π; a kernel writes the direction light arrives from). Squares become motes. Works over a counted pointset (a Point Kernel (Advanced)): only live points are drawn.",
     inactiveWhen: (values) => (values["mode"] === "points" ? null : "Only points draw spherical splats."),
   },
   taper: {
@@ -1111,7 +1111,7 @@ const GEOMETRY_PARAMETERS: ParameterSchema = {
         ? null
         : "The soft profile falls off across a beam's or a line's width, or a point's billboard.",
     description:
-      "Edge falloff, as a share of the half-width. 0 is a hard edge (unchanged); 1 falls off from the centreline. Pairs with Blend: Additive for beams that read as light.",
+      "Edge falloff, as a share of the half-width. 0 is a hard edge (unchanged); 1 falls off from the centreline. Coverage is (1 − |x|) ÷ Soft across the width, and the colour carries it (premultiplied). On a point's billboard the falloff is ACROSS it (left and right), not round: turn Spherical on for a round splat. Pairs with Blend: Additive for beams and dust that read as light. Primitive instances (Quad, Box, Octahedron) have no soft edge.",
   },
   /**
    * T917 — additive light. The plan and backend have carried per-draw blend since T295
@@ -1288,7 +1288,7 @@ export const geometryNode: NodeDefinition = {
    * for on every call, for all 107 nodes.
    */
   description:
-    "Binds a point set and a material into one renderable object a Render lists by name. Mode decides what the points become: Surface skins them into a mesh over their grid topology; INSTANCES draws one primitive at every point — N copies of one shape from ONE node, never N nodes — a quad, box or octahedron, or with Shape: Mesh ANY MESH wired to Shape Mesh (a Mesh File In with Frame: Object), lit, shadowed and Material · WGSL-shaded as a Surface is; Size, Orient, Tint and Instance Translate take per-point values in Map mode; Points draws a camera-facing billboard per point; Beam draws a quad spanning position to the Endpoint attribute, for streaks and rays; LINES draws every strip of the points' claim (Topology: Strips, a Curve, a Rope, a kernel's strips; a grid's rows) as a ribbon that turns to face the camera, 125,000 lines of 8 points in one draw: hair, fur, cables, trails. Size is the radius (Map: an f32 per point multiplies it, the `width` of the line there), Tip Width and Taper From thin it toward the last point, Min Pixel Width keeps a thin line whole, Density draws a share of the lines. Lines are lit as round tubes by a PBR, Phong or Unlit material and as FIBERS by a Material · Hair, take Material · WGSL (which reads s.tangent, s.along, s.across) and the object Transform. What a line's points carry reaches the material by name, in Map mode: Tint, Occlusion (light kept per point), Shade Normal (the body's normal, so a coat has form), Tangent, Along and Id; each has a default when unmapped. Lines CAST AND RECEIVE SHADOWS (the ribbon faces the light in the light's own map; Shadow Density sets how dark a coat of very thin lines casts), and are in the Depth output and the occlusion prepass. A casting point light draws the lines six times, once a cube face: use a directional key for a dense coat. Tint multiplies the material's base colour per object (1,1,1,1 = inherit, visibly). Translate, Rotate, Scale and Pivot move a Surface or mesh instances as ONE OBJECT: a matrix on every draw (colour, G-buffer, shadows), not a kernel; primitives, points and beams ignore them. Blend: Opaque is a body; Additive is light: no depth, no shadow.",
+    "Binds a point set and a material into one renderable object a Render lists by name. Mode decides what the points become: Surface skins them into a mesh over their grid topology; INSTANCES draws one primitive at every point — N copies of one shape from ONE node, never N nodes — a quad, box or octahedron, or with Shape: Mesh ANY MESH wired to Shape Mesh (a Mesh File In with Frame: Object), lit, shadowed and Material · WGSL-shaded as a Surface is; Size, Orient, Tint and Instance Translate take per-point values in Map mode; Points draws a camera-facing billboard per point: a square splat of half-width Size, with Soft a falloff across it and with Spherical a round, shaded mote; a population that is born and dies (a Point Kernel (Advanced), which carries a live count) is drawn by Instances and by Points, its live points only; Beam draws a quad spanning position to the Endpoint attribute, for streaks and rays; LINES draws every strip of the points' claim (Topology: Strips, a Curve, a Rope, a kernel's strips; a grid's rows) as a ribbon that turns to face the camera, 125,000 lines of 8 points in one draw: hair, fur, cables, trails. Size is the radius (Map: an f32 per point multiplies it, the `width` of the line there), Tip Width and Taper From thin it toward the last point, Min Pixel Width keeps a thin line whole, Density draws a share of the lines. Lines are lit as round tubes by a PBR, Phong or Unlit material and as FIBERS by a Material · Hair, take Material · WGSL (which reads s.tangent, s.along, s.across) and the object Transform. What a line's points carry reaches the material by name, in Map mode: Tint, Occlusion (light kept per point), Shade Normal (the body's normal, so a coat has form), Tangent, Along and Id; each has a default when unmapped. Lines CAST AND RECEIVE SHADOWS (the ribbon faces the light in the light's own map; Shadow Density sets how dark a coat of very thin lines casts), and are in the Depth output and the occlusion prepass. A casting point light draws the lines six times, once a cube face: use a directional key for a dense coat. Tint multiplies the material's base colour per object (1,1,1,1 = inherit, visibly). Translate, Rotate, Scale and Pivot move a Surface or mesh instances as ONE OBJECT: a matrix on every draw (colour, G-buffer, shadows), not a kernel; primitives, points and beams ignore them. Blend: Opaque is a body; Additive is light: no depth, no shadow.",
   // T1214: the tags named one of the four modes. A library search for "instances" or
   // "beam" found Render Instances and nothing else — this node does both.
   tags: ["3d", "scene", "geometry", "material", "surface", "instances", "points", "beam", "lines", "strands", "hair", "fur", "ribbon", "curve"],
@@ -1720,15 +1720,22 @@ export const geometryNode: NodeDefinition = {
     }
     const resolvedGroup = groupSource === "" ? undefined : resolveGroupPredicate(nodeId, groupSource, pointset);
     if (resolvedGroup !== undefined && "refusal" in resolvedGroup) return resolvedGroup.refusal;
-    if (pointset.count !== undefined && mode !== "instances") {
+    /* T1911b: POINTS draw a counted set as Instances do. A billboard is an instance of six
+       vertices, and the Render already counts it: its lit draw and its Depth sweep take their
+       instance count from the producer's live count through `countedDrawSupport`, the path
+       T478 built for primitives. A counted producer keeps its live points in the first slots,
+       so the first `count` instances are exactly the live ones. Only this refusal stood in
+       the way. A surface, a line and a beam still address every slot they claim. */
+    if (pointset.count !== undefined && mode !== "instances" && mode !== "points") {
       return {
         passes: [],
         diagnostics: [
           {
             severity: "error",
             code: "node.scene.geometry",
-            message: `Node "${nodeId}": the point set carries a GPU live count, and a ${mode} draw addresses a fixed capacity — dead points would be resurrected. Counted sets render as instances (T478), which draw indirectly off the live count.`,
+            message: `Node "${nodeId}": the point set carries a GPU live count, and a ${mode} draw addresses a fixed capacity — dead points would be resurrected. Counted sets render as instances or points (T478, T1911b), which draw indirectly off the live count.`,
             nodeId,
+            suggestion: "Set Mode to Points (camera-facing splats, with Soft and Spherical) or Instances.",
           },
         ],
       };
@@ -2749,6 +2756,245 @@ export const renderNode: NodeDefinition = {
     };
 
     /*
+     * T1910b — THE SHAPE A SURFACE DRAW FETCHES, AND WHY THERE IS NONE. The lit loop reads it
+     * and says each refusal by name; a depth sweep of a material that cuts reads the same
+     * shape and, where there is none, draws nothing (the lit loop has said why). One function,
+     * so the two cannot disagree about what a geometry is.
+     */
+    const refusedShape = (refused: NonNullable<CompiledNodeDescription["diagnostics"]>[number]) => ({ refused });
+    const surfaceShapeOf = (payload: GeometryPayload, source: string) => {
+      /* T1581b: the SHAPE this draw fetches — the instance mesh's own pointset and triangles,
+         or the geometry's points and their topology. Everything below reads the shape. */
+      const instanceMesh = payload.instanceMesh;
+      const shapePairs = instanceMesh?.pairs ?? payload.pairs;
+      /* T1889b: a Lines draw is the surface's own from the fragment stage on; what differs
+         is what it draws (strips, an instance a line) and what it binds (whole buffers). */
+      const lineDraw = lineStorage(payload);
+      if (payload.mode === "lines" && lineDraw === undefined) {
+        return refusedShape({ severity: "error", code: "node.scene.lines", message: `Node "${nodeId}": geometry "${source}" is in Lines mode and its points claim no strips, or carry no position.`, nodeId });
+      }
+      const topology =
+        instanceMesh !== undefined
+          ? ({ kind: "mesh", triangles: instanceMesh.triangles, indexBuffer: instanceMesh.indexBuffer } as const)
+          : typeof payload.topology === "string"
+            ? parseTopology(payload.topology)
+            : null;
+      if (lineDraw === undefined && (topology === null || (topology.kind !== "grid" && topology.kind !== "mesh"))) {
+        return refusedShape({
+          severity: "error",
+          code: "node.scene.topology",
+          message: `Node "${nodeId}": geometry "${source}" carries neither an analytic grid nor a mesh topology; a surface cannot be built.`,
+          nodeId,
+        });
+      }
+      /* T1353b: an indexed mesh (Mesh File In, or anything downstream of one). Its
+         normal is an attribute, so a mesh without one is refused by name — a surface
+         lit by a zero normal is black in a way that reads as broken lights. */
+      const meshTopology = topology !== null && topology.kind === "mesh" ? topology : undefined;
+      const meshNormal = meshTopology === undefined ? undefined : shapePairs["normal"];
+      if (meshTopology !== undefined && (meshNormal === undefined || meshNormal.type !== "vec3f")) {
+        return refusedShape({
+          severity: "error",
+          code: "node.scene.topology",
+          message: `Node "${nodeId}": geometry "${source}" is a mesh without a vec3f \`normal\` attribute; a mesh surface is lit by its vertex normals.`,
+          nodeId,
+          suggestion: "Keep the normal attribute through any kernel between the Mesh File In and the Geometry.",
+        });
+      }
+      if (lineDraw === undefined && topology !== null && topology.kind === "grid" && gridPointCount(topology) > payload.capacity) {
+        return refusedShape({
+          severity: "error",
+          code: "node.scene.topology",
+          message: `Node "${nodeId}": geometry "${source}" claims ${gridPointCount(topology)} grid points but carries ${payload.capacity}.`,
+          nodeId,
+        });
+      }
+      const position = shapePairs["position"];
+      /* T1581b: a mesh-instance draw binds whole buffers and reads by offset. */
+      const instancedStorage = instanceMesh === undefined ? undefined : meshInstanceStorage(instanceMesh, true);
+      if (position === undefined || (instanceMesh !== undefined && instancedStorage === undefined)) {
+        return refusedShape({
+          severity: "error",
+          code: "node.scene.geometry",
+          message: `Node "${nodeId}": geometry "${source}" carries no position pair.`,
+          nodeId,
+        });
+      }
+      return { shapePairs, lineDraw, topology, meshTopology, meshNormal, position, instancedStorage };
+    };
+    type SurfaceShape = Exclude<ReturnType<typeof surfaceShapeOf>, { refused: unknown }>;
+
+    /*
+     * T1910b — WHAT A DRAW THAT RUNS A SURFACE'S MATERIAL IS MADE OF: the options the surface
+     * generator takes for it, what it binds and the uniforms the material reads. The lit draw
+     * and its layers are built from this, and so is each depth sweep of a material that cuts
+     * (`coverageSweep` below), which runs the same vertex stage and the same `SurfaceIn`: a
+     * Tint in Map mode, a mesh's rows, an instance's fields and the material's own textures
+     * reach the sweep because they are this one list.
+     */
+    const surfaceDrawParts = (payload: GeometryPayload, { shapePairs, lineDraw, topology, meshTopology, meshNormal, position, instancedStorage }: SurfaceShape) => {
+      const material = payload.material;
+      const gridTopology = lineDraw === undefined && topology !== null && topology.kind === "grid" ? topology : undefined;
+      const vertexCount = lineDraw !== undefined ? lineDraw.strips.cols * 2 : meshTopology !== undefined ? meshTopology.triangles * 3 : gridTopology !== undefined ? gridVertexCount(gridTopology) : 0;
+      /* T1587b: a grid of several sheets (ten tubes swept from ten strips) is still ONE draw
+         in every pass that draws it, so it adds no pass to any run (T1604b). The generator
+         reads the sheet off the vertex index, in a variant only such a grid emits. */
+      const sheetsOption = gridTopology !== undefined && gridSheets(gridTopology) > 1 ? { sheets: true } : {};
+      const linesOption = lineDraw === undefined ? {} : { lines: lineDraw.option };
+      const meshAttribute = (name: string, type: string): ScenePairRef | undefined => {
+        const pair = shapePairs[name];
+        return pair !== undefined && pair.type === type ? pair : undefined;
+      };
+      const meshUv = meshTopology === undefined ? undefined : meshAttribute("uv", "vec2f");
+      const meshSurfacePair = meshTopology === undefined ? undefined : meshAttribute("surface", "vec4f");
+      const meshEmissive = meshTopology === undefined ? undefined : meshAttribute("emissive", "vec3f");
+      /* A mesh's attributes ARE its material (the file's, flattened per vertex), so its
+         `color` tints by default; an explicit tint map on the Geometry still wins. */
+      const tintAttribute = payload.colorAttribute ?? (meshTopology === undefined ? undefined : meshAttribute("color", "vec4f"));
+      /* T1581b: an instance's tint is the shape's colour times its record's — either makes
+         the fragment multiply by the vertex tint. */
+      const tinted = instancedStorage === undefined ? tintAttribute !== undefined : instancedStorage.option.color !== undefined || instancedStorage.option.record.tint !== undefined;
+      const instancedOption = instancedStorage === undefined ? {} : { instanced: instancedStorage.option };
+      const model =
+        material.model === "unlit"
+          ? "unlit"
+          /* T1284: `pbr` is its own model now. It used to be mapped to "phong" here with
+             its shininess pinned at 96, which is why `materialPbr` shaded as Blinn-Phong
+             and the node said so. `phong` is untouched: a Phong material must keep the
+             picture it had, or this row changes every scene in the catalogue. */
+          : material.model === "pbr"
+            ? "pbr"
+            : material.model === "phong"
+              ? "phong"
+              : material.model === "hair"
+                ? "hair"
+                : "lambert";
+      /* T1889b: how a line under Hair reads a directional light's shadow map. */
+      const hairOption = model === "hair" && material.hair?.shadow !== "hard" ? { hair: { attenuate: true } } : {};
+      /*
+       * T428, superseded by T1284 for the MODEL: `pbr` now generates a GGX/Smith lobe
+       * of its own. What survives here is the mapping BELOW — metallic tints the
+       * highlight toward the base colour (a metal's reflection is its own colour), which
+       * is exactly the F0 the GGX Fresnel wants: mix(0.04, specular.rgb, metallic) is the
+       * textbook mix(vec3(0.04), albedo, metallic) once this mapping has run. The
+       * shininess below is now unread by the pbr generator — roughness drives alpha
+       * directly — and is kept only so a material switched back to phong is unchanged.
+       */
+      const specularColor =
+        material.model === "pbr"
+          ? ([
+              1 + (material.baseColor[0] - 1) * material.metallic,
+              1 + (material.baseColor[1] - 1) * material.metallic,
+              1 + (material.baseColor[2] - 1) * material.metallic,
+            ] as const)
+          : material.specularColor;
+      const shininess = material.model === "pbr" ? 96 : material.shininess;
+      const maps = {
+        ...(material.maps.albedo === undefined ? {} : { albedo: true }),
+        ...(material.maps.roughness === undefined ? {} : { roughness: true }),
+      };
+      /* T1618b: Map Extend, where the material says an axis tiles. Absent, the maps are read
+         by the text they always were. */
+      const mapExtendOption = material.mapExtend === undefined ? {} : { mapExtend: material.mapExtend };
+      /* T1618b: a grid whose pointset carries a vec2f `uv` hands it to the material as its
+         texture coordinate, in place of the grid's own. Bound and read only where a coordinate
+         IS read: a map is wired, or the Material · WGSL's source names the member. A sweep
+         whose material patterns by world position keeps the program and the bindings it had. */
+      const gridUv =
+        gridTopology !== undefined &&
+        (material.maps.albedo !== undefined || material.maps.roughness !== undefined || (material.custom !== undefined && SURFACE_UV_REFERENCE.test(material.custom.code)))
+          ? meshAttribute("uv", "vec2f")
+          : undefined;
+      const gridUvOption = gridUv === undefined ? {} : { gridUv: true };
+      /* The author's surface, as the generator takes it: one object for every variant below. */
+      const customOption =
+        material.custom === undefined
+          ? {}
+          : {
+              custom: {
+                code: material.custom.code,
+                paramsDeclaration: material.custom.paramsDeclaration,
+                fields: material.custom.fields,
+                ...(material.custom.instance === undefined ? {} : { instance: material.custom.instance }),
+                ...(material.custom.textures === undefined ? {} : { textures: material.custom.textures.map((texture) => texture.name) }),
+                ...(material.custom.coverage === true ? { coverage: true } : {}),
+              },
+            };
+      /* T1658b: the textures a Material · WGSL names, bound under those names in every draw
+         of this geometry that runs its `surface()`: the lit draw, the layers, the matte. */
+      const materialTextures = (material.custom?.textures ?? []).map((texture) => ({ binding: texture.name, resourceId: texture.resourceId, sampled: "unfiltered" as const }));
+      for (const texture of materialTextures) materialTextureNames.add(texture.binding);
+      const surfaceMaterialOptions = {
+        model: model as "unlit" | "lambert" | "phong" | "pbr" | "hair",
+        ...hairOption,
+        maps,
+        ...mapExtendOption,
+        ...instancedOption,
+        ...(tinted ? { pointColor: true } : {}),
+        ...sheetsOption,
+        ...linesOption,
+        ...gridUvOption,
+        ...(meshTopology === undefined
+          ? {}
+          : { mesh: { uv: meshUv !== undefined, surface: meshSurfacePair !== undefined, emissive: meshEmissive !== undefined } }),
+        ...customOption,
+      };
+      const buffers: BufferBindingDescriptor[] =
+        lineDraw !== undefined
+          ? lineDraw.buffers
+          : instancedStorage !== undefined
+            ? instancedStorage.buffers
+            : [
+                attributeBinding("positions", position),
+                ...(tintAttribute === undefined ? [] : [attributeBinding("pointColors", tintAttribute)]),
+                ...(gridUv === undefined ? [] : [attributeBinding("gridUvs", gridUv)]),
+                ...(meshTopology === undefined
+                  ? []
+                  : [
+                      { binding: "meshIndices", resourceId: meshTopology.indexBuffer },
+                      attributeBinding("meshNormals", meshNormal as ScenePairRef),
+                      ...(meshUv === undefined ? [] : [attributeBinding("meshUvs", meshUv)]),
+                      ...(meshSurfacePair === undefined ? [] : [attributeBinding("meshSurface", meshSurfacePair)]),
+                      ...(meshEmissive === undefined ? [] : [attributeBinding("meshEmissive", meshEmissive)]),
+                    ]),
+              ];
+      /* The maps and textures the MATERIAL reads, in binding order: every draw that runs it binds these first. */
+      const mapTextures = [
+        ...(material.maps.albedo === undefined ? [] : [{ binding: "albedoMap", resourceId: material.maps.albedo, sampled: "unfiltered" as const }]),
+        ...(material.maps.roughness === undefined ? [] : [{ binding: "roughnessMap", resourceId: material.maps.roughness, sampled: "unfiltered" as const }]),
+        ...materialTextures,
+      ];
+      /* T1581b: an instance's record already holds the object matrix. */
+      const placement = instancedStorage === undefined ? modelAndNormalOf(payload) : {};
+      const eye = [camera.eye[0], camera.eye[1], camera.eye[2], 0];
+      const materialUniforms = {
+        baseColor: [...material.baseColor],
+        specular: [...specularColor, shininess],
+        material: [material.metallic, material.roughness, 0, 0],
+        ...(material.custom === undefined
+          ? {}
+          : Object.fromEntries(
+              material.custom.fields.map((field) => [materialParamUniformKey(field.name), material.custom?.uniforms[field.name] ?? 0]),
+            )),
+        grid: gridTopology !== undefined ? [gridTopology.cols, gridTopology.rows, gridTopology.wrapU ? 1 : 0, gridTopology.wrapV ? 1 : 0] : [0, 0, 0, 0],
+      };
+      /* T1535b: a Material · WGSL's code is compiled in THIS node's pass; its source map,
+         moved to where the generator put the texts, sends a device error in it back to the
+         material node and the author's line. Every surface variant carries its own. */
+      const surface = (options: SceneShadingOptions): Pick<DrawPassDescriptor, "shader" | "sourceMap"> => {
+        if (mode === "values") return { shader: VALUES_ONLY_TEXT };
+        const module = sceneSurfaceModule(options);
+        const map = material.custom?.sourceMap;
+        return { shader: module.wgsl, ...(map === undefined ? {} : { sourceMap: customSurfaceSourceMap(map, module.placed) }) };
+      };
+      return {
+        vertexCount, sheetsOption, linesOption, meshUv, meshSurfacePair, meshEmissive, tinted, instancedOption, model: model as SceneShadingOptions["model"], hairOption,
+        maps, mapExtendOption, gridUvOption, customOption, materialTextures, surfaceMaterialOptions,
+        buffers, mapTextures, placement, eye, materialUniforms, surface,
+      };
+    };
+
+    /*
      * T481/T624 — ONE depth-only sweep of the scene, parameterised. The shadow phase
      * runs it per casting light (light matrix, light-space clip depth); the AO prepass
      * runs it once from the camera (camera matrix, linear view distance over the far
@@ -2757,6 +3003,8 @@ export const renderNode: NodeDefinition = {
      * the whole point, because two copies of a depth sweep drift the moment one gains a
      * geometry mode the other does not.
      */
+    /* T1910b: a material that cuts, by geometry: what its sweeps draw with (null: the lit loop refuses it). */
+    const coverageSweeps = new Map<number, ReturnType<typeof surfaceDrawParts> | null>();
     const emitDepthSweep = (options: {
       readonly prefix: string;
       readonly target: string;
@@ -2969,6 +3217,57 @@ export const renderNode: NodeDefinition = {
          * cannot stop it. Its visible surface still belongs in camera depth.
          */
         if (!options.visibility && payload.material.model === "unlit") return;
+        /* T1910b: A MATERIAL THAT CUTS (its source declares `coverage`) is swept through the
+           surface generator's depth variant: the lit draw's own vertex stage, bindings and
+           `SurfaceIn`, the material's `coverage()`, and this sweep's depth. A grid, a mesh
+           and mesh instances alike, in every sweep there is. It is the one draw of a sweep
+           whose fragment stage can drop a fragment, which costs the GPU its early rejection
+           of hidden ones (`docs/strands-hair-design-2026-12-01.md`, M2), so it is paid by a
+           material that asks and by no other: every other geometry takes the branches below,
+           unchanged. On mesh instances the SHAPE is swept, also from a light: a Shadow Mesh
+           carries the shape's silhouette and not the attributes a coverage reads. */
+        if (payload.material.custom?.coverage === true) {
+          let cut = coverageSweeps.get(geometryIndex);
+          if (cut === undefined) {
+            const shape = surfaceShapeOf(payload, "");
+            cut = "refused" in shape ? null : surfaceDrawParts(payload, shape);
+            coverageSweeps.set(geometryIndex, cut);
+          }
+          if (cut === null) return; // the lit loop refuses this by name
+          const sweepMatrix = Array.from(options.matrix ?? []);
+          /* A cube face's tile, folded into the matrix: x' = x·sx + ox·w and y' = y·sy + oy·w
+             are rows of it, so the vertex stage is the lit draw's to the letter. */
+          const tile = options.cube?.tile;
+          const drawMatrix =
+            tile === undefined
+              ? sweepMatrix
+              : sweepMatrix.map((value, at) => (at % 4 === 0 ? value * (tile[0] ?? 1) + (tile[2] ?? 0) * (sweepMatrix[at + 3] ?? 0) : at % 4 === 1 ? value * (tile[1] ?? 1) + (tile[3] ?? 0) * (sweepMatrix[at + 2] ?? 0) : value));
+          passes.push({
+            kind: "draw",
+            id: `${nodeId}:${options.prefix}:${geometryIndex}`,
+            nodeId,
+            ...cut.surface({ ...cut.surfaceMaterialOptions, lightCount: 0, depth: { ...depthOptions, ...(options.cube === undefined ? {} : { cube: true }) } }),
+            sharedBinding: CUSTOM_SURFACE_FRAME_BINDING,
+            target: options.target,
+            topology: "triangle-list",
+            instances: payload.instanceMesh === undefined ? 1 : meshInstanceCount(payload),
+            vertexCount: cut.vertexCount,
+            buffers: cut.buffers,
+            ...(cut.mapTextures.length === 0 ? {} : { textures: cut.mapTextures }),
+            uniforms: {
+              viewProjection: drawMatrix,
+              ...cut.placement,
+              eye: cut.eye,
+              ambientColor: [0, 0, 0, 0],
+              ...cut.materialUniforms,
+              ...options.extraUniforms,
+              ...(options.cube === undefined ? {} : { cubeLight: [...options.cube.light], cubeFace: sweepMatrix }),
+            },
+            uniformBinding: "params",
+            clear: false,
+          });
+          return;
+        }
         /* T1581b: MESH instances sweep through the mesh generator — the indexed mesh's own
            depth contract, each instance placed by its record exactly as the lit draw places it. */
         if (payload.instanceMesh !== undefined) {
@@ -3879,66 +4178,23 @@ export const renderNode: NodeDefinition = {
         });
         return;
       }
-      /* T1581b: the SHAPE this draw fetches — the instance mesh's own pointset and triangles,
-         or the geometry's points and their topology. Everything below reads the shape. */
-      const shapePairs = instanceMesh?.pairs ?? payload.pairs;
-      /* T1889b: a Lines draw is the surface's own from the fragment stage on; what differs
-         is what it draws (strips, an instance a line) and what it binds (whole buffers). */
-      const lineDraw = lineStorage(payload);
-      if (payload.mode === "lines" && lineDraw === undefined) {
-        diagnostics.push({ severity: "error", code: "node.scene.lines", message: `Node "${nodeId}": geometry "${source}" is in Lines mode and its points claim no strips, or carry no position.`, nodeId });
+      const shape = surfaceShapeOf(payload, source);
+      if ("refused" in shape) {
+        diagnostics.push(shape.refused);
         return;
       }
-      const topology =
-        instanceMesh !== undefined
-          ? ({ kind: "mesh", triangles: instanceMesh.triangles, indexBuffer: instanceMesh.indexBuffer } as const)
-          : typeof payload.topology === "string"
-            ? parseTopology(payload.topology)
-            : null;
-      if (lineDraw === undefined && (topology === null || (topology.kind !== "grid" && topology.kind !== "mesh"))) {
+      const { lineDraw, meshTopology } = shape;
+      /* T1910b: on LINES a coverage cuts the picture and no sweep: a line's sweeps are drawn by
+         the line programs, which face each sweep's own viewer and carry no material. Said,
+         because a cut picture over a whole shadow reads as a fault in the light. */
+      if (lineDraw !== undefined && payload.material.custom?.coverage === true) {
         diagnostics.push({
-          severity: "error",
-          code: "node.scene.topology",
-          message: `Node "${nodeId}": geometry "${source}" carries neither an analytic grid nor a mesh topology; a surface cannot be built.`,
+          severity: "warning",
+          code: "node.scene.coverageLines",
+          message: `Node "${nodeId}": geometry "${source}" is in Lines mode and its material declares \`coverage\`: the lines are cut in the picture, and they still cast their whole shadow and stand whole in the Depth output and the occlusion.`,
           nodeId,
+          suggestion: "Leave lines out by their points (a Group, or the Geometry's Density), or draw the cut body as a Surface.",
         });
-        return;
-      }
-      /* T1353b: an indexed mesh (Mesh File In, or anything downstream of one). Its
-         normal is an attribute, so a mesh without one is refused by name — a surface
-         lit by a zero normal is black in a way that reads as broken lights. */
-      const meshTopology = topology !== null && topology.kind === "mesh" ? topology : undefined;
-      const meshNormal = meshTopology === undefined ? undefined : shapePairs["normal"];
-      if (meshTopology !== undefined && (meshNormal === undefined || meshNormal.type !== "vec3f")) {
-        diagnostics.push({
-          severity: "error",
-          code: "node.scene.topology",
-          message: `Node "${nodeId}": geometry "${source}" is a mesh without a vec3f \`normal\` attribute; a mesh surface is lit by its vertex normals.`,
-          nodeId,
-          suggestion: "Keep the normal attribute through any kernel between the Mesh File In and the Geometry.",
-        });
-        return;
-      }
-      if (lineDraw === undefined && topology !== null && topology.kind === "grid" && gridPointCount(topology) > payload.capacity) {
-        diagnostics.push({
-          severity: "error",
-          code: "node.scene.topology",
-          message: `Node "${nodeId}": geometry "${source}" claims ${gridPointCount(topology)} grid points but carries ${payload.capacity}.`,
-          nodeId,
-        });
-        return;
-      }
-      const position = shapePairs["position"];
-      /* T1581b: a mesh-instance draw binds whole buffers and reads by offset. */
-      const instancedStorage = instanceMesh === undefined ? undefined : meshInstanceStorage(instanceMesh, true);
-      if (position === undefined || (instanceMesh !== undefined && instancedStorage === undefined)) {
-        diagnostics.push({
-          severity: "error",
-          code: "node.scene.geometry",
-          message: `Node "${nodeId}": geometry "${source}" carries no position pair.`,
-          nodeId,
-        });
-        return;
       }
       const material = payload.material;
       /* T1889b: the Hair model is lit by the direction a line runs. On a surface or a mesh it
@@ -3959,129 +4215,24 @@ export const renderNode: NodeDefinition = {
           nodeId,
         });
       }
-      const gridTopology = lineDraw === undefined && topology !== null && topology.kind === "grid" ? topology : undefined;
-      const vertexCount = lineDraw !== undefined ? lineDraw.strips.cols * 2 : meshTopology !== undefined ? meshTopology.triangles * 3 : gridTopology !== undefined ? gridVertexCount(gridTopology) : 0;
-      /* T1587b: a grid of several sheets (ten tubes swept from ten strips) is still ONE draw
-         in every pass that draws it, so it adds no pass to any run (T1604b). The generator
-         reads the sheet off the vertex index, in a variant only such a grid emits. */
-      const sheetsOption = gridTopology !== undefined && gridSheets(gridTopology) > 1 ? { sheets: true } : {};
-      const linesOption = lineDraw === undefined ? {} : { lines: lineDraw.option };
-      const meshAttribute = (name: string, type: string): ScenePairRef | undefined => {
-        const pair = shapePairs[name];
-        return pair !== undefined && pair.type === type ? pair : undefined;
-      };
-      const meshUv = meshTopology === undefined ? undefined : meshAttribute("uv", "vec2f");
-      const meshSurfacePair = meshTopology === undefined ? undefined : meshAttribute("surface", "vec4f");
-      const meshEmissive = meshTopology === undefined ? undefined : meshAttribute("emissive", "vec3f");
-      /* A mesh's attributes ARE its material (the file's, flattened per vertex), so its
-         `color` tints by default; an explicit tint map on the Geometry still wins. */
-      const tintAttribute = payload.colorAttribute ?? (meshTopology === undefined ? undefined : meshAttribute("color", "vec4f"));
-      /* T1581b: an instance's tint is the shape's colour times its record's — either makes
-         the fragment multiply by the vertex tint. */
-      const tinted = instancedStorage === undefined ? tintAttribute !== undefined : instancedStorage.option.color !== undefined || instancedStorage.option.record.tint !== undefined;
-      const instancedOption = instancedStorage === undefined ? {} : { instanced: instancedStorage.option };
-      const model =
-        material.model === "unlit"
-          ? "unlit"
-          /* T1284: `pbr` is its own model now. It used to be mapped to "phong" here with
-             its shininess pinned at 96, which is why `materialPbr` shaded as Blinn-Phong
-             and the node said so. `phong` is untouched: a Phong material must keep the
-             picture it had, or this row changes every scene in the catalogue. */
-          : material.model === "pbr"
-            ? "pbr"
-            : material.model === "phong"
-              ? "phong"
-              : material.model === "hair"
-                ? "hair"
-                : "lambert";
+      const {
+        vertexCount, sheetsOption, linesOption, meshUv, meshSurfacePair, meshEmissive, tinted, instancedOption, model, hairOption,
+        maps, mapExtendOption, gridUvOption, customOption, materialTextures, surfaceMaterialOptions,
+        buffers, mapTextures, placement, eye, materialUniforms, surface: surfaceText,
+      } = surfaceDrawParts(payload, shape);
       /* T624: see the instances branch — unlit binds no occlusion map. T1889b: nor does the
          Hair model, which has the coat's own occlusion and reads no screen-space one. */
       const aoActive = aoEnabled && model !== "unlit" && model !== "hair";
-      /* T1889b: how a line under Hair reads a directional light's shadow map. */
-      const hairOption = model === "hair" && material.hair?.shadow !== "hard" ? { hair: { attenuate: true } } : {};
       /* T704: see the instances branch — unlit takes no projectors. */
       const projActive = projectorOptions.length > 0 && model !== "unlit";
-      /*
-       * T428, superseded by T1284 for the MODEL: `pbr` now generates a GGX/Smith lobe
-       * of its own. What survives here is the mapping BELOW — metallic tints the
-       * highlight toward the base colour (a metal's reflection is its own colour), which
-       * is exactly the F0 the GGX Fresnel wants: mix(0.04, specular.rgb, metallic) is the
-       * textbook mix(vec3(0.04), albedo, metallic) once this mapping has run. The
-       * shininess below is now unread by the pbr generator — roughness drives alpha
-       * directly — and is kept only so a material switched back to phong is unchanged.
-       */
-      const specularColor =
-        material.model === "pbr"
-          ? ([
-              1 + (material.baseColor[0] - 1) * material.metallic,
-              1 + (material.baseColor[1] - 1) * material.metallic,
-              1 + (material.baseColor[2] - 1) * material.metallic,
-            ] as const)
-          : material.specularColor;
-      const shininess = material.model === "pbr" ? 96 : material.shininess;
-      const maps = {
-        ...(material.maps.albedo === undefined ? {} : { albedo: true }),
-        ...(material.maps.roughness === undefined ? {} : { roughness: true }),
-      };
-      /* T1618b: Map Extend, where the material says an axis tiles. Absent, the maps are read
-         by the text they always were. */
-      const mapExtendOption = material.mapExtend === undefined ? {} : { mapExtend: material.mapExtend };
-      /* T1618b: a grid whose pointset carries a vec2f `uv` hands it to the material as its
-         texture coordinate, in place of the grid's own. Bound and read only where a coordinate
-         IS read: a map is wired, or the Material · WGSL's source names the member. A sweep
-         whose material patterns by world position keeps the program and the bindings it had. */
-      const gridUv =
-        gridTopology !== undefined &&
-        (material.maps.albedo !== undefined || material.maps.roughness !== undefined || (material.custom !== undefined && SURFACE_UV_REFERENCE.test(material.custom.code)))
-          ? meshAttribute("uv", "vec2f")
-          : undefined;
-      const gridUvOption = gridUv === undefined ? {} : { gridUv: true };
-      /* The author's surface, as the generator takes it: one object for every variant below. */
-      const customOption =
-        material.custom === undefined
-          ? {}
-          : {
-              custom: {
-                code: material.custom.code,
-                paramsDeclaration: material.custom.paramsDeclaration,
-                fields: material.custom.fields,
-                ...(material.custom.instance === undefined ? {} : { instance: material.custom.instance }),
-                ...(material.custom.textures === undefined ? {} : { textures: material.custom.textures.map((texture) => texture.name) }),
-              },
-            };
-      /* T1658b: the textures a Material · WGSL names, bound under those names in every draw
-         of this geometry that runs its `surface()`: the lit draw, the layers, the matte. */
-      const materialTextures = (material.custom?.textures ?? []).map((texture) => ({ binding: texture.name, resourceId: texture.resourceId, sampled: "unfiltered" as const }));
-      for (const texture of materialTextures) materialTextureNames.add(texture.binding);
-      const surfaceMaterialOptions = {
-        model: model as "unlit" | "lambert" | "phong" | "pbr" | "hair",
-        ...hairOption,
-        maps,
-        ...mapExtendOption,
-        ...instancedOption,
-        ...(tinted ? { pointColor: true } : {}),
-        ...sheetsOption,
-        ...linesOption,
-        ...gridUvOption,
-        ...(meshTopology === undefined
-          ? {}
-          : { mesh: { uv: meshUv !== undefined, surface: meshSurfacePair !== undefined, emissive: meshEmissive !== undefined } }),
-        ...customOption,
-      };
       /* T1411b: an additive surface sums onto what is drawn and stops writing depth (it
          still tests — a wall in front still hides it). */
       const additive = additiveSurface(payload);
-      /* T1535b: a Material · WGSL's code is compiled in THIS node's pass; its source map,
-         moved to where the generator put the texts, sends a device error in it back to the
-         material node and the author's line. Every surface variant below carries its own. */
       const surface = (options: SceneShadingOptions): Pick<DrawPassDescriptor, "shader" | "sourceMap"> => {
         /* T1589b: the draw that LIGHTS walks the light table. A G-buffer layer lights nothing,
            and an unlit material takes no light of any kind. */
         const walks = lightTable !== undefined && options.gbuffer === undefined && options.model !== "unlit";
-        if (mode === "values") return { shader: VALUES_ONLY_TEXT };
-        const module = sceneSurfaceModule(walks ? { ...options, lightGrid: true } : options);
-        const map = material.custom?.sourceMap;
-        return { shader: module.wgsl, ...(map === undefined ? {} : { sourceMap: customSurfaceSourceMap(map, module.placed) }) };
+        return surfaceText(walks ? { ...options, lightGrid: true } : options);
       };
       const litPass: DrawPassDescriptor = {
         kind: "draw",
@@ -4115,27 +4266,7 @@ export const renderNode: NodeDefinition = {
         topology: lineDraw === undefined ? "triangle-list" : "triangle-strip",
         instances: lineDraw !== undefined ? lineDraw.strips.rows : instanceMesh === undefined ? 1 : meshInstanceCount(payload),
         vertexCount,
-        buffers:
-          lineDraw !== undefined
-            ? lineDraw.buffers
-            : instancedStorage !== undefined
-            ? instancedStorage.buffers
-            : [
-                attributeBinding("positions", position),
-                ...(tintAttribute === undefined
-                  ? []
-                  : [attributeBinding("pointColors", tintAttribute)]),
-                ...(gridUv === undefined ? [] : [attributeBinding("gridUvs", gridUv)]),
-                ...(meshTopology === undefined
-                  ? []
-                  : [
-                      { binding: "meshIndices", resourceId: meshTopology.indexBuffer },
-                      attributeBinding("meshNormals", meshNormal as ScenePairRef),
-                      ...(meshUv === undefined ? [] : [attributeBinding("meshUvs", meshUv)]),
-                      ...(meshSurfacePair === undefined ? [] : [attributeBinding("meshSurface", meshSurfacePair)]),
-                      ...(meshEmissive === undefined ? [] : [attributeBinding("meshEmissive", meshEmissive)]),
-                    ]),
-              ],
+        buffers,
         ...(material.maps.albedo === undefined &&
         material.maps.roughness === undefined &&
         materialTextures.length === 0 &&
@@ -4146,13 +4277,7 @@ export const renderNode: NodeDefinition = {
           ? {}
           : {
               textures: [
-                ...(material.maps.albedo === undefined
-                  ? []
-                  : [{ binding: "albedoMap", resourceId: material.maps.albedo, sampled: "unfiltered" as const }]),
-                ...(material.maps.roughness === undefined
-                  ? []
-                  : [{ binding: "roughnessMap", resourceId: material.maps.roughness, sampled: "unfiltered" as const }]),
-                ...materialTextures,
+                ...mapTextures,
                 ...shadowTextures(),
                 ...(environmentResource === undefined || !envLit(model)
                   ? []
@@ -4168,19 +4293,10 @@ export const renderNode: NodeDefinition = {
             }),
         uniforms: {
           viewProjection: viewProjectionUniform,
-          /* T1581b: an instance's record already holds the object matrix. */
-          ...(instancedStorage === undefined ? modelAndNormalOf(payload) : {}),
-          eye: [camera.eye[0], camera.eye[1], camera.eye[2], 0],
+          ...placement,
+          eye,
           ambientColor: [ambient[0] ?? 1, ambient[1] ?? 1, ambient[2] ?? 1, ambientIntensity],
-          baseColor: [...material.baseColor],
-          specular: [...specularColor, shininess],
-          material: [material.metallic, material.roughness, 0, 0],
-          ...(material.custom === undefined
-            ? {}
-            : Object.fromEntries(
-                material.custom.fields.map((field) => [materialParamUniformKey(field.name), material.custom?.uniforms[field.name] ?? 0]),
-              )),
-          grid: gridTopology !== undefined ? [gridTopology.cols, gridTopology.rows, gridTopology.wrapU ? 1 : 0, gridTopology.wrapV ? 1 : 0] : [0, 0, 0, 0],
+          ...materialUniforms,
           ...(lineDraw === undefined
             ? {}
             : lineUniforms(payload, lineDraw.strips, resolution[1] * (ssaa ? 2 : 1))),
@@ -4224,12 +4340,7 @@ export const renderNode: NodeDefinition = {
               ...(blockShadows.length === 0 ? {} : { shadows: blockShadows, shadowSoftness, ...(pointSlots.length === 0 ? {} : { pointShadows: pointSlots }) }),
             }),
             target,
-            textures: [
-              ...(material.maps.albedo === undefined ? [] : [{ binding: "albedoMap", resourceId: material.maps.albedo, sampled: "unfiltered" as const }]),
-              ...(material.maps.roughness === undefined ? [] : [{ binding: "roughnessMap", resourceId: material.maps.roughness, sampled: "unfiltered" as const }]),
-              ...materialTextures,
-              ...shadowTextures(),
-            ],
+            textures: [...mapTextures, ...shadowTextures()],
             uniforms: Object.fromEntries(Object.entries(litPass.uniforms ?? {}).filter(([key]) => !/^(environment|projector)/.test(key))),
           });
           continue;
@@ -4242,13 +4353,7 @@ export const renderNode: NodeDefinition = {
           target,
           ...(material.maps.albedo === undefined && material.maps.roughness === undefined && materialTextures.length === 0
             ? { textures: [] }
-            : {
-                textures: [
-                  ...(material.maps.albedo === undefined ? [] : [{ binding: "albedoMap", resourceId: material.maps.albedo, sampled: "unfiltered" as const }]),
-                  ...(material.maps.roughness === undefined ? [] : [{ binding: "roughnessMap", resourceId: material.maps.roughness, sampled: "unfiltered" as const }]),
-                  ...materialTextures,
-                ],
-              }),
+            : { textures: mapTextures }),
           uniforms: Object.fromEntries(Object.entries(litPass.uniforms ?? {}).filter(([key]) => !lighting.test(key))),
         });
       }

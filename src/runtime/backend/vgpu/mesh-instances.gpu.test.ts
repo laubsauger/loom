@@ -856,3 +856,83 @@ fn surface(s: SurfaceIn, p: Params) -> SurfaceOut {
     expect(mask(none.bytes)).toEqual(cubes([]));
   }, 180_000);
 });
+
+/**
+ * T1910b on a real device: a material that CUTS (its source declares `coverage`) is cut in
+ * every pass, on a mesh surface and on mesh instances, where the cut may be an instance's
+ * own value. The stage is the shadow test's: a wall two units behind the origin, a sun
+ * travelling (−1, 0, −1), ambient 0.5. A lit wall is 174 and a shadowed one 102; a unit cube
+ * at the origin shadows the wall over x −3..−1.
+ */
+describe("a material that cuts, on a mesh and on mesh instances (T1910b, §V147)", () => {
+  const LIT = 174;
+  const SHADOWED = 102;
+  const stage = (options: Scene, render: Parameters = {}): GraphDocument =>
+    scene({
+      ...options,
+      extra: {
+        nodes: [
+          node("grid", "pointGrid", { cols: 2, rows: 2, count: 4 }, "grid_wall"),
+          node("wall", "geometry", { mode: "surface", objectScale: [3, 3, 1], translate: [0, 0, -2] }, "geometry_wall"),
+          node("key", "light", { kind: "directional", direction: [-1, 0, -1], intensity: 0.5, shadowExtent: 5, color: [1, 1, 1, 1], shadows: true, shadowSoftness: 0 }, "light_key"),
+          ...(options.extra?.nodes ?? []),
+        ],
+        edges: [edge("w1", "grid", "wall", "points"), ...(options.extra?.edges ?? [])],
+        lights: "light_key",
+      },
+      render: { ambientColor: [1, 1, 1, 1], ambientIntensity: 0.5, scenes: "geometry_wall geometry_instances", ...render },
+    });
+  const red = (bytes: Uint8Array, x: number, y: number): number => at(bytes, x, y)[0]!;
+  const lambert = (source: string) => ({ type: "materialWgsl", parameters: { model: "lambert", color: [0.8, 0.8, 0.8, 1], source } });
+  const SURFACE = `fn surface(s: SurfaceIn, p: Params) -> SurfaceOut {
+  return surfaceDefaults(s);
+}`;
+
+  it("an instance its own value cuts is in no pass: the picture, the matte and the depth are the other instance's alone", async () => {
+    await requireDawn();
+    const instance = "struct Instance {\n  keep: f32, // @default 1\n};\n";
+    const cuts = lambert(`${instance}fn coverage(s: SurfaceIn, p: Params) -> f32 {\n  return s.instance.keep;\n}\n${SURFACE}`);
+    // Slot 0 at (0, −1.5) keeps itself; slot 1 at (0, 1.5) writes keep = 0.
+    const kernel = "  q.position = vec3f(0.0, f * 3.0 - 1.5, 0.0);\n  q.keep = 1.0 - f;";
+    const outputs = { shadowOutput: true, depthOutput: true };
+    const two = stage({ capacity: 2, kernel, material: cuts }, outputs);
+    const one = stage({ capacity: 1, kernel, material: cuts }, outputs);
+    const picture = await render(two);
+    // The kept instance casts on the wall at (−2, −1.5); the cut one, at (−2, 1.5), does not.
+    expect(red(picture, -2, -1.5)).toBe(SHADOWED);
+    expect(red(picture, -2, 1.5)).toBe(LIT);
+    // And where the cut instance stood there is the wall.
+    expect(red(picture, 0, 1.5)).toBe(LIT);
+    for (const port of ["out", "shadow", "depth"]) expect([port, Buffer.compare(await render(two, port), await render(one, port))]).toEqual([port, 0]);
+    // The edge cut: the same two instances in a material that declares no coverage. Both cast.
+    const whole = await render(stage({ capacity: 2, kernel, material: lambert(`${instance}${SURFACE}`) }));
+    expect(red(whole, -2, 1.5)).toBe(SHADOWED);
+    expect(red(whole, -2, -1.5)).toBe(SHADOWED);
+  }, 240_000);
+
+  it("a mesh surface cut by its own frame casts the shadow of the half that is kept", async () => {
+    await requireDawn();
+    // The cube as a Surface, keeping its own x >= 0: an open half shell, x 0..0.5.
+    const body = (source: string, render: Parameters = {}): GraphDocument =>
+      stage(
+        {
+          material: lambert(source),
+          extra: { nodes: [node("body", "geometry", { mode: "surface", material: "material_surface" }, "geometry_body")], edges: [edge("b1", "mesh", "body", "points")] },
+        },
+        { scenes: "geometry_wall geometry_body", ...render },
+      );
+    const cuts = `fn coverage(s: SurfaceIn, p: Params) -> f32 {\n  return select(0.0, 1.0, s.local.x >= 0.0);\n}\n${SURFACE}`;
+    const cut = await render(body(cuts));
+    const whole = await render(body(SURFACE));
+    // The light carries a point (x, z) to x − (z + 2) on the wall: the whole cube darkens
+    // x −3..−1, the kept half x −2.5..−1. At x = −2.75 only a whole cube's shadow falls.
+    expect(red(whole, -2.75, 0)).toBe(SHADOWED);
+    expect(red(cut, -2.75, 0)).toBe(LIT);
+    expect(red(cut, -2, 0)).toBe(SHADOWED);
+    // The Depth output: the far plane is 100 from an eye at 5. The kept front face is 4.5
+    // away (byte 11); through the cut, at x = −0.25, the wall is 7 away (byte 18).
+    const depth = await render(body(cuts, { depthOutput: true }), "depth");
+    expect([red(depth, 0.25, 0), red(depth, -0.25, 0)]).toEqual([11, 18]);
+    expect(red(await render(body(SURFACE, { depthOutput: true }), "depth"), -0.25, 0)).toBe(11);
+  }, 240_000);
+});

@@ -480,6 +480,7 @@ export const DIAGNOSTIC_CLASSES: Readonly<Record<string, DiagnosticClassRow>> = 
   "node.position": { class: "act" },
   "node.resolution.invalid": { class: "act" },
   "node.scene.camera": { class: "notYet" },
+  "node.scene.coverageLines": { class: "degraded" },
   "node.scene.empty": { class: "notYet" },
   "node.scene.endpoint": { class: "notYet" },
   "node.scene.environment": { class: "notYet" },

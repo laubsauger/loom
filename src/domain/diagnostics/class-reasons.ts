@@ -428,6 +428,7 @@ export const DIAGNOSTIC_CLASS_REASONS: Readonly<Record<string, string>> = {
   "node.position": "the patch operation's input",
   "node.resolution.invalid": "the patch operation's input",
   "node.scene.camera": "no camera named yet",
+  "node.scene.coverageLines": "a material that cuts, on lines: cut in the picture, whole in the shadow and the depth",
   "node.scene.empty": "no geometry named yet",
   "node.scene.endpoint": "beam mode with no endpoint attribute it can read yet",
   "node.scene.environment": "Show Environment with nothing wired: the Background colour stands in",
