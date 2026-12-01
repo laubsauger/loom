@@ -1,0 +1,161 @@
+/**
+ * T1891b — HMR STUDIO'S BRIDGE, as read on 2026-12-01 (`hmr_studio/server.py` `ws_handler`,
+ * `hmr_studio/model.py` `encode_mesh`). Pure: no socket, no clock. The client that speaks it
+ * is `hmr-studio.ts`; the node that draws what it delivers is `bodyMeshIn`.
+ *
+ * - `{"type":"model"}` is answered once with `ready`: the triangles as a flat index list
+ *   (`faces`), the model `family`, the `coordinates` frame. No vertex count, no joint names.
+ * - `{"type":"depth-step","coordinates":"studio-y-up"}` is a PULL: one binary frame, or the text
+ *   `{"type":"depth-empty"}` when nothing new came within half a second. The binary frame is
+ *   `[u32 LE headerLength][JSON header, space-padded to 4 bytes][per person: f32 joints2d J×2,
+ *   joints3d J×3, vertices V×3]`, then an optional preview JPEG (`previewBytes`). No frame id
+ *   and no timestamp.
+ * - `studio-y-up` is right, up, minus forward, metres, floor at y = 0.
+ */
+
+/** The address a Body Mesh In dials unless told otherwise: HMR Studio's default port. */
+export const HMR_STUDIO_BRIDGE_URL = "ws://localhost:8785/bridge";
+
+/** The frame Loom asks for: right, up, minus forward, metres, floor at y = 0. */
+export const HMR_STUDIO_COORDINATES = "studio-y-up";
+
+/**
+ * MHR70's joints, in the order the stream carries them: InstantHMR's
+ * `instanthmr/skeleton.py` `JOINT_NAMES` (body landmarks, then hands, then olecranon,
+ * cubital fossa, acromion, neck). The ready message does not carry them, so they are a fact
+ * of the model family, used when the stream says `instanthmr` and carries 70 joints.
+ */
+export const MHR70_JOINT_NAMES: readonly string[] = [
+  "nose", "left_eye", "right_eye", "left_ear", "right_ear",
+  "left_shoulder", "right_shoulder", "left_elbow", "right_elbow", "left_hip", "right_hip",
+  "left_knee", "right_knee", "left_ankle", "right_ankle",
+  "left_big_toe_tip", "left_small_toe_tip", "left_heel",
+  "right_big_toe_tip", "right_small_toe_tip", "right_heel",
+  "right_thumb_tip", "right_thumb_first_joint", "right_thumb_second_joint", "right_thumb_third_joint",
+  "right_index_tip", "right_index_first_joint", "right_index_second_joint", "right_index_third_joint",
+  "right_middle_tip", "right_middle_first_joint", "right_middle_second_joint", "right_middle_third_joint",
+  "right_ring_tip", "right_ring_first_joint", "right_ring_second_joint", "right_ring_third_joint",
+  "right_pinky_tip", "right_pinky_first_joint", "right_pinky_second_joint", "right_pinky_third_joint",
+  "right_wrist",
+  "left_thumb_tip", "left_thumb_first_joint", "left_thumb_second_joint", "left_thumb_third_joint",
+  "left_index_tip", "left_index_first_joint", "left_index_second_joint", "left_index_third_joint",
+  "left_middle_tip", "left_middle_first_joint", "left_middle_second_joint", "left_middle_third_joint",
+  "left_ring_tip", "left_ring_first_joint", "left_ring_second_joint", "left_ring_third_joint",
+  "left_pinky_tip", "left_pinky_first_joint", "left_pinky_second_joint", "left_pinky_third_joint",
+  "left_wrist",
+  "left_olecranon", "right_olecranon", "left_cubital_fossa", "right_cubital_fossa",
+  "left_acromion", "right_acromion", "neck",
+];
+
+/** The joint names a stream of `family` with `count` joints carries, or null when unknown. */
+export function hmrJointNames(family: string, count: number): readonly string[] | null {
+  return family === "instanthmr" && count === MHR70_JOINT_NAMES.length ? MHR70_JOINT_NAMES : null;
+}
+
+/** The joint table as the node stores it: `index:name`, space-separated (Mesh File In's form). */
+export function formatHmrJointTable(names: readonly string[] | null, count: number): string {
+  return Array.from({ length: count }, (_, index) => `${index}:${names?.[index] ?? `joint${index}`}`).join(" ");
+}
+
+export class HmrProtocolError extends Error {
+  override readonly name = "HmrProtocolError";
+}
+
+export interface HmrReady {
+  readonly faces: Uint32Array;
+  readonly family: string;
+  readonly coordinates: string;
+}
+
+/** A text message, read to its `type`. Throws {@link HmrProtocolError} on text that is not a typed JSON object. */
+export function parseHmrText(text: string): { readonly type: string; readonly message: Record<string, unknown> } {
+  let message: unknown;
+  try {
+    message = JSON.parse(text);
+  } catch {
+    throw new HmrProtocolError(`a text message that is not JSON: ${text.slice(0, 80)}`);
+  }
+  if (typeof message !== "object" || message === null || typeof (message as { type?: unknown }).type !== "string") {
+    throw new HmrProtocolError(`a text message with no type: ${text.slice(0, 80)}`);
+  }
+  return { type: (message as { type: string }).type, message: message as Record<string, unknown> };
+}
+
+export function readHmrReady(message: Readonly<Record<string, unknown>>): HmrReady {
+  const faces = message["faces"];
+  if (!Array.isArray(faces) || faces.length === 0 || faces.length % 3 !== 0) {
+    throw new HmrProtocolError(`ready carries no triangles (faces: ${Array.isArray(faces) ? faces.length : typeof faces}); the model answers mesh frames only when its task is "mesh"`);
+  }
+  const indices = new Uint32Array(faces.length);
+  for (let corner = 0; corner < faces.length; corner += 1) {
+    const value = faces[corner];
+    if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
+      throw new HmrProtocolError(`ready's face ${Math.floor(corner / 3)} has a corner that is not a vertex number: ${String(value)}`);
+    }
+    indices[corner] = value;
+  }
+  return {
+    faces: indices,
+    family: typeof message["family"] === "string" ? message["family"] : "",
+    coordinates: typeof message["coordinates"] === "string" ? message["coordinates"] : "",
+  };
+}
+
+export interface HmrPerson {
+  readonly trackId: number | undefined;
+  readonly score: number;
+  readonly joints: number;
+  readonly vertices: number;
+  /** Byte offset in the frame of this person's joints3d, which the vertices follow at once. */
+  readonly posedOffset: number;
+}
+
+export interface HmrMeshFrame {
+  readonly buffer: ArrayBuffer;
+  readonly coordinates: string;
+  readonly persons: readonly HmrPerson[];
+}
+
+/** One binary `depth-step` answer, read. Throws {@link HmrProtocolError} on a frame that does not add up. */
+export function parseHmrMeshFrame(buffer: ArrayBuffer): HmrMeshFrame {
+  if (buffer.byteLength < 4) throw new HmrProtocolError(`a binary frame of ${buffer.byteLength} bytes`);
+  const headerLength = new DataView(buffer).getUint32(0, true);
+  if (4 + headerLength > buffer.byteLength) {
+    throw new HmrProtocolError(`a frame header of ${headerLength} bytes in a frame of ${buffer.byteLength}`);
+  }
+  let header: unknown;
+  try {
+    header = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, headerLength)));
+  } catch {
+    throw new HmrProtocolError("a frame header that is not JSON");
+  }
+  const meta = header as { mesh?: unknown; coordinates?: unknown; persons?: unknown };
+  if (meta.mesh !== true || !Array.isArray(meta.persons)) {
+    throw new HmrProtocolError("a binary frame that is not a mesh frame (no mesh: true and persons)");
+  }
+  let cursor = 4 + headerLength;
+  if (cursor % 4 !== 0) throw new HmrProtocolError(`a frame header that leaves the floats unaligned (${headerLength} bytes)`);
+  const persons: HmrPerson[] = [];
+  for (const entry of meta.persons as Array<Record<string, unknown>>) {
+    const joints = entry["joints"];
+    const vertices = entry["vertices"];
+    if (typeof joints !== "number" || typeof vertices !== "number" || !Number.isInteger(joints) || !Number.isInteger(vertices) || joints < 0 || vertices < 0) {
+      throw new HmrProtocolError("a person without whole joint and vertex counts");
+    }
+    const posedOffset = cursor + joints * 2 * 4;
+    cursor = posedOffset + (joints * 3 + vertices * 3) * 4;
+    if (cursor > buffer.byteLength) {
+      throw new HmrProtocolError(`person ${persons.length} needs ${cursor} bytes and the frame holds ${buffer.byteLength}`);
+    }
+    const trackId = entry["trackId"];
+    const score = entry["score"];
+    persons.push({
+      trackId: typeof trackId === "number" ? trackId : undefined,
+      score: typeof score === "number" ? score : 0,
+      joints,
+      vertices,
+      posedOffset,
+    });
+  }
+  return { buffer, coordinates: typeof meta.coordinates === "string" ? meta.coordinates : "", persons };
+}

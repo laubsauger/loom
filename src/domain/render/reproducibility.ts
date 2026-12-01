@@ -127,6 +127,8 @@ export const NODE_REPRODUCIBILITY: Readonly<Record<string, Reproducibility>> = {
   // socket, so it is at most one PUSH plus one frame old — still bounded, still not a
   // readback schedule, and still a different performance on every take.
   oscIn: "external-live",
+  // T1891b. A body tracked live by HMR Studio: a take holds whatever the person did while it ran.
+  bodyMeshIn: "external-live",
 
   /*
    * ASYNC-CACHED — a result that arrives on its own schedule, published latest-wins.

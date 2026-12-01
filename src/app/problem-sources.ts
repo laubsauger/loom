@@ -68,6 +68,8 @@ export const HEADLESS_ABSENT_PROBLEM_SOURCES: Readonly<Record<string, string>> =
   laser: "the laser session belongs to the page's bridge hook. This process only hosts the door that page dials.",
   vision: "the Vision session belongs to the page's bridge hook. This process only hosts the door that page dials.",
   depth: "a Core ML depth session is the desktop app's native service behind a page's preload, and this process has neither.",
+  bodies:
+    "T1891b: a Body Mesh In's HMR Studio socket is opened by a page (browser tab or desktop app); this process opens none yet, so the node draws nothing here and its description says it is live only.",
   rejection:
     "a refused GESTURE has nowhere else to show. An agent's refused command already returns its diagnostics in the tool result.",
   autosave: "the autosave snapshot ring is IndexedDB in a browser tab.",

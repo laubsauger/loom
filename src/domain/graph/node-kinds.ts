@@ -312,6 +312,8 @@ export const NODE_KINDS: Readonly<Record<string, string>> = {
   // Spelled out on the owner's ruling (2026-10-05): `texpoints` did not say what it was.
   pointsFromTexture: "texturepoints",
   meshFileIn: "mesh",
+  // T1891b: a live posed body from HMR Studio (`body_dancer`).
+  bodyMeshIn: "body",
 
   // points: operators
   pointKernel: "kernel",
