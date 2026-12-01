@@ -18,6 +18,7 @@ import { registerCompileCommand } from "../app/compile-command.ts";
 import { registerResetFeedbackCommand } from "../app/runtime-commands.ts";
 import { registerTransportCommands, type TransportHandlers } from "../app/transport-commands.ts";
 import { loadMeshes, meshRequests, meshRequestsKey } from "../app/mesh-loader.ts";
+import { createHeadlessBodies } from "./headless-bodies.ts";
 import type { PreparedMesh } from "../points/mesh.ts";
 import { localMediaFile } from "../tooling/local-media-file.ts";
 import { defaultWarmupFrames, temporalStateOf } from "../runtime/execution/temporal-state.ts";
@@ -230,7 +231,10 @@ export function createHeadlessEngine(options: HeadlessEngineOptions, events: Eng
   const meshUnregisters: Array<() => void> = [];
   const meshPrepared = new Map<string, PreparedMesh | null>();
   const meshFileTimes = new Map<string, number>();
+  /** T1922b: the document's Body Mesh In nodes, live and taken, in this process. */
+  const bodies = createHeadlessBodies({ directory: process.cwd(), onChange: () => scheduleCompile() });
   const forgetMeshes = (): void => {
+    bodies.forget();
     for (const unregister of meshUnregisters.splice(0)) unregister();
     meshKey = null;
     meshProblems = [];
@@ -337,6 +341,8 @@ export function createHeadlessEngine(options: HeadlessEngineOptions, events: Eng
     { id: "compile", read: () => attempted?.diagnostics ?? [] },
     // T1899b: what the mesh loader found (a file it could not read, a Select that matches nothing).
     { id: "meshes", read: () => meshProblems },
+    // T1922b: a take that would not read, a live socket HMR Studio does not answer.
+    { id: "bodies", read: () => bodies.problems() },
     { id: "backend", read: () => backendProblems },
   ];
 
@@ -697,6 +703,25 @@ export function createHeadlessEngine(options: HeadlessEngineOptions, events: Eng
     }
   };
 
+  /** T1922b: what the document's Body Mesh In nodes ask for (a take, a live socket), measured and fed. */
+  const syncBodies = async (live: LiveBackend): Promise<void> => {
+    const target = session;
+    await bodies.sync(
+      {
+        graph: target.store.view.getGraph(),
+        applyPatch: async (operation) => {
+          const result = await target.bus.execute(
+            "graph.applyPatch",
+            { baseRevision: target.store.view.getRevision(), label: "Measure body mesh", operations: [operation] },
+            { actor: { kind: "system", id: "body-mesh", label: "Loom" }, projectId: target.project.projectId, capabilities: [] },
+          );
+          return result.status !== "applied" ? result.diagnostics : [];
+        },
+      },
+      live,
+    );
+  };
+
   /** Drops what was prepared from a file that has changed on disk since (see `meshPrepared`). */
   const dropRebuiltMeshes = (): void => {
     for (const [file, modified] of meshFileTimes) {
@@ -735,6 +760,7 @@ export function createHeadlessEngine(options: HeadlessEngineOptions, events: Eng
     if (capabilities === null || capabilities === undefined) return;
     dropRebuiltMeshes();
     await syncMeshes(live);
+    await syncBodies(live);
     if (await renderFrame(live, capabilities, frameIndex)) frameIndex += 1;
   };
 
@@ -745,6 +771,7 @@ export function createHeadlessEngine(options: HeadlessEngineOptions, events: Eng
     const capabilities = live.capabilities;
     if (capabilities === null || capabilities === undefined) return;
     await syncMeshes(live);
+    await syncBodies(live);
     for (let step = 0; step < frames; step += 1) {
       if (!(await renderFrame(live, capabilities, frameIndex))) return;
       frameIndex += 1;
@@ -764,6 +791,7 @@ export function createHeadlessEngine(options: HeadlessEngineOptions, events: Eng
     const capabilities = live.capabilities;
     if (capabilities === null || capabilities === undefined) return;
     await syncMeshes(live);
+    await syncBodies(live);
     const plan = compileGraph(requestAt(target, capabilities));
     let first = target;
     if (plan.ok) {
@@ -891,6 +919,7 @@ export function createHeadlessEngine(options: HeadlessEngineOptions, events: Eng
     revision: () => session.store.view.getRevision(),
     dispose() {
       disposed = true;
+      bodies.forget();
       backend?.dispose();
       backend = undefined;
     },
