@@ -1078,7 +1078,7 @@ const GEOMETRY_PARAMETERS: ParameterSchema = {
     default: false,
     compileTime: true,
     description:
-      "T940b: points mode — each billboard reads as a tiny lit sphere: round soft splat plus a shaded side, lit from the azimuth the tint attribute's ALPHA carries (radians; a kernel writes the direction light arrives from). Squares become motes.",
+      "T940b: points mode — each billboard reads as a tiny lit sphere: a round splat (coverage (1 − r) ÷ Soft of its radius, hard at Soft 0) times a shaded side, 0.25 + 0.75 × the lambert of a sphere lit from the azimuth the tint attribute's ALPHA carries (0..1 is −π..π; a kernel writes the direction light arrives from). Squares become motes. Works over a counted pointset (a Point Kernel (Advanced)): only live points are drawn.",
     inactiveWhen: (values) => (values["mode"] === "points" ? null : "Only points draw spherical splats."),
   },
   taper: {
@@ -1111,7 +1111,7 @@ const GEOMETRY_PARAMETERS: ParameterSchema = {
         ? null
         : "The soft profile falls off across a beam's or a line's width, or a point's billboard.",
     description:
-      "Edge falloff, as a share of the half-width. 0 is a hard edge (unchanged); 1 falls off from the centreline. Pairs with Blend: Additive for beams that read as light.",
+      "Edge falloff, as a share of the half-width. 0 is a hard edge (unchanged); 1 falls off from the centreline. Coverage is (1 − |x|) ÷ Soft across the width, and the colour carries it (premultiplied). On a point's billboard the falloff is ACROSS it (left and right), not round: turn Spherical on for a round splat. Pairs with Blend: Additive for beams and dust that read as light. Primitive instances (Quad, Box, Octahedron) have no soft edge.",
   },
   /**
    * T917 — additive light. The plan and backend have carried per-draw blend since T295
@@ -1288,7 +1288,7 @@ export const geometryNode: NodeDefinition = {
    * for on every call, for all 107 nodes.
    */
   description:
-    "Binds a point set and a material into one renderable object a Render lists by name. Mode decides what the points become: Surface skins them into a mesh over their grid topology; INSTANCES draws one primitive at every point — N copies of one shape from ONE node, never N nodes — a quad, box or octahedron, or with Shape: Mesh ANY MESH wired to Shape Mesh (a Mesh File In with Frame: Object), lit, shadowed and Material · WGSL-shaded as a Surface is; Size, Orient, Tint and Instance Translate take per-point values in Map mode; Points draws a camera-facing billboard per point; Beam draws a quad spanning position to the Endpoint attribute, for streaks and rays; LINES draws every strip of the points' claim (Topology: Strips, a Curve, a Rope, a kernel's strips; a grid's rows) as a ribbon that turns to face the camera, 125,000 lines of 8 points in one draw: hair, fur, cables, trails. Size is the radius (Map: an f32 per point multiplies it, the `width` of the line there), Tip Width and Taper From thin it toward the last point, Min Pixel Width keeps a thin line whole, Density draws a share of the lines. Lines are lit as round tubes by a PBR, Phong or Unlit material and as FIBERS by a Material · Hair, take Material · WGSL (which reads s.tangent, s.along, s.across) and the object Transform. What a line's points carry reaches the material by name, in Map mode: Tint, Occlusion (light kept per point), Shade Normal (the body's normal, so a coat has form), Tangent, Along and Id; each has a default when unmapped. Lines CAST AND RECEIVE SHADOWS (the ribbon faces the light in the light's own map; Shadow Density sets how dark a coat of very thin lines casts), and are in the Depth output and the occlusion prepass. A casting point light draws the lines six times, once a cube face: use a directional key for a dense coat. Tint multiplies the material's base colour per object (1,1,1,1 = inherit, visibly). Translate, Rotate, Scale and Pivot move a Surface or mesh instances as ONE OBJECT: a matrix on every draw (colour, G-buffer, shadows), not a kernel; primitives, points and beams ignore them. Blend: Opaque is a body; Additive is light: no depth, no shadow.",
+    "Binds a point set and a material into one renderable object a Render lists by name. Mode decides what the points become: Surface skins them into a mesh over their grid topology; INSTANCES draws one primitive at every point — N copies of one shape from ONE node, never N nodes — a quad, box or octahedron, or with Shape: Mesh ANY MESH wired to Shape Mesh (a Mesh File In with Frame: Object), lit, shadowed and Material · WGSL-shaded as a Surface is; Size, Orient, Tint and Instance Translate take per-point values in Map mode; Points draws a camera-facing billboard per point: a square splat of half-width Size, with Soft a falloff across it and with Spherical a round, shaded mote; a population that is born and dies (a Point Kernel (Advanced), which carries a live count) is drawn by Instances and by Points, its live points only; Beam draws a quad spanning position to the Endpoint attribute, for streaks and rays; LINES draws every strip of the points' claim (Topology: Strips, a Curve, a Rope, a kernel's strips; a grid's rows) as a ribbon that turns to face the camera, 125,000 lines of 8 points in one draw: hair, fur, cables, trails. Size is the radius (Map: an f32 per point multiplies it, the `width` of the line there), Tip Width and Taper From thin it toward the last point, Min Pixel Width keeps a thin line whole, Density draws a share of the lines. Lines are lit as round tubes by a PBR, Phong or Unlit material and as FIBERS by a Material · Hair, take Material · WGSL (which reads s.tangent, s.along, s.across) and the object Transform. What a line's points carry reaches the material by name, in Map mode: Tint, Occlusion (light kept per point), Shade Normal (the body's normal, so a coat has form), Tangent, Along and Id; each has a default when unmapped. Lines CAST AND RECEIVE SHADOWS (the ribbon faces the light in the light's own map; Shadow Density sets how dark a coat of very thin lines casts), and are in the Depth output and the occlusion prepass. A casting point light draws the lines six times, once a cube face: use a directional key for a dense coat. Tint multiplies the material's base colour per object (1,1,1,1 = inherit, visibly). Translate, Rotate, Scale and Pivot move a Surface or mesh instances as ONE OBJECT: a matrix on every draw (colour, G-buffer, shadows), not a kernel; primitives, points and beams ignore them. Blend: Opaque is a body; Additive is light: no depth, no shadow.",
   // T1214: the tags named one of the four modes. A library search for "instances" or
   // "beam" found Render Instances and nothing else — this node does both.
   tags: ["3d", "scene", "geometry", "material", "surface", "instances", "points", "beam", "lines", "strands", "hair", "fur", "ribbon", "curve"],
@@ -1720,15 +1720,22 @@ export const geometryNode: NodeDefinition = {
     }
     const resolvedGroup = groupSource === "" ? undefined : resolveGroupPredicate(nodeId, groupSource, pointset);
     if (resolvedGroup !== undefined && "refusal" in resolvedGroup) return resolvedGroup.refusal;
-    if (pointset.count !== undefined && mode !== "instances") {
+    /* T1911b: POINTS draw a counted set as Instances do. A billboard is an instance of six
+       vertices, and the Render already counts it: its lit draw and its Depth sweep take their
+       instance count from the producer's live count through `countedDrawSupport`, the path
+       T478 built for primitives. A counted producer keeps its live points in the first slots,
+       so the first `count` instances are exactly the live ones. Only this refusal stood in
+       the way. A surface, a line and a beam still address every slot they claim. */
+    if (pointset.count !== undefined && mode !== "instances" && mode !== "points") {
       return {
         passes: [],
         diagnostics: [
           {
             severity: "error",
             code: "node.scene.geometry",
-            message: `Node "${nodeId}": the point set carries a GPU live count, and a ${mode} draw addresses a fixed capacity — dead points would be resurrected. Counted sets render as instances (T478), which draw indirectly off the live count.`,
+            message: `Node "${nodeId}": the point set carries a GPU live count, and a ${mode} draw addresses a fixed capacity — dead points would be resurrected. Counted sets render as instances or points (T478, T1911b), which draw indirectly off the live count.`,
             nodeId,
+            suggestion: "Set Mode to Points (camera-facing splats, with Soft and Spherical) or Instances.",
           },
         ],
       };

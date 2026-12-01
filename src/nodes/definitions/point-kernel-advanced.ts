@@ -93,7 +93,7 @@ export const pointKernelAdvancedNode: NodeDefinition = {
   title: "Point Kernel (Advanced)",
   category: "points",
   description:
-    "A per-point kernel that may kill points — survivors are compacted deterministically and the live count stays on the GPU. The kernel and the spawn hook can read a second point set of any size by slot (the Lookup input, lookupAt).",
+    "A per-point kernel that may kill points — survivors are compacted deterministically and the live count stays on the GPU. A Geometry draws such a set in Mode: Instances or Mode: Points (soft, camera-facing splats), its live points only; Surface, Lines and Beam refuse it. The kernel and the spawn hook can read a second point set of any size by slot (the Lookup input, lookupAt).",
   tags: ["points", "particles", "compute", "kernel", "lifecycle", "advanced"],
   inputs: [
     {
