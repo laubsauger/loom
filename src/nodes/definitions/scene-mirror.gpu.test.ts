@@ -50,6 +50,9 @@ interface Stage {
   readonly render?: Record<string, unknown>;
   readonly floor?: Record<string, unknown>;
   readonly light?: Record<string, unknown>;
+  readonly camera?: Record<string, unknown>;
+  /** The floor's material node, where it is not the Material · PBR. */
+  readonly floorType?: string;
   /** Leave every mirror parameter out of the document: the graph as it was written before the feature. */
   readonly before?: boolean;
 }
@@ -58,7 +61,7 @@ function stage(options: Stage) {
   const nodes: GraphNode[] = [
     authoredPoints("kernel_floor", FLOOR).node,
     curveNode("topology_floor", "pointTopology", { connectivity: "grid", cols: 2, rows: 2 }),
-    curveNode("material_floor", "materialPbr", { color: [1, 1, 1, 1], metallic: 1, roughness: 0, ...(options.before === true ? {} : { mirror: true }), ...options.floor }),
+    curveNode("material_floor", options.floorType ?? "materialPbr", { color: [1, 1, 1, 1], metallic: 1, roughness: 0, ...(options.before === true ? {} : { mirror: true }), ...options.floor }),
     curveNode("geometry_floor", "geometry", { mode: "surface", material: "material_floor" }),
     curveNode("material_red", "materialUnlit", { color: RED }),
     curveNode("material_green", "materialUnlit", { color: GREEN }),
@@ -69,7 +72,7 @@ function stage(options: Stage) {
       curveNode(`topology_${body.name}`, "pointTopology", body.strips === undefined ? { connectivity: "grid", cols: 2, rows: 2 } : { connectivity: "strips", cols: body.points.length / body.strips, rows: body.strips }),
       curveNode(`geometry_${body.name}`, "geometry", { mode: "surface", material: body.material, ...body.geometry }),
     ]),
-    curveNode("camera_shot", "camera", { eye: [0, 4, 4], lookAt: [0, 0, 0], ortho: true, orthoHeight: 4, near: 0.1, far: 20 }),
+    curveNode("camera_shot", "camera", { eye: [0, 4, 4], lookAt: [0, 0, 0], ortho: true, orthoHeight: 4, near: 0.1, far: 20, ...options.camera }),
     ...(options.light === undefined ? [] : [curveNode("light_key", "light", { kind: "directional", intensity: 1, color: [1, 1, 1, 1], ...options.light })]),
     curveNode("render_shot", "render", {
       scenes: ["geometry_floor", ...options.bodies.map((body) => `geometry_${body.name}`)].join(" "),
@@ -157,6 +160,34 @@ describe("T1915b: the floor shows the mirror image, where the mirror image is", 
     expect(at(32, 30)).toEqual([255, 255, 0]);
     for (let y = 38; y <= 48; y += 1) expect([y, at(32, y)]).toEqual([y, [255, 255, 0]]);
     for (let y = 49; y <= 54; y += 1) expect([y, at(32, y)]).toEqual([y, [0, 0, 255]]);
+  }, 120_000);
+});
+
+describe("T1915b: other cameras and other materials read the same picture", () => {
+  it("a perspective camera: the wall's image is where the wall's mirror image projects", async () => {
+    /* Eye (0, 2, 4) looking at the origin, 45 degrees of view on 64 pixels. Forward is
+       (0, −1, −2) / √5 and up (0, 2, −1) / √5. The wall's foot (y = 0, z = −1) is 5.37 deep and
+       0.447 up: row 32 − 32 × 0.447 / (5.37 × tan 22.5°) = 25.6. The image of its top
+       (0, −1, −1) is 5.81 deep and 0.447 down: row 37.9. Its sides at x = ±1 stand 12.3 to 13.3
+       pixels either side of the middle. */
+    const at = await picture({ bodies: [wall], camera: { eye: [0, 2, 4], ortho: false, fov: 45 } });
+    for (let y = 26; y <= 37; y += 1) for (const x of [22, 30, 41]) expect([x, y, at(x, y)]).toEqual([x, y, [255, 0, 0]]);
+    for (const [x, y] of [[30, 39], [30, 46], [16, 30], [47, 30]] as const) expect([x, y, at(x, y)]).toEqual([x, y, [0, 0, 255]]);
+  }, 120_000);
+
+  it("a Material · WGSL with Mirror on reads it after its own code, as the stock material does", async () => {
+    const stock = await picture({ bodies: [wall, board] });
+    const coded = await picture({ bodies: [wall, board], floorType: "materialWgsl" });
+    for (let y = 21; y <= 54; y += 3) for (let x = 2; x < SIZE; x += 5) expect([x, y, coded(x, y)]).toEqual([x, y, stock(x, y)]);
+    expect(coded(32, 26)).toEqual([255, 0, 0]);
+  }, 120_000);
+
+  it("Reflection scales what the floor adds: at a half, half the wall", async () => {
+    const at = await picture({ bodies: [wall], floor: { mirrorReflection: 0.5 } });
+    /* Half the wall's linear red, as the output stores it (the sRGB curve): 1.055 × 0.5^(1/2.4) −
+       0.055 = 0.7354, byte 187.5: either rounding. */
+    expect(Math.abs((at(32, 26)[0] as number) - 255 * (1.055 * 0.5 ** (1 / 2.4) - 0.055))).toBeLessThanOrEqual(0.5);
+    expect(at(32, 26).slice(1)).toEqual([0, 0]);
   }, 120_000);
 });
 
