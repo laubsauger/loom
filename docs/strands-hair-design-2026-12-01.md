@@ -707,7 +707,28 @@ The lead assigns the numbers.
 
 ## 11. Measurements
 
-Empty until slice 0. M1 to M6 of section 7.4 are recorded here, with the harness's variants and the reference pass's reading beside each.
+### 11.1 Slice 0, 2026-12-01: M1, M2, M5
+
+A scratch probe (`scratchpad/t1889b/probe.ts`, not in the repository) on raw WebGPU through vgpu's Dawn device, Metal, Apple M3 Max. 125,000 lines of 8 points grown along a sphere's normals at the figure's screen size (a silhouette about 540 pixels across at 1920 × 1080), radius 0.5 pixel floored to one pixel. The fragment's cost is a loop of 48 sines, standing in for a lit block. Each variant is drawn with a fixed full-screen reference pass in the same frame; variants are alternated in one process; the figure is wall time per frame over 30 frames submitted back to back and the queue drained, median of 12 rounds, with the reference pass alone (0.21 ms) taken off. Timestamp queries were recorded too and agree, but a pass's span runs into its neighbour's on this GPU (the reference pass's own span read 0.8 to 3.9 ms depending on what was drawn before it), so they are not the figures used.
+
+| Variant | ms |
+|---|---|
+| M1, 64-pixel target, no fragment cost: instanced strip (2.0 M vertex invocations) | 1.08 |
+| M1, the same as a triangle list (5.25 M) | 1.17 |
+| 1080p MSAA 4x, strip, no fragment cost | 0.85 |
+| strip, cost 48, plain opaque | 1.34 |
+| triangle list, cost 48, plain opaque | 1.74 |
+| strip, cost 48, plain, one sample | 1.00 |
+| strip, cost 48, `sample_mask` written, every bit set | 2.69 |
+| strip, cost 48, `discard` present, never taken | 2.74 |
+| strip, cost 48, alpha to coverage, alpha 1 | 2.75 |
+| strip, cost 48, `sample_mask` keeping 2 of 4 samples | 4.64 |
+| strip, cost 48, depth compare always (every fragment shades) | 4.99 |
+
+- **M1: the instanced strip stands (D2).** It is the cheaper scheme in both tests, by 8% vertex-bound and 23% at full size. A strand vertex costs more than the grid path's 0.1 ms a million: about 0.4 to 0.5 ms a million with its triangles' setup, so section 7.1's frame of 10 M invocations is nearer 4 ms than 2 to 3.
+- **M2: a sample mask does not defeat the depth test, and it does cost Apple's hidden-surface removal.** A plain opaque line is shaded once a visible sample (0.5 ms of shading over the no-cost draw). With a mask, a `discard` or alpha to coverage, the three indistinguishable, the same picture shades 3.8 times as much (1.84 ms): fragments are tested against depth in submission order, as section 7.2 assumed, where the plain draw is deferred. Every fragment shading is 4.1 ms, so the mask keeps a little over half of what depth rejection can give. Partial coverage costs what it must: with half the samples kept, 3.8 ms.
+- **Consequence for D9 and D18** (slice 4, not built here): the mask is a property of the pipeline, not of a fragment, so a draw that has it pays for it on every line. Slice 4 should measure the depth prepass of D18 against splitting the draw in two (lines that are at least a floor wide, plain; the rest, masked) before choosing. Slices 1 to 3 draw plain opaque lines and are on the cheap side of this table.
+- **M5: `@builtin(sample_mask)` passes through** vgpu's device and Dawn unchanged: a white fragment with masks 0000, 0001, 0010, 0100, 1000, 0011, 0101, 1010, 0111, 1110, 1111 resolved to 0, 64, 64, 64, 64, 128, 128, 128, 191, 191, 255. Alpha to coverage is not needed (Q6). Chromium's headless GPU project was not probed.
 
 ## 12. Sources
 
