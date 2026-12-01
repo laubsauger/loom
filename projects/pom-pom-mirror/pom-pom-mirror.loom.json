@@ -124,50 +124,6 @@
           "portId": "points"
         }
       },
-      "ed_11_body_out_gbshadow_points": {
-        "id": "ed_11_body_out_gbshadow_points",
-        "source": {
-          "nodeId": "nd_body",
-          "portId": "out"
-        },
-        "target": {
-          "nodeId": "nd_gbshadow",
-          "portId": "points"
-        }
-      },
-      "ed_12_roots_out_gfshadow_points": {
-        "id": "ed_12_roots_out_gfshadow_points",
-        "source": {
-          "nodeId": "nd_roots",
-          "portId": "out"
-        },
-        "target": {
-          "nodeId": "nd_gfshadow",
-          "portId": "points"
-        }
-      },
-      "ed_13_shot_out_comp_input": {
-        "id": "ed_13_shot_out_comp_input",
-        "source": {
-          "nodeId": "nd_shot",
-          "portId": "out"
-        },
-        "target": {
-          "nodeId": "nd_comp",
-          "portId": "input"
-        }
-      },
-      "ed_14_shadowshot_shadow_sblur_input": {
-        "id": "ed_14_shadowshot_shadow_sblur_input",
-        "source": {
-          "nodeId": "nd_shadowshot",
-          "portId": "shadow"
-        },
-        "target": {
-          "nodeId": "nd_sblur",
-          "portId": "input"
-        }
-      },
       "ed_18_env_out_shot_environment": {
         "id": "ed_18_env_out_shot_environment",
         "source": {
@@ -177,28 +133,6 @@
         "target": {
           "nodeId": "nd_shot",
           "portId": "environment"
-        }
-      },
-      "ed_19_comp_out_out_input": {
-        "id": "ed_19_comp_out_out_input",
-        "source": {
-          "nodeId": "nd_comp",
-          "portId": "out"
-        },
-        "target": {
-          "nodeId": "nd_out",
-          "portId": "input"
-        }
-      },
-      "ed_cblur_in": {
-        "id": "ed_cblur_in",
-        "source": {
-          "nodeId": "nd_shadowshot",
-          "portId": "shadow"
-        },
-        "target": {
-          "nodeId": "nd_cblur",
-          "portId": "input"
         }
       },
       "ed_guides_hairs_lookup": {
@@ -212,70 +146,15 @@
           "portId": "lookup"
         }
       },
-      "ed_m0_picture": {
-        "id": "ed_m0_picture",
+      "ed_stage_out": {
+        "id": "ed_stage_out",
         "source": {
           "nodeId": "nd_shot",
           "portId": "out"
         },
         "target": {
-          "nodeId": "nd_floormask",
+          "nodeId": "nd_out",
           "portId": "input"
-        }
-      },
-      "ed_m1_depth_stage": {
-        "id": "ed_m1_depth_stage",
-        "source": {
-          "nodeId": "nd_shot",
-          "portId": "depth"
-        },
-        "target": {
-          "nodeId": "nd_floormask",
-          "portId": "more"
-        }
-      },
-      "ed_m2_depth_floor": {
-        "id": "ed_m2_depth_floor",
-        "source": {
-          "nodeId": "nd_shadowshot",
-          "portId": "depth"
-        },
-        "target": {
-          "nodeId": "nd_floormask",
-          "portId": "more"
-        }
-      },
-      "ed_s1_pool": {
-        "id": "ed_s1_pool",
-        "source": {
-          "nodeId": "nd_sblur",
-          "portId": "out"
-        },
-        "target": {
-          "nodeId": "nd_comp",
-          "portId": "more"
-        }
-      },
-      "ed_s2_contact": {
-        "id": "ed_s2_contact",
-        "source": {
-          "nodeId": "nd_cblur",
-          "portId": "out"
-        },
-        "target": {
-          "nodeId": "nd_comp",
-          "portId": "more"
-        }
-      },
-      "ed_s3_mask": {
-        "id": "ed_s3_mask",
-        "source": {
-          "nodeId": "nd_floormask",
-          "portId": "out"
-        },
-        "target": {
-          "nodeId": "nd_comp",
-          "portId": "more"
         }
       }
     },
@@ -327,41 +206,6 @@
           "y": -200
         },
         "type": "camera"
-      },
-      "nd_cblur": {
-        "definitionVersion": 1,
-        "id": "nd_cblur",
-        "label": "blur_contact",
-        "parameters": {
-          "extend": "hold",
-          "filter": "gaussian",
-          "size": 6
-        },
-        "position": {
-          "x": 1280,
-          "y": 500
-        },
-        "type": "blur"
-      },
-      "nd_comp": {
-        "definitionVersion": 1,
-        "id": "nd_comp",
-        "label": "wgsl_floorshadow",
-        "parameters": {
-          "contact": 0.9,
-          "shadowTint": [
-            0.16,
-            0.17,
-            0.24
-          ],
-          "source": "// The floor's shadow, in two parts. Input: the lit picture. More: 1 the floor-only pass's\n// shadow matte blurred wide (the soft pool under the figure), 2 the same matte blurred\n// tight (the contact shadow where a foot or the coat meets the floor), 3 the floor mask.\nstruct Params {\n  amount: f32,\n  strength: f32,    // @default 0.55  How dark the wide pool is at its core.\n  contact: f32,     // @default 0.85  How dark the tight contact shadow is.\n  debug: f32,       // @default 0 @choice  1 shows the pool (red), the contact (green) and the floor mask (blue).\n  shadowTint: vec3f, // @default 0.3  Colour the floor falls to inside the shadow.\n};\n@group(0) @binding(0) var inputSampler: sampler;\n@group(0) @binding(1) var inputTexture: texture_2d<f32>;\n@group(0) @binding(3) var<uniform> params: Params;\n@group(0) @binding(4) var inputTexture1: texture_2d<f32>;\n@group(0) @binding(5) var inputTexture2: texture_2d<f32>;\n@group(0) @binding(6) var inputTexture3: texture_2d<f32>;\n\n@fragment\nfn fs(@location(0) uv: vec2f) -> @location(0) vec4f {\n  let color = textureSampleLevel(inputTexture, inputSampler, uv, 0.0);\n  let pool = textureSampleLevel(inputTexture1, inputSampler, uv, 0.0).r;\n  let touch = textureSampleLevel(inputTexture2, inputSampler, uv, 0.0).r;\n  let onFloor = textureSampleLevel(inputTexture3, inputSampler, uv, 0.0).r;\n  if (params.debug > 0.5) { return vec4f(pool, touch, onFloor, 1.0); }\n  // The two do not add up to black: the contact deepens what the pool has left.\n  let wide = clamp(pool * params.strength, 0.0, 1.0);\n  let tight = clamp(touch * touch * params.contact, 0.0, 1.0);\n  let shade = (1.0 - (1.0 - wide) * (1.0 - tight)) * onFloor * params.amount;\n  return vec4f(mix(color.rgb, color.rgb * params.shadowTint, shade), color.a);\n}\n",
-          "strength": 0.45
-        },
-        "position": {
-          "x": 1600,
-          "y": 0
-        },
-        "type": "customWgslMulti"
       },
       "nd_env": {
         "definitionVersion": 1,
@@ -483,20 +327,6 @@
         },
         "type": "pointKernel"
       },
-      "nd_floormask": {
-        "definitionVersion": 1,
-        "id": "nd_floormask",
-        "label": "wgsl_floormask",
-        "parameters": {
-          "amount": 1,
-          "source": "// Where the picture shows the floor itself. Input: the lit picture (for its size). More: 1 the\n// picture's depth, 2 the floor-only pass's depth. Red is 1 where both agree: nothing stands\n// between the camera and the floor there.\nstruct Params {\n  amount: f32,\n};\n@group(0) @binding(0) var inputSampler: sampler;\n@group(0) @binding(1) var inputTexture: texture_2d<f32>;\n@group(0) @binding(3) var<uniform> params: Params;\n@group(0) @binding(4) var inputTexture1: texture_2d<f32>;\n@group(0) @binding(5) var inputTexture2: texture_2d<f32>;\n\nfn texel(t: texture_2d<f32>, uv: vec2f) -> vec4f {\n  let size = vec2i(textureDimensions(t));\n  return textureLoad(t, clamp(vec2i(uv * vec2f(size)), vec2i(0), size - vec2i(1)), 0);\n}\n\n@fragment\nfn fs(@location(0) uv: vec2f) -> @location(0) vec4f {\n  let seen = texel(inputTexture1, uv).r;\n  let floorDepth = texel(inputTexture2, uv).r;\n  let onFloor = step(abs(seen - floorDepth), 0.002 * max(floorDepth, 1.0)) * step(0.0001, floorDepth);\n  return vec4f(onFloor * params.amount, 0.0, 0.0, 1.0);\n}\n"
-        },
-        "position": {
-          "x": 1280,
-          "y": 300
-        },
-        "type": "customWgslMulti"
-      },
       "nd_gbody": {
         "definitionVersion": 1,
         "id": "nd_gbody",
@@ -511,20 +341,6 @@
         },
         "type": "geometry"
       },
-      "nd_gbshadow": {
-        "definitionVersion": 1,
-        "id": "nd_gbshadow",
-        "label": "geometry_bodyshadow",
-        "parameters": {
-          "mode": "surface",
-          "shadowOnly": true
-        },
-        "position": {
-          "x": 960,
-          "y": 1000
-        },
-        "type": "geometry"
-      },
       "nd_gfloor": {
         "definitionVersion": 1,
         "id": "nd_gfloor",
@@ -536,22 +352,6 @@
         "position": {
           "x": 640,
           "y": 600
-        },
-        "type": "geometry"
-      },
-      "nd_gfshadow": {
-        "definitionVersion": 1,
-        "id": "nd_gfshadow",
-        "label": "geometry_furshadow",
-        "parameters": {
-          "mode": "instances",
-          "scale": 0.06,
-          "shadowOnly": true,
-          "shape": "octahedron"
-        },
-        "position": {
-          "x": 960,
-          "y": 1200
         },
         "type": "geometry"
       },
@@ -738,15 +538,15 @@
             -0.75,
             -0.45
           ],
-          "intensity": 1.5,
+          "intensity": 1.25,
           "kind": "directional",
           "shadowCenter": [
             0,
-            1,
+            0.9,
             0
           ],
-          "shadowExtent": 2.6,
-          "shadowSoftness": 4,
+          "shadowExtent": 1.9,
+          "shadowSoftness": 3,
           "shadows": true
         },
         "position": {
@@ -928,44 +728,6 @@
         },
         "type": "pointKernel"
       },
-      "nd_sblur": {
-        "definitionVersion": 1,
-        "id": "nd_sblur",
-        "label": "blur_shadow",
-        "parameters": {
-          "extend": "hold",
-          "filter": "gaussian",
-          "size": 38
-        },
-        "position": {
-          "x": 1600,
-          "y": 600
-        },
-        "type": "blur"
-      },
-      "nd_shadowshot": {
-        "definitionVersion": 1,
-        "id": "nd_shadowshot",
-        "label": "render_shadow",
-        "parameters": {
-          "background": [
-            0,
-            0,
-            0,
-            1
-          ],
-          "camera": "camera_stage",
-          "depthOutput": true,
-          "lights": "light_shadow",
-          "scenes": "geometry_floor geometry_bodyshadow geometry_furshadow",
-          "shadowOutput": true
-        },
-        "position": {
-          "x": 1280,
-          "y": 600
-        },
-        "type": "render"
-      },
       "nd_shot": {
         "definitionVersion": 1,
         "id": "nd_shot",
@@ -990,10 +752,10 @@
             1
           ],
           "camera": "camera_stage",
-          "depthOutput": true,
+          "depthOutput": false,
           "environmentIntensity": 0.22,
           "environmentTaps": 16,
-          "lights": "light_key light_fill light_rim light_wall",
+          "lights": "light_key light_top light_fill light_rim",
           "scenes": "geometry_wall geometry_floor geometry_body geometry_coat"
         },
         "position": {
@@ -1031,25 +793,36 @@
         },
         "type": "pointTopology"
       },
-      "nd_sun": {
+      "nd_top": {
         "definitionVersion": 1,
-        "id": "nd_sun",
-        "label": "light_shadow",
+        "id": "nd_top",
+        "label": "light_top",
         "parameters": {
-          "direction": [
-            -0.08,
-            -1,
-            -0.06
+          "color": [
+            0.92,
+            0.96,
+            1,
+            1
           ],
-          "intensity": 1,
+          "direction": [
+            0.06,
+            -1,
+            0.12
+          ],
+          "intensity": 0.7,
           "kind": "directional",
-          "shadowExtent": 3.4,
+          "shadowCenter": [
+            0,
+            0.9,
+            0
+          ],
+          "shadowExtent": 1.7,
           "shadowSoftness": 4,
           "shadows": true
         },
         "position": {
-          "x": 1280,
-          "y": 1000
+          "x": 960,
+          "y": 200
         },
         "type": "light"
       },
