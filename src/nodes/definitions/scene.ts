@@ -9,7 +9,7 @@ import type { CameraMotion, CameraPose } from "../../domain/types/scene.ts";
 import type { CameraPayload, GeometryPayload, LightPayload, MapExtend, MaterialPayload, ProjectorPayload, ScenePairRef, ScenePayload } from "../../domain/types/scene.ts";
 import { resolveGroupPredicate } from "./points.ts";
 import { DEFAULT_MATERIAL } from "../../domain/types/scene.ts";
-import { cameraBasis, cameraFrame, cameraPayloadMatrix, directionalShadowMatrix, inCameraFrame, lookAt, pointShadowFaceMatrices, pointShadowFaceReaches, projectorDepthRange, projectorMatrix, SPOT_SHADOW_MAX_CONE, spotShadowMatrix } from "../../domain/geometry/camera.ts";
+import { cameraBasis, cameraFrame, cameraPayloadMatrix, directionalShadowMatrix, inCameraFrame, lookAt, multiply, pointShadowFaceMatrices, pointShadowFaceReaches, projectorDepthRange, projectorMatrix, SPOT_SHADOW_MAX_CONE, spotShadowMatrix } from "../../domain/geometry/camera.ts";
 import { identityMatrix, normalMatrix, objectMatrix } from "../../domain/geometry/transform.ts";
 import { gridPointCount, gridSheets, gridVertexCount, parseTopology, stripsOf, stripsPointCount, type StripSet } from "../../points/topology.ts";
 import { missingCompileResource, readCompileInputs, readValueInputs } from "./compile-context.ts";
@@ -32,6 +32,7 @@ import {
   GLASS_DOWN_WGSL,
   GLASS_PYRAMID_LEVELS,
   GLASS_VBLUR_WGSL,
+  MIRROR_OUT_WGSL,
   SHADOW_CLEAR_WGSL,
   backdropWgsl,
   glassInstancesWgsl,
@@ -60,7 +61,7 @@ import {
   envPrefilterLevelWgsl,
 } from "../shaders/scene-render.wgsl.ts";
 import { lineStorage, lineUniforms } from "./line-draw.ts";
-import { hairUniforms, materialHairNode } from "./material-hair.ts";
+import { hairUniforms, materialHairNode, MIRROR_PARAMETERS } from "./material-hair.ts";
 import { aoBlurWgsl, aoResolveWgsl, aoSampleCount } from "../shaders/scene-ao.wgsl.ts";
 
 /**
@@ -483,6 +484,8 @@ export const projectorNode: NodeDefinition = {
  * T1589b: why the shadow rows of a Light in Points mode are not read. Inactive and ignored,
  * never a refusal: flipping Mode on a casting Light must not stop the render.
  */
+/** T1915b: the Render's mirror rows are read with Mirror Plane on. */
+const mirrorOff = (values: Readonly<Record<string, unknown>>): string | null => (values["mirrorPlane"] === true ? null : "Mirror Plane is off.");
 const pointsCastNothing = (values: Readonly<Record<string, unknown>>): string | null =>
   values["mode"] === "points" ? "A shadow map belongs to one light: a Light in Single mode casts, the lights of a pointset do not." : null;
 
@@ -1084,6 +1087,18 @@ const GEOMETRY_PARAMETERS: ParameterSchema = {
     inactiveWhen: (values) => (values["mode"] === "lines" ? null : "Only lines are drawn as curves through their points."),
     description: "Lines mode: Subdivisions for a light's own shadow sweep. 1 is right for almost every coat: a shadow a texel or two wide does not show an elbow, and each casting light draws the lines again.",
   },
+  mirrorSubdivisions: {
+    type: "number",
+    label: "Mirror Subdivisions",
+    default: 1,
+    min: 1,
+    max: 4,
+    step: 1,
+    range: "bounded",
+    compileTime: true,
+    inactiveWhen: (values) => (values["mode"] === "lines" ? null : "Only lines are drawn as curves through their points."),
+    description: "Lines mode: Subdivisions for the draw in a Render's mirror picture (its Mirror Plane). 1 is right unless the mirror is polished and close: the vertices are what a coat costs there (measured on 125,000 hairs of 8 points: 3 pieces a segment cost 3 ms more than 1 and moved the reflection in a floor of roughness 0.3 by nothing that shows).",
+  },
   keepCoverage: {
     type: "boolean",
     label: "Keep Coverage",
@@ -1520,7 +1535,7 @@ export const geometryNode: NodeDefinition = {
     }
     /* T1889b: what a line's points carry for a material. A map of one on any other mode
        could only be dropped, so it is refused by name (§V288), as Size's is on a surface. */
-    const lineSubdivisions = (key: "subdivisions" | "shadowSubdivisions"): number => Math.max(1, Math.min(4, Math.round(readNumber(parameters, key, 1))));
+    const lineSubdivisions = (key: "subdivisions" | "shadowSubdivisions" | "mirrorSubdivisions"): number => Math.max(1, Math.min(4, Math.round(readNumber(parameters, key, 1))));
     const LINE_MAPS = ["occlusion", "shadeNormal", "lineTangent", "lineAlong", "lineId"] as const;
     const strayLineMaps = mode === "lines" ? [] : LINE_MAPS.filter((key) => parameterMaps[key] !== undefined);
     if (strayLineMaps.length > 0) {
@@ -2059,6 +2074,7 @@ export const geometryNode: NodeDefinition = {
               occlusion: Math.min(1, Math.max(0, readNumber(parameters, "occlusion", 1))),
               ...(lineSubdivisions("subdivisions") === 1 ? {} : { subdivisions: lineSubdivisions("subdivisions") }),
               ...(lineSubdivisions("shadowSubdivisions") === 1 ? {} : { shadowSubdivisions: lineSubdivisions("shadowSubdivisions") }),
+              ...(lineSubdivisions("mirrorSubdivisions") === 1 ? {} : { mirrorSubdivisions: lineSubdivisions("mirrorSubdivisions") }),
               ...(parameters["keepCoverage"] === true ? { keepCoverage: true } : {}),
               ...(parameters["thinLines"] === "coverage" ? { coverage: true as const } : {}),
               ...(alongMap.map === undefined ? {} : { along: alongMap.map }),
@@ -2191,6 +2207,7 @@ const TEXTURE_CATEGORIES: ReadonlyArray<readonly [RegExp, string]> = [
   [/^occlusionMap$/, "ambient occlusion"],
   [/^(albedoMap|roughnessMap)$/, "material maps"],
   [/^pyr\d/, "glass pyramid levels"],
+  [/^mirrorMap\d/, "mirror plane levels"],
 ];
 function textureLedger(
   nodeId: string,
@@ -2268,6 +2285,9 @@ export const renderNode: NodeDefinition = {
       description:
         "Equirect environment. Phong/PBR add its reflection along R, scaled by (1 − roughness) and the specular tint; lambert and unlit ignore it. u = atan2(R.x, −R.z)/2π + 0.5, v = acos(R.y)/π, read with textureLoad.",
     },
+    // T1915b: the mirror plane's two lists, referenced exactly as a light's casters are.
+    { id: "mirrorScenes", label: "Mirror Scenes", optional: true, variadic: true, type: { kind: "scene" } },
+    { id: "mirrorExclude", label: "Mirror Exclude", optional: true, variadic: true, type: { kind: "scene" } },
   ],
   outputs: [
     {
@@ -2327,6 +2347,15 @@ export const renderNode: NodeDefinition = {
       description:
         "The shadow matte as data: r, g, b = how shadowed each surface the camera sees is from the first three CASTING lights in the Lights list (1 = fully in shadow, 0 = lit, the lit pass's own shadow test and softness), a = 1 where a surface drew (0 = nothing). Surface geometry and mesh instances; enable with Shadow Output — off, this port produces nothing.",
     },
+    {
+      /* T1915b — the MIRROR PICTURE itself: the scene through the camera reflected in the
+         Mirror Plane, for a network that composites a reflection of its own. */
+      id: "mirror",
+      label: "Mirror",
+      type: RGBA_TEXTURE,
+      description:
+        "The mirror picture: the scene drawn through the camera reflected in the Mirror Plane, clipped at the plane, at Mirror Resolution held to this port's size. A pixel holds what the plane reflects at that same pixel of Out. rgb = the lit colour (linear); a = how far the mirrored ray ran from the plane to what it shows, coded t ÷ (1 + t), 1 where it shows the backdrop. Enable with Mirror Plane and Mirror Output — off, this port produces nothing.",
+    },
   ],
   depthOutputs: ["out", "depth", "normal", "albedo", "shadow", "lightDepth"],
   /* B226: depth, normal and albedo are drawn against `out`'s depth attachment. */
@@ -2340,12 +2369,15 @@ export const renderNode: NodeDefinition = {
     albedo: (parameters) => parameters["albedoOutput"] === true,
     shadow: (parameters) => parameters["shadowOutput"] === true,
     lightDepth: (parameters) => parameters["lightDepthOutput"] === true,
+    mirror: (parameters) => parameters["mirrorPlane"] === true && parameters["mirrorOutput"] === true,
   },
   sourceReferences: [
     { parameter: "scenes", input: "scenes", list: true },
     { parameter: "camera", input: "camera" },
     { parameter: "lights", input: "lights", list: true },
     { parameter: "projectors", input: "projectors", list: true },
+    { parameter: "mirrorScenes", input: "mirrorScenes", list: true },
+    { parameter: "mirrorExclude", input: "mirrorExclude", list: true },
   ],
   parameters: {
     scenes: { type: "string", label: "Scenes", default: "", description: "Space-separated geometry names, in draw order." },
@@ -2506,6 +2538,96 @@ export const renderNode: NodeDefinition = {
       ],
       description: "Taps per pixel in the resolve. More taps is a smoother field before the blur, at a linear cost.",
       inactiveWhen: (values) => (values["ambientOcclusion"] === true ? null : "Ambient Occlusion is off."),
+    },
+    /*
+     * T1915b — THE MIRROR PLANE: a planar reflection, the scene drawn again through the camera
+     * reflected in a plane and offered to the materials that lie in it
+     * (docs/mirror-plane-design-2026-12-01.md). One switch, priced where it is thrown; off,
+     * the Render emits the passes and the texts it always did.
+     */
+    mirrorPlane: {
+      type: "boolean",
+      label: "Mirror Plane",
+      default: false,
+      compileTime: true,
+      description:
+        "A planar reflection for a floor, a wall of mirror, still water. The Render draws its geometries a second time through the camera reflected in the plane (Mirror Point, Mirror Normal), clipped at the plane, under the same lights and the frame's own shadow maps, into a mirror picture; a Material · Phong, PBR or WGSL with Mirror on reads it where its surface lies in the plane, by its Fresnel, blurred by its roughness and by how far the reflected thing is from the plane (sharp at a foot, soft further up). Unlike a screen-space reflection it shows what is hidden or out of frame in the picture. COSTS A SECOND LIT DRAW of every mirrored geometry (no second shadow sweep), a second light grid, and eight small blur passes; lower Mirror Resolution or shorten Mirror Scenes to pay less. Glass and the mirror surface itself are not drawn in it; no ambient occlusion in it. With the camera behind the plane the mirror picture is its backdrop. Set a material's Mirror, or Mirror Output, or nothing is drawn for it.",
+    },
+    mirrorPoint: {
+      type: "vector",
+      size: 3,
+      label: "Mirror Point",
+      default: [0, 0, 0],
+      description: "A world point the mirror plane passes through. A value: moving the plane rebuilds nothing.",
+      inactiveWhen: mirrorOff,
+    },
+    mirrorNormal: {
+      type: "vector",
+      size: 3,
+      label: "Mirror Normal",
+      default: [0, 1, 0],
+      description: "The side of the plane that reflects, as a direction (any length; zero reads as up). 0, 1, 0 is a floor seen from above. A value.",
+      inactiveWhen: mirrorOff,
+    },
+    mirrorResolution: {
+      type: "enum",
+      label: "Mirror Resolution",
+      default: "full",
+      compileTime: true,
+      options: [
+        { value: "full", label: "Full" },
+        { value: "half", label: "Half" },
+        { value: "quarter", label: "Quarter" },
+      ],
+      description:
+        "The mirror picture's size against the output. Half draws a quarter of the pixels and blurs twice as wide per level: right for a satin or rough floor, soft on a polished one where the reflection meets the thing.",
+      inactiveWhen: mirrorOff,
+    },
+    mirrorAntialias: {
+      type: "enum",
+      label: "Mirror Antialias",
+      default: "none",
+      compileTime: true,
+      options: [
+        { value: "none", label: "None" },
+        { value: "msaa", label: "MSAA 4x" },
+      ],
+      description:
+        "Multisampling of the mirror picture, apart from the Render's own Antialias. None: one sample a pixel, and lines covered by their share of a pixel (Thin Lines: Coverage) are a dither of whole pixels there, which a rough mirror's blur averages. MSAA 4x: smooth edges and five levels of line coverage, for a polished mirror, at about four times the mirror picture's fill.",
+      inactiveWhen: mirrorOff,
+    },
+    mirrorScenes: {
+      type: "string",
+      label: "Mirror Scenes",
+      default: "",
+      description:
+        "Space-separated geometry names: the ONLY geometries drawn in the mirror picture. Empty: every geometry this Render draws. Each one listed is lit and drawn a second time, so leave out what the plane never shows.",
+      inactiveWhen: mirrorOff,
+    },
+    mirrorExclude: {
+      type: "string",
+      label: "Mirror Exclude",
+      default: "",
+      description: "Space-separated geometry names NOT drawn in the mirror picture: taken out of Mirror Scenes, or out of everything when that is empty. A geometry lying in the plane that is not the mirror itself belongs here.",
+      inactiveWhen: mirrorOff,
+    },
+    mirrorTolerance: {
+      type: "number",
+      label: "Mirror Tolerance",
+      default: 0.01,
+      min: 0,
+      range: "floor",
+      description:
+        "How far from the plane, in world units, a surface with Mirror on still reads the mirror picture in full; by twice that it reads none (and takes the environment's reflection again). Raise it for a floor with relief. A value.",
+      inactiveWhen: mirrorOff,
+    },
+    mirrorOutput: {
+      type: "boolean",
+      label: "Mirror Output",
+      default: false,
+      compileTime: true,
+      description: "Copies the mirror picture into the Mirror output port: one more full-target pass. Off, the port allocates nothing.",
+      inactiveWhen: mirrorOff,
     },
   },
   resolutionPolicy: { kind: "project" },
@@ -2793,6 +2915,8 @@ export const renderNode: NodeDefinition = {
       | { key: string; scale: number }
       // T939: the SSAA surface — 2x, with depth (it IS the scene target while on).
       | { key: string; scale: number; depth: true }
+      // T1915b: the mirror picture — with depth, and multisampled where asked.
+      | { key: string; scale: number; depth: true; msaa?: true }
       // T1427b: the prefiltered environment's levels and atlas — HDR, no depth.
       | { key: string; scale: number; format: "rgba16float" }
       // T1589b: the light table — the pointset Lights' records and the grid's cells.
@@ -2840,6 +2964,131 @@ export const renderNode: NodeDefinition = {
     ] as const;
 
     /*
+     * T1915b — THE MIRROR PLANE (docs/mirror-plane-design-2026-12-01.md).
+     *
+     * With R the reflection in the plane, the mirror picture is drawn through `VP · R` from
+     * the eye `R · eye`: WORLD POSITIONS STAY TRUE, so every light, shadow map, projector and
+     * the environment is read exactly as the picture's own draws read it, and what a pixel of
+     * the plane reflects is at that same pixel of the mirror picture.
+     *
+     * NOTHING BELOW THE PLANE IS DRAWN, BY CLIPPING: the z row of that matrix is the plane
+     * itself (an oblique near plane), scaled so that everything the view holds stays under
+     * the far plane. Clip z is `scale × height above the plane`, w is the view depth it was:
+     * along any ray from the mirrored eye (which is below the plane) z ÷ w grows with
+     * distance, so the depth test orders as it always does. No text changes and no fragment
+     * is discarded, in either generator.
+     *
+     * What exists only when something READS the picture: a material with Mirror on (then the
+     * blur pyramid too), or Mirror Output.
+     */
+    const readsMirror = (payload: GeometryPayload): boolean =>
+      payload.material.mirror !== undefined &&
+      (payload.material.model === "phong" || payload.material.model === "pbr") &&
+      payload.castOnly !== true &&
+      !additiveSurface(payload) &&
+      (payload.mode === "surface" || payload.instanceMesh !== undefined);
+    const mirrorOutTarget = parameters["mirrorPlane"] === true && parameters["mirrorOutput"] === true ? outputs["mirror"] : undefined;
+    const mirror = (() => {
+      if (parameters["mirrorPlane"] !== true) return undefined;
+      const pyramid = geometries.some(({ payload }) => readsMirror(payload));
+      if (!pyramid && mirrorOutTarget === undefined) {
+        diagnostics.push({
+          severity: "warning",
+          code: "node.scene.mirror",
+          message: `Node "${nodeId}": Mirror Plane is on and nothing reads it: no geometry it draws as a Surface or as mesh instances wears a Material · Phong, PBR or WGSL with Mirror on, and Mirror Output is off. No mirror picture is drawn.`,
+          nodeId,
+          suggestion: "Turn Mirror on in the floor's material, or Mirror Output on here, or Mirror Plane off.",
+        });
+        return undefined;
+      }
+      const asked = vec3(parameters, "mirrorNormal", [0, 1, 0]);
+      const length = Math.hypot(asked[0], asked[1], asked[2]);
+      const n = length > 1e-9 ? ([asked[0] / length, asked[1] / length, asked[2] / length] as const) : ([0, 1, 0] as const);
+      const point = vec3(parameters, "mirrorPoint", [0, 0, 0]);
+      const plane = [n[0], n[1], n[2], -(n[0] * point[0] + n[1] * point[1] + n[2] * point[2])];
+      const turned = (v: readonly number[]): [number, number, number] => {
+        const along = 2 * (n[0] * (v[0] ?? 0) + n[1] * (v[1] ?? 0) + n[2] * (v[2] ?? 0));
+        return [(v[0] ?? 0) - along * n[0], (v[1] ?? 0) - along * n[1], (v[2] ?? 0) - along * n[2]];
+      };
+      const eyeHeight = n[0] * camera.eye[0] + n[1] * camera.eye[1] + n[2] * camera.eye[2] + (plane[3] ?? 0);
+      const eye = [camera.eye[0] - 2 * eyeHeight * n[0], camera.eye[1] - 2 * eyeHeight * n[1], camera.eye[2] - 2 * eyeHeight * n[2], 0];
+      /* R, column-major: the linear part I − 2nnᵀ, the translation −2dn. */
+      const reflection = new Float32Array(16);
+      for (let column = 0; column < 3; column += 1) {
+        for (let rowIndex = 0; rowIndex < 3; rowIndex += 1) reflection[column * 4 + rowIndex] = (column === rowIndex ? 1 : 0) - 2 * (n[rowIndex] ?? 0) * (n[column] ?? 0);
+        reflection[12 + column] = -2 * (plane[3] ?? 0) * (n[column] ?? 0);
+      }
+      reflection[15] = 1;
+      /* The view's own matrix, mirrored: what the mirrored view's light grid is built over. */
+      const matrix = multiply(viewProjectionMatrix, reflection);
+      /* The most a height above the plane can be against a view depth (perspective: w) or in
+         all (orthographic: w = 1), over the whole frustum, whatever the camera's roll. */
+      const facing = Math.abs(n[0] * bbForward[0] + n[1] * bbForward[1] + n[2] * bbForward[2]);
+      const across = Math.sqrt(Math.max(0, 1 - facing * facing));
+      const tanHalf = Math.tan((camera.fovDeg * Math.PI) / 360);
+      const orthoHalf = Math.max(camera.orthoHeight, 1e-6) / 2;
+      const reach = camera.ortho
+        ? Math.max(camera.far, 1e-3) * facing + across * Math.hypot(orthoHalf * aspect, orthoHalf)
+        : facing + across * Math.hypot(tanHalf * aspect, tanHalf);
+      const depthScale = 0.999 / Math.max(reach, 1e-6);
+      const viewProjection = Array.from(matrix);
+      for (let column = 0; column < 4; column += 1) viewProjection[column * 4 + 2] = depthScale * (plane[column] ?? 0);
+      const scale = parameters["mirrorResolution"] === "quarter" ? 0.25 : parameters["mirrorResolution"] === "half" ? 0.5 : 1;
+      /* The size the compiler gives a scratch target of that scale (compile.ts). */
+      const size = [Math.max(1, Math.round(resolution[0] * scale)), Math.max(1, Math.round(resolution[1] * scale))] as const;
+      const surfaceSize = [resolution[0] * (ssaa ? 2 : 1), resolution[1] * (ssaa ? 2 : 1)] as const;
+      const targetId = `scratch:${nodeId}:mirror`;
+      const tolerance = Math.max(0, readNumber(parameters, "mirrorTolerance", 0.01));
+      const only = sceneOf("mirrorScenes").flatMap((binding) => (binding.source === undefined ? [] : [binding.source.nodeId]));
+      const never = new Set(sceneOf("mirrorExclude").flatMap((binding) => (binding.source === undefined ? [] : [binding.source.nodeId])));
+      const listed = only.length === 0 ? undefined : new Set(only);
+      return {
+        plane,
+        eye,
+        matrix,
+        viewProjection,
+        right: turned(bbRight),
+        up: turned(bbUp),
+        forward: turned(bbForward),
+        /* Behind the plane the camera sees no reflection, and the clip above is not one. */
+        behind: eyeHeight <= 0,
+        scale,
+        size,
+        targetId,
+        msaa: parameters["mirrorAntialias"] === "msaa",
+        pyramid,
+        draws: (payload: GeometryPayload, source: string): boolean =>
+          (listed === undefined || listed.has(source)) && !never.has(source) && !readsMirror(payload) && payload.material.model !== "glass",
+        /* What a reading draw binds: the picture, then its four blurred levels. */
+        textures: Array.from({ length: GLASS_PYRAMID_LEVELS }, (_, level) => ({
+          binding: `mirrorMap${level}`,
+          resourceId: level === 0 ? targetId : `scratch:${nodeId}:mirrorPyr${level}`,
+          sampled: "unfiltered" as const,
+        })),
+        readUniforms: (strength: number): Record<string, number[]> => ({
+          mirror: [strength, tolerance, size[0] / surfaceSize[0], size[1] / surfaceSize[1]],
+          /* Mirror pixels a radian of view (perspective) or a world unit (orthographic). */
+          mirrorLens: camera.ortho ? [0, size[1] / (2 * orthoHalf), Math.max(camera.far, 1e-3), 0] : [size[1] / (2 * tanHalf), 0, Math.max(camera.far, 1e-3), 0],
+          mirrorPlane: plane,
+        }),
+      };
+    })();
+    /** T1915b: what a lit draw is drawn THROUGH: the picture's own camera and target, or the mirror's. */
+    interface DrawView {
+      readonly id: string;
+      readonly target: string;
+      readonly viewProjection: number[];
+      readonly eye: number[];
+      readonly right: readonly [number, number, number];
+      readonly up: readonly [number, number, number];
+      /** The target's height in pixels: what a line's width is floored in. */
+      readonly height: number;
+      readonly samples: number;
+      readonly table: LightTablePlan | undefined;
+      readonly mirror: boolean;
+    }
+
+    /*
      * T1588b — THE ONE PLACE A PASS GETS ITS MODEL MATRIX: the geometry's own
      * `objectMatrix` (composed by the Geometry node) and, for the passes that light,
      * its normal matrix. Every surface draw below spreads one of these two.
@@ -2859,14 +3108,14 @@ export const renderNode: NodeDefinition = {
      * so the two cannot disagree about what a geometry is.
      */
     const refusedShape = (refused: NonNullable<CompiledNodeDescription["diagnostics"]>[number]) => ({ refused });
-    const surfaceShapeOf = (payload: GeometryPayload, source: string) => {
+    const surfaceShapeOf = (payload: GeometryPayload, source: string, mirrored = false) => {
       /* T1581b: the SHAPE this draw fetches — the instance mesh's own pointset and triangles,
          or the geometry's points and their topology. Everything below reads the shape. */
       const instanceMesh = payload.instanceMesh;
       const shapePairs = instanceMesh?.pairs ?? payload.pairs;
       /* T1889b: a Lines draw is the surface's own from the fragment stage on; what differs
          is what it draws (strips, an instance a line) and what it binds (whole buffers). */
-      const lineDraw = lineStorage(payload);
+      const lineDraw = lineStorage(payload, undefined, true, false, mirrored);
       if (payload.mode === "lines" && lineDraw === undefined) {
         return refusedShape({ severity: "error", code: "node.scene.lines", message: `Node "${nodeId}": geometry "${source}" is in Lines mode and its points claim no strips, or carry no position.`, nodeId });
       }
@@ -3669,6 +3918,18 @@ export const renderNode: NodeDefinition = {
       passes.push(...lightTable.passes);
       diagnostics.push(...lightTable.warnings);
     }
+    const mainView: DrawView = {
+      id: "scene",
+      target,
+      viewProjection: viewProjectionUniform,
+      eye: [camera.eye[0], camera.eye[1], camera.eye[2], 0],
+      right: bbRight,
+      up: bbUp,
+      height: resolution[1] * (ssaa ? 2 : 1),
+      samples: parameters["antialias"] === "msaa" ? 4 : 1,
+      table: lightTable,
+      mirror: false,
+    };
 
     /* T1417b: the first casting light's map again, into the Light Depth port — the same
        sweeps at the port's own size, so a reader rebuilds the layout from the light alone. */
@@ -3966,6 +4227,9 @@ export const renderNode: NodeDefinition = {
       });
     }
     const halfHeight = camera.ortho ? 0 : Math.tan((camera.fovDeg * Math.PI) / 360);
+    /* T1915b: the mirror phase stands HERE, ahead of the backdrop: its picture is whole before
+       any draw into the colour reads it, and it does not split their run (T1604b). */
+    const mirrorPhaseAt = passes.length;
     passes.push({
       kind: "draw",
       id: `${nodeId}:backdrop`,
@@ -4035,9 +4299,13 @@ export const renderNode: NodeDefinition = {
         ],
       ]),
     );
-    const emitGeometry = ({ payload, source }: { payload: GeometryPayload; source: string }, index: number): void => {
+    const emitGeometry = ({ payload, source }: { payload: GeometryPayload; source: string }, index: number, view: DrawView = mainView): void => {
       /* T1414b: a shadow-only body is in the light sweeps above and in nothing the camera draws. */
       if (payload.castOnly === true) return;
+      /* T1915b: the mirror picture draws a geometry again; what the Render says of it, it has said. */
+      const said: typeof diagnostics = view.mirror ? [] : diagnostics;
+      const mirrorPassOption = view.mirror ? { mirrorPass: true } : {};
+      const mirrorPassUniforms = view.mirror && mirror !== undefined ? { mirrorPlane: mirror.plane } : {};
       /* T1581b: MESH instances are surface citizens — they take the surface branch below. */
       const instanceMesh = payload.instanceMesh;
       if ((payload.mode === "instances" && instanceMesh === undefined) || payload.mode === "points" || payload.mode === "beam") {
@@ -4045,7 +4313,7 @@ export const renderNode: NodeDefinition = {
            through another one, and a material whose code silently did not run would teach
            that the code is broken. Refused by name. */
         if (payload.material.custom !== undefined) {
-          diagnostics.push({
+          said.push({
             severity: "error",
             code: "node.scene.material",
             message: `Node "${nodeId}": geometry "${source}" is drawn as ${payload.mode === "instances" ? "primitive instances" : payload.mode} but wears a Material · WGSL, which runs on surface geometry and mesh instances only.`,
@@ -4055,7 +4323,7 @@ export const renderNode: NodeDefinition = {
           return;
         }
         if (payload.material.model === "hair") {
-          diagnostics.push(hairOnOther(nodeId, source, payload.mode === "instances" ? "primitive instances" : payload.mode));
+          said.push(hairOnOther(nodeId, source, payload.mode === "instances" ? "primitive instances" : payload.mode));
           return;
         }
         const billboard = payload.mode === "points";
@@ -4065,7 +4333,7 @@ export const renderNode: NodeDefinition = {
         const beam = payload.mode === "beam";
         const position = payload.pairs["position"];
         if (position === undefined) {
-          diagnostics.push({
+          said.push({
             severity: "error",
             code: "node.scene.geometry",
             message: `Node "${nodeId}": geometry "${source}" carries no position pair.`,
@@ -4077,7 +4345,7 @@ export const renderNode: NodeDefinition = {
         if (material.maps.albedo !== undefined || material.maps.roughness !== undefined) {
           // §V288/V368: instances have no uv yet — a map that silently did nothing
           // would teach that maps are broken. Refuse by name until instance uvs exist.
-          diagnostics.push({
+          said.push({
             severity: "error",
             code: "node.scene.maps",
             message: `Node "${nodeId}": geometry "${source}" wears a material with texture maps, but a ${payload.mode} draw has no uv to sample by yet — maps work on surface geometry.`,
@@ -4086,7 +4354,7 @@ export const renderNode: NodeDefinition = {
           return;
         }
         if (material.model !== "unlit" && lights.length === 0) {
-          diagnostics.push({
+          said.push({
             severity: "warning",
             code: "node.scene.unlit",
             message: `Node "${nodeId}": geometry "${source}" wears a lit material but no lights are named — ambient floor only.`,
@@ -4097,7 +4365,7 @@ export const renderNode: NodeDefinition = {
            draw through the surface generator. These three draw through another one and take
            them with the row's fourth slice; until then that is SAID, not a silent dark body. */
         if (material.model !== "unlit" && pointLights.length > 0) {
-          diagnostics.push({
+          said.push({
             severity: "warning",
             code: "node.scene.lightDraw",
             message: `Node "${nodeId}": geometry "${source}" is drawn as ${payload.mode === "instances" ? "primitive instances" : payload.mode}, which the lights of a Light in Points mode (${pointLights.map((light) => `"${light.nodeId}"`).join(", ")}) do not light yet: they light Surface geometry and mesh instances.`,
@@ -4109,7 +4377,7 @@ export const renderNode: NodeDefinition = {
            and a block takes no cone (slice 7). A spot that does not cast has its cone on
            every Surface of this Render and none here, which is SAID. A casting one has none
            anywhere, and its Light says that. */
-        if (material.model !== "unlit" && namedSpots.length > 0) diagnostics.push(lightSpotDraw(nodeId, source, payload.mode, namedSpots));
+        if (material.model !== "unlit" && namedSpots.length > 0) said.push(lightSpotDraw(nodeId, source, payload.mode, namedSpots));
         const model =
         material.model === "unlit"
           ? "unlit"
@@ -4124,7 +4392,7 @@ export const renderNode: NodeDefinition = {
               : "lambert";
         /* T624: an unlit material has no ambient term to occlude, so it binds nothing —
            the shader generator makes the same call, and the two must agree. */
-        const aoActive = aoEnabled && model !== "unlit";
+        const aoActive = aoEnabled && model !== "unlit" && !view.mirror;
         /* T704: a projector is a LIGHT — unlit takes none, and binds none. */
         const projActive = projectorOptions.length > 0 && model !== "unlit";
         const specularColor =
@@ -4159,7 +4427,7 @@ export const renderNode: NodeDefinition = {
         }
         passes.push({
           kind: "draw",
-          id: `${nodeId}:scene:${index}`,
+          id: `${nodeId}:${view.id}:${index}`,
           nodeId,
           /* T917: additive LIGHT — sums onto what is drawn and stops writing depth (it
              still tests), so overlapping beams add instead of fighting the z-buffer. */
@@ -4188,8 +4456,9 @@ export const renderNode: NodeDefinition = {
             ...(beam ? { beam: true } : {}),
             /* T723: the turn, and the generator rotates the NORMALS with it. */
             ...(payload.orientAttribute === undefined ? {} : { pointOrient: true }),
+            ...mirrorPassOption,
           })),
-          target,
+          target: view.target,
           topology: "triangle-list",
           instances: counted?.instances ?? payload.capacity,
           vertexCount: billboard || beam ? 6 : 36,
@@ -4219,8 +4488,8 @@ export const renderNode: NodeDefinition = {
               : payload.group.binds.map((bind) => attributeBinding(`group_${bind.attribute}`, bind))),
           ],
           uniforms: {
-            viewProjection: Array.from(viewProjectionMatrix),
-            eye: [camera.eye[0], camera.eye[1], camera.eye[2], 0],
+            viewProjection: view.viewProjection,
+            eye: view.eye,
             ambientColor: [ambient[0] ?? 1, ambient[1] ?? 1, ambient[2] ?? 1, ambientIntensity],
             baseColor: [...material.baseColor],
             specular: [...specularColor, shininess],
@@ -4238,8 +4507,8 @@ export const renderNode: NodeDefinition = {
             ],
             ...(billboard
               ? {
-                  billboardRight: [bbRight[0], bbRight[1], bbRight[2], 0],
-                  billboardUp: [bbUp[0], bbUp[1], bbUp[2], 0],
+                  billboardRight: [view.right[0], view.right[1], view.right[2], 0],
+                  billboardUp: [view.up[0], view.up[1], view.up[2], 0],
                 }
               : {}),
             ...Object.fromEntries(
@@ -4257,6 +4526,7 @@ export const renderNode: NodeDefinition = {
               ? {}
               : { environment: [environmentIntensity, 0, 0, 0] }),
             ...(projActive ? projectorUniforms : {}),
+            ...mirrorPassUniforms,
           },
           ...(casting.length === 0 && environmentResource === undefined && !aoActive && !projActive
             ? {}
@@ -4280,9 +4550,9 @@ export const renderNode: NodeDefinition = {
         });
         return;
       }
-      const shape = surfaceShapeOf(payload, source);
+      const shape = surfaceShapeOf(payload, source, view.mirror);
       if ("refused" in shape) {
-        diagnostics.push(shape.refused);
+        said.push(shape.refused);
         return;
       }
       const { lineDraw, meshTopology } = shape;
@@ -4290,7 +4560,7 @@ export const renderNode: NodeDefinition = {
          the line programs, which face each sweep's own viewer and carry no material. Said,
          because a cut picture over a whole shadow reads as a fault in the light. */
       if (lineDraw !== undefined && payload.material.custom?.coverage === true) {
-        diagnostics.push({
+        said.push({
           severity: "warning",
           code: "node.scene.coverageLines",
           message: `Node "${nodeId}": geometry "${source}" is in Lines mode and its material declares \`coverage\`: the lines are cut in the picture, and they still cast their whole shadow and stand whole in the Depth output and the occlusion.`,
@@ -4303,14 +4573,14 @@ export const renderNode: NodeDefinition = {
          has none to read, and a model that silently became lambert would teach that it is
          broken: refused by name (§V288). */
       if (material.model === "hair" && lineDraw === undefined) {
-        diagnostics.push(hairOnOther(nodeId, source, instanceMesh !== undefined ? "mesh instances" : "a surface"));
+        said.push(hairOnOther(nodeId, source, instanceMesh !== undefined ? "mesh instances" : "a surface"));
         return;
       }
       if (material.model !== "unlit" && lights.length === 0 && pointLights.length === 0) {
         // §V369's cousin: a lit material under zero lights is the flat-ambient look
         // wearing a finished face. Render it (the floor exists for exactly this), but
         // SAY it.
-        diagnostics.push({
+        said.push({
           severity: "warning",
           code: "node.scene.unlit",
           message: `Node "${nodeId}": geometry "${source}" wears a lit material but no lights are named — ambient floor only.`,
@@ -4324,7 +4594,9 @@ export const renderNode: NodeDefinition = {
       } = surfaceDrawParts(payload, shape);
       /* T624: see the instances branch — unlit binds no occlusion map. T1889b: nor does the
          Hair model, which has the coat's own occlusion and reads no screen-space one. */
-      const aoActive = aoEnabled && model !== "unlit" && model !== "hair";
+      const aoActive = aoEnabled && model !== "unlit" && model !== "hair" && !view.mirror;
+      /* T1915b: this draw reads the mirror picture (never from inside it). */
+      const reads = !view.mirror && mirror !== undefined && mirror.pyramid && readsMirror(payload);
       /* T704: see the instances branch — unlit takes no projectors. */
       const projActive = projectorOptions.length > 0 && model !== "unlit";
       /* T1411b: an additive surface sums onto what is drawn and stops writing depth (it
@@ -4337,12 +4609,12 @@ export const renderNode: NodeDefinition = {
       const surface = (options: SceneShadingOptions): Pick<DrawPassDescriptor, "shader" | "sourceMap"> => {
         /* T1589b: the draw that LIGHTS walks the light table. A G-buffer layer lights nothing,
            and an unlit material takes no light of any kind. */
-        const walks = lightTable !== undefined && options.gbuffer === undefined && options.model !== "unlit";
+        const walks = view.table !== undefined && options.gbuffer === undefined && options.model !== "unlit";
         return surfaceText(walks ? { ...options, lightGrid: true } : options);
       };
       const litPass: DrawPassDescriptor = {
         kind: "draw",
-        id: `${nodeId}:scene:${index}`,
+        id: `${nodeId}:${view.id}:${index}`,
         nodeId,
         ...(additive ? { blend: "additive" as const, depthWrite: false } : {}),
         ...(lineCoverage === "equal" ? { depthEqual: true, depthWrite: false } : {}),
@@ -4368,9 +4640,11 @@ export const renderNode: NodeDefinition = {
             ? {}
             : { mesh: { uv: meshUv !== undefined, surface: meshSurfacePair !== undefined, emissive: meshEmissive !== undefined } }),
           ...customOption,
+          ...mirrorPassOption,
+          ...(reads ? { mirror: true } : {}),
         }),
         ...(material.custom === undefined ? {} : { sharedBinding: CUSTOM_SURFACE_FRAME_BINDING }),
-        target,
+        target: view.target,
         topology: lineDraw === undefined ? "triangle-list" : "triangle-strip",
         instances: lineDraw !== undefined ? lineDraw.strips.rows : instanceMesh === undefined ? 1 : meshInstanceCount(payload),
         vertexCount,
@@ -4381,6 +4655,7 @@ export const renderNode: NodeDefinition = {
         casting.length === 0 &&
         !aoActive &&
         !projActive &&
+        !reads &&
         (environmentResource === undefined || !envLit(model))
           ? {}
           : {
@@ -4397,17 +4672,18 @@ export const renderNode: NodeDefinition = {
                   ? [{ binding: "occlusionMap", resourceId: aoTargetId, sampled: "unfiltered" as const }]
                   : []),
                 ...(projActive ? projectorTextures : []),
+                ...(reads && mirror !== undefined ? mirror.textures : []),
               ],
             }),
         uniforms: {
-          viewProjection: viewProjectionUniform,
+          viewProjection: view.viewProjection,
           ...placement,
-          eye,
+          eye: view.mirror ? view.eye : eye,
           ambientColor: [ambient[0] ?? 1, ambient[1] ?? 1, ambient[2] ?? 1, ambientIntensity],
           ...materialUniforms,
           ...(lineDraw === undefined
             ? {}
-            : lineUniforms(payload, lineDraw.strips, resolution[1] * (ssaa ? 2 : 1), lineDraw.subdivisions)),
+            : lineUniforms(payload, lineDraw.strips, view.height, lineDraw.subdivisions)),
           ...(model === "hair" ? hairUniforms(material) : {}),
           ...blockLightUniforms,
           ...shadowSlotUniforms,
@@ -4415,6 +4691,8 @@ export const renderNode: NodeDefinition = {
             ? {}
             : { environment: [environmentIntensity, 0, 0, 0] }),
           ...(projActive ? projectorUniforms : {}),
+          ...mirrorPassUniforms,
+          ...(reads && mirror !== undefined ? mirror.readUniforms(material.mirror?.reflection ?? 1) : {}),
         },
         uniformBinding: "params",
         clear: false,
@@ -4423,30 +4701,30 @@ export const renderNode: NodeDefinition = {
          target: the same lines by the same texts, their depth written at the samples each one
          keeps. It reads what places a line and nothing a material reads. */
       if (lineCoverage === "equal" && lineDraw !== undefined) {
-        const cover = lineStorage(payload, undefined, false);
+        const cover = lineStorage(payload, undefined, false, false, view.mirror);
         if (cover !== undefined) {
-          const samples = parameters["antialias"] === "msaa" ? 4 : 1;
+          const samples = view.samples;
           passes.push({
             kind: "draw",
-            id: `${nodeId}:scene:${index}:cover`,
+            id: `${nodeId}:${view.id}:${index}:cover`,
             nodeId,
             shader: text(() => linesCoverageWgsl({ lines: cover.option, samples })),
-            target,
+            target: view.target,
             topology: "triangle-strip",
             instances: cover.strips.rows,
             vertexCount: cover.vertexCount,
             buffers: cover.buffers,
             uniforms: {
-              viewProjection: viewProjectionUniform,
+              viewProjection: view.viewProjection,
               ...modelOf(payload),
-              eye,
-              ...lineUniforms(payload, cover.strips, resolution[1] * (ssaa ? 2 : 1), cover.subdivisions),
+              eye: view.mirror ? view.eye : eye,
+              ...lineUniforms(payload, cover.strips, view.height, cover.subdivisions),
             },
             uniformBinding: "params",
             clear: false,
           });
           if (samples === 1 && !ssaa) {
-            diagnostics.push({
+            said.push({
               severity: "info",
               code: "node.scene.thinLines",
               message: `Node "${nodeId}": geometry "${source}" covers its thin lines by their share of a pixel (Thin Lines: Coverage), and with Antialias: None a pixel has one sample: a thin line is a dither of whole pixels.`,
@@ -4459,10 +4737,12 @@ export const renderNode: NodeDefinition = {
       /* T1589b: the lit draw binds the light table, with the grid's three rows. The layers
          below spread `litPass` itself, so they bind neither. */
       passes.push(
-        lightTable === undefined || model === "unlit"
+        view.table === undefined || model === "unlit"
           ? litPass
-          : { ...litPass, buffers: [...(litPass.buffers ?? []), lightTable.buffer], uniforms: { ...litPass.uniforms, ...lightTable.uniforms } },
+          : { ...litPass, buffers: [...(litPass.buffers ?? []), view.table.buffer], uniforms: { ...litPass.uniforms, ...view.table.uniforms } },
       );
+      /* T1915b: the mirror picture has no layers. */
+      if (view.mirror) return;
       /* T1371b/T1380b: the same surface into each G-buffer layer — same material, same
          buffers, only the uniforms that generator declares (no lights, shadows, environment
          or projectors). T1411b: an additive surface is light, not a surface a screen-space
@@ -4503,6 +4783,125 @@ export const renderNode: NodeDefinition = {
         });
       }
     };
+    /*
+     * T1915b — THE MIRROR PHASE: the mirrored view's light grid, its backdrop, the mirrored
+     * geometries' lit draws (opaque, then additive), and the blur pyramid of the result.
+     * Emitted here, where `emitGeometry` is, and moved to where it stands (`mirrorPhaseAt`).
+     */
+    if (mirror !== undefined) {
+      const first = passes.length;
+      scratch.push({ key: "mirror", scale: mirror.scale, depth: true, ...(mirror.msaa ? { msaa: true as const } : {}) });
+      const mirrored = geometries.map((entry, index) => ({ ...entry, index })).filter(({ payload, source }) => mirror.draws(payload, source));
+      /* A fragment finds its ranged lights by its tile and its depth in the view it is drawn
+         through, so the mirrored view has a grid of its own over the same rows. */
+      const mirrorLights = !mirrored.some(({ payload }) => litSurfaceDraw(payload))
+        ? undefined
+        : lightTablePlan({ nodeId, named, sources: pointLights, resolution, surface: mirror.size, camera, viewProjection: mirror.matrix, view: "mirror" });
+      const mirrorTable = mirrorLights === undefined || "diagnostics" in mirrorLights ? undefined : mirrorLights;
+      if (mirrorTable !== undefined) {
+        scratch.push(...mirrorTable.scratch);
+        passes.push(...mirrorTable.passes);
+      }
+      /* The backdrop: the environment along the mirrored ray where one is wired (shown or
+         not: it is what the plane reflected before there was a mirror), else the Background.
+         Its alpha is 1: nothing, at infinity. */
+      passes.push({
+        kind: "draw",
+        id: `${nodeId}:mirror:backdrop`,
+        nodeId,
+        shader: text(() => backdropWgsl(environmentResource !== undefined ? { environment: true } : {})),
+        target: mirror.targetId,
+        depthWrite: false,
+        topology: "triangle-list",
+        instances: 1,
+        vertexCount: 6,
+        ...(environmentResource !== undefined ? { textures: [{ binding: "environmentMap", resourceId: environmentResource, sampled: "unfiltered" as const }] } : {}),
+        uniforms: {
+          color: [background[0] ?? 0, background[1] ?? 0, background[2] ?? 0, 1],
+          ...(environmentResource !== undefined
+            ? {
+                right: [mirror.right[0] * halfHeight * aspect, mirror.right[1] * halfHeight * aspect, mirror.right[2] * halfHeight * aspect, 0],
+                up: [mirror.up[0] * halfHeight, mirror.up[1] * halfHeight, mirror.up[2] * halfHeight, 0],
+                forward: [mirror.forward[0], mirror.forward[1], mirror.forward[2], environmentIntensity],
+              }
+            : {}),
+        },
+        uniformBinding: "backdrop",
+        clear: true,
+      } as DrawPassDescriptor);
+      const mirrorView: DrawView = {
+        id: "mirror:scene",
+        target: mirror.targetId,
+        viewProjection: mirror.viewProjection,
+        eye: mirror.eye,
+        right: mirror.right,
+        up: mirror.up,
+        height: mirror.size[1],
+        samples: mirror.msaa ? 4 : 1,
+        table: mirrorTable,
+        mirror: true,
+      };
+      const firstDraw = passes.length;
+      for (const entry of mirrored) if (!additiveSurface(entry.payload)) emitGeometry(entry, entry.index, mirrorView);
+      for (const entry of mirrored) if (additiveSurface(entry.payload)) emitGeometry(entry, entry.index, mirrorView);
+      /* The camera behind the plane: a value, so the draws stay in the plan and encode nothing (§V453). */
+      if (mirror.behind) {
+        for (let at = firstDraw; at < passes.length; at += 1) {
+          const pass = passes[at];
+          if (pass !== undefined && pass.kind === "draw") passes[at] = { ...pass, skip: true };
+        }
+      }
+      if (mirror.pyramid) {
+        /* The glass pyramid's own two passes a level (§V349); level 0 is the picture itself. */
+        for (let level = 1; level < GLASS_PYRAMID_LEVELS; level += 1) {
+          const scale = mirror.scale / 2 ** level;
+          scratch.push({ key: `mirrorPyrH${level}`, scale });
+          scratch.push({ key: `mirrorPyr${level}`, scale });
+          const source = level === 1 ? mirror.targetId : `scratch:${nodeId}:mirrorPyr${level - 1}`;
+          passes.push({
+            kind: "draw",
+            id: `${nodeId}:mirror:pyramid:${level}:h`,
+            nodeId,
+            shader: GLASS_DOWN_WGSL,
+            target: `scratch:${nodeId}:mirrorPyrH${level}`,
+            topology: "triangle-list",
+            instances: 1,
+            vertexCount: 6,
+            textures: [{ binding: "sourceTex", resourceId: source, sampled: "unfiltered" }],
+            clear: true,
+          } as DrawPassDescriptor);
+          passes.push({
+            kind: "draw",
+            id: `${nodeId}:mirror:pyramid:${level}:v`,
+            nodeId,
+            shader: GLASS_VBLUR_WGSL,
+            target: `scratch:${nodeId}:mirrorPyr${level}`,
+            topology: "triangle-list",
+            instances: 1,
+            vertexCount: 6,
+            textures: [{ binding: "sourceTex", resourceId: `scratch:${nodeId}:mirrorPyrH${level}`, sampled: "unfiltered" }],
+            clear: true,
+          } as DrawPassDescriptor);
+        }
+      }
+      if (mirrorOutTarget !== undefined) {
+        passes.push({
+          kind: "draw",
+          id: `${nodeId}:mirror:out`,
+          nodeId,
+          shader: MIRROR_OUT_WGSL,
+          target: mirrorOutTarget,
+          topology: "triangle-list",
+          instances: 1,
+          vertexCount: 6,
+          textures: [{ binding: "sourceTex", resourceId: mirror.targetId, sampled: "unfiltered" }],
+          uniforms: { scale: [mirror.size[0] / resolution[0], mirror.size[1] / resolution[1], 0, 0] },
+          uniformBinding: "params",
+          clear: true,
+        } as DrawPassDescriptor);
+      }
+      passes.splice(mirrorPhaseAt, 0, ...passes.splice(first));
+    }
     geometries.forEach((entry, index) => {
       /* T725: transmissive geometry draws in its own phase AFTER the opaques — it
          samples what they drew. Skipped here, emitted below the pyramid. */
@@ -4979,6 +5378,8 @@ function materialCompile(model: MaterialPayload["model"]) {
       },
       // T1618b: said only when an axis tiles, so a material that holds is the payload it was.
       ...(extendU === "hold" && extendV === "hold" ? {} : { mapExtend: { u: extendU, v: extendV } }),
+      // T1915b: said only when the material reads a mirror plane.
+      ...((model === "phong" || model === "pbr") && parameters["mirror"] === true ? { mirror: { reflection: Math.max(0, readNumber(parameters, "mirrorReflection", 1)) } } : {}),
     };
     return { passes: [], scene: { out: payload } } as CompiledNodeDescription;
   };
@@ -5059,6 +5460,7 @@ export const materialPhongNode: NodeDefinition = {
     shininess: { type: "number", label: "Shininess", default: 48, min: 2, max: 512, range: "floor" },
     roughness: { type: "number", label: "Roughness", default: 0.35, min: 0, max: 1, range: "bounded" },
     ...MAP_EXTEND_PARAMETERS,
+    ...MIRROR_PARAMETERS,
   },
   compile: materialCompile("phong"),
 };
@@ -5078,6 +5480,7 @@ export const materialPbrNode: NodeDefinition = {
     metallic: { type: "number", label: "Metallic", default: 0, min: 0, max: 1, range: "bounded" },
     roughness: { type: "number", label: "Roughness", default: 0.5, min: 0, max: 1, range: "bounded" },
     ...MAP_EXTEND_PARAMETERS,
+    ...MIRROR_PARAMETERS,
   },
   compile: materialCompile("pbr"),
 };

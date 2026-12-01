@@ -85,10 +85,10 @@ export function lightRecordStorage(nodeId: string, capacity: number): LightRecor
 }
 
 /** A Render's named Lights: `capacity` records, record after record, written as values. */
-export function lightNamedStorage(nodeId: string, capacity: number): LightRecordStorage {
+export function lightNamedStorage(nodeId: string, capacity: number, view = ""): LightRecordStorage {
   return {
-    resourceId: scratchResourceId(nodeId, LIGHT_NAMED_KEY),
-    scratch: { kind: "buffer", key: LIGHT_NAMED_KEY, stride: 4, capacity: capacity * RECORD_WORDS },
+    resourceId: scratchResourceId(nodeId, `${LIGHT_NAMED_KEY}${view}`),
+    scratch: { kind: "buffer", key: `${LIGHT_NAMED_KEY}${view}`, stride: 4, capacity: capacity * RECORD_WORDS },
   };
 }
 /** Words a record: what one row of the named Lights' `write` pass is. */
@@ -108,7 +108,7 @@ export interface LightTableStorage {
 }
 
 /** A Render's table: its header, room for `slots` records, then `grid` cells of one bit a row. */
-export function lightTableStorage(nodeId: string, slots: number, grid: readonly [number, number, number]): LightTableStorage {
+export function lightTableStorage(nodeId: string, slots: number, grid: readonly [number, number, number], view = ""): LightTableStorage {
   const words = Math.ceil(slots / 32);
   const cells = grid[0] * grid[1] * grid[2];
   const cellsAt = lightTableCellsAt(slots);
@@ -116,8 +116,8 @@ export function lightTableStorage(nodeId: string, slots: number, grid: readonly 
      element cut short would be out of its reach. */
   const capacity = Math.ceil((cellsAt + cells * words) / 4) * 4;
   return {
-    resourceId: scratchResourceId(nodeId, LIGHT_TABLE_KEY),
-    scratch: { kind: "buffer", key: LIGHT_TABLE_KEY, stride: 4, capacity },
+    resourceId: scratchResourceId(nodeId, `${LIGHT_TABLE_KEY}${view}`),
+    scratch: { kind: "buffer", key: `${LIGHT_TABLE_KEY}${view}`, stride: 4, capacity },
     slots,
     cells,
     words,

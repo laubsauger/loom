@@ -652,7 +652,7 @@ export const quorumDocument = document(
       node("webs", "render", [-1060, -176], {
         scenes: "geometry_links", camera: "camera1", lights: "", ambientIntensity: 0, background: [0, 0, 0, 1],
       }, { label: "render_webs" }),
-      node("nodes", "render", [-1060, -440], {
+      node("nodes", "render", [-1060, -456], {
         scenes: "geometry_dots geometry_frontdots", camera: "camera1", lights: "", ambientIntensity: 0, background: [0, 0, 0, 1],
       }, { label: "render_nodes" }),
 

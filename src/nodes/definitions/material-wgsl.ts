@@ -20,7 +20,7 @@ import {
 } from "./params-reflection.ts";
 import { readCompileInputs, readValueInputs } from "./compile-context.ts";
 import { readColor, readNumber } from "./parameter-readers.ts";
-import { hairParameters, readHair } from "./material-hair.ts";
+import { hairParameters, MIRROR_PARAMETERS, readHair } from "./material-hair.ts";
 import type { Params } from "./parameter-readers.ts";
 import { endOf, placed, placedAroundCut } from "../../runtime/backend/wgsl-source-map.ts";
 
@@ -250,6 +250,7 @@ export const materialWgslNode: NodeDefinition = {
     color: { type: "color", label: "Base Color", default: [1, 1, 1, 1], space: "display" },
     metallic: { type: "number", label: "Metallic", default: 0, min: 0, max: 1, range: "bounded" },
     roughness: { type: "number", label: "Roughness", default: 0.5, min: 0, max: 1, range: "bounded" },
+    ...MIRROR_PARAMETERS,
     ...hairParameters({ inactive: (values) => (values["model"] === "hair" ? null : "Read by Model: Hair.") }),
     [SHADER_SOURCE_PARAMETER]: {
       type: "code",
@@ -432,6 +433,8 @@ export const materialWgslNode: NodeDefinition = {
         metallic: readNumber(values, "metallic", 0),
         roughness: readNumber(values, "roughness", 0.5),
         maps: {},
+        // T1915b: the stock read of a Render's mirror plane, after this code's roughness and normal.
+        ...((model === "phong" || model === undefined || model === "pbr") && values["mirror"] === true ? { mirror: { reflection: Math.max(0, readNumber(values, "mirrorReflection", 1)) } } : {}),
         custom: {
           code,
           paramsDeclaration: declaration,

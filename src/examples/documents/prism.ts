@@ -760,7 +760,7 @@ export const prismDocument = document(
         // that. Horizontal was already exact, so x stays 0.
         eye: [0, 0.24, 6.6], lookAt: [0, 0.18, 0], fov: 26, near: 0.1, far: 40, ortho: false,
       }, { label: "camera_eye" }),
-      node("shot", "render", [-920, -420], {
+      node("shot", "render", [-920, -436], {
         scenes: "geometry_wall geometry_solid geometry_core geometry_fan geometry_shaft geometry_motes", camera: "camera_eye", lights: "light_key",
         // AMBIENT ZERO, and it is E33's lesson rather than taste (§V632/T636): the
         // physical terms here are a 4% head-on Fresnel and a 0.0009 albedo, so any

@@ -77,6 +77,9 @@ export const SOURCE_REFERENCE_PARAMETERS: Readonly<Record<string, ReadonlyArray<
     { parameter: "lights", input: "lights", list: true },
     // T704: projectors reference exactly as lights do.
     { parameter: "projectors", input: "projectors", list: true },
+    // T1915b: the mirror plane names what is drawn in its picture, as a light names its casters.
+    { parameter: "mirrorScenes", input: "mirrorScenes", list: true },
+    { parameter: "mirrorExclude", input: "mirrorExclude", list: true },
   ],
   // T457 (V387): the point renderers share the SAME camera-by-name model as Render —
   // one camera node can frame instances, a surface and a scene render at once.

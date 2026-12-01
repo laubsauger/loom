@@ -202,6 +202,8 @@ export interface ScratchTargetRequest {
   format?: TextureFormat;
   /** T481: attach a depth buffer, exactly as an output target may (T295). Structural. */
   depth?: boolean;
+  /** T1915b: 4x multisampled, exactly as an output target may be (T939, `msaaWhen`). Structural. */
+  msaa?: boolean;
 }
 
 /**
