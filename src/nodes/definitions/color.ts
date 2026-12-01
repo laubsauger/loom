@@ -1,6 +1,6 @@
 import type { NodeDefinition, CompiledNodeDescription } from "../../domain/types/node-definition.ts";
 import type { EffectPassDescriptor, UniformValues } from "../../runtime/backend/plan.ts";
-import { ARITHMETIC_TEXTURE, RGBA_TEXTURE } from "./common-ports.ts";
+import { ANY_SPACE_TEXTURE, ARITHMETIC_TEXTURE, RGBA_TEXTURE } from "./common-ports.ts";
 import { missingCompileResource, readCompileInputs, readValueInputs } from "./compile-context.ts";
 import { CHANNEL_OPTIONS, readEnumIndex, readNumber } from "./parameter-readers.ts";
 import type { Params } from "./parameter-readers.ts";
@@ -72,7 +72,7 @@ export const levelNode: NodeDefinition = {
   title: "Level",
   category: "color",
   description:
-    "Black/white level, invert, gamma, contrast, brightness and opacity for linear colour or numerical masks/depth. Inherits the input format without reducing float-map precision.",
+    "Black/white level, invert, gamma, contrast, brightness and opacity for linear colour or numerical masks/depth. Inherits the input format without reducing float-map precision. Its output connects to colour inputs: a Level at its defaults is how a matte or a depth map becomes a picture for a node that reads colour.",
   inputs: [
     { id: "input", label: "Input", type: ARITHMETIC_TEXTURE, description: "Linear colour or numerical data; data retains its format and meaning." },
   ],
@@ -533,18 +533,18 @@ export const reorderNode: NodeDefinition = {
   title: "Reorder",
   category: "color",
   description:
-    "Builds each output channel from any channel of either input, or from one or zero.",
+    "Builds each output channel from any channel of either input, or from one or zero. Takes any texture, colour or data (a matte, depth, a field), and hands on the same kind.",
   inputs: [
     {
       id: "in1",
       label: "Input 1",
-      type: RGBA_TEXTURE,
+      type: ANY_SPACE_TEXTURE,
       description: "Resolution and format come from here.",
     },
     {
       id: "in2",
       label: "Input 2",
-      type: RGBA_TEXTURE,
+      type: ANY_SPACE_TEXTURE,
       optional: true,
       description: "Optional. With nothing wired here, its selectors read input 1.",
     },
@@ -578,6 +578,7 @@ export const reorderNode: NodeDefinition = {
   },
   resolutionPolicy: { kind: "inherit", input: "in1" },
   formatPolicy: { kind: "inherit", input: "in1" },
+  spacePolicy: { kind: "inherit", inputs: ["in1", "in2"] },
   compile(context): CompiledNodeDescription {
     const { nodeId, outputs, inputs, parameters } = readCompileInputs(context);
     const target = outputs["out"];

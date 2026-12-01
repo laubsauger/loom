@@ -1,7 +1,7 @@
 import type { CompiledNodeDescription, NodeDefinition } from "../../domain/types/node-definition.ts";
 import type { EffectPassDescriptor } from "../../runtime/backend/plan.ts";
 import { scratchResourceId } from "../../compiler/resources.ts";
-import { RGBA_TEXTURE } from "./common-ports.ts";
+import { ANY_SPACE_TEXTURE, RGBA_TEXTURE } from "./common-ports.ts";
 import { missingCompileResource, readCompileInputs } from "./compile-context.ts";
 import { readNumber } from "./parameter-readers.ts";
 import { CACHE_BLIT_WGSL } from "../shaders/cache.wgsl.ts";
@@ -40,9 +40,9 @@ export const echoNode: NodeDefinition = {
   title: "Echo",
   category: "temporal",
   description:
-    "Lays the picture over its own past output, so moving things leave a fading trail; owns its history, no Feedback wiring needed.",
+    "Lays the picture over its own past output, so moving things leave a fading trail; owns its history, no Feedback wiring needed. Takes any texture, colour or data (a matte, depth, a field), and hands on the same kind.",
   tags: ["temporal", "echo", "trails", "delay", "feedback", "history", "ghost"],
-  inputs: [{ id: "input", label: "Input", type: RGBA_TEXTURE }],
+  inputs: [{ id: "input", label: "Input", type: ANY_SPACE_TEXTURE }],
   outputs: [{ id: "out", label: "Out", type: RGBA_TEXTURE }],
   parameters: {
     amount: {
@@ -96,6 +96,7 @@ export const echoNode: NodeDefinition = {
   },
   resolutionPolicy: { kind: "inherit", input: "input" },
   formatPolicy: { kind: "inherit", input: "input" },
+  spacePolicy: { kind: "inherit", inputs: ["input"] },
   // §V46: its state is a pure function of the frames rendered, so a replay from frame 0
   // reproduces it; a seek cannot, which `randomAccess: false` says.
   stateful: { reset: true, deterministicReplay: true, checkpoint: false, randomAccess: false },

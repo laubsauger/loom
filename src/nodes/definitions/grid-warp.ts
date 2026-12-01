@@ -2,7 +2,7 @@ import type { NodeDefinition, CompiledNodeDescription } from "../../domain/types
 import type { ParameterSchema, StoredParameter, VectorParameter } from "../../domain/types/parameters.ts";
 import type { DrawPassDescriptor } from "../../runtime/backend/plan.ts";
 import { storedStaticValue } from "../../domain/parameters/slots.ts";
-import { RGBA_TEXTURE } from "./common-ports.ts";
+import { ANY_SPACE_TEXTURE, RGBA_TEXTURE } from "./common-ports.ts";
 import { missingCompileResource, readCompileInputs } from "./compile-context.ts";
 import { readEnumIndex, readNumber, readVector } from "./parameter-readers.ts";
 import {
@@ -737,9 +737,9 @@ export const gridWarpNode: NodeDefinition = {
   title: "Grid Warp",
   category: "filter",
   description:
-    "Warps the image through a grid of control points, to map it onto a curved or irregular surface: drag each point to where that part of the picture must land, and the picture follows a smooth (or bilinear) surface between them. Up to 8 × 8 points; changing the grid size keeps the warp, placing the new points on the current surface. Outside the grid is transparent, and a folded grid renders nothing and says where. Drag the points on the node's own preview; Option-click (Alt-click) it to insert a column through that place, with Shift a row, and right-click a point to delete its row or column — the picture stays where it is. For a surface also seen in perspective, follow it with a Corner Pin: moving the corners there carries the whole warp.",
+    "Warps the image through a grid of control points, to map it onto a curved or irregular surface: drag each point to where that part of the picture must land, and the picture follows a smooth (or bilinear) surface between them. Up to 8 × 8 points; changing the grid size keeps the warp, placing the new points on the current surface. Outside the grid is transparent, and a folded grid renders nothing and says where. Drag the points on the node's own preview; Option-click (Alt-click) it to insert a column through that place, with Shift a row, and right-click a point to delete its row or column — the picture stays where it is. For a surface also seen in perspective, follow it with a Corner Pin: moving the corners there carries the whole warp. Takes any texture, colour or data (a matte, depth, a field), and hands on the same kind.",
   tags: ["mapping", "projection", "warp", "mesh warp", "grid warp", "curved surface"],
-  inputs: [{ id: "input", label: "Input", type: RGBA_TEXTURE }],
+  inputs: [{ id: "input", label: "Input", type: ANY_SPACE_TEXTURE }],
   outputs: [{ id: "out", label: "Out", type: RGBA_TEXTURE }],
   parameters: { ...STATIC_PARAMETERS, ...pointParameters(GRID_WARP_DEFAULT, GRID_WARP_DEFAULT) },
   /**
@@ -766,6 +766,7 @@ export const gridWarpNode: NodeDefinition = {
   },
   resolutionPolicy: { kind: "inherit", input: "input" },
   formatPolicy: { kind: "inherit", input: "input" },
+  spacePolicy: { kind: "inherit", inputs: ["input"] },
   compile(context): CompiledNodeDescription {
     const { nodeId, outputs, inputs, parameters } = readCompileInputs(context);
     const target = outputs["out"];

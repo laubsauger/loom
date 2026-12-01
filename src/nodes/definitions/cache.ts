@@ -1,7 +1,7 @@
 import type { CompiledNodeDescription, NodeDefinition } from "../../domain/types/node-definition.ts";
 import type { EffectPassDescriptor } from "../../runtime/backend/plan.ts";
 import { scratchResourceId } from "../../compiler/resources.ts";
-import { RGBA_TEXTURE } from "./common-ports.ts";
+import { ANY_SPACE_TEXTURE, RGBA_TEXTURE } from "./common-ports.ts";
 import { missingCompileResource, readCompileInputs } from "./compile-context.ts";
 import { readFlag, readNumber } from "./parameter-readers.ts";
 import { CACHE_BLIT_WGSL, CACHE_READ_WGSL } from "../shaders/cache.wgsl.ts";
@@ -71,13 +71,13 @@ export const cacheNode: NodeDefinition = {
   title: "Cache",
   category: "temporal",
   description:
-    "Holds the last N frames and outputs one of them. Cost is width × height × bytes × frames — 8 half-scale frames is ~32 MB at 1080p.",
+    "Holds the last N frames and outputs one of them. Cost is width × height × bytes × frames — 8 half-scale frames is ~32 MB at 1080p. Takes any texture, colour or data (a matte, depth, a field), and hands on the same kind.",
   tags: ["temporal", "delay", "trails", "history"],
   inputs: [
     {
       id: "input",
       label: "Picture",
-      type: RGBA_TEXTURE,
+      type: ANY_SPACE_TEXTURE,
       description: "Written into the ring every frame.",
     },
   ],
@@ -148,6 +148,7 @@ export const cacheNode: NodeDefinition = {
   },
   resolutionPolicy: { kind: "inherit", input: "input" },
   formatPolicy: { kind: "inherit", input: "input" },
+  spacePolicy: { kind: "inherit", inputs: ["input"] },
   // §V46: it carries pixels across frames, so it declares how it behaves under reset and
   // replay. Its state is a pure function of the frames that have been rendered, so a
   // replay from frame 0 reproduces it exactly — but a SEEK cannot, which is what

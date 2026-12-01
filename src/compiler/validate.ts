@@ -5,6 +5,7 @@ import type { NodeDefinition } from "../domain/types/node-definition.ts";
 import type { ParameterSchema, ParameterValue } from "../domain/types/parameters.ts";
 import type { PortDefinition } from "../domain/types/ports.ts";
 import { arePortsCompatible, describePortType } from "../domain/graph/port-compat.ts";
+import { incompatibilitySuggestion, spaceRefusal, type SpaceEndpoint, type SpaceGraphView } from "../domain/graph/port-space.ts";
 import { resolveParameterSchema, effectiveParameterSchema, type ParameterMapBinding } from "../domain/parameters/resolve.ts";
 import {
   NO_INSTANCES,
@@ -316,6 +317,27 @@ export function validateGraph(
   /** target node/port -> edges already accepted there, for the §V14 arity check. */
   const occupancy = new Map<string, number>();
 
+  // T1905b: what each texture wire CARRIES, for the space-preserving nodes. Indexed on
+  // first use: a graph with no such node never asks.
+  let sourcesByInput: Map<string, SpaceEndpoint[]> | undefined;
+  const spaceView: SpaceGraphView = {
+    definitionOf: (nodeId) => nodes.get(nodeId)?.definition,
+    sourcesOf: (nodeId, portId) => {
+      if (sourcesByInput === undefined) {
+        sourcesByInput = new Map();
+        for (const id of Object.keys(graph.edges).sort()) {
+          const wired = graph.edges[id];
+          if (wired === undefined) continue;
+          const slot = `${wired.target.nodeId}\u0000${wired.target.portId}`;
+          const list = sourcesByInput.get(slot);
+          if (list === undefined) sourcesByInput.set(slot, [wired.source]);
+          else list.push(wired.source);
+        }
+      }
+      return sourcesByInput.get(`${nodeId}\u0000${portId}`) ?? [];
+    },
+  };
+
   for (const edgeId of Object.keys(graph.edges).sort()) {
     const edge = graph.edges[edgeId];
     if (edge === undefined) continue;
@@ -368,8 +390,22 @@ export function validateGraph(
           {
             nodeId: target.node.id,
             portId: targetPort.id,
-            suggestion: "Insert an explicit conversion node; there is no implicit conversion (§V13).",
+            suggestion: incompatibilitySuggestion(sourcePort.type, targetPort.type),
           },
+        ),
+      );
+      continue;
+    }
+    // T1905b: the declared types allow it; what the wire CARRIES may still not belong
+    // here (data through a Blur into colour maths, two spaces on one Switch).
+    const refusal = spaceRefusal(spaceView, edge.source, edge.target);
+    if (refusal !== undefined) {
+      diagnostics.push(
+        compilerDiagnostic(
+          "error",
+          CompilerDiagnosticCode.portIncompatible,
+          `Edge "${edgeId}" connects "${source.node.id}" to "${target.node.id}". ${refusal.message}`,
+          { nodeId: target.node.id, portId: targetPort.id, suggestion: refusal.suggestion },
         ),
       );
       continue;

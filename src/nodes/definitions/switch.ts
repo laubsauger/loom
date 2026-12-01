@@ -1,7 +1,7 @@
 import type { NodeDefinition, CompiledNodeDescription } from "../../domain/types/node-definition.ts";
 import type { ParameterSchema } from "../../domain/types/parameters.ts";
 import type { EffectPassDescriptor } from "../../runtime/backend/plan.ts";
-import { MAX_TEXTURE_INPUTS, RGBA_TEXTURE } from "./common-ports.ts";
+import { ANY_SPACE_TEXTURE, MAX_TEXTURE_INPUTS, RGBA_TEXTURE } from "./common-ports.ts";
 import { missingCompileResource, readCompileInputs } from "./compile-context.ts";
 import { readFlag, readNumber } from "./parameter-readers.ts";
 import { switchFragmentWgsl } from "../shaders/switch.wgsl.ts";
@@ -232,12 +232,12 @@ export const switchNode: NodeDefinition = {
   title: "Switch",
   category: "utility",
   description:
-    "Shows one of its inputs, chosen by index. Drive the index to cut between sources. With a fixed index (a number you set, crossfade off) only the input shown renders and the others cost nothing; with a driven index or crossfade on, every input renders so the change is instant.",
+    "Shows one of its inputs, chosen by index. Drive the index to cut between sources. With a fixed index (a number you set, crossfade off) only the input shown renders and the others cost nothing; with a driven index or crossfade on, every input renders so the change is instant. Takes any texture, colour or data (a matte, depth, a field), and hands on the same kind.",
   inputs: [
     {
       id: "inputs",
       label: "Inputs",
-      type: RGBA_TEXTURE,
+      type: ANY_SPACE_TEXTURE,
       variadic: true,
       description: "Counted in the order you arrange them. The first one sets the output's shape.",
     },
@@ -255,6 +255,7 @@ export const switchNode: NodeDefinition = {
   },
   resolutionPolicy: { kind: "inherit", input: "inputs" },
   formatPolicy: { kind: "inherit", input: "inputs" },
+  spacePolicy: { kind: "inherit", inputs: ["inputs"] },
   compile(context): CompiledNodeDescription {
     const { nodeId, outputs, inputEdges, parameters } = readCompileInputs(context);
     const target = outputs["out"];
