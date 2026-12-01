@@ -151,6 +151,11 @@ describe("T1889b: the model's parameters, one reader", () => {
   });
 });
 
+const unitOf = (v: Vec3): Vec3 => {
+  const length = Math.hypot(v[0], v[1], v[2]);
+  return [v[0] / length, v[1] / length, v[2] / length];
+};
+
 describe("T1889b: the CPU reference of the model", () => {
   const lobe = { roughness: 0.3, shift: 0, specular: 1, scatter: 1, wrap: 0.5 };
   const X: Vec3 = [1, 0, 0];
@@ -189,6 +194,15 @@ describe("T1889b: the CPU reference of the model", () => {
     expect(diffuse([0, 0, -1], Z, 0)).toBeCloseTo(0.33, 12);
     /* A fiber ALONG the light: Kajiya is 0, and a normal that faces it leaves two thirds of the lambert. */
     expect(diffuse(X, X, 0)).toBeCloseTo(0.67, 12);
+  });
+
+  it("a line thinner than its pixel has a wider highlight of the same sum", () => {
+    const at = (x: number, thin: number): number => hairLight(X, unitOf([x, 0, 1]), Z, Z, [0, 0, 0], { ...lobe, scatter: 0, thin })[0];
+    /* At its peak a lobe twice as wide is half as high. */
+    expect(at(0, 0) / at(0, 1)).toBeCloseTo(0.5, 3);
+    expect(at(0, 0.5) / at(0, 1)).toBeCloseTo(1 / 1.5, 3);
+    /* And off the peak it is the brighter one. */
+    expect(at(0.3, 0)).toBeGreaterThan(at(0.3, 1));
   });
 
   it("a line's three numbers are its own and apart", () => {

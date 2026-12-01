@@ -6,7 +6,7 @@ import type { WgslPosition } from "../../runtime/backend/wgsl-source-map.ts";
 import { advance, endOf } from "../../runtime/backend/wgsl-source-map.ts";
 import { packedAccessorWgsl, packedBindingsWgsl, type InstanceRecordOffsets, type PackedRead } from "./instance-resolve.wgsl.ts";
 import { LIGHT_GRID_FIELDS_WGSL, lightGridDeclarationsWgsl, lightTableWalkWgsl } from "./scene-lights.wgsl.ts";
-import { LINES_CASTERS_FIELD, LINES_COVER_WGSL, LINES_FRAGMENT_HEAD_WGSL, LINES_PARAM_FIELDS, LINES_VIEWER_FIELD, linesStorageWgsl, linesVertexWgsl, linesVisibilityWgsl, type SceneLinesOption } from "./scene-lines.wgsl.ts";
+import { LINES_CASTERS_FIELD, LINES_COVER_WGSL, LINES_FADE_COVER_WGSL, LINES_FRAGMENT_HEAD_WGSL, LINES_PARAM_FIELDS, LINES_VIEWER_FIELD, linesMaskWgsl, linesStorageWgsl, linesVertexWgsl, linesVisibilityWgsl, type SceneLinesOption } from "./scene-lines.wgsl.ts";
 /**
  * The scene Render shader (T377/T428): the surface mesh machinery of T301 with the
  * SHADING GENERATED per material model — the V349 fix. The legacy renderers keep their
@@ -199,6 +199,15 @@ export interface SceneShadingOptions {
    * the text without it, byte for byte (§V309).
    */
   readonly lines?: SceneLinesOption;
+  /**
+   * T1889b slice 4, with `lines`: how lines thinner than the pixel floor are covered.
+   * `"equal"`: a depth prepass (`linesCoverageWgsl`) has written, sample by sample, where
+   * each line is; this draw shades exactly those samples (its pass's depth test is EQUAL),
+   * so its position is `@invariant`, as the prepass's is. `"fade"`: the lines are light
+   * (Blend: Additive), and their colour carries the coverage. Absent: every line is solid
+   * at its drawn width, and the text is the one it was (§V309).
+   */
+  readonly lineCoverage?: "equal" | "fade";
   /**
    * T1910b: the DEPTH variant, for a material that CUTS (`custom.coverage`): the same vertex
    * stage, the same `SurfaceIn` and the material's own `coverage()`, and instead of shading
@@ -637,7 +646,10 @@ const HAIR_SETUP_WGSL = `  let hairT = normalize(input.lineFlow);
     * mix(vec3f(1.0), params.hairTip.rgb, smoothstep(min(params.hairTip.a, 0.9999), 1.0, hairAlong))
     * (1.0 + params.hairVary.x * (hairA - 0.5));
   let hairRough = clamp(roughness * (1.0 + params.hairVary.y * (hairB - 0.5)), 0.04, 1.0);
-  let hairWidth = hairRough * hairRough;
+  /* A line thinner than its pixel is seen whole in it, every way its surface turns: its
+     highlight is as much wider as the line is thinner, up to twice, and no brighter in sum
+     (the lobe is a Gaussian of unit area). A tip does not sparkle. */
+  let hairWidth = hairRough * hairRough * (2.0 - clamp(input.lineCoord.z, 0.0, 1.0));
   let hairShift = params.hairLobe.y * (1.0 + params.hairVary.z * (hairC - 0.5));
   let hairRootShade = mix(1.0, mix(params.hairShade.y, 1.0, smoothstep(0.0, max(params.hairShade.z, 1e-4), hairAlong)), params.hairShade.x);
 `;
@@ -1979,7 +1991,7 @@ ${Array.from({ length: lightCount }, (_, index) => perVertex(lightBlock(index)))
   /* T1889b: a line's head is the surface's, reading the tube normal where a surface reads
      its vertex normal and the soft edge where a surface's coverage is the constant 1. */
   const lineHead = (head: string): string =>
-    lines === undefined ? head : head.replaceAll("input.normal", "lineNormal").replace("  let cover = 1.0;\n", LINES_COVER_WGSL);
+    lines === undefined ? head : head.replaceAll("input.normal", "lineNormal").replace("  let cover = 1.0;\n", options.lineCoverage === "fade" ? LINES_FADE_COVER_WGSL : LINES_COVER_WGSL);
   /* And the whole fragment body reads the place on the tube where a surface reads its own. */
   const lineBody = (body: string): string => (lines === undefined ? body : `${LINES_FRAGMENT_HEAD_WGSL}${body.replaceAll("input.world", "lineWorld")}`);
   const fragmentHead = lineHead(
@@ -2119,7 +2131,7 @@ ${shadowFactor(index)}    matte.${"xyz"[channel]} = 1.0 - shadow;
       : options.mesh === undefined ? "" : instanced === undefined ? meshBindingsWgsl(options.mesh) : `${instancedStorageWgsl(instanced)}${instanceAccessors}${FACE_VIEWER_WGSL}`;
   const vertexStage =
     lines !== undefined
-      ? linesVertexWgsl(custom !== undefined)
+      ? linesVertexWgsl(custom !== undefined, options.lineCoverage === "equal")
       : options.mesh === undefined
       ? surfaceMeshWgsl(pointColor, custom !== undefined, options.sheets === true, gridUv)
       : instanced === undefined
@@ -2884,6 +2896,37 @@ fn vs(@builtin(vertex_index) vertex: u32, @builtin(instance_index) line: u32) ->
 fn fs(input: VertexOut) -> @location(0) vec4f {
   return vec4f(${options.perspective === true ? "input.position.z" : "input.depth"}, 0.0, 0.0, 1.0);
 }`;
+}
+
+/**
+ * T1889b slice 4 — A LINE'S COVERAGE PREPASS, into the Render's own colour target ahead of
+ * the lit draw of the same lines: the lit draw's representation and visibility texts, to
+ * the letter, and for a fragment stage the coverage mask (`linesMaskWgsl`). It writes DEPTH
+ * at the samples each line keeps and nothing a picture shows; the lit draw then passes
+ * where its depth EQUALS (both positions are `@invariant`) and shades those samples once.
+ *
+ * Why two draws and not a mask on the lit one: a fragment stage that writes a sample mask
+ * (or discards, or has alpha to coverage) is shaded in submission order on a tile-based GPU,
+ * every line under every other, where an opaque draw is shaded once a visible sample.
+ * Measured on Metal with a lit block's worth of work a fragment: 45 ms masked, 13 plain, 11
+ * as this pair (docs/strands-hair-design-2026-12-01.md, section 11).
+ *
+ * `samples` is the target's: 4 under MSAA, 1 otherwise.
+ */
+export const linesCoverageWgsl = generatedOnce("linesCoverageWgsl", buildLinesCoverageWgsl);
+function buildLinesCoverageWgsl(options: { readonly lines: SceneLinesOption; readonly samples: number }): EmittedWgsl {
+  return wgsl`struct SceneParams {
+  viewProjection: mat4x4f,
+  model: mat4x4f,           // T1588b: the object transform
+  eye: vec4f,
+  grid: vec4f,              // x = points a line, y = lines, z = pieces a segment
+${LINES_PARAM_FIELDS}};
+
+@group(0) @binding(0) var<uniform> params: SceneParams;
+${linesStorageWgsl(options.lines, { prefix: INSTANCED_BINDING_PREFIX, base: INSTANCED_BINDING_BASE })}
+${linesVertexWgsl(false, true)}
+
+${linesMaskWgsl(options.samples)}`;
 }
 
 /** The instance primitives from the light's view — shapes identical to the lit draw. */

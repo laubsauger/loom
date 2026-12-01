@@ -427,6 +427,7 @@
           "subdivisions": 1,
           "taper": 1,
           "taperFrom": 0.6,
+          "thinLines": "solid",
           "tint": {
             "bindings": {
               "map": {

@@ -561,6 +561,14 @@ export interface DrawPassDescriptor {
    */
   readonly depthWrite?: boolean;
   /**
+   * T1889b slice 4: true = this draw passes only where its depth EQUALS what the target
+   * holds. The second half of a depth prepass: an earlier draw of the same geometry wrote
+   * the depth (and decided, sample by sample, what is covered), and this one shades exactly
+   * those samples, once. Both draws' vertex stages mark their position `@invariant`. Said
+   * with `depthWrite: false`. Absent: the target's own compare.
+   */
+  readonly depthEqual?: boolean;
+  /**
    * Clear the target before drawing (T180). Default true. `false` accumulates over the
    * target's existing contents — the trails pattern. Honored for literal-instance
    * draws; an INDIRECT draw currently always clears (vgpu's standalone draw pass has
@@ -1092,6 +1100,8 @@ function readDrawPass(id: string, value: Record<string, unknown>): DrawPassDescr
   if (blend !== undefined && blend !== "alpha" && blend !== "additive" && blend !== "premultiplied") return undefined;
   const depthWrite = value["depthWrite"];
   if (depthWrite !== undefined && typeof depthWrite !== "boolean") return undefined;
+  const depthEqual = value["depthEqual"];
+  if (depthEqual !== undefined && typeof depthEqual !== "boolean") return undefined;
   const clear = value["clear"];
   if (clear !== undefined && typeof clear !== "boolean") return undefined;
   const skip = value["skip"];
@@ -1123,6 +1133,8 @@ function readDrawPass(id: string, value: Record<string, unknown>): DrawPassDescr
     ...(typeof sharedBinding === "string" ? { sharedBinding } : {}),
     ...(blend === undefined ? {} : { blend }),
     ...(depthWrite === undefined ? {} : { depthWrite }),
+    // T1889b: only `true` is kept, so a draw with the target's own compare has the bytes it had.
+    ...(depthEqual === true ? { depthEqual: true } : {}),
     ...(clear === undefined ? {} : { clear }),
     // T1598b: only `true` is kept, so a pass that is drawn has the bytes it always had.
     ...(skip === true ? { skip: true } : {}),
@@ -1803,6 +1815,8 @@ function passKeyParts(pass: PassDescriptor): unknown[] {
           pass.sharedBinding ?? null,
           pass.blend ?? null,
           pass.clear ?? true,
+          // T1889b: only where it is said, so every other draw's key is the key it had.
+          ...(pass.depthEqual === true ? [["depthEqual"]] : []),
           // T1623b: only where a layer is named, so every other draw's key is the key it had.
           ...(pass.layer === undefined ? [] : [["layer", pass.layer]]),
           ...(pass.preparation === undefined ? [] : [["preparation", pass.preparation.kind, pass.preparation.source]]),

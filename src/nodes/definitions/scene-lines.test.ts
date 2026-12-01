@@ -150,6 +150,47 @@ describe("T1889b slice 5: Subdivisions and Keep Coverage in the plan", () => {
   });
 });
 
+describe("T1889b slice 4: Thin Lines: Coverage in the plan", () => {
+  const cover = (plan: ReturnType<typeof compileCurveGraph>): DrawPassDescriptor[] => draws(plan, "render_shot:scene:").filter((pass) => pass.id.endsWith(":cover"));
+  const lit = (plan: ReturnType<typeof compileCurveGraph>): DrawPassDescriptor | undefined => draws(plan, "render_shot:scene:").find((pass) => !pass.id.endsWith(":cover"));
+
+  it("the lines are drawn twice: a coverage pass that writes depth, then the lit draw where depth equals", () => {
+    const plan = compileCurveGraph(graph({ geometry: { thinLines: "coverage", subdivisions: 2 }, render: { antialias: "msaa" } }), 64);
+    expect(errorsOf(plan)).toEqual([]);
+    const ids = draws(plan, "render_shot:scene:").map((pass) => pass.id);
+    expect(ids.findIndex((id) => id.endsWith(":cover"))).toBe(ids.findIndex((id) => !id.endsWith(":cover")) - 1);
+    const [pre] = cover(plan);
+    expect([pre?.topology, pre?.instances, pre?.vertexCount, pre?.depthEqual, pre?.depthWrite]).toEqual(["triangle-strip", 2, 10, undefined, undefined]);
+    expect([lit(plan)?.vertexCount, lit(plan)?.depthEqual, lit(plan)?.depthWrite]).toEqual([10, true, false]);
+    /* Both place the line by one text, and say their position is invariant. */
+    for (const pass of [pre, lit(plan)]) expect(String(pass?.shader)).toContain("@invariant @builtin(position)");
+    expect(String(pre?.shader)).toContain("@builtin(sample_mask)");
+    /* The lit draw writes no mask: it is an opaque draw, shaded once a visible sample. */
+    expect(String(lit(plan)?.shader)).not.toContain("sample_mask");
+    /* Four samples under MSAA, and no complaint. */
+    expect(String(pre?.shader)).toContain("alpha * 4.0");
+    expect(plan.diagnostics.map((entry) => entry.code)).not.toContain("node.scene.thinLines");
+  });
+
+  it("Solid is the plan and the text a line had", () => {
+    const solid = compileCurveGraph(graph({ geometry: { thinLines: "solid" } }), 64);
+    const plain = compileCurveGraph(graph(), 64);
+    expect(cover(solid)).toEqual([]);
+    expect(String(lit(solid)?.shader)).toBe(String(lit(plain)?.shader));
+    expect(String(lit(plain)?.shader)).not.toContain("@invariant");
+    expect(lit(plain)?.depthEqual).toBeUndefined();
+  });
+
+  it("with one sample a pixel it says so; lines that are light have no coverage pass", () => {
+    const plain = compileCurveGraph(graph({ geometry: { thinLines: "coverage" } }), 64);
+    expect(plain.diagnostics.filter((entry) => entry.code === "node.scene.thinLines").map((entry) => entry.severity)).toEqual(["info"]);
+    expect(String(cover(plain)[0]?.shader)).toContain("alpha * 1.0");
+    const light = compileCurveGraph(graph({ geometry: { thinLines: "coverage", blend: "additive" }, render: { antialias: "msaa" } }), 64);
+    expect(cover(light)).toEqual([]);
+    expect([lit(light)?.depthEqual, lit(light)?.blend]).toEqual([undefined, "additive"]);
+  });
+});
+
 describe("T1889b: what Lines mode refuses, by name", () => {
   const refusal = (options: Parameters<typeof graph>[0]): string => errorsOf(compileCurveGraph(graph(options), 64)).map((entry) => `${entry.code}: ${entry.message}`).join(" | ");
 

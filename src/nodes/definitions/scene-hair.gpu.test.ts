@@ -166,6 +166,8 @@ function expected(axis: Vec3, tangent: Vec3, toLight: Vec3, lobe: Partial<HairLo
   return (
     INTENSITY *
     hairLight(lobe.shadeTangent ?? tangent, toLight, view, lobe.normal ?? facing, [albedo, albedo, albedo], {
+      /* The line is 0.0002 wide and drawn a pixel wide: its lobe is nearly twice as wide (slice 4). */
+      thin: 0.0001 / HALF_PIXEL,
       roughness: lobe.roughness ?? NEUTRAL.roughness,
       shift: lobe.shift ?? 0,
       specular: lobe.specular ?? NEUTRAL.specular,

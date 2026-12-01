@@ -44,6 +44,7 @@ import {
   type SceneSurfaceModule,
   shadowInstancesWgsl,
   shadowLinesWgsl,
+  linesCoverageWgsl,
   shadowSurfaceWgsl,
   shadowMeshWgsl,
   cubeShadowVariant,
@@ -1052,6 +1053,19 @@ const GEOMETRY_PARAMETERS: ParameterSchema = {
     description:
       "Lines mode, Map mode only: an f32 attribute holding each LINE'S OWN NUMBER, read at its first point. Density, Shadow Density and a material's per-line variation are chosen by it, so a line keeps its look when the points are re-ordered or thinned. Unmapped, it is the line's row in the claim. The constant is not read.",
   },
+  thinLines: {
+    type: "enum",
+    label: "Thin Lines",
+    default: "solid",
+    compileTime: true,
+    options: [
+      { value: "solid", label: "Solid" },
+      { value: "coverage", label: "Coverage" },
+    ],
+    inactiveWhen: (values) => (values["mode"] === "lines" ? null : "Only lines are thinner than a pixel."),
+    description:
+      "Lines mode: what a line THINNER THAN Min Pixel Width is. Solid: it is drawn that wide and opaque, so a coat of fine fibers reads wiry and coarser than it is. Coverage: it is drawn that wide and covers only its own share of the pixel (a fiber a third of a pixel wide covers a third of the samples, the same ones on every frame), and every line fades out over its last twentieth, so a coat is soft and its fringe thins out. It stays opaque where it is: overlaps need no order. It needs the Render's Antialias at MSAA 4x (five levels a pixel; with None a thin line is a dither of whole pixels). The lines are drawn twice (a coverage pass, then the lit pass on exactly the covered samples), which costs their vertices again and no more shading.",
+  },
   subdivisions: {
     type: "number",
     label: "Subdivisions",
@@ -2044,6 +2058,7 @@ export const geometryNode: NodeDefinition = {
               ...(lineSubdivisions("subdivisions") === 1 ? {} : { subdivisions: lineSubdivisions("subdivisions") }),
               ...(lineSubdivisions("shadowSubdivisions") === 1 ? {} : { shadowSubdivisions: lineSubdivisions("shadowSubdivisions") }),
               ...(parameters["keepCoverage"] === true ? { keepCoverage: true } : {}),
+              ...(parameters["thinLines"] === "coverage" ? { coverage: true as const } : {}),
               ...(alongMap.map === undefined ? {} : { along: alongMap.map }),
               ...(idMap.map === undefined ? {} : { id: idMap.map }),
               ...(tangentMap.map === undefined ? {} : { tangent: { ...tangentMap.map, type: "vec3f" } }),
@@ -4265,6 +4280,10 @@ export const renderNode: NodeDefinition = {
       /* T1411b: an additive surface sums onto what is drawn and stops writing depth (it
          still tests — a wall in front still hides it). */
       const additive = additiveSurface(payload);
+      /* T1889b slice 4: lines that cover their own share of a pixel. As a body: a coverage
+         prepass, then this draw where its depth equals. As light: the colour carries it. */
+      const lineCoverage = lineDraw !== undefined && payload.lines?.coverage === true ? (additive ? ("fade" as const) : ("equal" as const)) : undefined;
+      const lineCoverageOption = lineCoverage === undefined ? {} : { lineCoverage };
       const surface = (options: SceneShadingOptions): Pick<DrawPassDescriptor, "shader" | "sourceMap"> => {
         /* T1589b: the draw that LIGHTS walks the light table. A G-buffer layer lights nothing,
            and an unlit material takes no light of any kind. */
@@ -4276,8 +4295,10 @@ export const renderNode: NodeDefinition = {
         id: `${nodeId}:scene:${index}`,
         nodeId,
         ...(additive ? { blend: "additive" as const, depthWrite: false } : {}),
+        ...(lineCoverage === "equal" ? { depthEqual: true, depthWrite: false } : {}),
         ...surface({
           model,
+          ...lineCoverageOption,
           /* T1623b: the casting Lights, each a block; the others are rows of the table. */
           lightCount: blockLights.length,
           ...hairOption,
@@ -4348,6 +4369,43 @@ export const renderNode: NodeDefinition = {
         uniformBinding: "params",
         clear: false,
       };
+      /* T1889b slice 4: the lines' coverage prepass, ahead of their lit draw in the same
+         target: the same lines by the same texts, their depth written at the samples each one
+         keeps. It reads what places a line and nothing a material reads. */
+      if (lineCoverage === "equal" && lineDraw !== undefined) {
+        const cover = lineStorage(payload, undefined, false);
+        if (cover !== undefined) {
+          const samples = parameters["antialias"] === "msaa" ? 4 : 1;
+          passes.push({
+            kind: "draw",
+            id: `${nodeId}:scene:${index}:cover`,
+            nodeId,
+            shader: text(() => linesCoverageWgsl({ lines: cover.option, samples })),
+            target,
+            topology: "triangle-strip",
+            instances: cover.strips.rows,
+            vertexCount: cover.vertexCount,
+            buffers: cover.buffers,
+            uniforms: {
+              viewProjection: viewProjectionUniform,
+              ...modelOf(payload),
+              eye,
+              ...lineUniforms(payload, cover.strips, resolution[1] * (ssaa ? 2 : 1), cover.subdivisions),
+            },
+            uniformBinding: "params",
+            clear: false,
+          });
+          if (samples === 1 && !ssaa) {
+            diagnostics.push({
+              severity: "info",
+              code: "node.scene.thinLines",
+              message: `Node "${nodeId}": geometry "${source}" covers its thin lines by their share of a pixel (Thin Lines: Coverage), and with Antialias: None a pixel has one sample: a thin line is a dither of whole pixels.`,
+              nodeId,
+              suggestion: "Set this Render's Antialias to MSAA 4x: five levels of coverage a pixel at one shading cost.",
+            });
+          }
+        }
+      }
       /* T1589b: the lit draw binds the light table, with the grid's three rows. The layers
          below spread `litPass` itself, so they bind neither. */
       passes.push(

@@ -189,6 +189,26 @@ export function lineRibbon(points: ReadonlyArray<Vec3>, shape: LineShape, view: 
   });
 }
 
+/**
+ * THE COVERAGE MASK of a line's fragment at one pixel (`linesMaskWgsl`): which of the
+ * target's `samples` samples (4 or 1) a line of this number keeps there when it covers
+ * `alpha` of the ribbon it is drawn as. The count kept is `floor(alpha × samples + d)`, d a
+ * number in [0, 1) of the line's and the pixel's; which ones, a run turned by the line's own.
+ * Nothing in it is the frame's.
+ */
+export function lineMask(id: number, pixelX: number, pixelY: number, alpha: number, samples: number): number {
+  const count = samples > 1 ? 4 : 1;
+  const where = ((Math.imul(pixelX, 1973) + Math.imul(pixelY, 9277) + 26699) >>> 0) ^ (id >>> 0);
+  const dither = lineHash(where >>> 0);
+  const kept = Math.min(Math.floor(Math.fround(Math.fround(Math.fround(alpha) * count) + dither)), count);
+  const turn = Math.min(Math.floor(Math.fround(lineHash((id + 15485863) >>> 0) * count)), count - 1);
+  const run = ((1 << kept) - 1) >>> 0;
+  return (((run << turn) | (run >>> (count - turn))) & ((1 << count) - 1)) >>> 0;
+}
+
+/** How much of its drawn ribbon a line covers: its share of the floor, fading out over its last twentieth. */
+export const lineAlpha = (thin: number, along: number): number => Math.min(1, Math.max(0, thin)) * (1 - smoothstep(0.95, 1, along));
+
 /** A world point in the pixels of a `width` × `height` target, y down, as the rasteriser places it. */
 export function linePixel(point: Vec3, matrix: ArrayLike<number>, width: number, height: number): readonly [number, number] {
   const clip = (row: number): number => (matrix[row] ?? 0) * point[0] + (matrix[4 + row] ?? 0) * point[1] + (matrix[8 + row] ?? 0) * point[2] + (matrix[12 + row] ?? 0);
@@ -243,6 +263,8 @@ export interface HairLobe {
   readonly roughness: number;
   /** Radians, after the line's own variation. */
   readonly shift: number;
+  /** The line's true width over the width it is drawn at: under 1 its lobe is that much wider, up to twice. Absent: 1. */
+  readonly thin?: number;
   readonly specular: number;
   readonly scatter: number;
   readonly wrap: number;
@@ -252,7 +274,7 @@ export function hairLight(tangent: Vec3, toLight: Vec3, toView: Vec3, normal: Ve
   const lambert = Math.min(1, Math.max(0, (dot(normal, toLight) + lobe.wrap) / ((1 + lobe.wrap) * (1 + lobe.wrap))));
   const sinL = dot(tangent, toLight);
   const sinV = dot(tangent, toView);
-  const width = lobe.roughness * lobe.roughness;
+  const width = lobe.roughness * lobe.roughness * (2 - Math.min(1, Math.max(0, lobe.thin ?? 1)));
   const x = sinL + sinV - 2 * lobe.shift;
   const longitudinal = Math.exp((-0.5 * x * x) / (width * width)) / (2.50662827 * width);
   const lp = sub(toLight, scale(tangent, sinL));

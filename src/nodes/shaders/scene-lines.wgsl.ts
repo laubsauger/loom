@@ -298,9 +298,9 @@ ${
  * across coordinate, because two normals that oppose each other across the width interpolate
  * through nothing.
  */
-export function linesVertexWgsl(carriesLocal: boolean): string {
+export function linesVertexWgsl(carriesLocal: boolean, invariant = false): string {
   return `struct VertexOut {
-  @builtin(position) position: vec4f,
+  ${invariant ? "@invariant " : ""}@builtin(position) position: vec4f,
   @location(0) normal: vec3f,
   @location(1) world: vec3f,
   @location(2) uv: vec2f,
@@ -378,3 +378,52 @@ export const LINES_FRAGMENT_HEAD_WGSL = `  let lineT = normalize(input.lineTange
 export const LINES_COVER_WGSL = `  let lineSoft = params.lineShape.z;
   let cover = select(1.0, clamp((1.0 - abs(input.lineCoord.x)) / max(lineSoft, 1e-4), 0.0, 1.0), lineSoft > 0.0);
 `;
+
+/**
+ * T1889b slice 4 — HOW MUCH OF ITS DRAWN RIBBON A LINE COVERS: `thin` (its true width over
+ * the width the floor drew it at) times a fade over the last twentieth of the line, so a
+ * line ends and is not cut. 1 for a line wider than the floor, away from its tip.
+ */
+export const LINES_ALPHA_WGSL = "clamp(input.lineCoord.z, 0.0, 1.0) * (1.0 - smoothstep(0.95, 1.0, input.lineCoord.y))";
+/** The same, for lines that are LIGHT (Blend: Additive): their colour carries the coverage, and light sums. */
+export const LINES_FADE_COVER_WGSL = `  let lineSoft = params.lineShape.z;
+  let cover = select(1.0, clamp((1.0 - abs(input.lineCoord.x)) / max(lineSoft, 1e-4), 0.0, 1.0), lineSoft > 0.0) * ${LINES_ALPHA_WGSL};
+`;
+
+/**
+ * THE COVERAGE MASK, the fragment stage of a line's depth prepass (`linesCoverageWgsl` in
+ * `scene-render.wgsl.ts`). A line thinner than a pixel is drawn a pixel wide (the floor) and
+ * covers only its share of it. That share is written as a SAMPLE MASK: of the target's
+ * `samples` samples, `floor(alpha × samples + d)` are kept, d a number in [0, 1) of the
+ * line's own and the pixel's, so over neighbouring pixels the kept share IS alpha; which
+ * samples, by a turn of the line's own. Opaque: the kept samples write depth and the rest
+ * are whoever is behind, so a coat of thin lines is soft and overlaps need no order.
+ *
+ * The numbers are the line's and the pixel's and never the frame's: a still line has a still
+ * mask. At one sample (no antialiasing, or each sample of a supersampled scratch) the mask is
+ * one bit and the ribbon's own edge is worked out (`across` and the drawn half-width, in
+ * pixels) where the rasteriser's samples would have given it.
+ *
+ * `src/points/lines.ts` (`lineMask`) is the same arithmetic.
+ */
+export function linesMaskWgsl(samples: number): string {
+  const count = samples > 1 ? 4 : 1;
+  const edge = count > 1 ? "" : " * clamp((1.0 - abs(input.lineCoord.x)) * input.lineCoord.w + 0.5, 0.0, 1.0)";
+  return `struct CoverageOut {
+  @location(0) color: vec4f,
+  @builtin(sample_mask) mask: u32,
+};
+
+@fragment
+fn fs(input: VertexOut) -> CoverageOut {
+  let alpha = ${LINES_ALPHA_WGSL}${edge};
+  let pixel = vec2u(input.position.xy);
+  let dither = lineHash(input.lineId ^ (pixel.x * 1973u + pixel.y * 9277u + 26699u));
+  let kept = min(u32(floor(alpha * ${count}.0 + dither)), ${count}u);
+  let turn = min(u32(lineHash(input.lineId + 15485863u) * ${count}.0), ${count - 1}u);
+  let run = (1u << kept) - 1u;
+  let mask = ((run << turn) | (run >> (${count}u - turn))) & ${(1 << count) - 1}u;
+  /* The colour is the lit draw's to write, at exactly these samples (its depth test is EQUAL). */
+  return CoverageOut(vec4f(0.0, 0.0, 0.0, 1.0), mask);
+}`;
+}

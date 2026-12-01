@@ -1216,6 +1216,20 @@ const LEDGER: Readonly<Record<string, Row>> = {
         render: { ambientOcclusion: true },
       }),
   }),
+  /* T1889b slice 4: lines covered by their share of a pixel are drawn twice, and the coverage pass reads what places a line. */
+  "geometry.points/lines, covered": flat("the lines' coverage prepass reads the position of its points and what places a line, as their depth sweep does; the other attributes on the edge reach no text.", {
+    build: (count) =>
+      scene({
+        points: {
+          nodes: [mk("grid_floor", "pointGrid", { cols: 8, rows: 8, count: 64 }), mk("kernel_marks", "pointKernel", { capacity: 64, attributes: schema(count), kernel: PASS_THROUGH })],
+          wires: [["grid_floor", "out", "kernel_marks", "in"]],
+          last: "kernel_marks",
+          drivers: ["grid_floor", "kernel_marks"],
+        },
+        geometry: () => ({ mode: "lines", thinLines: "coverage" }),
+        render: { antialias: "msaa" },
+      }),
+  }),
   /* T1889b slice 5: how many pieces a line's segment is drawn with. A value of the pass (`grid.z`) and the draw's vertex count. */
   "geometry.subdivisions": {
     law: "branch",

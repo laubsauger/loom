@@ -282,6 +282,13 @@ export interface GeometryPayload {
     /** Lines drawn wider by 1 ÷ density, so a thinned coat covers what the whole one did. A value. */
     readonly keepCoverage?: boolean;
     /**
+     * T1889b slice 4: a line thinner than the pixel floor covers its own share of the pixel
+     * it is drawn in, and fades out at its tip (Thin Lines: Coverage). Structure: a Render
+     * draws such lines twice, a coverage prepass and the lit draw. Absent: every line is
+     * solid at the width it is drawn.
+     */
+    readonly coverage?: true;
+    /**
      * What the lines' points carry for a material to read, each mapped by name on the
      * Geometry and absent when it is not: where a point is along its line (0 to 1), the
      * line's own number (read at its first point), the direction a material shades by, the
