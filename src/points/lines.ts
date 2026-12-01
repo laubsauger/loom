@@ -116,8 +116,19 @@ export interface LineEdge {
   readonly station: LineStation;
 }
 
-/** THE VISIBILITY: every station of one line pushed out to its two sides, in order. */
-export function lineRibbon(points: ReadonlyArray<Vec3>, shape: LineShape, view: LineView, line = 0, widths?: ReadonlyArray<number>): LineEdge[] {
+/**
+ * Does a station of this line cast into a light's shadow map? `thin` is its true width over
+ * the map's floor of one texel. A line a texel wide or more always does at Shadow Density 1;
+ * a thinner one does when its own number (another than Density's) is under its share.
+ */
+export const lineCasts = (line: number, thin: number, shadowDensity: number): boolean => lineHash((line + 2654435769) >>> 0) < Math.fround(thin * shadowDensity);
+
+/**
+ * THE VISIBILITY: every station of one line pushed out to its two sides, in order.
+ * `shadowDensity` present: the view is a light's sweep, and a station that does not cast
+ * (`lineCasts`) has no width.
+ */
+export function lineRibbon(points: ReadonlyArray<Vec3>, shape: LineShape, view: LineView, line = 0, widths?: ReadonlyArray<number>, shadowDensity?: number): LineEdge[] {
   const m = view.matrix;
   const rowY = Math.hypot(m[1] ?? 0, m[5] ?? 0, m[9] ?? 0);
   return points.map((_, k) => {
@@ -127,11 +138,12 @@ export function lineRibbon(points: ReadonlyArray<Vec3>, shape: LineShape, view: 
     const depth = Math.max(Math.abs((m[3] ?? 0) * p[0] + (m[7] ?? 0) * p[1] + (m[11] ?? 0) * p[2] + (m[15] ?? 0)), 1e-6);
     const pixelsPerUnit = Math.max(rowY * (view.height / 2), 1e-6) / depth;
     const floorRadius = (0.5 * shape.minPixelWidth) / pixelsPerUnit;
-    const drawn = station.radius > 0 ? Math.max(station.radius, floorRadius) : 0;
+    const floored = station.radius > 0 ? Math.max(station.radius, floorRadius) : 0;
+    const drawn = shadowDensity === undefined || (floored > 0 && lineCasts(line, station.radius / floored, shadowDensity)) ? floored : 0;
     return {
       left: add(p, scale(side, -drawn)),
       right: add(p, scale(side, drawn)),
-      thin: drawn > 0 ? station.radius / drawn : 0,
+      thin: floored > 0 ? station.radius / floored : 0,
       drawnPixels: drawn * pixelsPerUnit,
       station,
     };

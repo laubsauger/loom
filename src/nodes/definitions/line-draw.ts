@@ -39,7 +39,7 @@ export function lineStorage(
  * into; the shader turns it into a pixel with the pass's own clip matrix.
  */
 export function lineUniforms(payload: GeometryPayload, strips: StripSet, height: number): Record<string, number[]> {
-  const lines = payload.lines ?? { radius: 0.05, tipWidth: 0.15, taperFrom: 0.6, minPixelWidth: 1, soft: 0, density: 1 };
+  const lines = payload.lines ?? { radius: 0.05, tipWidth: 0.15, taperFrom: 0.6, minPixelWidth: 1, soft: 0, density: 1, shadowDensity: 1 };
   return {
     grid: [strips.cols, strips.rows, 0, 0],
     line: [lines.radius, lines.minPixelWidth, height / 2, lines.density],

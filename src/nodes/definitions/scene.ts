@@ -999,6 +999,17 @@ const GEOMETRY_PARAMETERS: ParameterSchema = {
     description:
       "Lines mode: the share of the lines that are drawn. Each line is kept or dropped by its own number, the same on every frame, so lowering this sheds lines one at a time with no recompile. A dropped line still costs its vertices and no pixel. The quality knob for a dense coat.",
   },
+  shadowDensity: {
+    type: "number",
+    label: "Shadow Density",
+    default: 1,
+    min: 0,
+    max: 2,
+    range: "bounded",
+    inactiveWhen: (values) => (values["mode"] === "lines" ? null : "Only lines cast by a share of their width."),
+    description:
+      "Lines mode: how dark the shadow of lines THINNER THAN A TEXEL of a light's shadow map is. A shadow map holds whole texels, so such a line casts or does not: at 1 it casts with the chance its width is of a texel (a coat of lines a third of a texel wide casts a third of them, and the light's Shadow Softness averages that to the coat's own density); below 1 the coat's shadow is lighter, above it darker. The same lines cast on every frame. A line a texel wide or more always casts.",
+  },
   endpoint: {
     type: "string",
     label: "Endpoint",
@@ -1224,7 +1235,7 @@ export const geometryNode: NodeDefinition = {
    * for on every call, for all 107 nodes.
    */
   description:
-    "Binds a point set and a material into one renderable object a Render lists by name. Mode decides what the points become: Surface skins them into a mesh over their grid topology; INSTANCES draws one primitive at every point — N copies of one shape from ONE node, never N nodes — a quad, box or octahedron, or with Shape: Mesh ANY MESH wired to Shape Mesh (a Mesh File In with Frame: Object), lit, shadowed and Material · WGSL-shaded as a Surface is; Size, Orient, Tint and Instance Translate take per-point values in Map mode; Points draws a camera-facing billboard per point; Beam draws a quad spanning position to the Endpoint attribute, for streaks and rays; LINES draws every strip of the points' claim (Topology: Strips, a Curve, a Rope, a kernel's strips; a grid's rows) as a ribbon that turns to face the camera, 125,000 lines of 8 points in one draw: hair, fur, cables, trails. Size is the radius (Map: an f32 per point multiplies it, the `width` of the line there), Tip Width and Taper From thin it toward the last point, Min Pixel Width keeps a thin line whole, Density draws a share of the lines. Lines are lit as round tubes by any material, take Material · WGSL and the object Transform, and are in the Depth output and the occlusion prepass. Tint multiplies the material's base colour per object (1,1,1,1 = inherit, visibly). Translate, Rotate, Scale and Pivot move a Surface or mesh instances as ONE OBJECT: a matrix on every draw (colour, G-buffer, shadows), not a kernel; primitives, points and beams ignore them. Blend: Opaque is a body; Additive is light: no depth, no shadow.",
+    "Binds a point set and a material into one renderable object a Render lists by name. Mode decides what the points become: Surface skins them into a mesh over their grid topology; INSTANCES draws one primitive at every point — N copies of one shape from ONE node, never N nodes — a quad, box or octahedron, or with Shape: Mesh ANY MESH wired to Shape Mesh (a Mesh File In with Frame: Object), lit, shadowed and Material · WGSL-shaded as a Surface is; Size, Orient, Tint and Instance Translate take per-point values in Map mode; Points draws a camera-facing billboard per point; Beam draws a quad spanning position to the Endpoint attribute, for streaks and rays; LINES draws every strip of the points' claim (Topology: Strips, a Curve, a Rope, a kernel's strips; a grid's rows) as a ribbon that turns to face the camera, 125,000 lines of 8 points in one draw: hair, fur, cables, trails. Size is the radius (Map: an f32 per point multiplies it, the `width` of the line there), Tip Width and Taper From thin it toward the last point, Min Pixel Width keeps a thin line whole, Density draws a share of the lines. Lines are lit as round tubes by any material, take Material · WGSL and the object Transform, CAST AND RECEIVE SHADOWS (the ribbon faces the light in the light's own map; Shadow Density sets how dark a coat of very thin lines casts), and are in the Depth output and the occlusion prepass. A casting point light draws the lines six times, once a cube face: use a directional key for a dense coat. Tint multiplies the material's base colour per object (1,1,1,1 = inherit, visibly). Translate, Rotate, Scale and Pivot move a Surface or mesh instances as ONE OBJECT: a matrix on every draw (colour, G-buffer, shadows), not a kernel; primitives, points and beams ignore them. Blend: Opaque is a body; Additive is light: no depth, no shadow.",
   // T1214: the tags named one of the four modes. A library search for "instances" or
   // "beam" found Render Instances and nothing else — this node does both.
   tags: ["3d", "scene", "geometry", "material", "surface", "instances", "points", "beam", "lines", "strands", "hair", "fur", "ribbon", "curve"],
@@ -1444,9 +1455,7 @@ export const geometryNode: NodeDefinition = {
        draw nothing at all. Refused by name rather than silently invisible (§V288). */
     if (parameters["shadowOnly"] === true) {
       const why =
-        mode === "lines"
-          ? "a lines geometry does not cast a shadow yet"
-          : mode === "points" || mode === "beam"
+        mode === "points" || mode === "beam"
           ? `a ${mode === "points" ? "points" : "beam"} geometry casts no shadow`
           : parameters["blend"] === "additive"
             ? "an additive geometry is light and casts no shadow"
@@ -1897,6 +1906,7 @@ export const geometryNode: NodeDefinition = {
               minPixelWidth: Math.max(0, readNumber(parameters, "minPixelWidth", 1)),
               soft: Math.min(1, Math.max(0, readNumber(parameters, "soft", 0))),
               density: Math.min(1, Math.max(0, readNumber(parameters, "density", 1))),
+              shadowDensity: Math.min(2, Math.max(0, readNumber(parameters, "shadowDensity", 1))),
             },
           }),
       ...(parameters["blend"] === "additive" ? { blend: "additive" as const } : {}),
@@ -2668,6 +2678,15 @@ export const renderNode: NodeDefinition = {
       readonly fromCamera?: boolean;
       /** T704: store fragment-z (z ÷ w) — a projector's frustum is perspective. */
       readonly perspective?: boolean;
+      /**
+       * T1889b: WHO LOOKS in a sweep that is not the camera's, and how tall its target (or its
+       * tile of one) is in pixels: a line's ribbon faces the viewer and is floored in the
+       * sweep's own pixels. `viewer` is xyz and w = 1 for a point (a point light, a
+       * projector's lens), w = 0 for the direction toward a directional light. A sweep from
+       * the camera needs neither.
+       */
+      readonly viewer?: readonly number[];
+      readonly height?: number;
       readonly extraUniforms: Readonly<Record<string, ReadonlyArray<number>>>;
       /** T1362b: one face of a point light's cube — draws into its atlas tile, stores radial distance. */
       readonly cube?: { readonly light: readonly number[]; readonly tile: readonly number[] };
@@ -2722,7 +2741,13 @@ export const renderNode: NodeDefinition = {
            not the silhouette anything has. Its LENGTH and BEARING are real — that half
            comes from the data — but its width is a viewing artefact, and a shadow is
            mostly width. §V617's material rule already skips the unlit beams every use so
-           far wants; this covers the LIT one, which §V617 does not reach. */
+           far wants; this covers the LIT one, which §V617 does not reach.
+
+           T1889b: this is true of a BEAM OF LIGHT and of a card, and it is not true of a
+           LINE (Lines mode, below). A line stands in for a cylinder, a hair or a cable, and a
+           cylinder's silhouette is the same from every side: its width is the thing's own,
+           and the ribbon that faces the camera in the picture faces the light in the light's
+           sweep. So lines cast, and beams and billboards do not. */
         if (payload.mode === "points" || payload.mode === "beam") {
           if (!options.visibility) return;
           const billboard = payload.mode === "points";
@@ -2788,18 +2813,22 @@ export const renderNode: NodeDefinition = {
            Camera visibility is different: glass draws write hardware depth, so its
            exported surface depth must agree or downstream compositors erase it. */
         if (!options.visibility && payload.material.model === "glass") return;
-        /* T1889b: LINES. In the camera's sweeps (the Depth output, the occlusion prepass) a
-           line is the body the picture has, facing the camera. It casts no shadow yet. */
+        /* T1889b: LINES. A line is a body in every sweep, and its ribbon faces the sweep's
+           viewer: the camera in the Depth output and the occlusion prepass, the light in a
+           light's own. In a light's sweep a line thinner than a texel casts by its share of
+           one (`casters`). An unlit line exchanges no light and casts none (T666, below). */
         if (payload.mode === "lines") {
-          if (options.fromCamera !== true) return;
           if (!options.visibility && payload.material.model === "unlit") return;
           const storage = lineStorage(payload);
           if (storage === undefined) return; // the lit loop refuses this by name
+          const fromLight = options.fromCamera !== true;
+          const viewer = fromLight ? options.viewer : [camera.eye[0], camera.eye[1], camera.eye[2], 1];
+          if (viewer === undefined) return;
           passes.push({
             kind: "draw",
             id: `${nodeId}:${options.prefix}:${geometryIndex}`,
             nodeId,
-            shader: text(() => depthShader(shadowLinesWgsl({ ...depthOptions, lines: storage.option }))),
+            shader: text(() => depthShader(shadowLinesWgsl({ ...depthOptions, lines: storage.option, ...(fromLight ? { casters: true } : {}) }))),
             target: options.target,
             topology: "triangle-strip",
             instances: storage.strips.rows,
@@ -2808,8 +2837,9 @@ export const renderNode: NodeDefinition = {
             uniforms: {
               lightViewProjection: Array.from(options.matrix ?? []),
               ...modelOf(payload),
-              ...lineUniforms(payload, storage.strips, resolution[1]),
-              viewer: [camera.eye[0], camera.eye[1], camera.eye[2], 1],
+              ...lineUniforms(payload, storage.strips, options.height ?? resolution[1]),
+              viewer: [...viewer],
+              ...(fromLight ? { lineShadow: [payload.lines?.shadowDensity ?? 1, 0, 0, 0] } : {}),
               ...options.extraUniforms,
               ...cubeUniforms,
             },
@@ -3082,6 +3112,8 @@ export const renderNode: NodeDefinition = {
               ...sweepReachOf(light, face),
               matrix,
               linearDepth: false,
+              viewer: lightViewer(light),
+              height: (resolution[1] * SHADOW_CUBE_SCALE) / 2,
               extraUniforms: {},
               cube: {
                 light: [light.position[0], light.position[1], light.position[2], range],
@@ -3100,6 +3132,8 @@ export const renderNode: NodeDefinition = {
           ...sweepReachOf(light),
           matrix: shadowMatrices[slot],
           linearDepth: false,
+          viewer: lightViewer(light),
+          height: resolution[1] * SHADOW_MAP_SCALE,
           extraUniforms: {},
         });
       });
@@ -3161,6 +3195,8 @@ export const renderNode: NodeDefinition = {
             ...sweepReachOf(first.light, face),
             matrix,
             linearDepth: false,
+            viewer: lightViewer(first.light),
+            height: resolution[1] / 2,
             extraUniforms: {},
             cube: {
               light: [first.light.position[0], first.light.position[1], first.light.position[2], range],
@@ -3170,7 +3206,7 @@ export const renderNode: NodeDefinition = {
           });
         });
       } else {
-        emitDepthSweep({ prefix: "lightDepth", target: lightDepthTarget, casters: castersBySlot[0] ?? [], ...sweepReachOf(first.light), matrix: shadowMatrices[0], linearDepth: false, extraUniforms: {} });
+        emitDepthSweep({ prefix: "lightDepth", target: lightDepthTarget, casters: castersBySlot[0] ?? [], ...sweepReachOf(first.light), matrix: shadowMatrices[0], linearDepth: false, viewer: lightViewer(first.light), height: resolution[1], extraUniforms: {} });
       }
     }
 
@@ -3254,6 +3290,8 @@ export const renderNode: NodeDefinition = {
         matrix: projectorMatrices[index],
         linearDepth: false,
         perspective: true,
+        viewer: [proj.eye[0], proj.eye[1], proj.eye[2], 1],
+        height: resolution[1] * 2,
         extraUniforms: {},
       });
     });
@@ -4497,6 +4535,13 @@ export function shadowLayers(slots: number, pointSlots: Iterable<number> = []): 
  * instances, in a material that takes light. Glass has its own phase and generators, which
  * take none. Such a draw walks the Render's light table, so a Render with one has a table.
  */
+/**
+ * T1889b — who looks in a light's own depth sweep: the light. A point (or spot) light is a
+ * place; a directional light is the direction TOWARD it, the reverse of the way it travels.
+ */
+const lightViewer = (light: LightPayload["light"]): number[] =>
+  light.type === "point" ? [light.position[0], light.position[1], light.position[2], 1] : [-light.direction[0], -light.direction[1], -light.direction[2], 0];
+
 const litSurfaceDraw = (payload: GeometryPayload): boolean =>
   (payload.mode === "surface" || payload.mode === "lines" || payload.instanceMesh !== undefined) && payload.material.model !== "glass" && payload.material.model !== "unlit";
 

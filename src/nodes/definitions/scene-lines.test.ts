@@ -72,10 +72,30 @@ describe("T1889b: what Lines mode puts in the plan", () => {
     }
   });
 
-  it("casts no shadow yet: a casting light's sweep draws no line", () => {
-    const plan = compileCurveGraph(graph({ light: true }), 64);
+  it("is in a casting light's sweep as the same strip, facing the light, floored in the map's own texels", () => {
+    const plan = compileCurveGraph(graph({ light: true, geometry: { shadowDensity: 1.5 } }), 64);
     expect(errorsOf(plan)).toEqual([]);
-    expect(draws(plan, "shadow:").filter((pass) => pass.topology === "triangle-strip")).toEqual([]);
+    const [cast] = draws(plan, "shadow:").filter((pass) => pass.topology === "triangle-strip");
+    expect([cast?.instances, cast?.vertexCount]).toEqual([2, 6]);
+    /* The way TO a directional light: the reverse of the Light's default Direction, and no place. */
+    expect(cast?.uniforms?.["viewer"]).toEqual([0.4, 0.8, 0.45, 0]);
+    /* A directional map is twice the output: 128 texels high, so half of that in the floor's row. */
+    expect((cast?.uniforms?.["line"] as number[])[2]).toBe(64);
+    expect(cast?.uniforms?.["lineShadow"]).toEqual([1.5, 0, 0, 0]);
+    expect(String(cast?.shader)).toContain("params.lineShadow.x");
+    /* The camera's own sweeps thin nothing: what the camera sees is every line. */
+    const camera = compileCurveGraph(graph({ render: { ambientOcclusion: true } }), 64);
+    expect(String(draws(camera, "ao:depth:").find((pass) => pass.topology === "triangle-strip")?.shader)).not.toContain("lineShadow");
+  });
+
+  it("an unlit line exchanges no light and casts none; Shadow Only lines are in the light's sweep and no other draw", () => {
+    const unlit = compileCurveGraph(graph({ light: true, material: "materialUnlit" }), 64);
+    expect(errorsOf(unlit)).toEqual([]);
+    expect(draws(unlit, "shadow:").filter((pass) => pass.topology === "triangle-strip")).toEqual([]);
+    const only = compileCurveGraph(graph({ light: true, geometry: { shadowOnly: true } }), 64);
+    expect(errorsOf(only)).toEqual([]);
+    expect(draws(only, "shadow:").filter((pass) => pass.topology === "triangle-strip").length).toBe(1);
+    expect(draws(only, "render_shot:scene:")).toEqual([]);
   });
 
   it("writes no G-buffer layer yet", () => {
@@ -121,8 +141,8 @@ describe("T1889b: what Lines mode refuses, by name", () => {
   it("glass", () => {
     expect(refusal({ material: "materialGlass" })).toMatch(/node\.scene\.glass: .*wears glass in lines mode/);
   });
-  it("Shadow Only, while lines cast nothing", () => {
-    expect(refusal({ geometry: { shadowOnly: true } })).toMatch(/node\.scene\.shadowOnly: .*a lines geometry does not cast a shadow yet/);
+  it("Shadow Only on unlit lines, which cast nothing", () => {
+    expect(refusal({ material: "materialUnlit", geometry: { shadowOnly: true } })).toMatch(/node\.scene\.shadowOnly: .*an unlit material exchanges no light/);
   });
 });
 

@@ -6,7 +6,7 @@ import type { WgslPosition } from "../../runtime/backend/wgsl-source-map.ts";
 import { advance, endOf } from "../../runtime/backend/wgsl-source-map.ts";
 import { packedAccessorWgsl, packedBindingsWgsl, type InstanceRecordOffsets, type PackedRead } from "./instance-resolve.wgsl.ts";
 import { LIGHT_GRID_FIELDS_WGSL, lightGridDeclarationsWgsl, lightTableWalkWgsl } from "./scene-lights.wgsl.ts";
-import { LINES_COVER_WGSL, LINES_FRAGMENT_HEAD_WGSL, LINES_PARAM_FIELDS, LINES_VIEWER_FIELD, linesStorageWgsl, linesVertexWgsl, linesVisibilityWgsl, type SceneLinesOption } from "./scene-lines.wgsl.ts";
+import { LINES_CASTERS_FIELD, LINES_COVER_WGSL, LINES_FRAGMENT_HEAD_WGSL, LINES_PARAM_FIELDS, LINES_VIEWER_FIELD, linesStorageWgsl, linesVertexWgsl, linesVisibilityWgsl, type SceneLinesOption } from "./scene-lines.wgsl.ts";
 /**
  * The scene Render shader (T377/T428): the surface mesh machinery of T301 with the
  * SHADING GENERATED per material model — the V349 fix. The legacy renderers keep their
@@ -1806,7 +1806,9 @@ ${Array.from({ length: lightCount }, (_, index) => perVertex(lightBlock(index)))
   /* T1889b: a line's head is the surface's, reading the tube normal where a surface reads
      its vertex normal and the soft edge where a surface's coverage is the constant 1. */
   const lineHead = (head: string): string =>
-    lines === undefined ? head : `${LINES_FRAGMENT_HEAD_WGSL}${head.replaceAll("input.normal", "lineNormal").replace("  let cover = 1.0;\n", LINES_COVER_WGSL)}`;
+    lines === undefined ? head : head.replaceAll("input.normal", "lineNormal").replace("  let cover = 1.0;\n", LINES_COVER_WGSL);
+  /* And the whole fragment body reads the place on the tube where a surface reads its own. */
+  const lineBody = (body: string): string => (lines === undefined ? body : `${LINES_FRAGMENT_HEAD_WGSL}${body.replaceAll("input.world", "lineWorld")}`);
   const fragmentHead = lineHead(
     custom === undefined
       ? `  let magnitude = length(input.normal);
@@ -1928,7 +1930,7 @@ ${vertexStage}
 
 @fragment
 fn fs(input: VertexOut) -> @location(0) vec4f {
-${fragmentHead}${gbufferWrite ?? `${surfaceLocals}${shading}`}
+${lineBody(`${fragmentHead}${gbufferWrite ?? `${surfaceLocals}${shading}`}`)}
 }`;
   if (custom === undefined) return { wgsl: text, placed: {} };
   const params = advance(endOf(top), customHead);
@@ -2623,11 +2625,19 @@ fn fs(input: VertexOut) -> @location(0) vec4f {
  * faces the sweep's VIEWER (`params.viewer`): the camera in the Depth output and the
  * occlusion prepass, the light in a shadow sweep, because a line stands in for a cylinder
  * and a cylinder has the same silhouette from every side. Its floor is in the sweep's own
- * pixels (`line.z`). The anchors `cubeShadowVariant` rewrites are the other generators'.
+ * pixels (`line.z`), and in a light's sweep (`casters`) a line thinner than a texel casts
+ * by its share of one. The anchors `cubeShadowVariant` rewrites are the other generators'.
  */
 export const shadowLinesWgsl = generatedOnce("shadowLinesWgsl", buildShadowLinesWgsl);
-function buildShadowLinesWgsl(options: DepthPassOptions & { readonly lines: SceneLinesOption }): EmittedWgsl {
+function buildShadowLinesWgsl(
+  options: DepthPassOptions & {
+    readonly lines: SceneLinesOption;
+    /** A LIGHT's sweep (a shadow map, the Light Depth output, a projector's occlusion): thin lines cast by their share of a texel. */
+    readonly casters?: boolean;
+  },
+): EmittedWgsl {
   const linear = options.linearDepth === true;
+  const casters = options.casters === true;
   const depthExpr = linear ? `dot(params.depthRow, vec4f(world, 1.0)) / max(params.depthRange.x, 1e-6)` : `clip.z`;
   const linearFields = linear
     ? `  depthRow: vec4f,         // dot(depthRow, vec4f(world,1)) = linear view distance
@@ -2638,7 +2648,7 @@ function buildShadowLinesWgsl(options: DepthPassOptions & { readonly lines: Scen
   lightViewProjection: mat4x4f,
   model: mat4x4f,           // T1588b: the object transform
   grid: vec4f,              // x = points a line, y = lines
-${LINES_PARAM_FIELDS}${LINES_VIEWER_FIELD}${linearFields}};
+${LINES_PARAM_FIELDS}${LINES_VIEWER_FIELD}${casters ? LINES_CASTERS_FIELD : ""}${linearFields}};
 
 @group(0) @binding(0) var<uniform> params: ShadowParams;
 ${linesStorageWgsl(options.lines, { prefix: INSTANCED_BINDING_PREFIX, base: INSTANCED_BINDING_BASE })}
@@ -2647,7 +2657,7 @@ struct VertexOut {
   @location(0) depth: f32,
 };
 
-${linesVisibilityWgsl("params.lightViewProjection", "params.viewer")}
+${linesVisibilityWgsl("params.lightViewProjection", "params.viewer", casters)}
 @vertex
 fn vs(@builtin(vertex_index) vertex: u32, @builtin(instance_index) line: u32) -> VertexOut {
   let world = lineVertex(line, vertex).world;

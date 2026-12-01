@@ -52,6 +52,9 @@ export const LINES_PARAM_FIELDS = `  line: vec4f,              // T1889b: x = ra
 /** A depth sweep's extra row: who looks. xyz the eye, or the way to a light; w = 1 a point, 0 a direction. */
 export const LINES_VIEWER_FIELD = `  viewer: vec4f,            // T1889b: who the ribbon faces
 `;
+/** A light's sweep's extra row (`casters`): x = the Geometry's Shadow Density. */
+export const LINES_CASTERS_FIELD = `  lineShadow: vec4f,        // T1889b: x = shadow density
+`;
 
 /**
  * THE REPRESENTATION: the bindings, an accessor per attribute read, and `lineStation`.
@@ -135,8 +138,18 @@ fn lineStation(line: u32, station: u32) -> LineStation {
  *
  * `matrix` is the pass's clip matrix and `viewer` who looks (a vec4f: xyz, w = 1 a point,
  * 0 a direction), each by the expression its uniform block gives it.
+ *
+ * `casters` (a light's sweep): A DEPTH MAP HOLDS NO PART OF A TEXEL. A line thinner than a
+ * texel of the light's map, floored to one, would cast a whole texel of shadow: a coat of
+ * lines a third of a texel wide would cast three times its shadow. So a station of such a
+ * line is drawn into the sweep only when the line's own number is under `thin` (its true
+ * width over the floor) times Shadow Density: of a coat of lines a third of a texel wide a
+ * third cast, and the receiver's filter averages them to the coat's own density. The number
+ * is the line's and the same on every frame, so the shadow does not boil; and it is another
+ * number than Density's, so the lines that cast are not the lines that are drawn first. A
+ * line at least a texel wide always casts.
  */
-export function linesVisibilityWgsl(matrix: string, viewer: string): string {
+export function linesVisibilityWgsl(matrix: string, viewer: string, casters = false): string {
   return `struct LineVertex {
   world: vec3f,
   local: vec3f,
@@ -166,11 +179,18 @@ fn lineVertex(line: u32, vertex: u32) -> LineVertex {
   let rowY = vec3f(${matrix}[0].y, ${matrix}[1].y, ${matrix}[2].y);
   let pixelsPerUnit = max(length(rowY) * params.line.z, 1e-6) / depth;
   let floorRadius = 0.5 * params.line.y / pixelsPerUnit;
-  let drawn = select(0.0, max(station.radius, floorRadius), station.radius > 0.0);
+  let floored = select(0.0, max(station.radius, floorRadius), station.radius > 0.0);
+${
+    casters
+      ? `  let casts = lineHash(line + 2654435769u) < (station.radius / max(floored, 1e-30)) * params.lineShadow.x;
+  let drawn = select(0.0, floored, casts);`
+      : "  let drawn = floored;"
+  }
   var out: LineVertex;
   out.world = station.position + side * (across * drawn);
   out.local = station.local;
-  out.side = side;
+  /* The side, as long as the ribbon is wide: the fragment stage reads the radius off it. */
+  out.side = side * drawn;
   out.tangent = station.tangent;
   out.tint = station.tint;
   out.coord = vec4f(across, station.along, select(0.0, station.radius / max(drawn, 1e-30), drawn > 0.0), drawn * pixelsPerUnit);
@@ -205,7 +225,7 @@ fn vs(@builtin(vertex_index) vertex: u32, @builtin(instance_index) line: u32) ->
   let placed = lineVertex(line, vertex);
   var out: VertexOut;
   out.position = params.viewProjection * vec4f(placed.world, 1.0);
-  out.normal = cross(placed.side, placed.tangent);
+  out.normal = normalize(cross(placed.side, placed.tangent) + vec3f(0.0, 0.0, 1e-30));
   out.world = placed.world;
   out.uv = vec2f(placed.coord.x * 0.5 + 0.5, placed.coord.y);
   out.tint = placed.tint;
@@ -224,6 +244,15 @@ fn vs(@builtin(vertex_index) vertex: u32, @builtin(instance_index) line: u32) ->
  * `lineNormal` then stands where the surface reads `input.normal`. The soft edge below
  * reads the across coordinate itself, never this one.
  *
+ * `lineWorld` is THE PLACE ON THE TUBE the fragment shows: the ribbon's own point lifted
+ * toward the viewer by the tube's height there, and it stands where the surface reads
+ * `input.world`. Lighting is then a cylinder's (a point light's direction, the view vector),
+ * and so is a shadow received: the ribbon the camera is shown and the ribbon the light is
+ * shown cross each other through the axis, and a fragment placed on the camera's flat
+ * ribbon would lie BEHIND the light's across half the line's width and shadow itself there.
+ * On the tube, a point the light can reach is in front of the light's ribbon by the radius
+ * times its own lambert term, and a point it cannot reach is dark already.
+ *
  * SOFT (`lineShape.z`): the edge falls off over that share of the half-width, for lines
  * that are light (Blend: Additive). 0 is a hard edge and coverage 1.
  */
@@ -233,8 +262,11 @@ export const LINES_FRAGMENT_HEAD_WGSL = `  let lineT = normalize(input.lineTange
      (a coat of such lines would sparkle, each a different shade). The round normal comes in
      between one pixel of width and two. */
   let lineAcross = clamp(input.lineCoord.x, -1.0, 1.0) * clamp(2.0 * input.lineCoord.w - 1.0, 0.0, 1.0);
-  let lineS = normalize(input.lineSide - lineT * dot(lineT, input.lineSide));
-  let lineNormal = cross(lineS, lineT) * sqrt(max(1.0 - lineAcross * lineAcross, 0.0)) + lineS * lineAcross;
+  let lineRadius = length(input.lineSide);
+  let lineS = (input.lineSide - lineT * dot(lineT, input.lineSide)) / max(lineRadius, 1e-30);
+  let lineHeight = sqrt(max(1.0 - lineAcross * lineAcross, 0.0));
+  let lineNormal = cross(lineS, lineT) * lineHeight + lineS * lineAcross;
+  let lineWorld = input.world + cross(lineS, lineT) * (lineHeight * lineRadius);
 `;
 export const LINES_COVER_WGSL = `  let lineSoft = params.lineShape.z;
   let cover = select(1.0, clamp((1.0 - abs(input.lineCoord.x)) / max(lineSoft, 1e-4), 0.0, 1.0), lineSoft > 0.0);

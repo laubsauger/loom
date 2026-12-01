@@ -757,6 +757,24 @@ Lines mode is in `src/nodes/shaders/scene-lines.wgsl.ts` (the representation and
 
 The vertex work of 2,000,000 invocations is 0.39 ms, and the fill is linear in the count: about 1.5 ms for the whole coat, lit by one light. This is P2 of section 7.5 on the first landed slice.
 
+### 11.3 Slice 2 as built, 2026-12-01
+
+Lines are in every depth sweep. In a light's own (`casters`) the ribbon faces the light, is floored at one texel of that map, and a station thinner than a texel is drawn when the line's number (another than Density's) is under its share of the texel times Shadow Density. The Geometry gains Shadow Density; Shadow Only works on lit lines; the sentence that separates a line from a beam of light is in the sweep's comment at `scene.ts`.
+
+**Where the build differs from the design:**
+
+- **A line is lit, and takes its shadow, at its place ON THE TUBE** (`lineWorld`): the ribbon's point lifted toward the viewer by the tube's height there. D12 said the receive side would work unchanged. It does not: the ribbon the camera is shown and the ribbon the light is shown cross through the axis, and a fragment on the camera's flat ribbon lies behind the light's across half the width. The first run of the self-shadow test showed it (the three lit columns nearest the terminator went black). On the tube a point the light reaches is in front of the light's ribbon by the radius times its lambert term. The varying that carried the side now carries it at the ribbon's width, so the fragment stage has the radius.
+- **The thinning is per station, not per line**: a tapering line's thin end stops casting before its root does. One number a line, so it is still coherent and still the same on every frame.
+
+**Measured**, slice 1's network and method, the key now a casting directional light (Shadow Extent 3.2, Softness 1, a 3,840 × 2,160 map):
+
+| Variant | GPU ms a frame |
+|---|---|
+| Density 1, the key casts nothing | 2.69 |
+| Density 1, the key casts | 3.67 |
+
+The shadow of the whole coat, cast and received with nine taps, is 0.98 ms. This is P3 of section 7.5.
+
 ## 12. Sources
 
 Fetched 2026-12-01:

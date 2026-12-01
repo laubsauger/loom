@@ -268,6 +268,8 @@ export interface GeometryPayload {
     readonly soft: number;
     /** The share of the lines drawn, chosen by each line's own hash. */
     readonly density: number;
+    /** How much of its share of a shadow-map texel a line thinner than one casts: 1 is its own width. */
+    readonly shadowDensity: number;
   };
   /**
    * The per-point primitive's sizing. Instances wear the `shape` (T428b); the two

@@ -404,6 +404,7 @@
             },
             "mode": "map"
           },
+          "shadowDensity": 1,
           "shadowOnly": false,
           "shape": "box",
           "soft": 1,
