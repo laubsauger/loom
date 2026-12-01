@@ -180,7 +180,7 @@ module.exports.startDesktop = () => {
   installUnloadGate({ window, inputs: {
     retireOwner: owner => Promise.all([nativePreparation.retireOwner(owner), nativeInput?.retireOwner(owner), nativeNdiInput?.retireOwner(owner),
       nativeOutput?.retireOwner(owner), nativeNdiOutput?.retireOwner(owner), nativeInference?.retireOwner(owner)]),
-  }, onError: error => {
+  }, ask: async options => (await dialog.showMessageBox(window, options)).response, onError: error => {
     console.error('LOOM_NATIVE_UNLOAD_FAILED', String(error));
     if (window.isDestroyed()) return; // The diagnostic is logged; no dialog can own a destroyed window.
     void dialog.showMessageBox(window, { type: 'error', message: 'Native processing could not close safely', detail: String(error) });

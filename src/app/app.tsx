@@ -78,6 +78,7 @@ import { createPreviewSinkStore } from "./preview-sinks.ts";
 import { createDisplaySinkStore, mergeSinkStores } from "./display-sinks.ts";
 import { usePerformWindows } from "./use-perform-windows.ts";
 import { useAutosave } from "./use-autosave.ts";
+import { useUnsavedGuard } from "./use-unsaved-guard.ts";
 import { useStarterProject } from "./use-starter-project.ts";
 import type { ExampleLinkOutcome, UnrunnableRestore } from "./use-starter-project.ts";
 import { consumeExampleLink, currentExampleLink } from "./example-link-boot.ts";
@@ -1448,6 +1449,8 @@ export function App({
   // moment it was registered.
   const dirtyRef = useRef(dirty.dirty);
   dirtyRef.current = dirty.dirty;
+  // Closing the tab or the desktop window with unsaved changes asks first.
+  useUnsavedGuard(dirty.dirty);
 
   /**
    * A new, empty project (§V165).

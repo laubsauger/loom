@@ -11,9 +11,10 @@ let depthJobs = 0;
 let retiring = false;
 let unloadPrepared = false;
 let usedNativeInput = false;
+let unsaved = false; // the app's dirty flag (`use-unsaved-guard.ts`); main asks before leaving
 window.addEventListener('beforeunload', event => {
   // Native video references and static worker processes both need the main drain.
-  if (!unloadPrepared && usedNativeInput) {
+  if (!unloadPrepared && (usedNativeInput || unsaved)) {
     event.preventDefault(); event.returnValue = false;
   }
 });
@@ -166,6 +167,8 @@ const lifecycle = {
       await Promise.all([...preparationJobs.keys()].map(closePreparation));
     },
     commitUnload: () => { unloadPrepared = true; },
+    setUnsaved: value => { unsaved = value === true; },
+    hasUnsaved: () => unsaved,
 };
 
 contextBridge.exposeInMainWorld('loomDesktop', {
