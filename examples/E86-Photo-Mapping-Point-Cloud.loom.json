@@ -355,6 +355,7 @@
         "label": "geometry_photo_points1",
         "parameters": {
           "blend": "opaque",
+          "density": 1,
           "endpoint": "",
           "group": "",
           "inDepthOutput": false,
@@ -366,6 +367,7 @@
           ],
           "material": "material_photo_white1",
           "materialOverrides": "",
+          "minPixelWidth": 1,
           "mode": "points",
           "objectScale": [
             1,
@@ -407,6 +409,7 @@
           "soft": 1,
           "spherical": false,
           "taper": 1,
+          "taperFrom": 0.6,
           "tint": {
             "bindings": {
               "map": {
@@ -425,6 +428,7 @@
             },
             "mode": "map"
           },
+          "tipWidth": 0.15,
           "translate": [
             0,
             0,

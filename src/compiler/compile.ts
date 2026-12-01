@@ -3,6 +3,7 @@ import type { FlatGraph, GraphNode } from "../domain/types/graph.ts";
 import type { NodeRegistryView } from "../nodes/registry/registry.ts";
 import { instanceShapeIndex } from "../nodes/definitions/render-instances.ts";
 import { attributeBinding } from "../nodes/definitions/point-storage.ts";
+import { lineStorage, lineUniforms } from "../nodes/definitions/line-draw.ts";
 import { bypassPassthroughPairs } from "../domain/graph/bypass.ts";
 import { supportsChannelMask } from "../domain/graph/channel-mask.ts";
 import { isDefaultChannelMask } from "../domain/types/graph.ts";
@@ -2336,6 +2337,36 @@ export function compileGraphRetaining(request: CompileRequest): CompileGraphResu
               ],
             },
           });
+        } else if (payload.mode === "lines") {
+          /* T1889b — LINES: the Render's own draw (same generator, same bindings, same
+             rows), so the tile and the render cannot differ about what a line looks like.
+             The ribbons face the tile's eye, which the orbit writes. No strips on the edge
+             is the Geometry's own refusal: backdrop only. */
+          const storage = lineStorage(payload, "read");
+          if (storage !== undefined) {
+            synthPasses.push({
+              ...passBase,
+              clear: false,
+              topology: "triangle-strip",
+              ...(payload.blend === "additive" ? { blend: "additive" as const, depthWrite: false } : {}),
+              shader: sceneSurfaceWgsl({
+                model: geometryModel,
+                lightCount: 2,
+                lines: storage.option,
+                ...(payload.blend === "additive" ? { additive: true } : {}),
+                ...(payload.colorAttribute === undefined ? {} : { pointColor: true }),
+              }),
+              vertexCount: storage.strips.cols * 2,
+              instances: storage.strips.rows,
+              buffers: storage.buffers,
+              uniforms: {
+                ...geometryUniforms,
+                model: identityMatrix(),
+                modelNormal: identityMatrix(),
+                ...lineUniforms(payload, storage.strips, previewSize[1]),
+              },
+            });
+          }
         } else if (payload.mode === "beam") {
           /*
            * T1020 — BEAM, the fourth mode, previously a silent hole: T532 shipped

@@ -730,6 +730,33 @@ A scratch probe (`scratchpad/t1889b/probe.ts`, not in the repository) on raw Web
 - **Consequence for D9 and D18** (slice 4, not built here): the mask is a property of the pipeline, not of a fragment, so a draw that has it pays for it on every line. Slice 4 should measure the depth prepass of D18 against splitting the draw in two (lines that are at least a floor wide, plain; the rest, masked) before choosing. Slices 1 to 3 draw plain opaque lines and are on the cheap side of this table.
 - **M5: `@builtin(sample_mask)` passes through** vgpu's device and Dawn unchanged: a white fragment with masks 0000, 0001, 0010, 0100, 1000, 0011, 0101, 1010, 0111, 1110, 1111 resolved to 0, 64, 64, 64, 64, 128, 128, 128, 191, 191, 255. Alpha to coverage is not needed (Q6). Chromium's headless GPU project was not probed.
 
+### 11.2 Slice 1 as built, 2026-12-01
+
+Lines mode is in `src/nodes/shaders/scene-lines.wgsl.ts` (the representation and visibility texts), `scene-render.wgsl.ts` (the option, the fragment head, `shadowLinesWgsl`), `src/nodes/definitions/line-draw.ts` (what a draw binds and its rows, shared by the Render and the node's preview tile), `scene.ts` and `src/points/lines.ts` (the CPU reference).
+
+**Where the build differs from the design:**
+
+- **The lit draw's viewer is its `eye` row, and only a depth sweep has a `viewer` row.** A preview's orbit writes `viewProjection` and `eye` on the passes it names, so the tile's ribbons face the orbited eye with no change to the orbit.
+- **A pixel is read off the pass's own clip matrix** (the length of its second row is projection[1][1]); the uniform is half the target's height. A zooming camera or an orbit needs no second write.
+- **A ribbon a pixel wide or less is shaded on the direction it faces**, and the round normal comes in between one pixel of width and two. Found by looking at the first picture: with the tube normal alone, each sub-pixel line took the shade of whichever side its pixel's centre fell on, and a coat of them was salt and pepper. Not in D6.
+- **A dropped line (Density) keeps its centerline and has no width**; it is not collapsed to a point. Same cost, no fragments.
+- **Shade Normal, Occlusion and the Tangent, Along and Id maps are slice 3's**, with the model that reads them. Slice 1 maps Size and Tint.
+- **Three shipped examples were regenerated** (E86, E87, E88): their Geometry is saved with every parameter, so four new parameters are four new lines in each.
+- **The grid-path's "two-sided" lambert is one-sided for lines**, as it is for a file mesh: the tube normal already faces the viewer, and a light behind a line must not light its front.
+
+**Measured**, the picture's own network (125,000 lines of 8 points from one kernel over 1,000,000 points, a floor, stock PBR, one directional key, no shadows, 1920 × 1080, MSAA 4x), Dawn on Metal, M3 Max. Each variant on a backend of its own, alternated in one process ten rounds with a full-screen reference graph beside them (its GPU extent 0.33 ms in every round); the figure is the frame's GPU extent by timestamp query, first pass's start to last pass's end, median of 100 frames.
+
+| Variant | GPU ms a frame | The Lines draw alone |
+|---|---|---|
+| the kernel and the floor, one line drawn | 0.79 | |
+| Density 0 (every vertex, no fragment) | 1.18 | 0.39 |
+| Density 0.25 | 1.44 | 0.65 |
+| Density 0.5 | 1.84 | 1.05 |
+| Density 0.75 | 2.16 | 1.37 |
+| Density 1 | 2.69 | 1.90 |
+
+The vertex work of 2,000,000 invocations is 0.39 ms, and the fill is linear in the count: about 1.5 ms for the whole coat, lit by one light. This is P2 of section 7.5 on the first landed slice.
+
 ## 12. Sources
 
 Fetched 2026-12-01:

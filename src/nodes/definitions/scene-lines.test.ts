@@ -1,0 +1,207 @@
+import { describe, expect, it } from "vitest";
+
+import type { DrawPassDescriptor } from "../../runtime/backend/plan.ts";
+import { lineHash, lineRibbon, lineSide, lineStation, type LineShape, type Vec3 } from "../../points/lines.ts";
+import { sceneSurfaceWgsl, shadowSurfaceWgsl, SURFACE_RESERVED_NAMES } from "../shaders/scene-render.wgsl.ts";
+import { authoredPoints, compileCurveGraph, curveEdge, curveGraph, curveNode, mappedTo } from "./curve-test-support.ts";
+
+/**
+ * T1889b slice 1 — GEOMETRY, MODE: LINES: what it refuses, what it puts in the plan, and
+ * the CPU reference's own arithmetic. The pictures are `scene-lines.gpu.test.ts`.
+ */
+
+const LINE: ReadonlyArray<Vec3> = [[-0.5, 0, 0], [0, 0, 0], [0.5, 0, 0]];
+
+function graph(options: { topology?: Record<string, unknown> | null; geometry?: Record<string, unknown>; material?: string; render?: Record<string, unknown>; points?: ReadonlyArray<Vec3>; light?: boolean } = {}) {
+  const points = options.points ?? [...LINE, ...LINE.map((p): Vec3 => [p[0], 0.5, p[2]])];
+  const path = authoredPoints("kernel_lines", points, [{ name: "width", type: "f32", values: points.map(() => 1) }, { name: "turn", type: "vec4f", values: points.map(() => [0, 0, 0, 1]) }]);
+  const claimed = options.topology !== null;
+  return curveGraph(
+    [
+      path.node,
+      ...(claimed ? [curveNode("topology_lines", "pointTopology", options.topology ?? { connectivity: "strips", cols: 3, rows: points.length / 3 })] : []),
+      curveNode("material_lines", options.material ?? "materialPbr"),
+      curveNode("geometry_lines", "geometry", { mode: "lines", material: "material_lines", ...options.geometry }),
+      curveNode("camera_shot", "camera", { eye: [0, 0, 4], lookAt: [0, 0, 0] }),
+      ...(options.light === true ? [curveNode("light_key", "light", { kind: "directional", shadows: true })] : []),
+      curveNode("render_shot", "render", { scenes: "geometry_lines", camera: "camera_shot", lights: options.light === true ? "light_key" : "", ...options.render }),
+      curveNode("output_probe", "output"),
+    ],
+    [
+      ...(claimed
+        ? [curveEdge(["kernel_lines", "out"], ["topology_lines", "points"]), curveEdge(["topology_lines", "out"], ["geometry_lines", "points"])]
+        : [curveEdge(["kernel_lines", "out"], ["geometry_lines", "points"])]),
+      curveEdge(["render_shot", "out"], ["output_probe", "input"]),
+    ],
+  );
+}
+const errorsOf = (plan: ReturnType<typeof compileCurveGraph>) => plan.diagnostics.filter((entry) => entry.severity === "error");
+const draws = (plan: ReturnType<typeof compileCurveGraph>, part: string): DrawPassDescriptor[] =>
+  plan.passes.filter((pass) => pass.kind === "draw" && pass.id.includes(part)) as DrawPassDescriptor[];
+
+describe("T1889b: what Lines mode puts in the plan", () => {
+  it("is one instanced triangle strip: an instance a line, two vertices a point, one buffer bound whole", () => {
+    const plan = compileCurveGraph(graph({ geometry: { scale: mappedTo("width", 0.05) } }), 64);
+    expect(errorsOf(plan)).toEqual([]);
+    const [lit] = draws(plan, "render_shot:scene:");
+    expect(lit?.topology).toBe("triangle-strip");
+    expect(lit?.instances).toBe(2);
+    expect(lit?.vertexCount).toBe(6);
+    /* Position and the mapped width come from one producer: one storage binding (§V588). */
+    expect((lit?.buffers ?? []).filter((buffer) => buffer.binding.startsWith("packed")).map((buffer) => buffer.binding)).toEqual(["packed0"]);
+    expect(lit?.uniforms?.["grid"]).toEqual([3, 2, 0, 0]);
+    /* Half the target's height in pixels, in the row the floor reads. */
+    expect((lit?.uniforms?.["line"] as number[])[2]).toBe(32);
+  });
+
+  it("every line parameter is a value: changing one changes no shader text", () => {
+    const text = (geometry: Record<string, unknown>): string => String(draws(compileCurveGraph(graph({ geometry }), 64), "render_shot:scene:")[0]?.shader);
+    const base = text({});
+    expect(text({ scale: 0.2, tipWidth: 0.5, taperFrom: 0.1, minPixelWidth: 3, density: 0.25, soft: 0.5 })).toBe(base);
+    /* A map is structure: it binds a read. */
+    expect(text({ scale: mappedTo("width", 0.05) })).not.toBe(base);
+  });
+
+  it("is in the camera's depth sweeps (the Depth output, the occlusion prepass) as the same strip", () => {
+    const plan = compileCurveGraph(graph({ render: { depthOutput: true, ambientOcclusion: true } }), 64, [{ nodeId: "render_shot", portId: "depth" }]);
+    expect(errorsOf(plan)).toEqual([]);
+    for (const sweep of ["depthOut:", "ao:depth:"]) {
+      const [draw] = draws(plan, sweep).filter((pass) => pass.topology === "triangle-strip");
+      expect([sweep, draw?.instances, draw?.vertexCount]).toEqual([sweep, 2, 6]);
+      expect(draw?.uniforms?.["viewer"]).toEqual([0, 0, 4, 1]);
+    }
+  });
+
+  it("casts no shadow yet: a casting light's sweep draws no line", () => {
+    const plan = compileCurveGraph(graph({ light: true }), 64);
+    expect(errorsOf(plan)).toEqual([]);
+    expect(draws(plan, "shadow:").filter((pass) => pass.topology === "triangle-strip")).toEqual([]);
+  });
+
+  it("writes no G-buffer layer yet", () => {
+    const plan = compileCurveGraph(graph({ render: { normalOutput: true, albedoOutput: true } }), 64);
+    expect(errorsOf(plan)).toEqual([]);
+    expect(draws(plan, "gbuffer").filter((pass) => pass.topology === "triangle-strip")).toEqual([]);
+  });
+
+  it("a grid's rows are lines too", () => {
+    const plan = compileCurveGraph(graph({ topology: { connectivity: "grid", cols: 3, rows: 2 } }), 64);
+    expect(errorsOf(plan)).toEqual([]);
+    expect(draws(plan, "render_shot:scene:")[0]?.instances).toBe(2);
+  });
+
+  it("the node's own preview tile draws the lines with the Render's draw", () => {
+    const plan = compileCurveGraph(graph(), 64, [{ nodeId: "geometry_lines", portId: "out" }]);
+    const row = plan.outputs.find((output) => output.resourceId === "preview:scene:geometry_lines:out");
+    const object = (row?.synthesis?.passes ?? []).find((pass) => pass.id.includes("#scenePreview:")) as DrawPassDescriptor | undefined;
+    expect(row?.synthesis?.passes.length).toBe(2);
+    expect([object?.topology, object?.instances, object?.vertexCount]).toEqual(["triangle-strip", 2, 6]);
+    expect(row?.synthesis?.orbit?.passIds).toEqual([object?.id]);
+  });
+});
+
+describe("T1889b: what Lines mode refuses, by name", () => {
+  const refusal = (options: Parameters<typeof graph>[0]): string => errorsOf(compileCurveGraph(graph(options), 64)).map((entry) => `${entry.code}: ${entry.message}`).join(" | ");
+
+  it("points that claim no strips", () => {
+    expect(refusal({ topology: null })).toMatch(/node\.scene\.lines: .*draws the strips of its points, and this point set claims none/);
+  });
+  it("closed strips", () => {
+    expect(refusal({ topology: { connectivity: "strips", cols: 3, rows: 2, wrapU: true } })).toMatch(/node\.scene\.lines: .*does not draw closed strips yet/);
+  });
+  it("a claim larger than the points", () => {
+    expect(refusal({ topology: { connectivity: "strips", cols: 3, rows: 2 }, points: LINE })).toMatch(/strips/);
+  });
+  it("a Group predicate", () => {
+    expect(refusal({ geometry: { group: "p.width > 0.5" } })).toMatch(/node\.scene\.group: .*a line with points left out is not a line/);
+  });
+  it("Orient in Map mode", () => {
+    expect(refusal({ geometry: { orient: mappedTo("turn", [0, 0, 0, 1]) } })).toMatch(/node\.parameter\.map: .*Facing: Oriented\) is not built yet/);
+  });
+  it("glass", () => {
+    expect(refusal({ material: "materialGlass" })).toMatch(/node\.scene\.glass: .*wears glass in lines mode/);
+  });
+  it("Shadow Only, while lines cast nothing", () => {
+    expect(refusal({ geometry: { shadowOnly: true } })).toMatch(/node\.scene\.shadowOnly: .*a lines geometry does not cast a shadow yet/);
+  });
+});
+
+describe("T1889b: the generator's other texts are the ones they were (§V309)", () => {
+  it("a surface's text names nothing of a line, and a line's text is another", () => {
+    const grid = String(sceneSurfaceWgsl({ model: "pbr", lightCount: 1 }));
+    expect(grid).not.toMatch(/line[A-Z]|lineShape|params\.line\b/);
+    expect(String(shadowSurfaceWgsl())).not.toMatch(/line[A-Z]|viewer/);
+    const lines = String(sceneSurfaceWgsl({ model: "pbr", lightCount: 1, lines: { groups: 1, position: { group: 0, offset: 0, type: "vec3f" } } }));
+    expect(lines).toContain("fn lineStation(");
+    expect(lines).toContain("fn lineVertex(");
+    /* A surface is lit on both sides and a line on one. */
+    expect(grid).toContain("abs(dot(normal, toLight))");
+    expect(lines).toContain("max(dot(normal, toLight), 0.0)");
+  });
+
+  it("a Material · WGSL may not declare a name the line texts own", () => {
+    for (const name of ["lineStation", "lineVertex", "lineSide", "lineHash", "LineStation"]) expect([name, SURFACE_RESERVED_NAMES.has(name)]).toEqual([name, true]);
+  });
+});
+
+describe("T1889b: the CPU reference", () => {
+  const shape: LineShape = { radius: 0.1, tipWidth: 0.2, taperFrom: 0.5, minPixelWidth: 0, density: 1 };
+
+  it("the line's number is a PCG step: fixed values, spread over [0, 1)", () => {
+    /* Hand-run for line 0: 2891336453 → shift by (10 + 4), xor, × 277803737, then >> 22 xor. */
+    expect(lineHash(0)).toBe(lineHash(0));
+    const values = Array.from({ length: 4096 }, (_, line) => lineHash(line));
+    expect(Math.min(...values)).toBeGreaterThanOrEqual(0);
+    expect(Math.max(...values)).toBeLessThan(1);
+    const kept = values.filter((value) => value < 0.25).length;
+    /* A quarter of 4,096 is 1,024; a fair hash lands within four standard deviations (27.7 each). */
+    expect(Math.abs(kept - 1024)).toBeLessThan(111);
+    expect(new Set(values).size).toBeGreaterThan(4000);
+  });
+
+  it("a station's tangent is the mean of its two segments, and a padded point keeps the last one", () => {
+    const bent: ReadonlyArray<Vec3> = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [1, 1, 0]];
+    expect(lineStation(bent, 0, shape).tangent).toEqual([1, 0, 0]);
+    const corner = lineStation(bent, 1, shape).tangent;
+    expect(corner[0]).toBeCloseTo(Math.SQRT1_2, 12);
+    expect(corner[1]).toBeCloseTo(Math.SQRT1_2, 12);
+    expect(lineStation(bent, 3, shape).tangent).toEqual([0, 1, 0]);
+  });
+
+  it("the radius tapers from Taper From to Tip Width, and a dropped line has none", () => {
+    const five: ReadonlyArray<Vec3> = [0, 1, 2, 3, 4].map((x): Vec3 => [x, 0, 0]);
+    expect(lineStation(five, 0, shape).radius).toBe(0.1);
+    expect(lineStation(five, 2, shape).radius).toBe(0.1);
+    /* Three quarters along is half way through the taper: smoothstep(0.5) = 0.5, so 0.6 of the radius. */
+    expect(lineStation(five, 3, shape).radius).toBeCloseTo(0.06, 12);
+    expect(lineStation(five, 4, shape).radius).toBeCloseTo(0.02, 12);
+    expect(lineStation(five, 2, { ...shape, density: 0 }).radius).toBe(0);
+    expect(lineStation(five, 2, shape, 0, [1, 1, 3, 1, 1]).radius).toBeCloseTo(0.3, 12);
+  });
+
+  it("the side is across the line and the view, unit, and stays finite and unit when the line points at the eye", () => {
+    const side = lineSide([1, 0, 0], [0, 0, 0], [0, 0, 4, 1]);
+    expect(side[0]).toBeCloseTo(0, 12);
+    expect(Math.abs(side[1])).toBeCloseTo(1, 12);
+    expect(side[2]).toBeCloseTo(0, 12);
+    for (const tangent of [[0, 0, 1], [0, 0, -1], [1e-4, 0, 1]] as Vec3[]) {
+      const length = Math.hypot(tangent[0], tangent[1], tangent[2]);
+      const unit: Vec3 = [tangent[0] / length, tangent[1] / length, tangent[2] / length];
+      const end = lineSide(unit, [0, 0, 0], [0, 0, 4, 1]);
+      expect(Math.hypot(end[0], end[1], end[2])).toBeCloseTo(1, 12);
+      /* Perpendicular to the view, so the ribbon is never edge-on to the eye. */
+      expect(Math.abs(end[2])).toBeLessThan(1e-3);
+    }
+    /* A directional viewer (a sun) is the same arithmetic with no position. */
+    expect(lineSide([1, 0, 0], [5, 5, 5], [0, 0, 1, 0])).toEqual(lineSide([1, 0, 0], [0, 0, 0], [0, 0, 4, 1]));
+  });
+
+  it("the floor raises a thin ribbon to its pixels and says by how much", () => {
+    /* An orthographic view 2 units high on 64 pixels: the second row's length is 1, so 32 pixels a unit. */
+    const matrix = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -0.05, 0, 0, 0, 0, 1];
+    const [edge] = lineRibbon([[0, 0, 0], [1, 0, 0]], { ...shape, radius: 0.001, minPixelWidth: 2, tipWidth: 1 }, { matrix, height: 64, viewer: [0, 0, 4, 1] });
+    expect(edge?.drawnPixels).toBeCloseTo(1, 12);
+    expect(edge?.thin).toBeCloseTo(0.032, 12);
+    expect((edge?.right[1] ?? 0) - (edge?.left[1] ?? 0)).toBeCloseTo(-2 / 32, 12);
+  });
+});

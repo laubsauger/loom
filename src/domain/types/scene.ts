@@ -249,7 +249,26 @@ export interface GeometryPayload {
    */
   readonly bounds?: { readonly center: readonly [number, number, number]; readonly radius: number };
   /** How this object renders. */
-  readonly mode: "surface" | "instances" | "points" | "beam";
+  readonly mode: "surface" | "instances" | "points" | "beam" | "lines";
+  /**
+   * T1889b — present exactly when `mode` is "lines": how every strip of the pointset's claim
+   * is drawn as a ribbon. All of it is VALUES (a uniform write); what is structure is the
+   * claim (`topology`), and which attributes are mapped (`scaleAttribute`, `colorAttribute`).
+   */
+  readonly lines?: {
+    /** The line's radius, world units. A mapped `scaleAttribute` multiplies it per point. */
+    readonly radius: number;
+    /** The share of the radius kept at the last point. */
+    readonly tipWidth: number;
+    /** Where along the line (0 to 1) the taper begins. */
+    readonly taperFrom: number;
+    /** The narrowest a ribbon is drawn, in pixels of the pass that draws it. 0 is no floor. */
+    readonly minPixelWidth: number;
+    /** Edge falloff as a share of the half-width (lines that are light). */
+    readonly soft: number;
+    /** The share of the lines drawn, chosen by each line's own hash. */
+    readonly density: number;
+  };
   /**
    * The per-point primitive's sizing. Instances wear the `shape` (T428b); the two
    * billboard modes ignore it and use `scale` alone; `taper` is beam-only.

@@ -1184,6 +1184,20 @@ const LEDGER: Readonly<Record<string, Row>> = {
     { build: (count) => lampSets({ points: count * 32, attributes: 3, light: { color: mapOf("a01", [1, 1, 1, 1]) } }) },
   ),
   "geometry.points": flat("a draw binds the attributes it draws by; the Render's text names none of the others."),
+  /* T1889b: Lines mode. Its lit draw and its depth sweep bind the producer's buffer whole and read `position` and the maps it has, by offset. */
+  "geometry.points/lines": flat("a Lines draw reads the position of its points and what the Geometry maps; the other attributes on the edge reach neither its lit text nor its depth sweep's.", {
+    build: (count) =>
+      scene({
+        points: {
+          nodes: [mk("grid_floor", "pointGrid", { cols: 8, rows: 8, count: 64 }), mk("kernel_marks", "pointKernel", { capacity: 64, attributes: schema(count), kernel: PASS_THROUGH })],
+          wires: [["grid_floor", "out", "kernel_marks", "in"]],
+          last: "kernel_marks",
+          drivers: ["grid_floor", "kernel_marks"],
+        },
+        geometry: () => ({ mode: "lines" }),
+        render: { ambientOcclusion: true },
+      }),
+  }),
   "geometry.mesh": flat("as Points."),
   "geometry.shadowMesh": flat("as Points: a shadow sweep binds the position and the normal of the mesh it draws, whatever else that mesh carries (T1689b)."),
   "geometry.endpoint": notACount(A_NAME),

@@ -424,6 +424,7 @@ export const DIAGNOSTIC_CLASS_REASONS: Readonly<Record<string, string>> = {
   "node.scene.geometry": "points that carry no payload yet, or a mode a counted set cannot draw in",
   "node.scene.glass": "glass on a draw this build does not refract",
   "node.scene.group": "a group predicate on a surface",
+  "node.scene.lines": "Lines mode over points that claim no open strips it can draw yet",
   "node.scene.instanceAttribute": "an instance binding that does not read, or an attribute the points lack",
   "node.scene.lightCapacity": "more light points than a Render lights from",
   "node.scene.lightDepth": "Light Depth Output with no light that casts yet",
