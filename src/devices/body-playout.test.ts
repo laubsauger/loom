@@ -61,6 +61,21 @@ describe("the cadence fit (T1922b)", () => {
     expect(cadence.period()).toBeCloseTo(PERIOD, 6);
   });
 
+  it("with HMR Studio's frame number and clock: skips counted exactly, the period fitted to its clock, a leap starts again", () => {
+    const cadence = createCadence();
+    // A jittery pair (50 ms, then 17) with consecutive frame numbers is one frame each, not a skip.
+    const late = [0, 16, 0, 0, 12, 1, 0, 9];
+    const stamps = late.map((delay, frame) => cadence.stamp(frame * PERIOD + delay, { frameId: 100 + frame, sourceMs: 5000 + frame * PERIOD }));
+    expect(cadence.period()).toBeCloseTo(PERIOD, 9);
+    const steps = stamps.slice(3).map((stamp, index) => stamp - stamps[index + 2]!);
+    for (const step of steps) expect(Math.abs(step - PERIOD)).toBeLessThan(4);
+    // Frame 109 skipped: the next stamp is two periods on.
+    const skipped = cadence.stamp(10 * PERIOD + 3, { frameId: 110, sourceMs: 5000 + 10 * PERIOD });
+    expect(skipped - stamps[stamps.length - 1]!).toBeGreaterThan(1.5 * PERIOD);
+    // The frame number went back (the replay looped): the stamp is the arrival.
+    expect(cadence.stamp(11 * PERIOD + 7, { frameId: 3, sourceMs: 100 })).toBe(11 * PERIOD + 7);
+  });
+
   it("starts again after a stall and on a discontinuity: the first sample is stamped when it came", () => {
     const cadence = createCadence();
     for (let frame = 0; frame < 6; frame += 1) cadence.stamp(frame * PERIOD + (frame % 2) * 6);

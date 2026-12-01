@@ -24,6 +24,10 @@ export interface FakePerson {
   readonly joints: ReadonlyArray<readonly [number, number, number]>;
   /** V × [x, y, z]. */
   readonly vertices: ReadonlyArray<readonly [number, number, number]>;
+  /** T1922b: the detector's box, fractions of the picture (default the whole picture). */
+  readonly bbox?: readonly [number, number, number, number];
+  /** T1922b: J × [u, v] in the picture (default zeros). */
+  readonly joints2d?: ReadonlyArray<readonly [number, number]>;
 }
 
 export interface FakeHmrStudio {
@@ -36,8 +40,10 @@ export interface FakeHmrStudio {
    * waiting for the client to have taken a frame: no clock, no polling.
    */
   waitForPulls(count: number): Promise<void>;
-  /** Answers the next pull (waiting for one if none is pending) with a frame of these people. */
-  send(persons: ReadonlyArray<FakePerson>): Promise<void>;
+  /** Answers the next pull (waiting for one if none is pending) with a frame of these people, and a picture when given one (T1922b). */
+  send(persons: ReadonlyArray<FakePerson>, picture?: Uint8Array): Promise<void>;
+  /** T1922b: the pulls that asked for the picture (`preview: true`). */
+  picturePulls(): number;
   /** Answers the next pull with `depth-empty`. */
   sendEmpty(): Promise<void>;
   /** Closes every client's socket (the client is expected to dial again). */
@@ -61,12 +67,13 @@ function frameOf(opcode: number, payload: Buffer): Buffer {
 }
 
 /** The bridge's binary mesh frame for these people (`encode_mesh`'s layout, joints2d zero). */
-export function encodeFakeMeshFrame(persons: ReadonlyArray<FakePerson>, extra: Readonly<Record<string, unknown>> = {}): Buffer {
+export function encodeFakeMeshFrame(persons: ReadonlyArray<FakePerson>, extra: Readonly<Record<string, unknown>> = {}, picture?: Uint8Array): Buffer {
   const header = {
     mesh: true,
     coordinates: "studio-y-up",
+    ...(picture === undefined ? {} : { previewBytes: picture.byteLength }),
     persons: persons.map((person) => ({
-      bbox: [0, 0, 1, 1],
+      bbox: person.bbox ?? [0, 0, 1, 1],
       score: person.score ?? 0.9,
       joints: person.joints.length,
       vertices: person.vertices.length,
@@ -80,20 +87,21 @@ export function encodeFakeMeshFrame(persons: ReadonlyArray<FakePerson>, extra: R
   const json = Buffer.from(text, "utf8");
   const floats: number[] = [];
   for (const person of persons) {
-    for (let joint = 0; joint < person.joints.length; joint += 1) floats.push(0, 0);
+    for (let joint = 0; joint < person.joints.length; joint += 1) floats.push(...(person.joints2d?.[joint] ?? [0, 0]));
     for (const joint of person.joints) floats.push(...joint);
     for (const vertex of person.vertices) floats.push(...vertex);
   }
   const body = Buffer.from(new Float32Array(floats).buffer);
   const length = Buffer.alloc(4);
   length.writeUInt32LE(json.length, 0);
-  return Buffer.concat([length, json, body]);
+  return Buffer.concat([length, json, body, ...(picture === undefined ? [] : [Buffer.from(picture)])]);
 }
 
 export async function startFakeHmrStudio(options: { readonly faces: readonly number[]; readonly family?: string }): Promise<FakeHmrStudio> {
   const sockets = new Set<Socket>();
   let pending: Socket[] = [];
   let pullCount = 0;
+  let picturePulls = 0;
   const waiters: Array<() => void> = [];
 
   const server = createServer((_request, response) => {
@@ -135,11 +143,12 @@ export async function startFakeHmrStudio(options: { readonly faces: readonly num
           return;
         }
         if (opcode !== 0x1) continue;
-        const message = JSON.parse(payload.toString("utf8")) as { type?: string };
+        const message = JSON.parse(payload.toString("utf8")) as { type?: string; preview?: boolean };
         if (message.type === "model") {
           socket.write(frameOf(0x1, Buffer.from(JSON.stringify({ type: "ready", faces: options.faces, family: options.family ?? "test", coordinates: "studio-y-up" }))));
         } else if (message.type === "depth-step") {
           pullCount += 1;
+          if (message.preview === true) picturePulls += 1;
           pending.push(socket);
           for (const wake of waiters.splice(0)) wake();
         }
@@ -166,11 +175,12 @@ export async function startFakeHmrStudio(options: { readonly faces: readonly num
   return {
     url: `ws://127.0.0.1:${port}/bridge`,
     pulls: () => pullCount,
+    picturePulls: () => picturePulls,
     async waitForPulls(count) {
       while (pullCount < count) await new Promise<void>((resolve) => waiters.push(resolve));
     },
-    async send(persons) {
-      (await nextPull()).write(frameOf(0x2, encodeFakeMeshFrame(persons)));
+    async send(persons, picture) {
+      (await nextPull()).write(frameOf(0x2, encodeFakeMeshFrame(persons, {}, picture)));
     },
     async sendEmpty() {
       (await nextPull()).write(frameOf(0x1, Buffer.from(JSON.stringify({ type: "depth-empty" }))));

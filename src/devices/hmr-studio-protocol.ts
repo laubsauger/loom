@@ -5,11 +5,13 @@
  *
  * - `{"type":"model"}` is answered once with `ready`: the triangles as a flat index list
  *   (`faces`), the model `family`, the `coordinates` frame. No vertex count, no joint names.
- * - `{"type":"depth-step","coordinates":"studio-y-up"}` is a PULL: one binary frame, or the text
+ * - `{"type":"depth-step","coordinates":"studio-y-up"}` is a PULL (T1922b: `"preview": true` asks
+ *   for the camera picture too, a JPEG after the floats): one binary frame, or the text
  *   `{"type":"depth-empty"}` when nothing new came within half a second. The binary frame is
  *   `[u32 LE headerLength][JSON header, space-padded to 4 bytes][per person: f32 joints2d J×2,
- *   joints3d J×3, vertices V×3]`, then an optional preview JPEG (`previewBytes`). No frame id
- *   and no timestamp.
+ *   joints3d J×3, vertices V×3]`, then an optional preview JPEG (`previewBytes`). Since
+ *   hmr-studio 46fcb84 the header carries `frameId` (the source frame's number) and `ts` (its
+ *   time on HMR Studio's own clock, seconds); an older HMR Studio sends neither.
  * - `studio-y-up` is right, up, minus forward, metres, floor at y = 0.
  */
 
@@ -108,12 +110,22 @@ export interface HmrPerson {
   readonly vertices: number;
   /** Byte offset in the frame of this person's joints3d, which the vertices follow at once. */
   readonly posedOffset: number;
+  /** T1922b: byte offset of the joints in the camera picture (J × 2 f32, fractions of its size); absent in a frame rebuilt from a take. */
+  readonly joints2dOffset?: number;
+  /** T1922b: the detector's box, x0 y0 x1 y1 as fractions of the picture's size. */
+  readonly bbox?: readonly [number, number, number, number];
 }
 
 export interface HmrMeshFrame {
   readonly buffer: ArrayBuffer;
   readonly coordinates: string;
   readonly persons: readonly HmrPerson[];
+  /** T1922b: the camera picture as a JPEG, when the pull asked for it (`preview: true`). */
+  readonly preview?: Uint8Array;
+  /** T1922b: HMR Studio's frame number (steps by 1 a source frame; absent from an older HMR Studio). */
+  readonly frameId?: number;
+  /** T1922b: the frame's time on HMR Studio's own clock, seconds (not the page's clock: use differences). */
+  readonly sourceTs?: number;
 }
 
 /** One binary `depth-step` answer, read. Throws {@link HmrProtocolError} on a frame that does not add up. */
@@ -129,7 +141,7 @@ export function parseHmrMeshFrame(buffer: ArrayBuffer): HmrMeshFrame {
   } catch {
     throw new HmrProtocolError("a frame header that is not JSON");
   }
-  const meta = header as { mesh?: unknown; coordinates?: unknown; persons?: unknown };
+  const meta = header as { mesh?: unknown; coordinates?: unknown; persons?: unknown; frameId?: unknown; ts?: unknown };
   if (meta.mesh !== true || !Array.isArray(meta.persons)) {
     throw new HmrProtocolError("a binary frame that is not a mesh frame (no mesh: true and persons)");
   }
@@ -149,13 +161,33 @@ export function parseHmrMeshFrame(buffer: ArrayBuffer): HmrMeshFrame {
     }
     const trackId = entry["trackId"];
     const score = entry["score"];
+    const bbox = entry["bbox"];
     persons.push({
       trackId: typeof trackId === "number" ? trackId : undefined,
       score: typeof score === "number" ? score : 0,
       joints,
       vertices,
       posedOffset,
+      joints2dOffset: posedOffset - joints * 2 * 4,
+      ...(Array.isArray(bbox) && bbox.length === 4 && bbox.every((value) => typeof value === "number")
+        ? { bbox: bbox as unknown as [number, number, number, number] }
+        : {}),
     });
   }
-  return { buffer, coordinates: typeof meta.coordinates === "string" ? meta.coordinates : "", persons };
+  const previewBytes = (meta as { previewBytes?: unknown }).previewBytes;
+  let preview: Uint8Array | undefined;
+  if (typeof previewBytes === "number" && previewBytes > 0) {
+    if (cursor + previewBytes > buffer.byteLength) {
+      throw new HmrProtocolError(`a picture of ${previewBytes} bytes after byte ${cursor} in a frame of ${buffer.byteLength}`);
+    }
+    preview = new Uint8Array(buffer, cursor, previewBytes);
+  }
+  return {
+    buffer,
+    coordinates: typeof meta.coordinates === "string" ? meta.coordinates : "",
+    persons,
+    ...(preview === undefined ? {} : { preview }),
+    ...(typeof meta.frameId === "number" && Number.isFinite(meta.frameId) ? { frameId: meta.frameId } : {}),
+    ...(typeof meta.ts === "number" && Number.isFinite(meta.ts) ? { sourceTs: meta.ts } : {}),
+  };
 }

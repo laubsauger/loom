@@ -103,8 +103,22 @@ export interface BodyPlayout {
  * The de-jitter of one stream: a sample's stamp from its arrival. `restart` begins a new run
  * (a discontinuity); a gap restarts it on its own.
  */
+/**
+ * What the source says about a sample, when it says it: HMR Studio's frame number and its own
+ * clock's time for the frame (ms; its clock is not the page's, so only differences are used).
+ */
+export interface SourceTiming {
+  readonly frameId?: number;
+  readonly sourceMs?: number;
+}
+
 export interface Cadence {
-  stamp(arrival: number): number;
+  /**
+   * The stamp of a sample that arrived at `arrival`. With the source's frame number, frames a
+   * slow pull skipped are counted exactly; with its clock, the period is fitted to that clock
+   * rather than to the arrivals.
+   */
+  stamp(arrival: number, source?: SourceTiming): number;
   restart(): void;
   /** The fitted period (ms), or undefined before two arrivals of one run. */
   period(): number | undefined;
@@ -113,6 +127,10 @@ export interface Cadence {
 export function createCadence(): Cadence {
   let frames: number[] = [];
   let arrivals: number[] = [];
+  /** What the period is fitted to: the source's clock when every sample of the run carried it, else the arrivals. */
+  let times: number[] = [];
+  let sourceClock = false;
+  let lastFrameId: number | undefined;
   /** The run's newest stamp, or undefined at the start of a run. */
   let runStamp: number | undefined;
   /** The newest stamp of any run: stamps never go backwards across runs either. */
@@ -129,7 +147,7 @@ export function createCadence(): Cadence {
     let sumA = 0;
     for (let index = 0; index < count; index += 1) {
       sumN += frames[index] as number;
-      sumA += arrivals[index] as number;
+      sumA += times[index] as number;
     }
     const meanN = sumN / count;
     const meanA = sumA / count;
@@ -137,7 +155,7 @@ export function createCadence(): Cadence {
     let variance = 0;
     for (let index = 0; index < count; index += 1) {
       const dn = (frames[index] as number) - meanN;
-      covariance += dn * ((arrivals[index] as number) - meanA);
+      covariance += dn * ((times[index] as number) - meanA);
       variance += dn * dn;
     }
     if (variance === 0) return undefined;
@@ -148,41 +166,65 @@ export function createCadence(): Cadence {
   const runPeriod = (): number | undefined => {
     if (slope !== undefined) return slope;
     const count = arrivals.length;
-    if (count >= 2) return ((arrivals[count - 1] as number) - (arrivals[0] as number)) / ((frames[count - 1] as number) - (frames[0] as number));
+    if (count >= 2) return ((times[count - 1] as number) - (times[0] as number)) / ((frames[count - 1] as number) - (frames[0] as number));
     return knownPeriod;
   };
 
   const restart = (): void => {
     frames = [];
     arrivals = [];
+    times = [];
     slope = undefined;
     runStamp = undefined;
   };
 
   return {
-    stamp(arrival) {
+    stamp(arrival, source) {
       let period = runPeriod();
       const count = arrivals.length;
       const interval = count === 0 ? 0 : arrival - (arrivals[count - 1] as number);
-      if (count > 0 && period !== undefined && interval > GAP_PERIODS * period) restart();
+      const frameId = source?.frameId;
+      const counted = frameId !== undefined && lastFrameId !== undefined ? frameId - lastFrameId : undefined;
+      lastFrameId = frameId;
+      // A frame number that went back or leapt starts again from this arrival. Without frame
+      // numbers, so does a stall; with them, a late arrival of the next frame is only late (a
+      // page that was busy), and its stamp stays on the cadence.
+      const leapt = counted !== undefined && (counted < 1 || counted > GAP_PERIODS);
+      const stalled = counted === undefined && period !== undefined && interval > GAP_PERIODS * period;
+      if (count > 0 && (leapt || stalled)) restart();
       period = runPeriod();
+      const time = source?.sourceMs;
       let stamp = arrival;
       if (arrivals.length === 0 || runStamp === undefined) {
         frames = [0];
         arrivals = [arrival];
+        times = [time ?? arrival];
+        sourceClock = time !== undefined;
       } else {
-        // A frame a slow pull skipped is counted only when the interval is clearly two: a long
-        // interval of a jittery pair (50 ms, then 17) is one frame late, not one frame lost.
-        const steps = period !== undefined && interval > SKIP_PERIODS * period ? Math.round(interval / period) : 1;
+        // The source's frame number counts a skipped frame exactly. Without it, a skip is
+        // counted only when the interval is clearly two: a long interval of a jittery pair
+        // (50 ms, then 17) is one frame late, not one frame lost.
+        const steps = counted ?? (period !== undefined && interval > SKIP_PERIODS * period ? Math.round(interval / period) : 1);
         frames.push((frames[frames.length - 1] as number) + steps);
         arrivals.push(arrival);
+        // The source's clock only while every sample of the run carried it.
+        if (sourceClock && time !== undefined) {
+          times.push(time);
+        } else {
+          sourceClock = false;
+          times = [...arrivals];
+        }
         if (arrivals.length > FIT_WINDOW) {
           frames.shift();
           arrivals.shift();
+          times.shift();
         }
         if (period !== undefined) {
-          const predicted = runStamp + steps * period;
-          stamp = predicted + PHASE_GAIN * (arrival - predicted);
+          const predicted = runStamp + (frames[frames.length - 1]! - frames[frames.length - 2]!) * period;
+          // The first arrivals of a run average their phase (gain 1/n), then the lock holds at
+          // PHASE_GAIN. A residual beyond a period (a page stall) moves it by a period at most.
+          const residual = Math.min(Math.max(arrival - predicted, -period), period);
+          stamp = predicted + Math.max(PHASE_GAIN, 1 / arrivals.length) * residual;
         }
       }
       slope = fitSlope();

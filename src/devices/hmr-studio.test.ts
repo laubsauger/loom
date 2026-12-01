@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import { BODY_HEADER_WORDS, bodyAdjacency } from "../points/body-stream.ts";
-import { createHmrStudioClient, type HmrStudioClient } from "./hmr-studio.ts";
-import { startFakeHmrStudio, type FakeHmrStudio, type FakePerson } from "./hmr-studio.fixture.ts";
+import { createHmrBodySession, createHmrStudioClient, type HmrStudioClient } from "./hmr-studio.ts";
+import { encodeFakeMeshFrame, startFakeHmrStudio, type FakeHmrStudio, type FakePerson } from "./hmr-studio.fixture.ts";
 import { MHR70_JOINT_NAMES, formatHmrJointTable, parseHmrMeshFrame, HmrProtocolError } from "./hmr-studio-protocol.ts";
 import { BODY_CHANNEL_NAMES } from "./hmr-studio.ts";
 import { BODY_MESH_CHANNELS } from "../nodes/definitions/body-mesh-in.ts";
@@ -112,6 +112,21 @@ describe("HMR Studio client (T1891b)", () => {
     expect(header(on.client.session.newest()!.bytes)).toMatchObject({ seq: 6, motion: 4, generation: 5 });
     expect(on.client.session.reference()?.frameId).toBe(2);
     expect(payload(on.client.session.reference()!.bytes)).toEqual([...JOINTS.flat(), ...quad(0.25).flat()]);
+  });
+
+  it("treats a frame number that goes back as a cut (T1922b): HMR Studio's replay looped", () => {
+    const session = createHmrBodySession({ now: () => 0 });
+    session.ready({ faces: new Uint32Array(QUAD_FACES), family: "test", coordinates: "studio-y-up" });
+    const frame = (frameId: number) => {
+      const bytes = encodeFakeMeshFrame([{ trackId: 1, joints: JOINTS, vertices: quad() }], { frameId, ts: frameId / 30 });
+      return parseHmrMeshFrame(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+    };
+    session.frame(frame(40), 0);
+    session.frame(frame(41), 33);
+    session.frame(frame(43), 66);
+    expect(header(session.newest()!.bytes)).toMatchObject({ motion: 1, generation: 1 });
+    session.frame(frame(2), 100);
+    expect(header(session.newest()!.bytes)).toMatchObject({ motion: 2, generation: 2 });
   });
 
   it("chooses the person by index or by track id, and a change of choice snaps", async () => {
