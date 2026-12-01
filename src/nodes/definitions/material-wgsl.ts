@@ -75,6 +75,19 @@ import { endOf, placed, placedAroundCut } from "../../runtime/backend/wgsl-sourc
  * is refused by name; a wire the source does not name is said by name. A webcam, a movie or
  * a Render is a texture like any other: what it holds this frame is what is read this frame.
  *
+ * COVERAGE (T1910b, docs/material-coverage-design-2026-12-01.md): a source that CUTS its
+ * surface (an eroding body, a leaf or hair card, a grille) declares
+ * `fn coverage(s: SurfaceIn, p: Params) -> f32` beside `surface`: 1 where the surface is, 0
+ * where it is not. The generator asks it for every fragment, in front of `surface()`, and
+ * drops the fragment below 0.5: in the picture, in the Normal, Albedo and Shadow outputs, and
+ * in every sweep that asks where a surface is (each light's shadow map, the Light Depth
+ * output, a projector's occlusion, the occlusion prepass, the Depth output). It reads the
+ * same `SurfaceIn` everywhere, so a Tint in Map mode, an instance's fields and the textures
+ * the source names reach the sweeps. A hard cut: no partial coverage. A `discard` written in
+ * `surface()` itself still cuts the PICTURE ONLY, as it always did: the sweeps of a material
+ * that declares no coverage are position-only programs that never run its code, which is what
+ * keeps them cheap for every material that does not cut.
+ *
  * SURFACE draws, LINES (T1889b) and MESH INSTANCES (T1581b: a Geometry in Instances mode with
  * Shape: Mesh, where `local` is the vertex in the mesh's own frame and `instanceId` the
  * instance's slot). On lines a `struct Instance` field reads its default: binding one to a
@@ -112,6 +125,15 @@ const MATERIAL_WGSL_TEXTURE_CODE = "node.materialWgsl.texture";
 const MATERIAL_WGSL_UNWIRED_CODE = "node.materialWgsl.textureUnwired";
 /** T1658b: a wire into an input the source names no texture for: nothing reads it. */
 const MATERIAL_WGSL_UNREAD_CODE = "node.materialWgsl.textureUnread";
+
+/**
+ * T1910b — HOW A MATERIAL SAYS IT CUTS: its source declares this function, by this name and
+ * with these two parameters, as it declares `surface`. Found by name in the source, as
+ * `struct Instance` and `// @texture` are; a material that declares none is drawn by the
+ * programs it always was.
+ */
+const COVERAGE_FUNCTION = "coverage";
+const COVERAGE_SIGNATURE = /\bfn\s+coverage\s*\(\s*[A-Za-z_]\w*\s*:\s*SurfaceIn\s*,\s*[A-Za-z_]\w*\s*:\s*Params\s*,?\s*\)\s*->\s*f32\b/;
 
 /** The directive a source names a texture by, in the file's own `// @` comment idiom (`// @use`'s). */
 const TEXTURE_DIRECTIVE = /^[ \t]*\/\/[ \t]*@texture\b[ \t]*([^\n]*)$/gm;
@@ -199,7 +221,7 @@ export const materialWgslNode: NodeDefinition = {
   title: "Material · WGSL",
   category: "render",
   description:
-    "A material whose surface is code: fn surface(s: SurfaceIn, p: Params) -> SurfaceOut runs per pixel before lighting and returns albedo, roughness, metallic, normal and emissive, which the chosen Model then lights. Color, Metallic and Roughness are the base values it receives. Its struct Params becomes drivable controls. s.local and s.localNormal are the surface in its own frame, before the Geometry's Transform and before an instance's, so detail painted by them moves with the object and sticks to each instance; s.instanceId is the instance's slot. A `struct Instance` in the source is read as s.instance.<field>: on mesh instances each field takes the points' attribute of the same name (a kernel's glow, id or phase, per instance), elsewhere its // @default. Surface geometry (grid or mesh) and mesh instances. Texture inputs: see Source. For a lot in 0..n-1 from a hash, `// @use lot` and hashLot(h, n): never divide a hash's high half (h >> 16u) by a constant, which Apple GPUs get wrong.",
+    "A material whose surface is code: fn surface(s: SurfaceIn, p: Params) -> SurfaceOut runs per pixel before lighting and returns albedo, roughness, metallic, normal and emissive, which the chosen Model then lights. Color, Metallic and Roughness are the base values it receives. Its struct Params becomes drivable controls. s.local and s.localNormal are the surface in its own frame, before the Geometry's Transform and before an instance's, so detail painted by them moves with the object and sticks to each instance; s.instanceId is the instance's slot. A `struct Instance` in the source is read as s.instance.<field>: on mesh instances each field takes the points' attribute of the same name (a kernel's glow, id or phase, per instance), elsewhere its // @default. Surface geometry (grid or mesh) and mesh instances. TO CUT HOLES in a surface (an eroding body, a leaf or hair card), declare `fn coverage(s: SurfaceIn, p: Params) -> f32` beside surface(), 1 where the surface is and 0 where it is not: a fragment below 0.5 is dropped from the picture AND from the shadow it casts, the Depth, Normal, Albedo and Shadow outputs, the ambient occlusion and a projector's occlusion. A bare `discard` inside surface() cuts the picture only and leaves the whole shadow. Texture inputs: see Source. For a lot in 0..n-1 from a hash, `// @use lot` and hashLot(h, n): never divide a hash's high half (h >> 16u) by a constant, which Apple GPUs get wrong.",
   tags: ["3d", "material", "wgsl", "shader", "custom", "glsl mat", "scene"],
   inputs: Array.from({ length: MATERIAL_TEXTURE_LIMIT }, (_, index) => ({
     id: materialTextureInput(index),
@@ -236,7 +258,7 @@ export const materialWgslNode: NodeDefinition = {
       default: MATERIAL_WGSL_DEFAULT_SOURCE,
       compileTime: true,
       description:
-        "fn surface(s: SurfaceIn, p: Params) -> SurfaceOut, run per pixel before lighting. Its struct Params fields (with // @default and a describing comment) become this node's controls, read as p.<name>. `// @use hash` or `grid` pulls in shared helpers; `// @use extend` gives extendRepeat and extendMirror, the folds a stock material's Map Extend tiles a map by, for a pattern keyed to s.uv. A line `// @texture lens` names a texture the code reads (Texture 1; a second line is Texture 2, up to four): see the Texture inputs. A `struct Instance { glow: f32, // @default 0 }` is what the material reads PER INSTANCE, as s.instance.glow: on a mesh-instancing Geometry each field is the points' attribute of that name and type (the Geometry's Instance Attributes renames one or takes a channel), and on any other draw its @default.",
+        "fn surface(s: SurfaceIn, p: Params) -> SurfaceOut, run per pixel before lighting. Its struct Params fields (with // @default and a describing comment) become this node's controls, read as p.<name>. `// @use hash` or `grid` pulls in shared helpers; `// @use extend` gives extendRepeat and extendMirror, the folds a stock material's Map Extend tiles a map by, for a pattern keyed to s.uv. A line `// @texture lens` names a texture the code reads (Texture 1; a second line is Texture 2, up to four): see the Texture inputs. A `struct Instance { glow: f32, // @default 0 }` is what the material reads PER INSTANCE, as s.instance.glow: on a mesh-instancing Geometry each field is the points' attribute of that name and type (the Geometry's Instance Attributes renames one or takes a channel), and on any other draw its @default. `fn coverage(s: SurfaceIn, p: Params) -> f32` is how the material CUTS: it is asked for every fragment before surface(), in every pass (the picture, the shadow maps, depth, occlusion, the Normal, Albedo and Shadow outputs), and a fragment where it returns less than 0.5 is not drawn. It reads the same s and p as surface() (s.tint in Map mode, s.instance fields and named textures included); keep it cheap and independent of s.eye, because the shadow passes run it for every fragment of the surface and are drawn from the light. It is a hard cut, asked once a pixel: its edge is as sharp as the pass's pixels, and the Render's Antialias: MSAA does not smooth it (SSAA does). On Lines it cuts the picture only, and the Render says so.",
     },
   }),
   parametersFor(stored) {
@@ -278,6 +300,23 @@ export const materialWgslNode: NodeDefinition = {
             code: MATERIAL_WGSL_SOURCE_CODE,
             message: `Node "${nodeId}": the source declares no \`fn surface(s: SurfaceIn, p: Params) -> SurfaceOut\`.`,
             nodeId,
+          },
+        ],
+      };
+    }
+    /* T1910b: `coverage` is the name the generator calls. Declared with another shape it would
+       fail in the generator's own line, where no source map points: said here instead. */
+    const cuts = own.includes(COVERAGE_FUNCTION);
+    if (cuts && !COVERAGE_SIGNATURE.test(code)) {
+      return {
+        passes: [],
+        diagnostics: [
+          {
+            severity: "error",
+            code: MATERIAL_WGSL_SOURCE_CODE,
+            message: `Node "${nodeId}": \`coverage\` is the function a material cuts by, and it is \`fn coverage(s: SurfaceIn, p: Params) -> f32\`: 1 where the surface is, 0 where it is not.`,
+            nodeId,
+            suggestion: "Give it that signature, or give your own function another name.",
           },
         ],
       };
@@ -400,6 +439,7 @@ export const materialWgslNode: NodeDefinition = {
           uniforms: reflectedUniforms(fields, values),
           ...(instance === undefined ? {} : { instance }),
           ...(textures === undefined ? {} : { textures }),
+          ...(cuts ? { coverage: true as const } : {}),
           sourceMap,
         },
       };

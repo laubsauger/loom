@@ -492,6 +492,15 @@ export interface MaterialPayload {
      */
     readonly textures?: ReadonlyArray<{ readonly name: string; readonly resourceId: string }>;
     /**
+     * T1910b: the source declares `fn coverage(s: SurfaceIn, p: Params) -> f32`: the material
+     * CUTS. A fragment where it returns less than 0.5 is not the surface, in the picture and
+     * in every pass that asks where the surface is (shadow maps, the occlusion prepass, the
+     * Depth, Light Depth, Normal, Albedo and Shadow outputs, a projector's occlusion). The
+     * Scene node then sweeps the geometry through the material's own program instead of the
+     * position-only depth program. Absent when the source declares none. Structural.
+     */
+    readonly coverage?: true;
+    /**
      * T1535b: where the author's `source` sits in `code` and in `paramsDeclaration`, each
      * counted from that text's own first character, every span naming the material node.
      * The Scene node places both texts into its draw pass and moves these spans there, so a

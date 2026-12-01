@@ -199,6 +199,31 @@ export interface SceneShadingOptions {
    * the text without it, byte for byte (§V309).
    */
   readonly lines?: SceneLinesOption;
+  /**
+   * T1910b: the DEPTH variant, for a material that CUTS (`custom.coverage`): the same vertex
+   * stage, the same `SurfaceIn` and the material's own `coverage()`, and instead of shading
+   * the fragment writes the depth a sweep stores (a light's map, the Light Depth output, a
+   * projector's occlusion, the occlusion prepass, the Depth output). `viewProjection` is
+   * then the sweep's matrix. Lights, shadows, environment, AO and projectors are not bound;
+   * `surface()` is not called. Only a material that cuts is ever swept through here: every
+   * other keeps the position-only depth programs, which let the GPU reject hidden fragments
+   * before any runs. Absent emits the text without it, byte for byte (§V309).
+   */
+  readonly depth?: SceneDepthWrite;
+}
+
+/** T1910b: what the depth variant stores, in `DepthPassOptions`' own terms. */
+export interface SceneDepthWrite {
+  /** Linear view distance over the far plane: `depthRow`, `depthRange`. */
+  readonly linearDepth?: boolean;
+  /** Fragment z (z ÷ w): a projector's frustum is perspective. */
+  readonly perspective?: boolean;
+  /**
+   * One face of a point light's cube: `viewProjection` arrives already squeezed into the
+   * face's tile, `cubeFace` is the face's own matrix (a fragment outside its frustum belongs
+   * to a neighbouring tile) and what is stored is radial distance ÷ range (`cubeLight`).
+   */
+  readonly cube?: boolean;
 }
 
 /**
@@ -248,6 +273,13 @@ export interface SceneCustomSurface {
    * had, to the byte.
    */
   readonly textures?: ReadonlyArray<string>;
+  /**
+   * T1910b: the code declares `fn coverage(s: SurfaceIn, p: Params) -> f32`: the material
+   * CUTS. The generator calls it in front of `surface()` and discards the fragment where it
+   * returns less than 0.5, in every variant (the lit draw, the layers, the matte, `depth`).
+   * Absent, the text is the one a custom surface had, to the byte.
+   */
+  readonly coverage?: boolean;
 }
 
 /**
@@ -1767,7 +1799,7 @@ ${prefiltered ? IRRADIANCE_PREFILTERED_WGSL : IRRADIANCE_WGSL}  lit += irradianc
 
   /* T1589b: the walk of a Render's light table stands after the unrolled blocks. Lit draws
      only: an unlit model takes no light and a G-buffer variant lights nothing. */
-  const lightGrid = options.lightGrid === true && options.model !== "unlit" && options.gbuffer === undefined;
+  const lightGrid = options.lightGrid === true && options.model !== "unlit" && options.gbuffer === undefined && options.depth === undefined;
   /* ONE emitter of a light's shading. A block reads its three rows off the params block by
      its index; a row of the table (`lightTableWalkWgsl`) hands the same block its rows as
      expressions and no index, so it has no shadow slot.
@@ -1930,6 +1962,16 @@ ${Array.from({ length: lightCount }, (_, index) => perVertex(lightBlock(index)))
       ? "Params(0.0)"
       : `Params(${custom.fields.map((field) => `params.${materialParamUniformKey(field.name)}`).join(", ")})`;
   const unlitModel = options.model === "unlit";
+  /* T1910b: a material that cuts. Its `coverage()` is asked once the fragment's `SurfaceIn`
+     is whole and before anything else of the author's runs, so every variant of this module
+     drops the same fragments: the picture, the layers, the matte and the depth sweeps. */
+  const depth = options.depth;
+  const coverageCut =
+    custom?.coverage === true
+      ? `  /* T1910b: the material's own coverage: below a half, this fragment is not the surface. */
+  if (coverage(surfaceIn, ${customParams}) < 0.5) { discard; }
+`
+      : "";
   /* B227: a file mesh's normal turned to face the viewer, so its back side reads as the
      side it is — the one-sided lambert below then lights only what faces the light. */
   const meshFacing = (expression: string): string =>
@@ -1977,7 +2019,10 @@ ${
   surfaceIn.across = ${lines === undefined ? "0.0" : "input.lineCoord.x"};
 `
             : ""
-        }${instanceFill}  let shaded = surface(surfaceIn, ${customParams});
+        }${instanceFill}${coverageCut}${
+          depth !== undefined
+            ? ""
+            : `  let shaded = surface(surfaceIn, ${customParams});
   let shadedLength = length(shaded.normal);
   let normal = select(geometryNormal, shaded.normal / max(shadedLength, 1e-6), shadedLength > 1e-6);
   _ = normal;
@@ -1987,7 +2032,8 @@ ${unlitModel ? "" : `  let roughness = clamp(shaded.roughness, 0.04, 1.0);
   let surfaceMetallic = clamp(shaded.metallic, 0.0, 1.0);
   let surfaceSpecular = mix(vec3f(1.0), albedo.rgb, surfaceMetallic);
   _ = surfaceSpecular;
-`}`,
+`}`
+        }`,
   );
   const surfaceLocals = meshSurface && custom === undefined && options.model !== "unlit"
     ? `  let surfaceMetallic = clamp(input.surface.y, 0.0, 1.0);
@@ -2025,6 +2071,34 @@ ${shadowFactor(index)}    matte.${"xyz"[channel]} = 1.0 - shadow;
         : options.gbuffer === "shadow"
           ? shadowMatteWrite()
           : undefined;
+  /* T1910b: what a depth sweep stores, by the depth programs' own three rules
+     (`shadowSurfaceWgsl`), read off the fragment's world position: clip depth and linear
+     distance are affine in it, so a value taken here is the one a vertex would have carried. */
+  const depthFields =
+    depth === undefined
+      ? ""
+      : `${
+          depth.linearDepth === true
+            ? `  depthRow: vec4f,         // dot(depthRow, vec4f(world,1)) = linear view distance
+  depthRange: vec4f,       // x = far plane
+`
+            : ""
+        }${depth.cube === true ? "  cubeLight: vec4f,        // xyz = the light, w = its range\n  cubeFace: mat4x4f,       // this face's own matrix, before the tile\n" : ""}`;
+  const depthWrite =
+    depth === undefined
+      ? undefined
+      : depth.cube === true
+        ? `  let faceClip = params.cubeFace * vec4f(input.world, 1.0);
+  let faceNdc = faceClip.xy / faceClip.w;
+  if (abs(faceNdc.x) > 1.0 || abs(faceNdc.y) > 1.0) { discard; }
+  return vec4f(length(input.world - params.cubeLight.xyz) / max(params.cubeLight.w, 1e-4), 0.0, 0.0, 1.0);`
+        : `  return vec4f(${
+            depth.perspective === true
+              ? "input.position.z"
+              : depth.linearDepth === true
+                ? "dot(params.depthRow, vec4f(input.world, 1.0)) / max(params.depthRange.x, 1e-6)"
+                : "(params.viewProjection * vec4f(input.world, 1.0)).z"
+          }, 0.0, 0.0, 1.0);`;
 
   /* T1535b: split where the custom texts are pasted, byte-identical to the one template it
      was, so their start is read off the text in front of them (each piece is the `wgsl`
@@ -2059,7 +2133,7 @@ ${modelFields}  eye: vec4f,
   specular: vec4f,          // rgb specular colour, w = shininess
   material: vec4f,          // x = metallic, y = roughness, zw reserved
   grid: vec4f,              // cols, rows, wrapU, wrapV
-${lines === undefined ? "" : LINES_PARAM_FIELDS}${hair ? HAIR_PARAM_FIELDS : ""}${lightField}${shadowFields}${envField}${projectors.fields}${customFields}${lightGrid ? LIGHT_GRID_FIELDS_WGSL : ""}};
+${lines === undefined ? "" : LINES_PARAM_FIELDS}${hair ? HAIR_PARAM_FIELDS : ""}${lightField}${shadowFields}${envField}${projectors.fields}${customFields}${lightGrid ? LIGHT_GRID_FIELDS_WGSL : ""}${depthFields}};
 
 @group(0) @binding(0) var<uniform> params: SceneParams;
 ${pointBindings}${mapBindings}${shadowBindings}${envDeclarations}${aoDeclarations}${projectors.bindings}${meshDeclarations}${lightGrid ? lightGridDeclarationsWgsl() : ""}${customTextures}`;
@@ -2068,7 +2142,7 @@ ${vertexStage}
 
 @fragment
 fn fs(input: VertexOut) -> @location(0) vec4f {
-${lineBody(`${fragmentHead}${gbufferWrite ?? `${surfaceLocals}${shading}`}`)}
+${lineBody(`${fragmentHead}${depthWrite ?? gbufferWrite ?? `${surfaceLocals}${shading}`}`)}
 }`;
   if (custom === undefined) return { wgsl: text, placed: {} };
   const params = advance(endOf(top), customHead);
