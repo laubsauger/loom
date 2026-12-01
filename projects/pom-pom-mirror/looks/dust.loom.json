@@ -69,39 +69,6 @@
           "portId": "points"
         }
       },
-      "ed_11_shell_out_gbshadow_points": {
-        "id": "ed_11_shell_out_gbshadow_points",
-        "source": {
-          "nodeId": "nd_shell",
-          "portId": "out"
-        },
-        "target": {
-          "nodeId": "nd_gbshadow",
-          "portId": "points"
-        }
-      },
-      "ed_13_shot_out_comp_input": {
-        "id": "ed_13_shot_out_comp_input",
-        "source": {
-          "nodeId": "nd_shot",
-          "portId": "out"
-        },
-        "target": {
-          "nodeId": "nd_comp",
-          "portId": "input"
-        }
-      },
-      "ed_14_shadowshot_shadow_sblur_input": {
-        "id": "ed_14_shadowshot_shadow_sblur_input",
-        "source": {
-          "nodeId": "nd_shadowshot",
-          "portId": "shadow"
-        },
-        "target": {
-          "nodeId": "nd_sblur",
-          "portId": "input"
-        }
-      },
       "ed_18_env_out_shot_environment": {
         "id": "ed_18_env_out_shot_environment",
         "source": {
@@ -111,17 +78,6 @@
         "target": {
           "nodeId": "nd_shot",
           "portId": "environment"
-        }
-      },
-      "ed_19_comp_out_out_input": {
-        "id": "ed_19_comp_out_out_input",
-        "source": {
-          "nodeId": "nd_comp",
-          "portId": "out"
-        },
-        "target": {
-          "nodeId": "nd_out",
-          "portId": "input"
         }
       },
       "ed_20_body_out_sprinkle_points": {
@@ -190,97 +146,328 @@
           "portId": "points"
         }
       },
-      "ed_26_grains_out_ggshadow_points": {
-        "id": "ed_26_grains_out_ggshadow_points",
+      "ed_30_body_kernel_core_in": {
+        "id": "ed_30_body_kernel_core_in",
         "source": {
-          "nodeId": "nd_grains",
+          "nodeId": "nd_body",
           "portId": "out"
         },
         "target": {
-          "nodeId": "nd_ggshadow",
+          "nodeId": "nd_core",
+          "portId": "in"
+        }
+      },
+      "ed_30_body_kernel_crust_in": {
+        "id": "ed_30_body_kernel_crust_in",
+        "source": {
+          "nodeId": "nd_body",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_crust",
+          "portId": "in"
+        }
+      },
+      "ed_31_body_kernel_core_lookup": {
+        "id": "ed_31_body_kernel_core_lookup",
+        "source": {
+          "nodeId": "nd_body",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_core",
+          "portId": "lookup"
+        }
+      },
+      "ed_31_body_kernel_crust_lookup": {
+        "id": "ed_31_body_kernel_crust_lookup",
+        "source": {
+          "nodeId": "nd_body",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_crust",
+          "portId": "lookup"
+        }
+      },
+      "ed_32_geometry_core_points": {
+        "id": "ed_32_geometry_core_points",
+        "source": {
+          "nodeId": "nd_core",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_gcore",
           "portId": "points"
         }
       },
-      "ed_cblur_in": {
-        "id": "ed_cblur_in",
+      "ed_32_geometry_crust_points": {
+        "id": "ed_32_geometry_crust_points",
         "source": {
-          "nodeId": "nd_shadowshot",
-          "portId": "shadow"
+          "nodeId": "nd_crust",
+          "portId": "out"
         },
         "target": {
-          "nodeId": "nd_cblur",
-          "portId": "input"
+          "nodeId": "nd_gcrust",
+          "portId": "points"
         }
       },
-      "ed_m0_picture": {
-        "id": "ed_m0_picture",
+      "ed_c0_nd_tcrumble_rate": {
+        "id": "ed_c0_nd_tcrumble_rate",
+        "order": 0,
+        "source": {
+          "nodeId": "nd_tcrumble",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_xrate",
+          "portId": "in"
+        }
+      },
+      "ed_c1_nd_ttake_rate": {
+        "id": "ed_c1_nd_ttake_rate",
+        "order": 1,
+        "source": {
+          "nodeId": "nd_ttake",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_xrate",
+          "portId": "in"
+        }
+      },
+      "ed_c2_nd_scue_rate": {
+        "id": "ed_c2_nd_scue_rate",
+        "order": 2,
+        "source": {
+          "nodeId": "nd_scue",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_xrate",
+          "portId": "in"
+        }
+      },
+      "ed_c3_nd_sreset_rate": {
+        "id": "ed_c3_nd_sreset_rate",
+        "order": 3,
+        "source": {
+          "nodeId": "nd_sreset",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_xrate",
+          "portId": "in"
+        }
+      },
+      "ed_c4_nd_scollapse_rate": {
+        "id": "ed_c4_nd_scollapse_rate",
+        "order": 4,
+        "source": {
+          "nodeId": "nd_scollapse",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_xrate",
+          "portId": "in"
+        }
+      },
+      "ed_c5_nd_sreform_rate": {
+        "id": "ed_c5_nd_sreform_rate",
+        "order": 5,
+        "source": {
+          "nodeId": "nd_sreform",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_xrate",
+          "portId": "in"
+        }
+      },
+      "ed_c_rate_ramp": {
+        "id": "ed_c_rate_ramp",
+        "source": {
+          "nodeId": "nd_xrate",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_ramp",
+          "portId": "in"
+        }
+      },
+      "ed_c_scrub_lag": {
+        "id": "ed_c_scrub_lag",
+        "source": {
+          "nodeId": "nd_sprog",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_lscrub",
+          "portId": "in"
+        }
+      },
+      "ed_d0_ramp_prog": {
+        "id": "ed_d0_ramp_prog",
+        "order": 0,
+        "source": {
+          "nodeId": "nd_ramp",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_xprog",
+          "portId": "in"
+        }
+      },
+      "ed_d1_lag_prog": {
+        "id": "ed_d1_lag_prog",
+        "order": 1,
+        "source": {
+          "nodeId": "nd_lscrub",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_xprog",
+          "portId": "in"
+        }
+      },
+      "ed_p0_nd_tcrumble_panel": {
+        "id": "ed_p0_nd_tcrumble_panel",
+        "order": 0,
+        "source": {
+          "nodeId": "nd_tcrumble",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_panel",
+          "portId": "controls"
+        }
+      },
+      "ed_p1_nd_bclear_panel": {
+        "id": "ed_p1_nd_bclear_panel",
+        "order": 1,
+        "source": {
+          "nodeId": "nd_bclear",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_panel",
+          "portId": "controls"
+        }
+      },
+      "ed_p2_nd_ttake_panel": {
+        "id": "ed_p2_nd_ttake_panel",
+        "order": 2,
+        "source": {
+          "nodeId": "nd_ttake",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_panel",
+          "portId": "controls"
+        }
+      },
+      "ed_p3_nd_sprog_panel": {
+        "id": "ed_p3_nd_sprog_panel",
+        "order": 3,
+        "source": {
+          "nodeId": "nd_sprog",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_panel",
+          "portId": "controls"
+        }
+      },
+      "ed_p4_nd_scollapse_panel": {
+        "id": "ed_p4_nd_scollapse_panel",
+        "order": 4,
+        "source": {
+          "nodeId": "nd_scollapse",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_panel",
+          "portId": "controls"
+        }
+      },
+      "ed_p5_nd_sreform_panel": {
+        "id": "ed_p5_nd_sreform_panel",
+        "order": 5,
+        "source": {
+          "nodeId": "nd_sreform",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_panel",
+          "portId": "controls"
+        }
+      },
+      "ed_p6_nd_swidth_panel": {
+        "id": "ed_p6_nd_swidth_panel",
+        "order": 6,
+        "source": {
+          "nodeId": "nd_swidth",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_panel",
+          "portId": "controls"
+        }
+      },
+      "ed_p7_nd_sfling_panel": {
+        "id": "ed_p7_nd_sfling_panel",
+        "order": 7,
+        "source": {
+          "nodeId": "nd_sfling",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_panel",
+          "portId": "controls"
+        }
+      },
+      "ed_p8_nd_swind_panel": {
+        "id": "ed_p8_nd_swind_panel",
+        "order": 8,
+        "source": {
+          "nodeId": "nd_swind",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_panel",
+          "portId": "controls"
+        }
+      },
+      "ed_stage_out": {
+        "id": "ed_stage_out",
         "source": {
           "nodeId": "nd_shot",
           "portId": "out"
         },
         "target": {
-          "nodeId": "nd_floormask",
+          "nodeId": "nd_out",
           "portId": "input"
-        }
-      },
-      "ed_m1_depth_stage": {
-        "id": "ed_m1_depth_stage",
-        "source": {
-          "nodeId": "nd_shot",
-          "portId": "depth"
-        },
-        "target": {
-          "nodeId": "nd_floormask",
-          "portId": "more"
-        }
-      },
-      "ed_m2_depth_floor": {
-        "id": "ed_m2_depth_floor",
-        "source": {
-          "nodeId": "nd_shadowshot",
-          "portId": "depth"
-        },
-        "target": {
-          "nodeId": "nd_floormask",
-          "portId": "more"
-        }
-      },
-      "ed_s1_pool": {
-        "id": "ed_s1_pool",
-        "source": {
-          "nodeId": "nd_sblur",
-          "portId": "out"
-        },
-        "target": {
-          "nodeId": "nd_comp",
-          "portId": "more"
-        }
-      },
-      "ed_s2_contact": {
-        "id": "ed_s2_contact",
-        "source": {
-          "nodeId": "nd_cblur",
-          "portId": "out"
-        },
-        "target": {
-          "nodeId": "nd_comp",
-          "portId": "more"
-        }
-      },
-      "ed_s3_mask": {
-        "id": "ed_s3_mask",
-        "source": {
-          "nodeId": "nd_floormask",
-          "portId": "out"
-        },
-        "target": {
-          "nodeId": "nd_comp",
-          "portId": "more"
         }
       }
     },
     "groups": {},
     "nodes": {
+      "nd_bclear": {
+        "definitionVersion": 1,
+        "id": "nd_bclear",
+        "label": "button_clear",
+        "parameters": {
+          "caption": "Clear grains",
+          "channel": "clear",
+          "held": false,
+          "presses": 0
+        },
+        "position": {
+          "x": -960,
+          "y": -620
+        },
+        "type": "button"
+      },
       "nd_body": {
         "definitionVersion": 1,
         "id": "nd_body",
@@ -328,40 +515,95 @@
         },
         "type": "camera"
       },
-      "nd_cblur": {
+      "nd_core": {
         "definitionVersion": 1,
-        "id": "nd_cblur",
-        "label": "blur_contact",
+        "id": "nd_core",
+        "label": "kernel_core",
         "parameters": {
-          "extend": "hold",
-          "filter": "gaussian",
-          "size": 6
+          "attributes": "[{\"name\": \"position\", \"type\": \"vec3f\", \"default\": [0, 0, 0], \"semantic\": \"position\"}, {\"name\": \"normal\", \"type\": \"vec3f\", \"default\": [0, 1, 0]}, {\"name\": \"rest\", \"type\": \"vec3f\", \"default\": [0, 0, 0]}, {\"name\": \"restx\", \"type\": \"vec4f\", \"default\": [0, 0, 0, 1]}]",
+          "capacity": 18394,
+          "iterations": 1,
+          "keep": 0.68,
+          "kernel": "// A layer under the paint: the same mesh drawn nearer its bones. Two nodes wear this source:\n// kernel_crust (keep 0.87: a crust one to two centimetres deep on the trunk, a few\n// millimetres on an arm, by itself thinner where the body is) and kernel_core (keep 0.68,\n// thin 1: it also thins with the progress and ends as nothing).\n// Each vertex belongs to one bone, chosen in the reference pose so it never changes, and is\n// drawn toward where that bone is NOW. Past a bone's end the pull is toward the end point,\n// so a hand or a foot becomes a smaller hand or foot inside the first one.\nstruct Params {\n  progress: f32,  // @default 0  The crumble, 0 intact to 1 gone. The same number the material and the grains read.\n  width: f32,     // @default 0.45  The same front width the material and the seeds read.\n  keep: f32,      // @default 0.87  Share of its distance from the bone this layer keeps: 1 is the skin itself.\n  thin: f32,      // @default 0 @choice  1: the layer thins toward its bones as the front passes (the core).\n}\n\nstruct Lookup {\n  position: vec3f,\n}\n\n// ---- THE ONE FIELD -------------------------------------------------------------------\n// This block is the same text in material_body, kernel_shell and kernel_seeds. It is a\n// function of the REFERENCE pose only (metres, floor y = 0), so a place on the body keeps\n// its value and its colour whatever the body does. erosionAt is the progress at which that\n// place leaves the body: the material discards below it, the shell drops what is wholly\n// below it, and a seed emits its grains on the frame the progress crosses it.\nfn dustHash(p: vec3f) -> f32 {\n  var q = fract(p * vec3f(0.1031, 0.1030, 0.0973));\n  q += dot(q, q.yxz + 33.33);\n  return fract((q.x + q.y) * q.z);\n}\n\nfn dustNoise(p: vec3f) -> f32 {\n  let i = floor(p);\n  let f = fract(p);\n  let u = f * f * (3.0 - 2.0 * f);\n  let a = mix(dustHash(i), dustHash(i + vec3f(1.0, 0.0, 0.0)), u.x);\n  let b = mix(dustHash(i + vec3f(0.0, 1.0, 0.0)), dustHash(i + vec3f(1.0, 1.0, 0.0)), u.x);\n  let c = mix(dustHash(i + vec3f(0.0, 0.0, 1.0)), dustHash(i + vec3f(1.0, 0.0, 1.0)), u.x);\n  let d = mix(dustHash(i + vec3f(0.0, 1.0, 1.0)), dustHash(i + vec3f(1.0, 1.0, 1.0)), u.x);\n  return mix(mix(a, b, u.y), mix(c, d, u.y), u.z);\n}\n\n// The front without its grain: head and hands go first, the feet last, and `width` is the\n// share of the range the noise takes, which is what leaves islands behind the front.\n// The islands are read in a turned frame at three sizes, the smallest finer than a wrist:\n// a limb then never loses a whole ring in one frame (it did: a lattice plane level with the\n// floor took a slice of the arm at once, and the dust fell in sheets with air between).\nfn erosionCoarse(rest: vec3f, width: f32) -> f32 {\n  let height = clamp(rest.y / 1.8, 0.0, 1.0);\n  let reach = clamp(length(rest.xz) / 0.6, 0.0, 1.0);\n  let order = clamp(1.0 - height - 0.2 * reach, 0.0, 1.0);\n  let turned = vec3f(\n    0.74 * rest.x + 0.57 * rest.y - 0.36 * rest.z,\n    -0.42 * rest.x + 0.80 * rest.y + 0.43 * rest.z,\n    0.53 * rest.x - 0.17 * rest.y + 0.83 * rest.z);\n  let islands = dustNoise(turned * 6.5 + vec3f(3.1, 7.7, 1.3)) * 0.5\n    + dustNoise(turned * 17.0 + vec3f(9.2, 0.4, 5.5)) * 0.25\n    + dustNoise(turned * 47.0 + vec3f(1.7, 4.2, 8.8)) * 0.25;\n  let broken = smoothstep(0.2, 0.8, islands);\n  return order * (1.0 - width) + broken * width;\n}\n\nconst DUST_GRAIN: f32 = 0.14; // the range the fine grain takes: the crumbling lip of the front\n\nfn erosionAt(rest: vec3f, width: f32) -> f32 {\n  let grain = dustNoise(rest * 150.0) * 0.6 + dustNoise(rest * 410.0) * 0.4 - 0.5;\n  return clamp(0.03 + 0.94 * (erosionCoarse(rest, width) + grain * DUST_GRAIN), 0.01, 0.99);\n}\n\n// THE BODY HAS THICKNESS. Under the paint lies a crust of raw pigment, and inside that a\n// core. Both are the same mesh drawn nearer its bones. The crust goes later than the paint\n// above it by CRUST_LATER of the same field, so the front shows a band of raw material. The\n// core has no holes while paint or crust stand at its height: coreSpent runs 0 to 1 from\n// the moment the first paint there goes until the last crust there has gone. Over that\n// stretch the core thins (coreKeep), and in the last of it it crumbles away (coreThere).\nconst CRUST_LATER: f32 = 0.05;\n\nfn coreSpent(rest: vec3f, width: f32, progress: f32) -> f32 {\n  let height = clamp(rest.y / 1.8, 0.0, 1.0);\n  let reach = clamp(length(rest.xz) / 0.6, 0.0, 1.0);\n  let order = clamp(1.0 - height - 0.2 * reach, 0.0, 1.0);\n  let first = 0.03 + 0.94 * (order * (1.0 - width) - 0.5 * DUST_GRAIN);\n  let last = min(0.03 + 0.94 * (order * (1.0 - width) + width + 0.5 * DUST_GRAIN) + CRUST_LATER, 0.985);\n  return clamp((progress - first) / max(last - first, 1e-4), 0.0, 1.0);\n}\n\nfn coreKeep(rest: vec3f, width: f32, progress: f32) -> f32 {\n  let t = coreSpent(rest, width, progress);\n  return 1.0 - 0.25 * t;\n}\n\nfn coreThere(rest: vec3f, width: f32, progress: f32) -> bool {\n  let t = coreSpent(rest, width, progress);\n  let crumb = dustNoise(rest * 40.0) * 0.6 + dustNoise(rest * 150.0) * 0.4;\n  return t < 0.5 + 0.5 * crumb && t < 0.999;\n}\n\n// Where a place sits on the skeleton, in the reference pose: x = the part (0 torso, 1 head,\n// 2 upper arm, 3 forearm and hand, 4 thigh, 5 shin and foot), y = how far along its bone,\n// z = its distance from the bone, in metres. The landmarks are the fixture's.\nfn boneSpan(p: vec3f, a: vec3f, b: vec3f) -> vec2f {\n  let ab = b - a;\n  let t = clamp(dot(p - a, ab) / dot(ab, ab), 0.0, 1.0);\n  return vec2f(t, length(p - (a + ab * t)));\n}\n\nfn boneAt(rest: vec3f) -> vec3f {\n  let side = vec3f(abs(rest.x), rest.y, rest.z);\n  var s = boneSpan(side, vec3f(0.0, 1.4, 0.02), vec3f(0.0, 0.94, 0.0));\n  var best = s.y - 0.15;\n  var found = vec3f(0.0, s.x, s.y);\n  s = boneSpan(side, vec3f(0.0, 1.61, 0.035), vec3f(0.0, 1.66, 0.04));\n  if (s.y - 0.1 < best) { best = s.y - 0.1; found = vec3f(1.0, s.x, s.y); }\n  s = boneSpan(side, vec3f(0.187, 1.401, 0.019), vec3f(0.355, 1.207, 0.018));\n  if (s.y - 0.055 < best) { best = s.y - 0.055; found = vec3f(2.0, s.x, s.y); }\n  s = boneSpan(side, vec3f(0.355, 1.207, 0.018), vec3f(0.5, 1.06, 0.23));\n  if (s.y - 0.045 < best) { best = s.y - 0.045; found = vec3f(3.0, s.x, s.y); }\n  s = boneSpan(side, vec3f(0.109, 0.936, -0.006), vec3f(0.152, 0.506, 0.028));\n  if (s.y - 0.085 < best) { best = s.y - 0.085; found = vec3f(4.0, s.x, s.y); }\n  s = boneSpan(side, vec3f(0.152, 0.506, 0.028), vec3f(0.197, 0.072, 0.015));\n  if (s.y - 0.055 < best) { best = s.y - 0.055; found = vec3f(5.0, s.x, s.y); }\n  return found;\n}\n\n// Raw pigment under a paint: chalkier, a little darker, with its own grain.\nfn rawOf(paint: vec3f, rest: vec3f) -> vec3f {\n  let grey = dot(paint, vec3f(0.3, 0.55, 0.15));\n  let speck = 0.82 + 0.36 * dustNoise(rest * 260.0);\n  return mix(vec3f(grey) * 0.9 + vec3f(0.05, 0.035, 0.03), paint, 0.62) * 0.78 * speck;\n}\n\n// The core: packed pigment, most of its paint's hue gone.\nfn coreOf(paint: vec3f, rest: vec3f) -> vec3f {\n  let grey = dot(paint, vec3f(0.3, 0.55, 0.15));\n  let speck = 0.8 + 0.4 * dustNoise(rest * 200.0);\n  return mix(vec3f(grey) * 0.8 + vec3f(0.07, 0.045, 0.04), paint, 0.3) * 0.6 * speck;\n}\n\n// The paint: flat shapes laid out in the reference pose. Broad diagonal bands, hooped\n// shins and forearms, and a few large discs.\nfn paletteAt(rest: vec3f) -> vec3f {\n  let coral = vec3f(0.86, 0.17, 0.11);\n  let saffron = vec3f(0.93, 0.58, 0.05);\n  let cream = vec3f(0.82, 0.76, 0.63);\n  let ink = vec3f(0.035, 0.05, 0.27);\n  let rose = vec3f(0.74, 0.07, 0.33);\n  let band = i32(floor((rest.y + rest.x * 0.6 + 4.0) / 0.2)) % 4;\n  var c = coral;\n  if (band == 1) { c = cream; }\n  if (band == 2) { c = ink; }\n  if (band == 3) { c = saffron; }\n  // Hoops below the knee and along the forearm.\n  let forearm = length(rest.xz) > 0.33 && rest.y < 1.3;\n  if (rest.y < 0.46 || forearm) {\n    let along = select(rest.y, length(rest.xz) * 1.4, forearm);\n    c = select(ink, cream, fract(along / 0.085) > 0.5);\n  }\n  // Discs: a sphere in the reference pose cuts the skin in a circle.\n  let side = vec3f(abs(rest.x), rest.y, rest.z);\n  let chest = length(rest - vec3f(0.07, 1.32, 0.1));\n  if (chest < 0.15) { c = select(rose, saffron, chest < 0.07); }\n  let hip = length(rest - vec3f(-0.12, 0.92, 0.06));\n  if (hip < 0.14) { c = select(cream, coral, hip < 0.065); }\n  let back = length(rest - vec3f(-0.05, 1.25, -0.12));\n  if (back < 0.16) { c = select(saffron, ink, back < 0.08); }\n  let knee = length(side - vec3f(0.11, 0.62, 0.03));\n  if (knee < 0.1) { c = rose; }\n  let crown = length(rest - vec3f(0.0, 1.74, 0.0));\n  if (crown < 0.13) { c = select(saffron, rose, crown < 0.075); }\n  return c;\n}\n// ---- end of the one field ------------------------------------------------------------\n\nfn joint(a: u32, b: u32) -> vec3f {\n  return (lookupAt(a).position + lookupAt(b).position) * 0.5;\n}\n\nfn process(p: Point, ctx: PointCtx) -> Point {\n  var q = p;\n  q.restx = vec4f(p.rest, 1.0);\n  let bone = boneAt(p.rest);\n  let left = p.rest.x >= 0.0;\n  let part = u32(bone.x + 0.5);\n  var a = vec3f(0.0);\n  var b = vec3f(0.0);\n  switch part {\n    case 1u {\n      let neck = joint(857u, 799u);\n      let top = lookupAt(881u).position;\n      a = mix(neck, top, 0.45); b = mix(neck, top, 0.62);\n    }\n    case 2u { if (left) { a = joint(17623u, 8325u); b = joint(10037u, 10051u); } else { a = joint(18340u, 1653u); b = joint(3369u, 3383u); } }\n    case 3u {\n      if (left) { a = joint(10037u, 10051u); b = joint(10561u, 10582u); } else { a = joint(3369u, 3383u); b = joint(3896u, 3917u); }\n      b = b + (b - a) * 0.3; // on into the palm\n    }\n    case 4u { if (left) { a = joint(10917u, 16735u); b = joint(17132u, 11245u); } else { a = joint(4287u, 13888u); b = joint(17914u, 4627u); } }\n    case 5u { if (left) { a = joint(17132u, 11245u); b = joint(12940u, 13036u); } else { a = joint(17914u, 4627u); b = joint(6343u, 6440u); } }\n    default {\n      a = (joint(17623u, 8325u) + joint(18340u, 1653u)) * 0.5;\n      b = (joint(10917u, 16735u) + joint(4287u, 13888u)) * 0.5;\n    }\n  }\n  let on = a + (b - a) * bone.y;\n  var keep = ctx.params.keep;\n  if (ctx.params.thin > 0.5) { keep *= coreKeep(p.rest, ctx.params.width, ctx.params.progress); }\n  q.position = on + (p.position - on) * keep;\n  return q;\n}\n",
+          "progress": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('expression_progress').chan.progress"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "substeps": 1,
+          "thin": 1,
+          "width": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('slider_width').chan.width"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.45
+              }
+            },
+            "mode": "expression"
+          }
         },
         "position": {
-          "x": 1280,
-          "y": 500
+          "x": 320,
+          "y": 1600
         },
-        "type": "blur"
+        "type": "pointKernel"
       },
-      "nd_comp": {
+      "nd_crust": {
         "definitionVersion": 1,
-        "id": "nd_comp",
-        "label": "wgsl_floorshadow",
+        "id": "nd_crust",
+        "label": "kernel_crust",
         "parameters": {
-          "contact": 0.9,
-          "shadowTint": [
-            0.16,
-            0.17,
-            0.24
-          ],
-          "source": "// The floor's shadow, in two parts. Input: the lit picture. More: 1 the floor-only pass's\n// shadow matte blurred wide (the soft pool under the figure), 2 the same matte blurred\n// tight (the contact shadow where a foot or the coat meets the floor), 3 the floor mask.\nstruct Params {\n  amount: f32,\n  strength: f32,    // @default 0.55  How dark the wide pool is at its core.\n  contact: f32,     // @default 0.85  How dark the tight contact shadow is.\n  debug: f32,       // @default 0 @choice  1 shows the pool (red), the contact (green) and the floor mask (blue).\n  shadowTint: vec3f, // @default 0.3  Colour the floor falls to inside the shadow.\n};\n@group(0) @binding(0) var inputSampler: sampler;\n@group(0) @binding(1) var inputTexture: texture_2d<f32>;\n@group(0) @binding(3) var<uniform> params: Params;\n@group(0) @binding(4) var inputTexture1: texture_2d<f32>;\n@group(0) @binding(5) var inputTexture2: texture_2d<f32>;\n@group(0) @binding(6) var inputTexture3: texture_2d<f32>;\n\n@fragment\nfn fs(@location(0) uv: vec2f) -> @location(0) vec4f {\n  let color = textureSampleLevel(inputTexture, inputSampler, uv, 0.0);\n  let pool = textureSampleLevel(inputTexture1, inputSampler, uv, 0.0).r;\n  let touch = textureSampleLevel(inputTexture2, inputSampler, uv, 0.0).r;\n  let onFloor = textureSampleLevel(inputTexture3, inputSampler, uv, 0.0).r;\n  if (params.debug > 0.5) { return vec4f(pool, touch, onFloor, 1.0); }\n  // The two do not add up to black: the contact deepens what the pool has left.\n  let wide = clamp(pool * params.strength, 0.0, 1.0);\n  let tight = clamp(touch * touch * params.contact, 0.0, 1.0);\n  let shade = (1.0 - (1.0 - wide) * (1.0 - tight)) * onFloor * params.amount;\n  return vec4f(mix(color.rgb, color.rgb * params.shadowTint, shade), color.a);\n}\n",
-          "strength": 0.45
+          "attributes": "[{\"name\": \"position\", \"type\": \"vec3f\", \"default\": [0, 0, 0], \"semantic\": \"position\"}, {\"name\": \"normal\", \"type\": \"vec3f\", \"default\": [0, 1, 0]}, {\"name\": \"rest\", \"type\": \"vec3f\", \"default\": [0, 0, 0]}, {\"name\": \"restx\", \"type\": \"vec4f\", \"default\": [0, 0, 0, 1]}]",
+          "capacity": 18394,
+          "iterations": 1,
+          "keep": 0.87,
+          "kernel": "// A layer under the paint: the same mesh drawn nearer its bones. Two nodes wear this source:\n// kernel_crust (keep 0.87: a crust one to two centimetres deep on the trunk, a few\n// millimetres on an arm, by itself thinner where the body is) and kernel_core (keep 0.68,\n// thin 1: it also thins with the progress and ends as nothing).\n// Each vertex belongs to one bone, chosen in the reference pose so it never changes, and is\n// drawn toward where that bone is NOW. Past a bone's end the pull is toward the end point,\n// so a hand or a foot becomes a smaller hand or foot inside the first one.\nstruct Params {\n  progress: f32,  // @default 0  The crumble, 0 intact to 1 gone. The same number the material and the grains read.\n  width: f32,     // @default 0.45  The same front width the material and the seeds read.\n  keep: f32,      // @default 0.87  Share of its distance from the bone this layer keeps: 1 is the skin itself.\n  thin: f32,      // @default 0 @choice  1: the layer thins toward its bones as the front passes (the core).\n}\n\nstruct Lookup {\n  position: vec3f,\n}\n\n// ---- THE ONE FIELD -------------------------------------------------------------------\n// This block is the same text in material_body, kernel_shell and kernel_seeds. It is a\n// function of the REFERENCE pose only (metres, floor y = 0), so a place on the body keeps\n// its value and its colour whatever the body does. erosionAt is the progress at which that\n// place leaves the body: the material discards below it, the shell drops what is wholly\n// below it, and a seed emits its grains on the frame the progress crosses it.\nfn dustHash(p: vec3f) -> f32 {\n  var q = fract(p * vec3f(0.1031, 0.1030, 0.0973));\n  q += dot(q, q.yxz + 33.33);\n  return fract((q.x + q.y) * q.z);\n}\n\nfn dustNoise(p: vec3f) -> f32 {\n  let i = floor(p);\n  let f = fract(p);\n  let u = f * f * (3.0 - 2.0 * f);\n  let a = mix(dustHash(i), dustHash(i + vec3f(1.0, 0.0, 0.0)), u.x);\n  let b = mix(dustHash(i + vec3f(0.0, 1.0, 0.0)), dustHash(i + vec3f(1.0, 1.0, 0.0)), u.x);\n  let c = mix(dustHash(i + vec3f(0.0, 0.0, 1.0)), dustHash(i + vec3f(1.0, 0.0, 1.0)), u.x);\n  let d = mix(dustHash(i + vec3f(0.0, 1.0, 1.0)), dustHash(i + vec3f(1.0, 1.0, 1.0)), u.x);\n  return mix(mix(a, b, u.y), mix(c, d, u.y), u.z);\n}\n\n// The front without its grain: head and hands go first, the feet last, and `width` is the\n// share of the range the noise takes, which is what leaves islands behind the front.\n// The islands are read in a turned frame at three sizes, the smallest finer than a wrist:\n// a limb then never loses a whole ring in one frame (it did: a lattice plane level with the\n// floor took a slice of the arm at once, and the dust fell in sheets with air between).\nfn erosionCoarse(rest: vec3f, width: f32) -> f32 {\n  let height = clamp(rest.y / 1.8, 0.0, 1.0);\n  let reach = clamp(length(rest.xz) / 0.6, 0.0, 1.0);\n  let order = clamp(1.0 - height - 0.2 * reach, 0.0, 1.0);\n  let turned = vec3f(\n    0.74 * rest.x + 0.57 * rest.y - 0.36 * rest.z,\n    -0.42 * rest.x + 0.80 * rest.y + 0.43 * rest.z,\n    0.53 * rest.x - 0.17 * rest.y + 0.83 * rest.z);\n  let islands = dustNoise(turned * 6.5 + vec3f(3.1, 7.7, 1.3)) * 0.5\n    + dustNoise(turned * 17.0 + vec3f(9.2, 0.4, 5.5)) * 0.25\n    + dustNoise(turned * 47.0 + vec3f(1.7, 4.2, 8.8)) * 0.25;\n  let broken = smoothstep(0.2, 0.8, islands);\n  return order * (1.0 - width) + broken * width;\n}\n\nconst DUST_GRAIN: f32 = 0.14; // the range the fine grain takes: the crumbling lip of the front\n\nfn erosionAt(rest: vec3f, width: f32) -> f32 {\n  let grain = dustNoise(rest * 150.0) * 0.6 + dustNoise(rest * 410.0) * 0.4 - 0.5;\n  return clamp(0.03 + 0.94 * (erosionCoarse(rest, width) + grain * DUST_GRAIN), 0.01, 0.99);\n}\n\n// THE BODY HAS THICKNESS. Under the paint lies a crust of raw pigment, and inside that a\n// core. Both are the same mesh drawn nearer its bones. The crust goes later than the paint\n// above it by CRUST_LATER of the same field, so the front shows a band of raw material. The\n// core has no holes while paint or crust stand at its height: coreSpent runs 0 to 1 from\n// the moment the first paint there goes until the last crust there has gone. Over that\n// stretch the core thins (coreKeep), and in the last of it it crumbles away (coreThere).\nconst CRUST_LATER: f32 = 0.05;\n\nfn coreSpent(rest: vec3f, width: f32, progress: f32) -> f32 {\n  let height = clamp(rest.y / 1.8, 0.0, 1.0);\n  let reach = clamp(length(rest.xz) / 0.6, 0.0, 1.0);\n  let order = clamp(1.0 - height - 0.2 * reach, 0.0, 1.0);\n  let first = 0.03 + 0.94 * (order * (1.0 - width) - 0.5 * DUST_GRAIN);\n  let last = min(0.03 + 0.94 * (order * (1.0 - width) + width + 0.5 * DUST_GRAIN) + CRUST_LATER, 0.985);\n  return clamp((progress - first) / max(last - first, 1e-4), 0.0, 1.0);\n}\n\nfn coreKeep(rest: vec3f, width: f32, progress: f32) -> f32 {\n  let t = coreSpent(rest, width, progress);\n  return 1.0 - 0.25 * t;\n}\n\nfn coreThere(rest: vec3f, width: f32, progress: f32) -> bool {\n  let t = coreSpent(rest, width, progress);\n  let crumb = dustNoise(rest * 40.0) * 0.6 + dustNoise(rest * 150.0) * 0.4;\n  return t < 0.5 + 0.5 * crumb && t < 0.999;\n}\n\n// Where a place sits on the skeleton, in the reference pose: x = the part (0 torso, 1 head,\n// 2 upper arm, 3 forearm and hand, 4 thigh, 5 shin and foot), y = how far along its bone,\n// z = its distance from the bone, in metres. The landmarks are the fixture's.\nfn boneSpan(p: vec3f, a: vec3f, b: vec3f) -> vec2f {\n  let ab = b - a;\n  let t = clamp(dot(p - a, ab) / dot(ab, ab), 0.0, 1.0);\n  return vec2f(t, length(p - (a + ab * t)));\n}\n\nfn boneAt(rest: vec3f) -> vec3f {\n  let side = vec3f(abs(rest.x), rest.y, rest.z);\n  var s = boneSpan(side, vec3f(0.0, 1.4, 0.02), vec3f(0.0, 0.94, 0.0));\n  var best = s.y - 0.15;\n  var found = vec3f(0.0, s.x, s.y);\n  s = boneSpan(side, vec3f(0.0, 1.61, 0.035), vec3f(0.0, 1.66, 0.04));\n  if (s.y - 0.1 < best) { best = s.y - 0.1; found = vec3f(1.0, s.x, s.y); }\n  s = boneSpan(side, vec3f(0.187, 1.401, 0.019), vec3f(0.355, 1.207, 0.018));\n  if (s.y - 0.055 < best) { best = s.y - 0.055; found = vec3f(2.0, s.x, s.y); }\n  s = boneSpan(side, vec3f(0.355, 1.207, 0.018), vec3f(0.5, 1.06, 0.23));\n  if (s.y - 0.045 < best) { best = s.y - 0.045; found = vec3f(3.0, s.x, s.y); }\n  s = boneSpan(side, vec3f(0.109, 0.936, -0.006), vec3f(0.152, 0.506, 0.028));\n  if (s.y - 0.085 < best) { best = s.y - 0.085; found = vec3f(4.0, s.x, s.y); }\n  s = boneSpan(side, vec3f(0.152, 0.506, 0.028), vec3f(0.197, 0.072, 0.015));\n  if (s.y - 0.055 < best) { best = s.y - 0.055; found = vec3f(5.0, s.x, s.y); }\n  return found;\n}\n\n// Raw pigment under a paint: chalkier, a little darker, with its own grain.\nfn rawOf(paint: vec3f, rest: vec3f) -> vec3f {\n  let grey = dot(paint, vec3f(0.3, 0.55, 0.15));\n  let speck = 0.82 + 0.36 * dustNoise(rest * 260.0);\n  return mix(vec3f(grey) * 0.9 + vec3f(0.05, 0.035, 0.03), paint, 0.62) * 0.78 * speck;\n}\n\n// The core: packed pigment, most of its paint's hue gone.\nfn coreOf(paint: vec3f, rest: vec3f) -> vec3f {\n  let grey = dot(paint, vec3f(0.3, 0.55, 0.15));\n  let speck = 0.8 + 0.4 * dustNoise(rest * 200.0);\n  return mix(vec3f(grey) * 0.8 + vec3f(0.07, 0.045, 0.04), paint, 0.3) * 0.6 * speck;\n}\n\n// The paint: flat shapes laid out in the reference pose. Broad diagonal bands, hooped\n// shins and forearms, and a few large discs.\nfn paletteAt(rest: vec3f) -> vec3f {\n  let coral = vec3f(0.86, 0.17, 0.11);\n  let saffron = vec3f(0.93, 0.58, 0.05);\n  let cream = vec3f(0.82, 0.76, 0.63);\n  let ink = vec3f(0.035, 0.05, 0.27);\n  let rose = vec3f(0.74, 0.07, 0.33);\n  let band = i32(floor((rest.y + rest.x * 0.6 + 4.0) / 0.2)) % 4;\n  var c = coral;\n  if (band == 1) { c = cream; }\n  if (band == 2) { c = ink; }\n  if (band == 3) { c = saffron; }\n  // Hoops below the knee and along the forearm.\n  let forearm = length(rest.xz) > 0.33 && rest.y < 1.3;\n  if (rest.y < 0.46 || forearm) {\n    let along = select(rest.y, length(rest.xz) * 1.4, forearm);\n    c = select(ink, cream, fract(along / 0.085) > 0.5);\n  }\n  // Discs: a sphere in the reference pose cuts the skin in a circle.\n  let side = vec3f(abs(rest.x), rest.y, rest.z);\n  let chest = length(rest - vec3f(0.07, 1.32, 0.1));\n  if (chest < 0.15) { c = select(rose, saffron, chest < 0.07); }\n  let hip = length(rest - vec3f(-0.12, 0.92, 0.06));\n  if (hip < 0.14) { c = select(cream, coral, hip < 0.065); }\n  let back = length(rest - vec3f(-0.05, 1.25, -0.12));\n  if (back < 0.16) { c = select(saffron, ink, back < 0.08); }\n  let knee = length(side - vec3f(0.11, 0.62, 0.03));\n  if (knee < 0.1) { c = rose; }\n  let crown = length(rest - vec3f(0.0, 1.74, 0.0));\n  if (crown < 0.13) { c = select(saffron, rose, crown < 0.075); }\n  return c;\n}\n// ---- end of the one field ------------------------------------------------------------\n\nfn joint(a: u32, b: u32) -> vec3f {\n  return (lookupAt(a).position + lookupAt(b).position) * 0.5;\n}\n\nfn process(p: Point, ctx: PointCtx) -> Point {\n  var q = p;\n  q.restx = vec4f(p.rest, 1.0);\n  let bone = boneAt(p.rest);\n  let left = p.rest.x >= 0.0;\n  let part = u32(bone.x + 0.5);\n  var a = vec3f(0.0);\n  var b = vec3f(0.0);\n  switch part {\n    case 1u {\n      let neck = joint(857u, 799u);\n      let top = lookupAt(881u).position;\n      a = mix(neck, top, 0.45); b = mix(neck, top, 0.62);\n    }\n    case 2u { if (left) { a = joint(17623u, 8325u); b = joint(10037u, 10051u); } else { a = joint(18340u, 1653u); b = joint(3369u, 3383u); } }\n    case 3u {\n      if (left) { a = joint(10037u, 10051u); b = joint(10561u, 10582u); } else { a = joint(3369u, 3383u); b = joint(3896u, 3917u); }\n      b = b + (b - a) * 0.3; // on into the palm\n    }\n    case 4u { if (left) { a = joint(10917u, 16735u); b = joint(17132u, 11245u); } else { a = joint(4287u, 13888u); b = joint(17914u, 4627u); } }\n    case 5u { if (left) { a = joint(17132u, 11245u); b = joint(12940u, 13036u); } else { a = joint(17914u, 4627u); b = joint(6343u, 6440u); } }\n    default {\n      a = (joint(17623u, 8325u) + joint(18340u, 1653u)) * 0.5;\n      b = (joint(10917u, 16735u) + joint(4287u, 13888u)) * 0.5;\n    }\n  }\n  let on = a + (b - a) * bone.y;\n  var keep = ctx.params.keep;\n  if (ctx.params.thin > 0.5) { keep *= coreKeep(p.rest, ctx.params.width, ctx.params.progress); }\n  q.position = on + (p.position - on) * keep;\n  return q;\n}\n",
+          "progress": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('expression_progress').chan.progress"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "substeps": 1,
+          "thin": 0,
+          "width": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('slider_width').chan.width"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.45
+              }
+            },
+            "mode": "expression"
+          }
         },
         "position": {
-          "x": 1600,
-          "y": 0
+          "x": 320,
+          "y": 1400
         },
-        "type": "customWgslMulti"
+        "type": "pointKernel"
       },
       "nd_env": {
         "definitionVersion": 1,
@@ -483,20 +725,6 @@
         },
         "type": "pointKernel"
       },
-      "nd_floormask": {
-        "definitionVersion": 1,
-        "id": "nd_floormask",
-        "label": "wgsl_floormask",
-        "parameters": {
-          "amount": 1,
-          "source": "// Where the picture shows the floor itself. Input: the lit picture (for its size). More: 1 the\n// picture's depth, 2 the floor-only pass's depth. Red is 1 where both agree: nothing stands\n// between the camera and the floor there.\nstruct Params {\n  amount: f32,\n};\n@group(0) @binding(0) var inputSampler: sampler;\n@group(0) @binding(1) var inputTexture: texture_2d<f32>;\n@group(0) @binding(3) var<uniform> params: Params;\n@group(0) @binding(4) var inputTexture1: texture_2d<f32>;\n@group(0) @binding(5) var inputTexture2: texture_2d<f32>;\n\nfn texel(t: texture_2d<f32>, uv: vec2f) -> vec4f {\n  let size = vec2i(textureDimensions(t));\n  return textureLoad(t, clamp(vec2i(uv * vec2f(size)), vec2i(0), size - vec2i(1)), 0);\n}\n\n@fragment\nfn fs(@location(0) uv: vec2f) -> @location(0) vec4f {\n  let seen = texel(inputTexture1, uv).r;\n  let floorDepth = texel(inputTexture2, uv).r;\n  let onFloor = step(abs(seen - floorDepth), 0.002 * max(floorDepth, 1.0)) * step(0.0001, floorDepth);\n  return vec4f(onFloor * params.amount, 0.0, 0.0, 1.0);\n}\n"
-        },
-        "position": {
-          "x": 1280,
-          "y": 300
-        },
-        "type": "customWgslMulti"
-      },
       "nd_gbody": {
         "definitionVersion": 1,
         "id": "nd_gbody",
@@ -529,17 +757,67 @@
         },
         "type": "geometry"
       },
-      "nd_gbshadow": {
+      "nd_gcore": {
         "definitionVersion": 1,
-        "id": "nd_gbshadow",
-        "label": "geometry_bodyshadow",
+        "id": "nd_gcore",
+        "label": "geometry_core",
         "parameters": {
+          "material": "material_core",
           "mode": "surface",
-          "shadowOnly": true
+          "tint": {
+            "bindings": {
+              "map": {
+                "attribute": "restx",
+                "kind": "map"
+              },
+              "static": {
+                "kind": "static",
+                "value": [
+                  1,
+                  1,
+                  1,
+                  1
+                ]
+              }
+            },
+            "mode": "map"
+          }
         },
         "position": {
-          "x": 960,
-          "y": 1000
+          "x": 640,
+          "y": 1500
+        },
+        "type": "geometry"
+      },
+      "nd_gcrust": {
+        "definitionVersion": 1,
+        "id": "nd_gcrust",
+        "label": "geometry_crust",
+        "parameters": {
+          "material": "material_crust",
+          "mode": "surface",
+          "tint": {
+            "bindings": {
+              "map": {
+                "attribute": "restx",
+                "kind": "map"
+              },
+              "static": {
+                "kind": "static",
+                "value": [
+                  1,
+                  1,
+                  1,
+                  1
+                ]
+              }
+            },
+            "mode": "map"
+          }
+        },
+        "position": {
+          "x": 640,
+          "y": 1300
         },
         "type": "geometry"
       },
@@ -549,8 +827,8 @@
         "label": "geometry_dust",
         "parameters": {
           "group": "p.kind > 1.5",
-          "material": "material_grain",
-          "mode": "instances",
+          "material": "material_dust",
+          "mode": "points",
           "scale": {
             "bindings": {
               "map": {
@@ -564,7 +842,7 @@
             },
             "mode": "map"
           },
-          "shape": "octahedron",
+          "spherical": true,
           "tint": {
             "bindings": {
               "map": {
@@ -669,60 +947,47 @@
         },
         "type": "geometry"
       },
-      "nd_ggshadow": {
-        "definitionVersion": 1,
-        "id": "nd_ggshadow",
-        "label": "geometry_grainshadow",
-        "parameters": {
-          "group": "p.kind > 0.5",
-          "mode": "instances",
-          "scale": {
-            "bindings": {
-              "map": {
-                "attribute": "size",
-                "kind": "map"
-              },
-              "static": {
-                "kind": "static",
-                "value": 0.003
-              }
-            },
-            "mode": "map"
-          },
-          "shadowOnly": true,
-          "shape": "octahedron"
-        },
-        "position": {
-          "x": 960,
-          "y": 1200
-        },
-        "type": "geometry"
-      },
       "nd_grains": {
         "definitionVersion": 1,
         "id": "nd_grains",
         "label": "kernel_grains",
         "parameters": {
-          "attributes": "[{\"name\": \"position\", \"type\": \"vec3f\", \"default\": [0, 0, 0], \"semantic\": \"position\"}, {\"name\": \"velocity\", \"type\": \"vec3f\", \"default\": [0, 0, 0]}, {\"name\": \"normal\", \"type\": \"vec3f\", \"default\": [0, 1, 0]}, {\"name\": \"tint\", \"type\": \"vec4f\", \"default\": [1, 1, 1, 1]}, {\"name\": \"orient\", \"type\": \"vec4f\", \"default\": [0, 0, 0, 1]}, {\"name\": \"id\", \"type\": \"u32\", \"default\": [0], \"semantic\": \"id\"}, {\"name\": \"src\", \"type\": \"u32\", \"default\": [0]}, {\"name\": \"kind\", \"type\": \"f32\", \"default\": [0]}, {\"name\": \"state\", \"type\": \"f32\", \"default\": [0]}, {\"name\": \"ero\", \"type\": \"f32\", \"default\": [0]}, {\"name\": \"last\", \"type\": \"f32\", \"default\": [0]}, {\"name\": \"size\", \"type\": \"f32\", \"default\": [1]}, {\"name\": \"size0\", \"type\": \"f32\", \"default\": [1]}, {\"name\": \"spin\", \"type\": \"f32\", \"default\": [0]}, {\"name\": \"floorY\", \"type\": \"f32\", \"default\": [0]}]",
+          "attributes": "[{\"name\": \"position\", \"type\": \"vec3f\", \"default\": [0, 0, 0], \"semantic\": \"position\"}, {\"name\": \"velocity\", \"type\": \"vec3f\", \"default\": [0, 0, 0]}, {\"name\": \"normal\", \"type\": \"vec3f\", \"default\": [0, 1, 0]}, {\"name\": \"tint\", \"type\": \"vec4f\", \"default\": [1, 1, 1, 1]}, {\"name\": \"orient\", \"type\": \"vec4f\", \"default\": [0, 0, 0, 1]}, {\"name\": \"id\", \"type\": \"u32\", \"default\": [0], \"semantic\": \"id\"}, {\"name\": \"src\", \"type\": \"u32\", \"default\": [0]}, {\"name\": \"kind\", \"type\": \"f32\", \"default\": [0]}, {\"name\": \"state\", \"type\": \"f32\", \"default\": [0]}, {\"name\": \"ero\", \"type\": \"f32\", \"default\": [0]}, {\"name\": \"last\", \"type\": \"f32\", \"default\": [0]}, {\"name\": \"size\", \"type\": \"f32\", \"default\": [1]}, {\"name\": \"size0\", \"type\": \"f32\", \"default\": [1]}, {\"name\": \"spin\", \"type\": \"f32\", \"default\": [0]}, {\"name\": \"floorY\", \"type\": \"f32\", \"default\": [0]}, {\"name\": \"deep\", \"type\": \"f32\", \"default\": [0]}, {\"name\": \"age\", \"type\": \"f32\", \"default\": [0]}]",
           "bounce": 0.22,
+          "budget": 0.08,
           "burst": 0.3,
-          "capacity": 960000,
-          "carry": 0.85,
-          "coarse": 0.3,
-          "drag": 0.35,
-          "dragSpeed": 0.5,
-          "fine": 7,
+          "capacity": 720000,
+          "coarse": 0.4,
+          "collide": 1,
+          "drag": 0.22,
+          "dragSpeed": 0.3,
+          "fine": 6,
+          "fling": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('slider_fling').chan.fling"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1
+              }
+            },
+            "mode": "expression"
+          },
           "friction": 0.9,
+          "full": 0.02,
           "gravity": 9.81,
           "group": "",
-          "kernel": "// The grains. One pool, two populations.\n// EMITTERS: the first SEEDS points, one per seed, immortal and never drawn (kind 0). Each\n// copies its seed's posed place, normal, surface velocity and paint every frame, and on the\n// ONE frame the progress crosses its seed's erosion value it emits. A newborn is a copy of\n// its emitter, so it is born on the body as the body is on that frame.\n// GRAINS: everything born (kind 1 coarse, kind 2 fine). From its first frame a grain is free\n// in stage space: it never reads the body again while the progress stays above its value.\n// POOL: capacity = SEEDS x (1 + perSeed at most 3). Every seed emits once per crumble and a\n// reform kills what it emitted, so the pool cannot fill; if perSeed is raised past the\n// capacity, the births that do not fit are dropped and counted by the node, nothing is\n// overwritten and nothing already flying is killed.\n// @use quat\nconst SEEDS: u32 = 240000u;\n\nstruct Params {\n  progress: f32,   // @default 0  The crumble, 0 intact to 1 gone. The same number the body's material and shell read.\n  reset: f32,      // @default 0 @choice  1 clears every grain at once and holds emission.\n  perSeed: f32,    // @default 3  Grains a seed sheds when the front crosses it, 1 to 3.\n  coarse: f32,     // @default 0.3  Share of the grains that are coarse; the rest is fine dust.\n  gravity: f32,    // @default 9.81  Metres per second squared.\n  drag: f32,       // @default 0.35  Air drag on a coarse grain at low speed, per second.\n  dragSpeed: f32,  // @default 0.5  How much the drag grows per metre per second of speed through the air.\n  fine: f32,       // @default 7  How many times more the air holds fine dust than a coarse grain.\n  turbulence: f32, // @default 0.5  Speed of the eddies the grains share, in metres per second.\n  wind: vec3f,     // @default 0  A steady draught across the stage, in metres per second.\n  carry: f32,      // @default 0.85  Share of the surface's velocity a grain leaves with.\n  burst: f32,      // @default 0.45  Speed a grain is pushed off along the surface normal, in metres per second.\n  bounce: f32,     // @default 0.22  Share of its fall a coarse grain keeps when it hits the floor.\n  friction: f32,   // @default 0.9  Floor friction: how hard a sliding grain is braked.\n  pile: f32,       // @default 0.035  Depth of the deposit where the last of the body lands, in metres.\n  reform: f32,     // @default 0.14  When the progress runs back: the stretch of it a grain takes to fly home.\n}\n\nstruct Lookup {\n  position: vec3f,\n  normal: vec3f,\n  vel: vec3f,\n  tint: vec4f,\n}\n\nfn rnd(id: u32, salt: u32) -> f32 {\n  var h = (id + 1u) * 2654435761u + salt * 1013904223u;\n  h = (h ^ (h >> 15u)) * 2246822519u;\n  h = (h ^ (h >> 13u)) * 3266489917u;\n  return f32((h ^ (h >> 16u)) >> 8u) * (1.0 / 16777216.0);\n}\n\n// The air: eddies at two sizes. No component depends on its own coordinate, so the field\n// has no divergence and cannot gather the dust into knots. Neighbours feel the same eddy.\nfn eddies(p: vec3f, t: f32) -> vec3f {\n  let big = vec3f(\n    sin(p.y * 2.1 + t * 0.7) * cos(p.z * 1.7 - t * 0.4),\n    0.35 * sin(p.x * 1.9 + t * 0.5) * cos(p.z * 2.3 + t * 0.2),\n    cos(p.x * 2.2 - t * 0.6) * sin(p.y * 1.8 + t * 0.3));\n  let small = vec3f(\n    sin(p.y * 6.3 - t * 1.3) * cos(p.z * 5.1 + t * 0.9),\n    0.35 * sin(p.x * 5.7 + t * 1.1) * cos(p.z * 6.9 - t * 0.7),\n    cos(p.x * 6.6 + t * 0.8) * sin(p.y * 5.4 - t * 1.2));\n  return big + small * 0.4;\n}\n\nfn process(p: Point, ctx: PointCtx) -> Point {\n  var q = p;\n  let now = ctx.params.progress;\n  let dt = ctx.delta;\n\n  if (ctx.firstRun == 1u) {\n    q.id = ctx.index;\n    q.spawnCount = 0u;\n    q.last = now; // new storage: whatever the front has already passed stays unemitted\n    if (ctx.index < SEEDS) {\n      q.kind = 0.0;\n      q.src = ctx.index;\n    } else {\n      q.alive = 0u;\n    }\n    return q;\n  }\n\n  if (q.kind < 0.5) {\n    // AN EMITTER.\n    let s = lookupAt(q.src);\n    q.position = s.position;\n    q.normal = s.normal;\n    q.velocity = s.vel;\n    q.tint = vec4f(s.tint.rgb, 1.0);\n    q.ero = s.tint.a;\n    // The crossing test, on two consecutive progress values: this seed's value lies between\n    // the last frame's progress and this frame's. Not \"is below\": that would emit every frame.\n    let crossed = q.last < q.ero && q.ero <= now;\n    q.spawnCount = select(0u, u32(clamp(ctx.params.perSeed, 1.0, 3.0)), crossed && ctx.params.reset < 0.5);\n    q.last = now;\n    return q;\n  }\n\n  // A GRAIN.\n  q.last = now;\n  if (ctx.params.reset > 0.5) { q.alive = 0u; return q; }\n\n  if (q.ero > now) {\n    // The progress has run back past this grain: its place on the body is whole again. It\n    // flies home to where that place is now and is gone when the front is `reform` past it.\n    let home = lookupAt(q.src).position;\n    // The stretch is never longer than the grain's own value, so at progress 0 every grain is home.\n    let u = (q.ero - now) / max(min(ctx.params.reform, q.ero), 1e-3);\n    if (u >= 1.0) { q.alive = 0u; return q; }\n    q.state = 2.0;\n    q.velocity = vec3f(0.0);\n    q.position = mix(q.position, home, 1.0 - exp(-dt * (1.5 + 14.0 * u)));\n    q.size = q.size0 * (1.0 - smoothstep(0.7, 1.0, u));\n    return q;\n  }\n  if (q.state > 1.5) { q.alive = 0u; return q; } // crumbling again: its seed emits afresh\n\n  if (q.state > 0.5) { return q; } // at rest in the deposit\n\n  let coarse = q.kind < 1.5;\n  let hold = select(ctx.params.fine, 1.0, coarse) / max(q.size0, 0.2);\n  var vel = q.velocity;\n  var pos = q.position;\n  // The air it moves through: the draught and the eddies, which die away at the floor.\n  let air = ctx.params.wind + eddies(pos, ctx.absTime) * ctx.params.turbulence * smoothstep(0.02, 0.5, pos.y);\n  // Drag rises with the speed through the air, and fine dust is held far more than a grain.\n  let k = (ctx.params.drag + ctx.params.dragSpeed * length(vel - air)) * hold;\n  vel = (vel + vec3f(0.0, -ctx.params.gravity, 0.0) * dt + air * k * dt) / (1.0 + k * dt);\n  pos += vel * dt;\n\n  if (pos.y <= q.floorY) {\n    pos.y = q.floorY;\n    let fall = -min(vel.y, 0.0);\n    vel.y = select(0.0, fall * ctx.params.bounce, coarse && fall > 0.7);\n    // Friction: the floor takes a share of the slide proportional to how hard it landed,\n    // then brakes what is left.\n    let slide = length(vel.xz);\n    let braked = max(slide - ctx.params.friction * (ctx.params.gravity * dt + fall * 0.6), 0.0);\n    vel = vec3f(vel.x * braked / max(slide, 1e-5), vel.y, vel.z * braked / max(slide, 1e-5));\n    if (braked < 0.03 && vel.y <= 0.0) {\n      vel = vec3f(0.0);\n      q.state = 1.0;\n    }\n  } else if (coarse) {\n    q.spin += dt * (2.0 + 9.0 * rnd(q.id, 21u)) * min(length(vel), 3.0);\n    let axis = normalize(vec3f(rnd(q.id, 22u), rnd(q.id, 23u), rnd(q.id, 24u)) - 0.5 + vec3f(1e-3, 0.0, 0.0));\n    q.orient = quatAxisAngle(axis, q.spin);\n  }\n  q.velocity = vel;\n  q.position = pos;\n  return q;\n}\n",
-          "perSeed": 3,
+          "kernel": "// The grains. One pool, two populations.\n// EMITTERS: the first SEEDS points, one per seed, immortal and never drawn (kind 0). Each\n// copies its seed's posed place, normal, surface velocity and paint every frame, and on the\n// ONE frame the progress crosses its seed's erosion value it emits. A newborn is a copy of\n// its emitter, so it is born on the body as the body is on that frame.\n// GRAINS: everything born (kind 1 coarse, kind 2 fine). From its first frame a grain is free\n// in stage space: it never reads the body again while the progress stays above its value.\n// POOL: capacity = SEEDS x 3 (the emitters and two grains a seed). A seed emits once per\n// crumble, one or two grains by the depth of the crust under it (the trunk two, an arm one),\n// and a reform kills what it emitted, so the pool cannot fill; if perSeed is raised past the\n// capacity, the births that do not fit are dropped and counted by the node, nothing is\n// overwritten and nothing already flying is killed.\n// BUDGET: the progress these kernels read is already slewed in the value graph (the cue is\n// a ramp, the manual scrub goes through lag_scrub), so one frame crosses a bounded share of\n// the seeds. `budget` is the second guard, here: the most progress one frame may emit.\n// @use quat\nconst SEEDS: u32 = 240000u;\n\nstruct Params {\n  progress: f32,   // @default 0  The crumble, 0 intact to 1 gone. The same number the body's material and shell read.\n  reset: f32,      // @default 0 @choice  1 clears every grain at once and holds emission.\n  perSeed: f32,    // @default 2  Most grains a seed sheds when the front crosses it, 1 to 3. The pool holds two a seed: at 3 the last births are dropped.\n  full: f32,       // @default 0.016  Crust depth, in metres, at which a seed sheds its most grains: thinner skin sheds fewer, so the dust matches the body lost.\n  budget: f32,     // @default 0.08  Most progress one frame may emit: a slammed control sheds over a few frames, not one.\n  coarse: f32,     // @default 0.35  Share of the grains that are coarse; the rest is fine dust.\n  gravity: f32,    // @default 9.81  Metres per second squared.\n  drag: f32,       // @default 0.22  Air drag on a coarse grain at low speed, per second: low, so a thrown grain carries.\n  dragSpeed: f32,  // @default 0.3  How much the drag grows per metre per second of speed through the air.\n  fine: f32,       // @default 6  How many times more the air holds fine dust than a coarse grain: it hangs and drifts.\n  turbulence: f32, // @default 0.5  Speed of the eddies the grains share, in metres per second.\n  wind: vec3f,     // @default 0  A steady draught across the stage, in metres per second.\n  fling: f32,      // @default 1  Share of the surface's velocity a grain leaves with: a fast arm or a turn throws its grains.\n  collide: f32,    // @default 1 @choice  1: falling grains run off the parts of the body that are still solid.\n  occlusion: f32,  // @default 0.6  How much darker a grain deep in the heap is than one on top.\n  burst: f32,      // @default 0.45  Speed a grain is pushed off along the surface normal, in metres per second.\n  bounce: f32,     // @default 0.22  Share of its fall a coarse grain keeps when it hits the floor.\n  friction: f32,   // @default 0.9  Floor friction: how hard a sliding grain is braked.\n  pile: f32,       // @default 0.035  Depth of the deposit where the last of the body lands, in metres.\n  reform: f32,     // @default 0.14  When the progress runs back: the stretch of it a grain takes to fly home.\n}\n\nstruct Lookup {\n  position: vec3f,\n  normal: vec3f,\n  vel: vec3f,\n  tint: vec4f,\n  capA: vec4f,\n  capB: vec4f,\n  thick: f32,\n}\n\nfn rnd(id: u32, salt: u32) -> f32 {\n  var h = (id + 1u) * 2654435761u + salt * 1013904223u;\n  h = (h ^ (h >> 15u)) * 2246822519u;\n  h = (h ^ (h >> 13u)) * 3266489917u;\n  return f32((h ^ (h >> 16u)) >> 8u) * (1.0 / 16777216.0);\n}\n\n// The air: eddies at two sizes. No component depends on its own coordinate, so the field\n// has no divergence and cannot gather the dust into knots. Neighbours feel the same eddy.\nfn eddies(p: vec3f, t: f32) -> vec3f {\n  let big = vec3f(\n    sin(p.y * 2.1 + t * 0.7) * cos(p.z * 1.7 - t * 0.4),\n    0.35 * sin(p.x * 1.9 + t * 0.5) * cos(p.z * 2.3 + t * 0.2),\n    cos(p.x * 2.2 - t * 0.6) * sin(p.y * 1.8 + t * 0.3));\n  let small = vec3f(\n    sin(p.y * 6.3 - t * 1.3) * cos(p.z * 5.1 + t * 0.9),\n    0.35 * sin(p.x * 5.7 + t * 1.1) * cos(p.z * 6.9 - t * 0.7),\n    cos(p.x * 6.6 + t * 0.8) * sin(p.y * 5.4 - t * 1.2));\n  return big + small * 0.4;\n}\n\nfn process(p: Point, ctx: PointCtx) -> Point {\n  var q = p;\n  let now = ctx.params.progress;\n  let dt = ctx.delta;\n\n  if (ctx.firstRun == 1u) {\n    q.id = ctx.index;\n    q.spawnCount = 0u;\n    q.last = now; // new storage: whatever the front has already passed stays unemitted\n    if (ctx.index < SEEDS) {\n      q.kind = 0.0;\n      q.src = ctx.index;\n    } else {\n      q.alive = 0u;\n    }\n    return q;\n  }\n\n  if (q.kind < 0.5) {\n    // AN EMITTER.\n    let s = lookupAt(q.src);\n    q.position = s.position;\n    q.normal = s.normal;\n    q.velocity = s.vel;\n    q.tint = vec4f(s.tint.rgb, 1.0);\n    q.ero = s.tint.a;\n    q.size0 = s.thick; // carried to the newborn: how deep the crust is here\n    // The crossing test, on two consecutive progress values: this seed's value lies between\n    // the last frame's progress and this frame's. Not \"is below\": that would emit every frame.\n    // `upto` is this frame's progress, held to `budget` past the last one.\n    let upto = min(now, q.last + max(ctx.params.budget, 1e-4));\n    let crossed = q.last < q.ero && q.ero <= upto;\n    // A seed sheds in proportion to the crust under it.\n    let most = clamp(ctx.params.perSeed, 1.0, 3.0);\n    let lot = rnd(q.src, 31u);\n    let n = clamp(u32(most * s.thick / max(ctx.params.full, 1e-4) + lot), 1u, 3u);\n    q.spawnCount = select(0u, n, crossed && ctx.params.reset < 0.5);\n    q.last = select(upto, now, now < q.last);\n    return q;\n  }\n\n  // A GRAIN.\n  q.age += dt;\n  q.last = now;\n  if (ctx.params.reset > 0.5) { q.alive = 0u; return q; }\n\n  if (q.ero > now) {\n    // The progress has run back past this grain: its place on the body is whole again. It\n    // flies home to where that place is now and is gone when the front is `reform` past it.\n    let home = lookupAt(q.src).position;\n    // The stretch is never longer than the grain's own value, so at progress 0 every grain is home.\n    let u = (q.ero - now) / max(min(ctx.params.reform, q.ero), 1e-3);\n    if (u >= 1.0) { q.alive = 0u; return q; }\n    q.state = 2.0;\n    q.velocity = vec3f(0.0);\n    q.position = mix(q.position, home, 1.0 - exp(-dt * (1.5 + 14.0 * u)));\n    q.size = q.size0 * (1.0 - smoothstep(0.7, 1.0, u));\n    return q;\n  }\n  if (q.state > 1.5) { q.alive = 0u; return q; } // crumbling again: its seed emits afresh\n\n  if (q.state > 0.5) { return q; } // at rest in the deposit\n\n  let coarse = q.kind < 1.5;\n  let hold = select(ctx.params.fine, 1.0, coarse) / max(q.size0, 0.2);\n  var vel = q.velocity;\n  var pos = q.position;\n  // The air it moves through: the draught and the eddies, which die away at the floor.\n  let air = ctx.params.wind + eddies(pos, ctx.absTime) * ctx.params.turbulence * smoothstep(0.02, 0.5, pos.y);\n  // Drag rises with the speed through the air, and fine dust is held far more than a grain.\n  let k = (ctx.params.drag + ctx.params.dragSpeed * length(vel - air)) * hold;\n  vel = (vel + vec3f(0.0, -ctx.params.gravity, 0.0) * dt + air * k * dt) / (1.0 + k * dt);\n  pos += vel * dt;\n\n  // The body that is still there. Ten capsules, read from the first ten lookup slots; a part\n  // counts while the progress is below its value. Not in a grain's first moments: it is born\n  // on the skin, which is not exactly the capsule.\n  if (ctx.params.collide > 0.5 && q.age > 0.12) {\n    for (var c = 0u; c < 10u; c += 1u) {\n      let cap = lookupAt(c);\n      if (now >= cap.capB.w) { continue; }\n      let ab = cap.capB.xyz - cap.capA.xyz;\n      let t = clamp(dot(pos - cap.capA.xyz, ab) / max(dot(ab, ab), 1e-8), 0.0, 1.0);\n      let d = pos - (cap.capA.xyz + ab * t);\n      let len = length(d);\n      let r = cap.capA.w * 0.9;\n      if (len < r && len > 1e-5) {\n        let out = d / len;\n        pos += out * (r - len);\n        let into = min(dot(vel, out), 0.0);\n        vel = (vel - out * into) * (1.0 - min(3.0 * dt, 1.0)); // it runs off, a little slowed\n      }\n    }\n  }\n\n  if (pos.y <= q.floorY) {\n    pos.y = q.floorY;\n    let fall = -min(vel.y, 0.0);\n    vel.y = select(0.0, fall * ctx.params.bounce, coarse && fall > 0.7);\n    // Friction: the floor takes a share of the slide proportional to how hard it landed,\n    // then brakes what is left.\n    let slide = length(vel.xz);\n    let braked = max(slide - ctx.params.friction * (ctx.params.gravity * dt + fall * 0.6), 0.0);\n    vel = vec3f(vel.x * braked / max(slide, 1e-5), vel.y, vel.z * braked / max(slide, 1e-5));\n    if (braked < 0.03 && vel.y <= 0.0) {\n      vel = vec3f(0.0);\n      q.state = 1.0;\n      // In the heap: the deeper it lies, the less light reaches it.\n      q.tint = vec4f(q.tint.rgb * (1.0 - ctx.params.occlusion * q.deep), 1.0);\n    }\n  } else if (coarse) {\n    q.spin += dt * (2.0 + 9.0 * rnd(q.id, 21u)) * min(length(vel), 3.0);\n    let axis = normalize(vec3f(rnd(q.id, 22u), rnd(q.id, 23u), rnd(q.id, 24u)) - 0.5 + vec3f(1e-3, 0.0, 0.0));\n    q.orient = quatAxisAngle(axis, q.spin);\n  }\n  q.velocity = vel;\n  q.position = pos;\n  return q;\n}\n",
+          "occlusion": 0.6,
+          "perSeed": 2,
           "pile": 0.035,
           "progress": {
             "bindings": {
               "expression": {
                 "kind": "expression",
-                "source": "op('slider_take').chan.value"
+                "source": "op('expression_progress').chan.progress"
               },
               "static": {
                 "kind": "static",
@@ -732,9 +997,21 @@
             "mode": "expression"
           },
           "reform": 0.14,
-          "reset": 0,
+          "reset": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('button_clear').chan.clear"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
           "seed": 7,
-          "spawn": "// A newborn arrives as its emitter's copy: on the posed surface, with the surface's\n// velocity, normal, paint and erosion value of this frame. Here it becomes one grain.\nfn rnd(id: u32, salt: u32) -> f32 {\n  var h = (id + 1u) * 2654435761u + salt * 1013904223u;\n  h = (h ^ (h >> 15u)) * 2246822519u;\n  h = (h ^ (h >> 13u)) * 3266489917u;\n  return f32((h ^ (h >> 16u)) >> 8u) * (1.0 / 16777216.0);\n}\n\nfn spawn(child: Point, ctx: PointCtx) -> Point {\n  var q = child;\n  let coarse = rnd(q.id, 1u) < ctx.params.coarse;\n  q.kind = select(2.0, 1.0, coarse);\n  let big = rnd(q.id, 2u);\n  q.size0 = select(mix(0.6, 1.5, big), mix(0.55, 1.9, big * big), coarse);\n  q.size = q.size0;\n  q.state = 0.0;\n  q.spin = rnd(q.id, 3u) * 6.283;\n  let dir = normalize(vec3f(rnd(q.id, 4u), rnd(q.id, 5u), rnd(q.id, 6u)) - 0.5 + vec3f(0.0, 1e-3, 0.0));\n  // Spread over the seed's own patch of skin, a little proud of the surface.\n  q.position = child.position + (dir - child.normal * dot(dir, child.normal)) * 0.004 + child.normal * 0.002;\n  let push = ctx.params.burst * (0.2 + 0.8 * rnd(q.id, 7u));\n  q.velocity = child.velocity * ctx.params.carry * (0.75 + 0.25 * rnd(q.id, 8u)) + child.normal * push + dir * push * 0.5;\n  // Where it will lie: later grains lie on earlier ones, and the last of the body is the\n  // top of the heap, so the deposit has a little depth where most of it lands.\n  let radius = select(0.0012, 0.003, coarse) * q.size0;\n  q.floorY = radius + ctx.params.pile * child.ero * child.ero * rnd(q.id, 9u);\n  let shade = 0.82 + 0.3 * rnd(q.id, 10u);\n  q.tint = vec4f(child.tint.rgb * shade, 1.0);\n  return q;\n}\n",
+          "spawn": "// A newborn arrives as its emitter's copy: on the posed surface, with the surface's\n// velocity, normal, paint and erosion value of this frame. Here it becomes one grain.\nfn rnd(id: u32, salt: u32) -> f32 {\n  var h = (id + 1u) * 2654435761u + salt * 1013904223u;\n  h = (h ^ (h >> 15u)) * 2246822519u;\n  h = (h ^ (h >> 13u)) * 3266489917u;\n  return f32((h ^ (h >> 16u)) >> 8u) * (1.0 / 16777216.0);\n}\n\nfn spawn(child: Point, ctx: PointCtx) -> Point {\n  var q = child;\n  let coarse = rnd(q.id, 1u) < ctx.params.coarse;\n  q.kind = select(2.0, 1.0, coarse);\n  let big = rnd(q.id, 2u);\n  let thick = child.size0; // the emitter carried the crust's depth here\n  q.size0 = select(mix(0.6, 1.5, big), mix(0.55, 1.9, big * big), coarse);\n  q.size = q.size0;\n  q.state = 0.0;\n  q.spin = rnd(q.id, 3u) * 6.283;\n  let dir = normalize(vec3f(rnd(q.id, 4u), rnd(q.id, 5u), rnd(q.id, 6u)) - 0.5 + vec3f(0.0, 1e-3, 0.0));\n  // Spread over the seed's own patch of skin, a little proud of the surface.\n  // It comes from somewhere in the THICKNESS of the crust, spread over the seed's own patch.\n  let depth = rnd(q.id, 11u);\n  q.position = child.position + (dir - child.normal * dot(dir, child.normal)) * 0.004 - child.normal * (depth * thick - 0.001);\n  // And it starts part of a frame into its fall, so one frame's births are not one sheet.\n  let head = rnd(q.id, 12u) * ctx.delta;\n  let push = ctx.params.burst * (0.2 + 0.8 * rnd(q.id, 7u));\n  q.velocity = child.velocity * ctx.params.fling * (0.7 + 0.3 * rnd(q.id, 8u)) + child.normal * push * (1.0 - 0.7 * depth) + dir * push * 0.5;\n  q.position += q.velocity * head;\n  q.velocity.y -= ctx.params.gravity * head;\n  // Where it will lie: later grains lie on earlier ones, and the last of the body is the\n  // top of the heap, so the deposit has a little depth where most of it lands.\n  let radius = select(0.0012, 0.003, coarse) * q.size0;\n  let lift = rnd(q.id, 9u);\n  q.floorY = radius + ctx.params.pile * child.ero * child.ero * lift;\n  q.deep = child.ero * child.ero * (1.0 - lift); // how much of the heap will lie on top of it\n  q.age = 0.0;\n  // Dry pigment: each grain a little lighter or darker, and fine dust deeper in colour, so\n  // a grain a pixel wide in front of a bright wall still reads as its paint.\n  let shade = select(0.72 + 0.2 * rnd(q.id, 10u), 0.8 + 0.34 * rnd(q.id, 10u), coarse);\n  // Paint from the surface, raw pigment from under it.\n  let top = child.tint.rgb;\n  let dull = dot(top, vec3f(0.3, 0.55, 0.15));\n  let under = mix(vec3f(dull) * 0.9 + vec3f(0.05, 0.035, 0.03), top, 0.62) * 0.8;\n  let paint = mix(top, under, smoothstep(0.25, 0.6, depth));\n  let grey = dot(paint, vec3f(0.3, 0.55, 0.15));\n  let rich = max(mix(vec3f(grey), paint, select(1.45, 1.12, coarse)), vec3f(0.0));\n  q.tint = vec4f(rich * shade, 1.0);\n  return q;\n}\n",
           "turbulence": 0.6,
           "wind": [
             0,
@@ -778,15 +1055,15 @@
             -0.75,
             -0.45
           ],
-          "intensity": 1.5,
+          "intensity": 1.25,
           "kind": "directional",
           "shadowCenter": [
             0,
-            1,
+            0.9,
             0
           ],
-          "shadowExtent": 2.6,
-          "shadowSoftness": 4,
+          "shadowExtent": 1.9,
+          "shadowSoftness": 3,
           "shadows": true
         },
         "position": {
@@ -794,6 +1071,141 @@
           "y": 400
         },
         "type": "light"
+      },
+      "nd_lscrub": {
+        "definitionVersion": 1,
+        "id": "nd_lscrub",
+        "label": "lag_scrub",
+        "parameters": {
+          "lag": 0.25
+        },
+        "position": {
+          "x": -320,
+          "y": -900
+        },
+        "type": "valueLag"
+      },
+      "nd_mcore": {
+        "definitionVersion": 1,
+        "id": "nd_mcore",
+        "label": "material_core",
+        "parameters": {
+          "chalk": 0.12,
+          "color": [
+            1,
+            1,
+            1,
+            1
+          ],
+          "layer": 2,
+          "metallic": 0,
+          "model": "pbr",
+          "progress": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('expression_progress').chan.progress"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "roughness": 0.7,
+          "satin": 0.42,
+          "source": "// The body, in three layers that wear this one source: the PAINT (layer 0), the CRUST of raw\n// pigment under it (layer 1) and the CORE (layer 2). Each Geometry maps Tint to its kernel's\n// `restx`, so s.tint.xyz is this pixel's place in the REFERENCE pose and paint and erosion\n// stay on the body while it moves. `coverage` is what every pass asks (the picture, the\n// shadow maps, the occlusion): a pixel of paint is there while erosionAt >= progress, a\n// pixel of crust a little longer, the core while it has any thickness left.\nstruct Params {\n  progress: f32,  // @default 0  The crumble, 0 intact to 1 gone. The same number the kernels read.\n  width: f32,     // @default 0.45  Share of the front taken by noise: 0 is a clean line down the body, 1 is islands everywhere.\n  layer: f32,     // @default 0 @choice  0 the paint, 1 the crust under it, 2 the core.\n  chalk: f32,     // @default 0.12  How far ahead of the front the paint dries out, in progress.\n  satin: f32,     // @default 0.42  Roughness of the paint: lower is a tighter sheen under the key.\n};\n\n// ---- THE ONE FIELD -------------------------------------------------------------------\n// This block is the same text in material_body, kernel_shell and kernel_seeds. It is a\n// function of the REFERENCE pose only (metres, floor y = 0), so a place on the body keeps\n// its value and its colour whatever the body does. erosionAt is the progress at which that\n// place leaves the body: the material discards below it, the shell drops what is wholly\n// below it, and a seed emits its grains on the frame the progress crosses it.\nfn dustHash(p: vec3f) -> f32 {\n  var q = fract(p * vec3f(0.1031, 0.1030, 0.0973));\n  q += dot(q, q.yxz + 33.33);\n  return fract((q.x + q.y) * q.z);\n}\n\nfn dustNoise(p: vec3f) -> f32 {\n  let i = floor(p);\n  let f = fract(p);\n  let u = f * f * (3.0 - 2.0 * f);\n  let a = mix(dustHash(i), dustHash(i + vec3f(1.0, 0.0, 0.0)), u.x);\n  let b = mix(dustHash(i + vec3f(0.0, 1.0, 0.0)), dustHash(i + vec3f(1.0, 1.0, 0.0)), u.x);\n  let c = mix(dustHash(i + vec3f(0.0, 0.0, 1.0)), dustHash(i + vec3f(1.0, 0.0, 1.0)), u.x);\n  let d = mix(dustHash(i + vec3f(0.0, 1.0, 1.0)), dustHash(i + vec3f(1.0, 1.0, 1.0)), u.x);\n  return mix(mix(a, b, u.y), mix(c, d, u.y), u.z);\n}\n\n// The front without its grain: head and hands go first, the feet last, and `width` is the\n// share of the range the noise takes, which is what leaves islands behind the front.\n// The islands are read in a turned frame at three sizes, the smallest finer than a wrist:\n// a limb then never loses a whole ring in one frame (it did: a lattice plane level with the\n// floor took a slice of the arm at once, and the dust fell in sheets with air between).\nfn erosionCoarse(rest: vec3f, width: f32) -> f32 {\n  let height = clamp(rest.y / 1.8, 0.0, 1.0);\n  let reach = clamp(length(rest.xz) / 0.6, 0.0, 1.0);\n  let order = clamp(1.0 - height - 0.2 * reach, 0.0, 1.0);\n  let turned = vec3f(\n    0.74 * rest.x + 0.57 * rest.y - 0.36 * rest.z,\n    -0.42 * rest.x + 0.80 * rest.y + 0.43 * rest.z,\n    0.53 * rest.x - 0.17 * rest.y + 0.83 * rest.z);\n  let islands = dustNoise(turned * 6.5 + vec3f(3.1, 7.7, 1.3)) * 0.5\n    + dustNoise(turned * 17.0 + vec3f(9.2, 0.4, 5.5)) * 0.25\n    + dustNoise(turned * 47.0 + vec3f(1.7, 4.2, 8.8)) * 0.25;\n  let broken = smoothstep(0.2, 0.8, islands);\n  return order * (1.0 - width) + broken * width;\n}\n\nconst DUST_GRAIN: f32 = 0.14; // the range the fine grain takes: the crumbling lip of the front\n\nfn erosionAt(rest: vec3f, width: f32) -> f32 {\n  let grain = dustNoise(rest * 150.0) * 0.6 + dustNoise(rest * 410.0) * 0.4 - 0.5;\n  return clamp(0.03 + 0.94 * (erosionCoarse(rest, width) + grain * DUST_GRAIN), 0.01, 0.99);\n}\n\n// THE BODY HAS THICKNESS. Under the paint lies a crust of raw pigment, and inside that a\n// core. Both are the same mesh drawn nearer its bones. The crust goes later than the paint\n// above it by CRUST_LATER of the same field, so the front shows a band of raw material. The\n// core has no holes while paint or crust stand at its height: coreSpent runs 0 to 1 from\n// the moment the first paint there goes until the last crust there has gone. Over that\n// stretch the core thins (coreKeep), and in the last of it it crumbles away (coreThere).\nconst CRUST_LATER: f32 = 0.05;\n\nfn coreSpent(rest: vec3f, width: f32, progress: f32) -> f32 {\n  let height = clamp(rest.y / 1.8, 0.0, 1.0);\n  let reach = clamp(length(rest.xz) / 0.6, 0.0, 1.0);\n  let order = clamp(1.0 - height - 0.2 * reach, 0.0, 1.0);\n  let first = 0.03 + 0.94 * (order * (1.0 - width) - 0.5 * DUST_GRAIN);\n  let last = min(0.03 + 0.94 * (order * (1.0 - width) + width + 0.5 * DUST_GRAIN) + CRUST_LATER, 0.985);\n  return clamp((progress - first) / max(last - first, 1e-4), 0.0, 1.0);\n}\n\nfn coreKeep(rest: vec3f, width: f32, progress: f32) -> f32 {\n  let t = coreSpent(rest, width, progress);\n  return 1.0 - 0.25 * t;\n}\n\nfn coreThere(rest: vec3f, width: f32, progress: f32) -> bool {\n  let t = coreSpent(rest, width, progress);\n  let crumb = dustNoise(rest * 40.0) * 0.6 + dustNoise(rest * 150.0) * 0.4;\n  return t < 0.5 + 0.5 * crumb && t < 0.999;\n}\n\n// Where a place sits on the skeleton, in the reference pose: x = the part (0 torso, 1 head,\n// 2 upper arm, 3 forearm and hand, 4 thigh, 5 shin and foot), y = how far along its bone,\n// z = its distance from the bone, in metres. The landmarks are the fixture's.\nfn boneSpan(p: vec3f, a: vec3f, b: vec3f) -> vec2f {\n  let ab = b - a;\n  let t = clamp(dot(p - a, ab) / dot(ab, ab), 0.0, 1.0);\n  return vec2f(t, length(p - (a + ab * t)));\n}\n\nfn boneAt(rest: vec3f) -> vec3f {\n  let side = vec3f(abs(rest.x), rest.y, rest.z);\n  var s = boneSpan(side, vec3f(0.0, 1.4, 0.02), vec3f(0.0, 0.94, 0.0));\n  var best = s.y - 0.15;\n  var found = vec3f(0.0, s.x, s.y);\n  s = boneSpan(side, vec3f(0.0, 1.61, 0.035), vec3f(0.0, 1.66, 0.04));\n  if (s.y - 0.1 < best) { best = s.y - 0.1; found = vec3f(1.0, s.x, s.y); }\n  s = boneSpan(side, vec3f(0.187, 1.401, 0.019), vec3f(0.355, 1.207, 0.018));\n  if (s.y - 0.055 < best) { best = s.y - 0.055; found = vec3f(2.0, s.x, s.y); }\n  s = boneSpan(side, vec3f(0.355, 1.207, 0.018), vec3f(0.5, 1.06, 0.23));\n  if (s.y - 0.045 < best) { best = s.y - 0.045; found = vec3f(3.0, s.x, s.y); }\n  s = boneSpan(side, vec3f(0.109, 0.936, -0.006), vec3f(0.152, 0.506, 0.028));\n  if (s.y - 0.085 < best) { best = s.y - 0.085; found = vec3f(4.0, s.x, s.y); }\n  s = boneSpan(side, vec3f(0.152, 0.506, 0.028), vec3f(0.197, 0.072, 0.015));\n  if (s.y - 0.055 < best) { best = s.y - 0.055; found = vec3f(5.0, s.x, s.y); }\n  return found;\n}\n\n// Raw pigment under a paint: chalkier, a little darker, with its own grain.\nfn rawOf(paint: vec3f, rest: vec3f) -> vec3f {\n  let grey = dot(paint, vec3f(0.3, 0.55, 0.15));\n  let speck = 0.82 + 0.36 * dustNoise(rest * 260.0);\n  return mix(vec3f(grey) * 0.9 + vec3f(0.05, 0.035, 0.03), paint, 0.62) * 0.78 * speck;\n}\n\n// The core: packed pigment, most of its paint's hue gone.\nfn coreOf(paint: vec3f, rest: vec3f) -> vec3f {\n  let grey = dot(paint, vec3f(0.3, 0.55, 0.15));\n  let speck = 0.8 + 0.4 * dustNoise(rest * 200.0);\n  return mix(vec3f(grey) * 0.8 + vec3f(0.07, 0.045, 0.04), paint, 0.3) * 0.6 * speck;\n}\n\n// The paint: flat shapes laid out in the reference pose. Broad diagonal bands, hooped\n// shins and forearms, and a few large discs.\nfn paletteAt(rest: vec3f) -> vec3f {\n  let coral = vec3f(0.86, 0.17, 0.11);\n  let saffron = vec3f(0.93, 0.58, 0.05);\n  let cream = vec3f(0.82, 0.76, 0.63);\n  let ink = vec3f(0.035, 0.05, 0.27);\n  let rose = vec3f(0.74, 0.07, 0.33);\n  let band = i32(floor((rest.y + rest.x * 0.6 + 4.0) / 0.2)) % 4;\n  var c = coral;\n  if (band == 1) { c = cream; }\n  if (band == 2) { c = ink; }\n  if (band == 3) { c = saffron; }\n  // Hoops below the knee and along the forearm.\n  let forearm = length(rest.xz) > 0.33 && rest.y < 1.3;\n  if (rest.y < 0.46 || forearm) {\n    let along = select(rest.y, length(rest.xz) * 1.4, forearm);\n    c = select(ink, cream, fract(along / 0.085) > 0.5);\n  }\n  // Discs: a sphere in the reference pose cuts the skin in a circle.\n  let side = vec3f(abs(rest.x), rest.y, rest.z);\n  let chest = length(rest - vec3f(0.07, 1.32, 0.1));\n  if (chest < 0.15) { c = select(rose, saffron, chest < 0.07); }\n  let hip = length(rest - vec3f(-0.12, 0.92, 0.06));\n  if (hip < 0.14) { c = select(cream, coral, hip < 0.065); }\n  let back = length(rest - vec3f(-0.05, 1.25, -0.12));\n  if (back < 0.16) { c = select(saffron, ink, back < 0.08); }\n  let knee = length(side - vec3f(0.11, 0.62, 0.03));\n  if (knee < 0.1) { c = rose; }\n  let crown = length(rest - vec3f(0.0, 1.74, 0.0));\n  if (crown < 0.13) { c = select(saffron, rose, crown < 0.075); }\n  return c;\n}\n// ---- end of the one field ------------------------------------------------------------\n\nfn coverage(s: SurfaceIn, p: Params) -> f32 {\n  let rest = s.tint.xyz;\n  if (p.layer > 1.5) { return select(0.0, 1.0, coreThere(rest, p.width, p.progress)); }\n  let later = select(0.0, CRUST_LATER, p.layer > 0.5);\n  return select(0.0, 1.0, erosionAt(rest, p.width) + later >= p.progress);\n}\n\nfn surface(s: SurfaceIn, p: Params) -> SurfaceOut {\n  var o = surfaceDefaults(s);\n  let rest = s.tint.xyz;\n  let paint = paletteAt(rest);\n  let raw = rawOf(paint, rest);\n  var c = raw;\n  o.roughness = 1.0;\n  if (p.layer < 0.5) {\n    // Just ahead of the front the paint is dry: dull, darker, flaking to the pigment under it.\n    let ahead = erosionAt(rest, p.width) - p.progress;\n    let dry = (1.0 - smoothstep(0.0, p.chalk, ahead)) * smoothstep(0.0, 0.03, p.progress);\n    let flake = step(dustNoise(rest * 330.0), dry * 0.55);\n    c = mix(mix(paint, paint * 0.62 + raw * 0.2, dry), raw, flake);\n    o.roughness = mix(p.satin, 1.0, dry);\n  } else if (p.layer > 1.5) {\n    c = coreOf(paint, rest);\n  }\n  // A broken face seen from behind is raw pigment too: never the inside of a shell.\n  if (dot(s.localNormal, s.eye - s.world) < 0.0) {\n    c = raw * 0.66;\n    o.roughness = 1.0;\n  }\n  o.albedo = vec4f(c, 1.0);\n  o.metallic = 0.0;\n  return o;\n}\n",
+          "width": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('slider_width').chan.width"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.45
+              }
+            },
+            "mode": "expression"
+          }
+        },
+        "position": {
+          "x": 640,
+          "y": 1600
+        },
+        "type": "materialWgsl"
+      },
+      "nd_mcrust": {
+        "definitionVersion": 1,
+        "id": "nd_mcrust",
+        "label": "material_crust",
+        "parameters": {
+          "chalk": 0.12,
+          "color": [
+            1,
+            1,
+            1,
+            1
+          ],
+          "layer": 1,
+          "metallic": 0,
+          "model": "pbr",
+          "progress": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('expression_progress').chan.progress"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "roughness": 0.7,
+          "satin": 0.42,
+          "source": "// The body, in three layers that wear this one source: the PAINT (layer 0), the CRUST of raw\n// pigment under it (layer 1) and the CORE (layer 2). Each Geometry maps Tint to its kernel's\n// `restx`, so s.tint.xyz is this pixel's place in the REFERENCE pose and paint and erosion\n// stay on the body while it moves. `coverage` is what every pass asks (the picture, the\n// shadow maps, the occlusion): a pixel of paint is there while erosionAt >= progress, a\n// pixel of crust a little longer, the core while it has any thickness left.\nstruct Params {\n  progress: f32,  // @default 0  The crumble, 0 intact to 1 gone. The same number the kernels read.\n  width: f32,     // @default 0.45  Share of the front taken by noise: 0 is a clean line down the body, 1 is islands everywhere.\n  layer: f32,     // @default 0 @choice  0 the paint, 1 the crust under it, 2 the core.\n  chalk: f32,     // @default 0.12  How far ahead of the front the paint dries out, in progress.\n  satin: f32,     // @default 0.42  Roughness of the paint: lower is a tighter sheen under the key.\n};\n\n// ---- THE ONE FIELD -------------------------------------------------------------------\n// This block is the same text in material_body, kernel_shell and kernel_seeds. It is a\n// function of the REFERENCE pose only (metres, floor y = 0), so a place on the body keeps\n// its value and its colour whatever the body does. erosionAt is the progress at which that\n// place leaves the body: the material discards below it, the shell drops what is wholly\n// below it, and a seed emits its grains on the frame the progress crosses it.\nfn dustHash(p: vec3f) -> f32 {\n  var q = fract(p * vec3f(0.1031, 0.1030, 0.0973));\n  q += dot(q, q.yxz + 33.33);\n  return fract((q.x + q.y) * q.z);\n}\n\nfn dustNoise(p: vec3f) -> f32 {\n  let i = floor(p);\n  let f = fract(p);\n  let u = f * f * (3.0 - 2.0 * f);\n  let a = mix(dustHash(i), dustHash(i + vec3f(1.0, 0.0, 0.0)), u.x);\n  let b = mix(dustHash(i + vec3f(0.0, 1.0, 0.0)), dustHash(i + vec3f(1.0, 1.0, 0.0)), u.x);\n  let c = mix(dustHash(i + vec3f(0.0, 0.0, 1.0)), dustHash(i + vec3f(1.0, 0.0, 1.0)), u.x);\n  let d = mix(dustHash(i + vec3f(0.0, 1.0, 1.0)), dustHash(i + vec3f(1.0, 1.0, 1.0)), u.x);\n  return mix(mix(a, b, u.y), mix(c, d, u.y), u.z);\n}\n\n// The front without its grain: head and hands go first, the feet last, and `width` is the\n// share of the range the noise takes, which is what leaves islands behind the front.\n// The islands are read in a turned frame at three sizes, the smallest finer than a wrist:\n// a limb then never loses a whole ring in one frame (it did: a lattice plane level with the\n// floor took a slice of the arm at once, and the dust fell in sheets with air between).\nfn erosionCoarse(rest: vec3f, width: f32) -> f32 {\n  let height = clamp(rest.y / 1.8, 0.0, 1.0);\n  let reach = clamp(length(rest.xz) / 0.6, 0.0, 1.0);\n  let order = clamp(1.0 - height - 0.2 * reach, 0.0, 1.0);\n  let turned = vec3f(\n    0.74 * rest.x + 0.57 * rest.y - 0.36 * rest.z,\n    -0.42 * rest.x + 0.80 * rest.y + 0.43 * rest.z,\n    0.53 * rest.x - 0.17 * rest.y + 0.83 * rest.z);\n  let islands = dustNoise(turned * 6.5 + vec3f(3.1, 7.7, 1.3)) * 0.5\n    + dustNoise(turned * 17.0 + vec3f(9.2, 0.4, 5.5)) * 0.25\n    + dustNoise(turned * 47.0 + vec3f(1.7, 4.2, 8.8)) * 0.25;\n  let broken = smoothstep(0.2, 0.8, islands);\n  return order * (1.0 - width) + broken * width;\n}\n\nconst DUST_GRAIN: f32 = 0.14; // the range the fine grain takes: the crumbling lip of the front\n\nfn erosionAt(rest: vec3f, width: f32) -> f32 {\n  let grain = dustNoise(rest * 150.0) * 0.6 + dustNoise(rest * 410.0) * 0.4 - 0.5;\n  return clamp(0.03 + 0.94 * (erosionCoarse(rest, width) + grain * DUST_GRAIN), 0.01, 0.99);\n}\n\n// THE BODY HAS THICKNESS. Under the paint lies a crust of raw pigment, and inside that a\n// core. Both are the same mesh drawn nearer its bones. The crust goes later than the paint\n// above it by CRUST_LATER of the same field, so the front shows a band of raw material. The\n// core has no holes while paint or crust stand at its height: coreSpent runs 0 to 1 from\n// the moment the first paint there goes until the last crust there has gone. Over that\n// stretch the core thins (coreKeep), and in the last of it it crumbles away (coreThere).\nconst CRUST_LATER: f32 = 0.05;\n\nfn coreSpent(rest: vec3f, width: f32, progress: f32) -> f32 {\n  let height = clamp(rest.y / 1.8, 0.0, 1.0);\n  let reach = clamp(length(rest.xz) / 0.6, 0.0, 1.0);\n  let order = clamp(1.0 - height - 0.2 * reach, 0.0, 1.0);\n  let first = 0.03 + 0.94 * (order * (1.0 - width) - 0.5 * DUST_GRAIN);\n  let last = min(0.03 + 0.94 * (order * (1.0 - width) + width + 0.5 * DUST_GRAIN) + CRUST_LATER, 0.985);\n  return clamp((progress - first) / max(last - first, 1e-4), 0.0, 1.0);\n}\n\nfn coreKeep(rest: vec3f, width: f32, progress: f32) -> f32 {\n  let t = coreSpent(rest, width, progress);\n  return 1.0 - 0.25 * t;\n}\n\nfn coreThere(rest: vec3f, width: f32, progress: f32) -> bool {\n  let t = coreSpent(rest, width, progress);\n  let crumb = dustNoise(rest * 40.0) * 0.6 + dustNoise(rest * 150.0) * 0.4;\n  return t < 0.5 + 0.5 * crumb && t < 0.999;\n}\n\n// Where a place sits on the skeleton, in the reference pose: x = the part (0 torso, 1 head,\n// 2 upper arm, 3 forearm and hand, 4 thigh, 5 shin and foot), y = how far along its bone,\n// z = its distance from the bone, in metres. The landmarks are the fixture's.\nfn boneSpan(p: vec3f, a: vec3f, b: vec3f) -> vec2f {\n  let ab = b - a;\n  let t = clamp(dot(p - a, ab) / dot(ab, ab), 0.0, 1.0);\n  return vec2f(t, length(p - (a + ab * t)));\n}\n\nfn boneAt(rest: vec3f) -> vec3f {\n  let side = vec3f(abs(rest.x), rest.y, rest.z);\n  var s = boneSpan(side, vec3f(0.0, 1.4, 0.02), vec3f(0.0, 0.94, 0.0));\n  var best = s.y - 0.15;\n  var found = vec3f(0.0, s.x, s.y);\n  s = boneSpan(side, vec3f(0.0, 1.61, 0.035), vec3f(0.0, 1.66, 0.04));\n  if (s.y - 0.1 < best) { best = s.y - 0.1; found = vec3f(1.0, s.x, s.y); }\n  s = boneSpan(side, vec3f(0.187, 1.401, 0.019), vec3f(0.355, 1.207, 0.018));\n  if (s.y - 0.055 < best) { best = s.y - 0.055; found = vec3f(2.0, s.x, s.y); }\n  s = boneSpan(side, vec3f(0.355, 1.207, 0.018), vec3f(0.5, 1.06, 0.23));\n  if (s.y - 0.045 < best) { best = s.y - 0.045; found = vec3f(3.0, s.x, s.y); }\n  s = boneSpan(side, vec3f(0.109, 0.936, -0.006), vec3f(0.152, 0.506, 0.028));\n  if (s.y - 0.085 < best) { best = s.y - 0.085; found = vec3f(4.0, s.x, s.y); }\n  s = boneSpan(side, vec3f(0.152, 0.506, 0.028), vec3f(0.197, 0.072, 0.015));\n  if (s.y - 0.055 < best) { best = s.y - 0.055; found = vec3f(5.0, s.x, s.y); }\n  return found;\n}\n\n// Raw pigment under a paint: chalkier, a little darker, with its own grain.\nfn rawOf(paint: vec3f, rest: vec3f) -> vec3f {\n  let grey = dot(paint, vec3f(0.3, 0.55, 0.15));\n  let speck = 0.82 + 0.36 * dustNoise(rest * 260.0);\n  return mix(vec3f(grey) * 0.9 + vec3f(0.05, 0.035, 0.03), paint, 0.62) * 0.78 * speck;\n}\n\n// The core: packed pigment, most of its paint's hue gone.\nfn coreOf(paint: vec3f, rest: vec3f) -> vec3f {\n  let grey = dot(paint, vec3f(0.3, 0.55, 0.15));\n  let speck = 0.8 + 0.4 * dustNoise(rest * 200.0);\n  return mix(vec3f(grey) * 0.8 + vec3f(0.07, 0.045, 0.04), paint, 0.3) * 0.6 * speck;\n}\n\n// The paint: flat shapes laid out in the reference pose. Broad diagonal bands, hooped\n// shins and forearms, and a few large discs.\nfn paletteAt(rest: vec3f) -> vec3f {\n  let coral = vec3f(0.86, 0.17, 0.11);\n  let saffron = vec3f(0.93, 0.58, 0.05);\n  let cream = vec3f(0.82, 0.76, 0.63);\n  let ink = vec3f(0.035, 0.05, 0.27);\n  let rose = vec3f(0.74, 0.07, 0.33);\n  let band = i32(floor((rest.y + rest.x * 0.6 + 4.0) / 0.2)) % 4;\n  var c = coral;\n  if (band == 1) { c = cream; }\n  if (band == 2) { c = ink; }\n  if (band == 3) { c = saffron; }\n  // Hoops below the knee and along the forearm.\n  let forearm = length(rest.xz) > 0.33 && rest.y < 1.3;\n  if (rest.y < 0.46 || forearm) {\n    let along = select(rest.y, length(rest.xz) * 1.4, forearm);\n    c = select(ink, cream, fract(along / 0.085) > 0.5);\n  }\n  // Discs: a sphere in the reference pose cuts the skin in a circle.\n  let side = vec3f(abs(rest.x), rest.y, rest.z);\n  let chest = length(rest - vec3f(0.07, 1.32, 0.1));\n  if (chest < 0.15) { c = select(rose, saffron, chest < 0.07); }\n  let hip = length(rest - vec3f(-0.12, 0.92, 0.06));\n  if (hip < 0.14) { c = select(cream, coral, hip < 0.065); }\n  let back = length(rest - vec3f(-0.05, 1.25, -0.12));\n  if (back < 0.16) { c = select(saffron, ink, back < 0.08); }\n  let knee = length(side - vec3f(0.11, 0.62, 0.03));\n  if (knee < 0.1) { c = rose; }\n  let crown = length(rest - vec3f(0.0, 1.74, 0.0));\n  if (crown < 0.13) { c = select(saffron, rose, crown < 0.075); }\n  return c;\n}\n// ---- end of the one field ------------------------------------------------------------\n\nfn coverage(s: SurfaceIn, p: Params) -> f32 {\n  let rest = s.tint.xyz;\n  if (p.layer > 1.5) { return select(0.0, 1.0, coreThere(rest, p.width, p.progress)); }\n  let later = select(0.0, CRUST_LATER, p.layer > 0.5);\n  return select(0.0, 1.0, erosionAt(rest, p.width) + later >= p.progress);\n}\n\nfn surface(s: SurfaceIn, p: Params) -> SurfaceOut {\n  var o = surfaceDefaults(s);\n  let rest = s.tint.xyz;\n  let paint = paletteAt(rest);\n  let raw = rawOf(paint, rest);\n  var c = raw;\n  o.roughness = 1.0;\n  if (p.layer < 0.5) {\n    // Just ahead of the front the paint is dry: dull, darker, flaking to the pigment under it.\n    let ahead = erosionAt(rest, p.width) - p.progress;\n    let dry = (1.0 - smoothstep(0.0, p.chalk, ahead)) * smoothstep(0.0, 0.03, p.progress);\n    let flake = step(dustNoise(rest * 330.0), dry * 0.55);\n    c = mix(mix(paint, paint * 0.62 + raw * 0.2, dry), raw, flake);\n    o.roughness = mix(p.satin, 1.0, dry);\n  } else if (p.layer > 1.5) {\n    c = coreOf(paint, rest);\n  }\n  // A broken face seen from behind is raw pigment too: never the inside of a shell.\n  if (dot(s.localNormal, s.eye - s.world) < 0.0) {\n    c = raw * 0.66;\n    o.roughness = 1.0;\n  }\n  o.albedo = vec4f(c, 1.0);\n  o.metallic = 0.0;\n  return o;\n}\n",
+          "width": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('slider_width').chan.width"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.45
+              }
+            },
+            "mode": "expression"
+          }
+        },
+        "position": {
+          "x": 640,
+          "y": 1400
+        },
+        "type": "materialWgsl"
+      },
+      "nd_mdust": {
+        "definitionVersion": 1,
+        "id": "nd_mdust",
+        "label": "material_dust",
+        "parameters": {
+          "color": [
+            1,
+            1,
+            1,
+            1
+          ],
+          "metallic": 0,
+          "roughness": 1
+        },
+        "position": {
+          "x": 640,
+          "y": -1000
+        },
+        "type": "materialPbr"
       },
       "nd_mfloor": {
         "definitionVersion": 1,
@@ -827,7 +1239,7 @@
             1
           ],
           "metallic": 0,
-          "roughness": 0.8
+          "roughness": 0.5
         },
         "position": {
           "x": 640,
@@ -840,25 +1252,21 @@
         "id": "nd_mskin",
         "label": "material_body",
         "parameters": {
-          "chalk": 0.07,
+          "chalk": 0.12,
           "color": [
             1,
             1,
             1,
             1
           ],
-          "inside": [
-            0.16,
-            0.07,
-            0.1
-          ],
+          "layer": 0,
           "metallic": 0,
           "model": "pbr",
           "progress": {
             "bindings": {
               "expression": {
                 "kind": "expression",
-                "source": "op('slider_take').chan.value"
+                "source": "op('expression_progress').chan.progress"
               },
               "static": {
                 "kind": "static",
@@ -868,12 +1276,13 @@
             "mode": "expression"
           },
           "roughness": 0.7,
-          "source": "// The intact body: paint in the reference pose, and the part of it the front has not taken.\n// The Geometry maps Tint to the shell kernel's `restx`, so s.tint.xyz is this pixel's place\n// in the REFERENCE pose (interpolated across the triangle), and the paint and the erosion\n// stay on the body while it moves. Coverage: a pixel is drawn while erosionAt >= progress.\nstruct Params {\n  progress: f32,  // @default 0  The crumble, 0 intact to 1 gone. The same number the shell and the grains read.\n  width: f32,     // @default 0.45  Share of the front taken by noise: 0 is a clean line down the body, 1 is islands everywhere.\n  chalk: f32,     // @default 0.07  How far ahead of the front the paint dries out, in progress.\n  inside: vec3f,  // @default 0.1  Colour of the inside of the shell, seen through the holes.\n};\n\n// ---- THE ONE FIELD -------------------------------------------------------------------\n// This block is the same text in material_body, kernel_shell and kernel_seeds. It is a\n// function of the REFERENCE pose only (metres, floor y = 0), so a place on the body keeps\n// its value and its colour whatever the body does. erosionAt is the progress at which that\n// place leaves the body: the material discards below it, the shell drops what is wholly\n// below it, and a seed emits its grains on the frame the progress crosses it.\nfn dustHash(p: vec3f) -> f32 {\n  var q = fract(p * vec3f(0.1031, 0.1030, 0.0973));\n  q += dot(q, q.yxz + 33.33);\n  return fract((q.x + q.y) * q.z);\n}\n\nfn dustNoise(p: vec3f) -> f32 {\n  let i = floor(p);\n  let f = fract(p);\n  let u = f * f * (3.0 - 2.0 * f);\n  let a = mix(dustHash(i), dustHash(i + vec3f(1.0, 0.0, 0.0)), u.x);\n  let b = mix(dustHash(i + vec3f(0.0, 1.0, 0.0)), dustHash(i + vec3f(1.0, 1.0, 0.0)), u.x);\n  let c = mix(dustHash(i + vec3f(0.0, 0.0, 1.0)), dustHash(i + vec3f(1.0, 0.0, 1.0)), u.x);\n  let d = mix(dustHash(i + vec3f(0.0, 1.0, 1.0)), dustHash(i + vec3f(1.0, 1.0, 1.0)), u.x);\n  return mix(mix(a, b, u.y), mix(c, d, u.y), u.z);\n}\n\n// The front without its grain: head and hands go first, the feet last, and `width` is the\n// share of the range the noise takes, which is what leaves islands behind the front.\nfn erosionCoarse(rest: vec3f, width: f32) -> f32 {\n  let height = clamp(rest.y / 1.8, 0.0, 1.0);\n  let reach = clamp(length(rest.xz) / 0.6, 0.0, 1.0);\n  let order = clamp(1.0 - height - 0.2 * reach, 0.0, 1.0);\n  let islands = dustNoise(rest * 6.5 + vec3f(3.1, 7.7, 1.3)) * 0.65 + dustNoise(rest * 17.0 + vec3f(9.2, 0.4, 5.5)) * 0.35;\n  let broken = smoothstep(0.18, 0.82, islands);\n  return order * (1.0 - width) + broken * width;\n}\n\nconst DUST_GRAIN: f32 = 0.05; // the range the fine grain takes: the powdery edge of the front\n\nfn erosionAt(rest: vec3f, width: f32) -> f32 {\n  let grain = dustNoise(rest * 150.0) - 0.5;\n  return clamp(0.03 + 0.94 * (erosionCoarse(rest, width) + grain * DUST_GRAIN), 0.01, 0.99);\n}\n\n// The paint: flat shapes laid out in the reference pose. Broad diagonal bands, hooped\n// shins and forearms, and a few large discs.\nfn paletteAt(rest: vec3f) -> vec3f {\n  let coral = vec3f(0.86, 0.17, 0.11);\n  let saffron = vec3f(0.93, 0.58, 0.05);\n  let cream = vec3f(0.82, 0.76, 0.63);\n  let ink = vec3f(0.035, 0.05, 0.27);\n  let rose = vec3f(0.74, 0.07, 0.33);\n  let band = i32(floor((rest.y + rest.x * 0.6 + 4.0) / 0.2)) % 4;\n  var c = coral;\n  if (band == 1) { c = cream; }\n  if (band == 2) { c = ink; }\n  if (band == 3) { c = saffron; }\n  // Hoops below the knee and along the forearm.\n  let forearm = length(rest.xz) > 0.33 && rest.y < 1.3;\n  if (rest.y < 0.46 || forearm) {\n    let along = select(rest.y, length(rest.xz) * 1.4, forearm);\n    c = select(ink, cream, fract(along / 0.085) > 0.5);\n  }\n  // Discs: a sphere in the reference pose cuts the skin in a circle.\n  let side = vec3f(abs(rest.x), rest.y, rest.z);\n  let chest = length(rest - vec3f(0.07, 1.32, 0.1));\n  if (chest < 0.15) { c = select(rose, saffron, chest < 0.07); }\n  let hip = length(rest - vec3f(-0.12, 0.92, 0.06));\n  if (hip < 0.14) { c = select(cream, coral, hip < 0.065); }\n  let back = length(rest - vec3f(-0.05, 1.25, -0.12));\n  if (back < 0.16) { c = select(saffron, ink, back < 0.08); }\n  let knee = length(side - vec3f(0.11, 0.62, 0.03));\n  if (knee < 0.1) { c = rose; }\n  let crown = length(rest - vec3f(0.0, 1.74, 0.0));\n  if (crown < 0.13) { c = select(saffron, rose, crown < 0.075); }\n  return c;\n}\n// ---- end of the one field ------------------------------------------------------------\n\nfn surface(s: SurfaceIn, p: Params) -> SurfaceOut {\n  var o = surfaceDefaults(s);\n  let rest = s.tint.xyz;\n  let value = erosionAt(rest, p.width);\n  if (value < p.progress) { discard; }\n  var c = paletteAt(rest);\n  // Just ahead of the front the paint is dry: paler and matt, about to go.\n  let dry = (1.0 - smoothstep(0.0, p.chalk, value - p.progress)) * smoothstep(0.0, 0.03, p.progress);\n  c = mix(c, c * 0.5 + vec3f(0.34, 0.31, 0.27), dry * 0.75);\n  o.roughness = mix(0.62, 0.95, dry);\n  // The inside of the crust, where a hole shows it.\n  if (dot(s.localNormal, s.eye - s.world) < 0.0) {\n    c = p.inside;\n    o.roughness = 0.95;\n  }\n  o.albedo = vec4f(c, 1.0);\n  o.metallic = 0.0;\n  return o;\n}\n",
+          "satin": 0.42,
+          "source": "// The body, in three layers that wear this one source: the PAINT (layer 0), the CRUST of raw\n// pigment under it (layer 1) and the CORE (layer 2). Each Geometry maps Tint to its kernel's\n// `restx`, so s.tint.xyz is this pixel's place in the REFERENCE pose and paint and erosion\n// stay on the body while it moves. `coverage` is what every pass asks (the picture, the\n// shadow maps, the occlusion): a pixel of paint is there while erosionAt >= progress, a\n// pixel of crust a little longer, the core while it has any thickness left.\nstruct Params {\n  progress: f32,  // @default 0  The crumble, 0 intact to 1 gone. The same number the kernels read.\n  width: f32,     // @default 0.45  Share of the front taken by noise: 0 is a clean line down the body, 1 is islands everywhere.\n  layer: f32,     // @default 0 @choice  0 the paint, 1 the crust under it, 2 the core.\n  chalk: f32,     // @default 0.12  How far ahead of the front the paint dries out, in progress.\n  satin: f32,     // @default 0.42  Roughness of the paint: lower is a tighter sheen under the key.\n};\n\n// ---- THE ONE FIELD -------------------------------------------------------------------\n// This block is the same text in material_body, kernel_shell and kernel_seeds. It is a\n// function of the REFERENCE pose only (metres, floor y = 0), so a place on the body keeps\n// its value and its colour whatever the body does. erosionAt is the progress at which that\n// place leaves the body: the material discards below it, the shell drops what is wholly\n// below it, and a seed emits its grains on the frame the progress crosses it.\nfn dustHash(p: vec3f) -> f32 {\n  var q = fract(p * vec3f(0.1031, 0.1030, 0.0973));\n  q += dot(q, q.yxz + 33.33);\n  return fract((q.x + q.y) * q.z);\n}\n\nfn dustNoise(p: vec3f) -> f32 {\n  let i = floor(p);\n  let f = fract(p);\n  let u = f * f * (3.0 - 2.0 * f);\n  let a = mix(dustHash(i), dustHash(i + vec3f(1.0, 0.0, 0.0)), u.x);\n  let b = mix(dustHash(i + vec3f(0.0, 1.0, 0.0)), dustHash(i + vec3f(1.0, 1.0, 0.0)), u.x);\n  let c = mix(dustHash(i + vec3f(0.0, 0.0, 1.0)), dustHash(i + vec3f(1.0, 0.0, 1.0)), u.x);\n  let d = mix(dustHash(i + vec3f(0.0, 1.0, 1.0)), dustHash(i + vec3f(1.0, 1.0, 1.0)), u.x);\n  return mix(mix(a, b, u.y), mix(c, d, u.y), u.z);\n}\n\n// The front without its grain: head and hands go first, the feet last, and `width` is the\n// share of the range the noise takes, which is what leaves islands behind the front.\n// The islands are read in a turned frame at three sizes, the smallest finer than a wrist:\n// a limb then never loses a whole ring in one frame (it did: a lattice plane level with the\n// floor took a slice of the arm at once, and the dust fell in sheets with air between).\nfn erosionCoarse(rest: vec3f, width: f32) -> f32 {\n  let height = clamp(rest.y / 1.8, 0.0, 1.0);\n  let reach = clamp(length(rest.xz) / 0.6, 0.0, 1.0);\n  let order = clamp(1.0 - height - 0.2 * reach, 0.0, 1.0);\n  let turned = vec3f(\n    0.74 * rest.x + 0.57 * rest.y - 0.36 * rest.z,\n    -0.42 * rest.x + 0.80 * rest.y + 0.43 * rest.z,\n    0.53 * rest.x - 0.17 * rest.y + 0.83 * rest.z);\n  let islands = dustNoise(turned * 6.5 + vec3f(3.1, 7.7, 1.3)) * 0.5\n    + dustNoise(turned * 17.0 + vec3f(9.2, 0.4, 5.5)) * 0.25\n    + dustNoise(turned * 47.0 + vec3f(1.7, 4.2, 8.8)) * 0.25;\n  let broken = smoothstep(0.2, 0.8, islands);\n  return order * (1.0 - width) + broken * width;\n}\n\nconst DUST_GRAIN: f32 = 0.14; // the range the fine grain takes: the crumbling lip of the front\n\nfn erosionAt(rest: vec3f, width: f32) -> f32 {\n  let grain = dustNoise(rest * 150.0) * 0.6 + dustNoise(rest * 410.0) * 0.4 - 0.5;\n  return clamp(0.03 + 0.94 * (erosionCoarse(rest, width) + grain * DUST_GRAIN), 0.01, 0.99);\n}\n\n// THE BODY HAS THICKNESS. Under the paint lies a crust of raw pigment, and inside that a\n// core. Both are the same mesh drawn nearer its bones. The crust goes later than the paint\n// above it by CRUST_LATER of the same field, so the front shows a band of raw material. The\n// core has no holes while paint or crust stand at its height: coreSpent runs 0 to 1 from\n// the moment the first paint there goes until the last crust there has gone. Over that\n// stretch the core thins (coreKeep), and in the last of it it crumbles away (coreThere).\nconst CRUST_LATER: f32 = 0.05;\n\nfn coreSpent(rest: vec3f, width: f32, progress: f32) -> f32 {\n  let height = clamp(rest.y / 1.8, 0.0, 1.0);\n  let reach = clamp(length(rest.xz) / 0.6, 0.0, 1.0);\n  let order = clamp(1.0 - height - 0.2 * reach, 0.0, 1.0);\n  let first = 0.03 + 0.94 * (order * (1.0 - width) - 0.5 * DUST_GRAIN);\n  let last = min(0.03 + 0.94 * (order * (1.0 - width) + width + 0.5 * DUST_GRAIN) + CRUST_LATER, 0.985);\n  return clamp((progress - first) / max(last - first, 1e-4), 0.0, 1.0);\n}\n\nfn coreKeep(rest: vec3f, width: f32, progress: f32) -> f32 {\n  let t = coreSpent(rest, width, progress);\n  return 1.0 - 0.25 * t;\n}\n\nfn coreThere(rest: vec3f, width: f32, progress: f32) -> bool {\n  let t = coreSpent(rest, width, progress);\n  let crumb = dustNoise(rest * 40.0) * 0.6 + dustNoise(rest * 150.0) * 0.4;\n  return t < 0.5 + 0.5 * crumb && t < 0.999;\n}\n\n// Where a place sits on the skeleton, in the reference pose: x = the part (0 torso, 1 head,\n// 2 upper arm, 3 forearm and hand, 4 thigh, 5 shin and foot), y = how far along its bone,\n// z = its distance from the bone, in metres. The landmarks are the fixture's.\nfn boneSpan(p: vec3f, a: vec3f, b: vec3f) -> vec2f {\n  let ab = b - a;\n  let t = clamp(dot(p - a, ab) / dot(ab, ab), 0.0, 1.0);\n  return vec2f(t, length(p - (a + ab * t)));\n}\n\nfn boneAt(rest: vec3f) -> vec3f {\n  let side = vec3f(abs(rest.x), rest.y, rest.z);\n  var s = boneSpan(side, vec3f(0.0, 1.4, 0.02), vec3f(0.0, 0.94, 0.0));\n  var best = s.y - 0.15;\n  var found = vec3f(0.0, s.x, s.y);\n  s = boneSpan(side, vec3f(0.0, 1.61, 0.035), vec3f(0.0, 1.66, 0.04));\n  if (s.y - 0.1 < best) { best = s.y - 0.1; found = vec3f(1.0, s.x, s.y); }\n  s = boneSpan(side, vec3f(0.187, 1.401, 0.019), vec3f(0.355, 1.207, 0.018));\n  if (s.y - 0.055 < best) { best = s.y - 0.055; found = vec3f(2.0, s.x, s.y); }\n  s = boneSpan(side, vec3f(0.355, 1.207, 0.018), vec3f(0.5, 1.06, 0.23));\n  if (s.y - 0.045 < best) { best = s.y - 0.045; found = vec3f(3.0, s.x, s.y); }\n  s = boneSpan(side, vec3f(0.109, 0.936, -0.006), vec3f(0.152, 0.506, 0.028));\n  if (s.y - 0.085 < best) { best = s.y - 0.085; found = vec3f(4.0, s.x, s.y); }\n  s = boneSpan(side, vec3f(0.152, 0.506, 0.028), vec3f(0.197, 0.072, 0.015));\n  if (s.y - 0.055 < best) { best = s.y - 0.055; found = vec3f(5.0, s.x, s.y); }\n  return found;\n}\n\n// Raw pigment under a paint: chalkier, a little darker, with its own grain.\nfn rawOf(paint: vec3f, rest: vec3f) -> vec3f {\n  let grey = dot(paint, vec3f(0.3, 0.55, 0.15));\n  let speck = 0.82 + 0.36 * dustNoise(rest * 260.0);\n  return mix(vec3f(grey) * 0.9 + vec3f(0.05, 0.035, 0.03), paint, 0.62) * 0.78 * speck;\n}\n\n// The core: packed pigment, most of its paint's hue gone.\nfn coreOf(paint: vec3f, rest: vec3f) -> vec3f {\n  let grey = dot(paint, vec3f(0.3, 0.55, 0.15));\n  let speck = 0.8 + 0.4 * dustNoise(rest * 200.0);\n  return mix(vec3f(grey) * 0.8 + vec3f(0.07, 0.045, 0.04), paint, 0.3) * 0.6 * speck;\n}\n\n// The paint: flat shapes laid out in the reference pose. Broad diagonal bands, hooped\n// shins and forearms, and a few large discs.\nfn paletteAt(rest: vec3f) -> vec3f {\n  let coral = vec3f(0.86, 0.17, 0.11);\n  let saffron = vec3f(0.93, 0.58, 0.05);\n  let cream = vec3f(0.82, 0.76, 0.63);\n  let ink = vec3f(0.035, 0.05, 0.27);\n  let rose = vec3f(0.74, 0.07, 0.33);\n  let band = i32(floor((rest.y + rest.x * 0.6 + 4.0) / 0.2)) % 4;\n  var c = coral;\n  if (band == 1) { c = cream; }\n  if (band == 2) { c = ink; }\n  if (band == 3) { c = saffron; }\n  // Hoops below the knee and along the forearm.\n  let forearm = length(rest.xz) > 0.33 && rest.y < 1.3;\n  if (rest.y < 0.46 || forearm) {\n    let along = select(rest.y, length(rest.xz) * 1.4, forearm);\n    c = select(ink, cream, fract(along / 0.085) > 0.5);\n  }\n  // Discs: a sphere in the reference pose cuts the skin in a circle.\n  let side = vec3f(abs(rest.x), rest.y, rest.z);\n  let chest = length(rest - vec3f(0.07, 1.32, 0.1));\n  if (chest < 0.15) { c = select(rose, saffron, chest < 0.07); }\n  let hip = length(rest - vec3f(-0.12, 0.92, 0.06));\n  if (hip < 0.14) { c = select(cream, coral, hip < 0.065); }\n  let back = length(rest - vec3f(-0.05, 1.25, -0.12));\n  if (back < 0.16) { c = select(saffron, ink, back < 0.08); }\n  let knee = length(side - vec3f(0.11, 0.62, 0.03));\n  if (knee < 0.1) { c = rose; }\n  let crown = length(rest - vec3f(0.0, 1.74, 0.0));\n  if (crown < 0.13) { c = select(saffron, rose, crown < 0.075); }\n  return c;\n}\n// ---- end of the one field ------------------------------------------------------------\n\nfn coverage(s: SurfaceIn, p: Params) -> f32 {\n  let rest = s.tint.xyz;\n  if (p.layer > 1.5) { return select(0.0, 1.0, coreThere(rest, p.width, p.progress)); }\n  let later = select(0.0, CRUST_LATER, p.layer > 0.5);\n  return select(0.0, 1.0, erosionAt(rest, p.width) + later >= p.progress);\n}\n\nfn surface(s: SurfaceIn, p: Params) -> SurfaceOut {\n  var o = surfaceDefaults(s);\n  let rest = s.tint.xyz;\n  let paint = paletteAt(rest);\n  let raw = rawOf(paint, rest);\n  var c = raw;\n  o.roughness = 1.0;\n  if (p.layer < 0.5) {\n    // Just ahead of the front the paint is dry: dull, darker, flaking to the pigment under it.\n    let ahead = erosionAt(rest, p.width) - p.progress;\n    let dry = (1.0 - smoothstep(0.0, p.chalk, ahead)) * smoothstep(0.0, 0.03, p.progress);\n    let flake = step(dustNoise(rest * 330.0), dry * 0.55);\n    c = mix(mix(paint, paint * 0.62 + raw * 0.2, dry), raw, flake);\n    o.roughness = mix(p.satin, 1.0, dry);\n  } else if (p.layer > 1.5) {\n    c = coreOf(paint, rest);\n  }\n  // A broken face seen from behind is raw pigment too: never the inside of a shell.\n  if (dot(s.localNormal, s.eye - s.world) < 0.0) {\n    c = raw * 0.66;\n    o.roughness = 1.0;\n  }\n  o.albedo = vec4f(c, 1.0);\n  o.metallic = 0.0;\n  return o;\n}\n",
           "width": {
             "bindings": {
               "expression": {
                 "kind": "expression",
-                "source": "op('slider_width').chan.value"
+                "source": "op('slider_width').chan.width"
               },
               "static": {
                 "kind": "static",
@@ -932,6 +1341,36 @@
         },
         "type": "output"
       },
+      "nd_panel": {
+        "definitionVersion": 1,
+        "id": "nd_panel",
+        "label": "panel_dust",
+        "parameters": {
+          "board": "{\n \"columns\": 8,\n \"items\": [\n  {\n   \"label\": \"Crumble to Dust\",\n   \"rect\": {\n    \"x\": 0,\n    \"y\": 0,\n    \"w\": 8,\n    \"h\": 1\n   }\n  },\n  {\n   \"member\": \"toggle_crumble\",\n   \"rect\": {\n    \"x\": 0,\n    \"y\": 1,\n    \"w\": 3,\n    \"h\": 2\n   }\n  },\n  {\n   \"member\": \"button_clear\",\n   \"rect\": {\n    \"x\": 3,\n    \"y\": 1,\n    \"w\": 2,\n    \"h\": 2\n   }\n  },\n  {\n   \"member\": \"toggle_take\",\n   \"rect\": {\n    \"x\": 5,\n    \"y\": 1,\n    \"w\": 3,\n    \"h\": 2\n   }\n  },\n  {\n   \"member\": \"slider_progress\",\n   \"rect\": {\n    \"x\": 0,\n    \"y\": 3,\n    \"w\": 8,\n    \"h\": 1\n   }\n  },\n  {\n   \"member\": \"slider_collapse\",\n   \"rect\": {\n    \"x\": 0,\n    \"y\": 4,\n    \"w\": 4,\n    \"h\": 1\n   }\n  },\n  {\n   \"member\": \"slider_reform\",\n   \"rect\": {\n    \"x\": 4,\n    \"y\": 4,\n    \"w\": 4,\n    \"h\": 1\n   }\n  },\n  {\n   \"member\": \"slider_width\",\n   \"rect\": {\n    \"x\": 0,\n    \"y\": 5,\n    \"w\": 4,\n    \"h\": 1\n   }\n  },\n  {\n   \"member\": \"slider_fling\",\n   \"rect\": {\n    \"x\": 4,\n    \"y\": 5,\n    \"w\": 4,\n    \"h\": 1\n   }\n  },\n  {\n   \"member\": \"slider_wind\",\n   \"rect\": {\n    \"x\": 0,\n    \"y\": 6,\n    \"w\": 4,\n    \"h\": 1\n   }\n  }\n ]\n}",
+          "remote": true,
+          "title": "Dust"
+        },
+        "position": {
+          "x": -960,
+          "y": -1080
+        },
+        "type": "panel"
+      },
+      "nd_ramp": {
+        "definitionVersion": 1,
+        "id": "nd_ramp",
+        "label": "speed_ramp",
+        "parameters": {
+          "limit": "hold",
+          "maximum": 1,
+          "minimum": 0
+        },
+        "position": {
+          "x": -320,
+          "y": -1080
+        },
+        "type": "valueSpeed"
+      },
       "nd_rim": {
         "definitionVersion": 1,
         "id": "nd_rim",
@@ -957,28 +1396,13 @@
         },
         "type": "light"
       },
-      "nd_sblur": {
-        "definitionVersion": 1,
-        "id": "nd_sblur",
-        "label": "blur_shadow",
-        "parameters": {
-          "extend": "hold",
-          "filter": "gaussian",
-          "size": 38
-        },
-        "position": {
-          "x": 1600,
-          "y": 600
-        },
-        "type": "blur"
-      },
       "nd_scollapse": {
         "definitionVersion": 2,
         "id": "nd_scollapse",
         "label": "slider_collapse",
         "parameters": {
-          "caption": "Take: collapse time (s)",
-          "channel": "value",
+          "caption": "Collapse time (s)",
+          "channel": "collapse",
           "defaultValue": 3.4,
           "max": 20,
           "min": 0.2,
@@ -997,7 +1421,7 @@
         "label": "slider_cue",
         "parameters": {
           "caption": "Take: cue at (s)",
-          "channel": "value",
+          "channel": "cue",
           "defaultValue": 4.4,
           "max": 60,
           "min": 0,
@@ -1015,18 +1439,19 @@
         "id": "nd_seeds",
         "label": "kernel_seeds",
         "parameters": {
-          "attributes": "[{\"name\": \"position\", \"type\": \"vec3f\", \"default\": [0, 0, 0], \"semantic\": \"position\"}, {\"name\": \"normal\", \"type\": \"vec3f\", \"default\": [0, 1, 0]}, {\"name\": \"primuv\", \"type\": \"vec3f\", \"default\": [1, 0, 0]}, {\"name\": \"vel\", \"type\": \"vec3f\", \"default\": [0, 0, 0]}, {\"name\": \"lastPos\", \"type\": \"vec3f\", \"default\": [0, 0, 0]}, {\"name\": \"tint\", \"type\": \"vec4f\", \"default\": [1, 1, 1, 1]}, {\"name\": \"prim\", \"type\": \"vec4u\", \"default\": [0, 0, 0, 0]}, {\"name\": \"lastT\", \"type\": \"f32\", \"default\": [0]}]",
+          "attributes": "[{\"name\": \"position\", \"type\": \"vec3f\", \"default\": [0, 0, 0], \"semantic\": \"position\"}, {\"name\": \"normal\", \"type\": \"vec3f\", \"default\": [0, 1, 0]}, {\"name\": \"primuv\", \"type\": \"vec3f\", \"default\": [1, 0, 0]}, {\"name\": \"vel\", \"type\": \"vec3f\", \"default\": [0, 0, 0]}, {\"name\": \"lastPos\", \"type\": \"vec3f\", \"default\": [0, 0, 0]}, {\"name\": \"tint\", \"type\": \"vec4f\", \"default\": [1, 1, 1, 1]}, {\"name\": \"prim\", \"type\": \"vec4u\", \"default\": [0, 0, 0, 0]}, {\"name\": \"lastT\", \"type\": \"f32\", \"default\": [0]}, {\"name\": \"capA\", \"type\": \"vec4f\", \"default\": [0, -9, 0, 0]}, {\"name\": \"capB\", \"type\": \"vec4f\", \"default\": [0, -9, 0, 0]}, {\"name\": \"thick\", \"type\": \"f32\", \"default\": [0.01]}]",
           "capacity": 240000,
+          "crustKeep": 0.87,
           "fastest": 9,
           "hold": 0.07,
           "iterations": 1,
-          "kernel": "// The seeds: points sprinkled on the body by area, each bound to a triangle (prim, primuv).\n// Every frame a seed reads its three vertices on the POSED body and publishes where its\n// place is now, which way it faces, how fast the surface is moving there, its paint and its\n// erosion value. Nothing here knows the progress: the grains kernel does the crossing.\nstruct Params {\n  width: f32,    // @default 0.45  The same front width the material and the shell read.\n  hold: f32,     // @default 0.07  Seconds without a new pose after which the surface counts as held: velocity 0.\n  fastest: f32,  // @default 9  Metres per second above which a step is a cut in the input, not motion: velocity 0.\n}\n\nstruct Lookup {\n  position: vec3f,\n  normal: vec3f,\n}\n\n// ---- THE ONE FIELD -------------------------------------------------------------------\n// This block is the same text in material_body, kernel_shell and kernel_seeds. It is a\n// function of the REFERENCE pose only (metres, floor y = 0), so a place on the body keeps\n// its value and its colour whatever the body does. erosionAt is the progress at which that\n// place leaves the body: the material discards below it, the shell drops what is wholly\n// below it, and a seed emits its grains on the frame the progress crosses it.\nfn dustHash(p: vec3f) -> f32 {\n  var q = fract(p * vec3f(0.1031, 0.1030, 0.0973));\n  q += dot(q, q.yxz + 33.33);\n  return fract((q.x + q.y) * q.z);\n}\n\nfn dustNoise(p: vec3f) -> f32 {\n  let i = floor(p);\n  let f = fract(p);\n  let u = f * f * (3.0 - 2.0 * f);\n  let a = mix(dustHash(i), dustHash(i + vec3f(1.0, 0.0, 0.0)), u.x);\n  let b = mix(dustHash(i + vec3f(0.0, 1.0, 0.0)), dustHash(i + vec3f(1.0, 1.0, 0.0)), u.x);\n  let c = mix(dustHash(i + vec3f(0.0, 0.0, 1.0)), dustHash(i + vec3f(1.0, 0.0, 1.0)), u.x);\n  let d = mix(dustHash(i + vec3f(0.0, 1.0, 1.0)), dustHash(i + vec3f(1.0, 1.0, 1.0)), u.x);\n  return mix(mix(a, b, u.y), mix(c, d, u.y), u.z);\n}\n\n// The front without its grain: head and hands go first, the feet last, and `width` is the\n// share of the range the noise takes, which is what leaves islands behind the front.\nfn erosionCoarse(rest: vec3f, width: f32) -> f32 {\n  let height = clamp(rest.y / 1.8, 0.0, 1.0);\n  let reach = clamp(length(rest.xz) / 0.6, 0.0, 1.0);\n  let order = clamp(1.0 - height - 0.2 * reach, 0.0, 1.0);\n  let islands = dustNoise(rest * 6.5 + vec3f(3.1, 7.7, 1.3)) * 0.65 + dustNoise(rest * 17.0 + vec3f(9.2, 0.4, 5.5)) * 0.35;\n  let broken = smoothstep(0.18, 0.82, islands);\n  return order * (1.0 - width) + broken * width;\n}\n\nconst DUST_GRAIN: f32 = 0.05; // the range the fine grain takes: the powdery edge of the front\n\nfn erosionAt(rest: vec3f, width: f32) -> f32 {\n  let grain = dustNoise(rest * 150.0) - 0.5;\n  return clamp(0.03 + 0.94 * (erosionCoarse(rest, width) + grain * DUST_GRAIN), 0.01, 0.99);\n}\n\n// The paint: flat shapes laid out in the reference pose. Broad diagonal bands, hooped\n// shins and forearms, and a few large discs.\nfn paletteAt(rest: vec3f) -> vec3f {\n  let coral = vec3f(0.86, 0.17, 0.11);\n  let saffron = vec3f(0.93, 0.58, 0.05);\n  let cream = vec3f(0.82, 0.76, 0.63);\n  let ink = vec3f(0.035, 0.05, 0.27);\n  let rose = vec3f(0.74, 0.07, 0.33);\n  let band = i32(floor((rest.y + rest.x * 0.6 + 4.0) / 0.2)) % 4;\n  var c = coral;\n  if (band == 1) { c = cream; }\n  if (band == 2) { c = ink; }\n  if (band == 3) { c = saffron; }\n  // Hoops below the knee and along the forearm.\n  let forearm = length(rest.xz) > 0.33 && rest.y < 1.3;\n  if (rest.y < 0.46 || forearm) {\n    let along = select(rest.y, length(rest.xz) * 1.4, forearm);\n    c = select(ink, cream, fract(along / 0.085) > 0.5);\n  }\n  // Discs: a sphere in the reference pose cuts the skin in a circle.\n  let side = vec3f(abs(rest.x), rest.y, rest.z);\n  let chest = length(rest - vec3f(0.07, 1.32, 0.1));\n  if (chest < 0.15) { c = select(rose, saffron, chest < 0.07); }\n  let hip = length(rest - vec3f(-0.12, 0.92, 0.06));\n  if (hip < 0.14) { c = select(cream, coral, hip < 0.065); }\n  let back = length(rest - vec3f(-0.05, 1.25, -0.12));\n  if (back < 0.16) { c = select(saffron, ink, back < 0.08); }\n  let knee = length(side - vec3f(0.11, 0.62, 0.03));\n  if (knee < 0.1) { c = rose; }\n  let crown = length(rest - vec3f(0.0, 1.74, 0.0));\n  if (crown < 0.13) { c = select(saffron, rose, crown < 0.075); }\n  return c;\n}\n// ---- end of the one field ------------------------------------------------------------\n\nfn process(p: Point, ctx: PointCtx) -> Point {\n  var q = p;\n  let rest = p.position; // the Sprinkle's position is the reference pose, every frame\n  let a = lookupAt(p.prim.x);\n  let b = lookupAt(p.prim.y);\n  let c = lookupAt(p.prim.z);\n  let w = p.primuv;\n  let pos = a.position * w.x + b.position * w.y + c.position * w.z;\n  q.position = pos;\n  q.normal = normalize(a.normal * w.x + b.normal * w.y + c.normal * w.z + vec3f(0.0, 1e-6, 0.0));\n\n  // Surface velocity from TIMED pose differences: the step since the pose last changed over\n  // the time it took, so a 30 Hz input under a 60 Hz frame is not read as stop-go.\n  let step = pos - p.lastPos;\n  let dt = ctx.absTime - p.lastT;\n  if (ctx.firstRun == 1u || dt <= 0.0 || dt > 0.5 || length(step) > ctx.params.fastest * dt) {\n    q.vel = vec3f(0.0); // new storage, a clock that went back, a stall, or a cut\n    q.lastPos = pos;\n    q.lastT = ctx.absTime;\n  } else if (length(step) > 1e-6) {\n    q.vel = step / dt;\n    q.lastPos = pos;\n    q.lastT = ctx.absTime;\n  } else if (dt > ctx.params.hold) {\n    q.vel = vec3f(0.0); // a held pose\n    q.lastT = ctx.absTime;\n  }\n  q.tint = vec4f(paletteAt(rest), erosionAt(rest, ctx.params.width));\n  return q;\n}\n",
+          "kernel": "// The seeds: points sprinkled on the body by area, each bound to a triangle (prim, primuv).\n// Every frame a seed reads its three vertices on the POSED body and publishes where its\n// place is now, which way it faces, how fast the surface is moving there, its paint and its\n// erosion value. Nothing here knows the progress: the grains kernel does the crossing.\nstruct Params {\n  width: f32,    // @default 0.45  The same front width the material and the shell read.\n  hold: f32,     // @default 0.07  Seconds without a new pose after which the surface counts as held: velocity 0.\n  crustKeep: f32, // @default 0.87  kernel_crust's Keep: the crust's depth under a seed follows from it.\n  fastest: f32,  // @default 9  Metres per second above which a step is a cut in the input, not motion: velocity 0.\n}\n\nstruct Lookup {\n  position: vec3f,\n  normal: vec3f,\n}\n\n// ---- THE ONE FIELD -------------------------------------------------------------------\n// This block is the same text in material_body, kernel_shell and kernel_seeds. It is a\n// function of the REFERENCE pose only (metres, floor y = 0), so a place on the body keeps\n// its value and its colour whatever the body does. erosionAt is the progress at which that\n// place leaves the body: the material discards below it, the shell drops what is wholly\n// below it, and a seed emits its grains on the frame the progress crosses it.\nfn dustHash(p: vec3f) -> f32 {\n  var q = fract(p * vec3f(0.1031, 0.1030, 0.0973));\n  q += dot(q, q.yxz + 33.33);\n  return fract((q.x + q.y) * q.z);\n}\n\nfn dustNoise(p: vec3f) -> f32 {\n  let i = floor(p);\n  let f = fract(p);\n  let u = f * f * (3.0 - 2.0 * f);\n  let a = mix(dustHash(i), dustHash(i + vec3f(1.0, 0.0, 0.0)), u.x);\n  let b = mix(dustHash(i + vec3f(0.0, 1.0, 0.0)), dustHash(i + vec3f(1.0, 1.0, 0.0)), u.x);\n  let c = mix(dustHash(i + vec3f(0.0, 0.0, 1.0)), dustHash(i + vec3f(1.0, 0.0, 1.0)), u.x);\n  let d = mix(dustHash(i + vec3f(0.0, 1.0, 1.0)), dustHash(i + vec3f(1.0, 1.0, 1.0)), u.x);\n  return mix(mix(a, b, u.y), mix(c, d, u.y), u.z);\n}\n\n// The front without its grain: head and hands go first, the feet last, and `width` is the\n// share of the range the noise takes, which is what leaves islands behind the front.\n// The islands are read in a turned frame at three sizes, the smallest finer than a wrist:\n// a limb then never loses a whole ring in one frame (it did: a lattice plane level with the\n// floor took a slice of the arm at once, and the dust fell in sheets with air between).\nfn erosionCoarse(rest: vec3f, width: f32) -> f32 {\n  let height = clamp(rest.y / 1.8, 0.0, 1.0);\n  let reach = clamp(length(rest.xz) / 0.6, 0.0, 1.0);\n  let order = clamp(1.0 - height - 0.2 * reach, 0.0, 1.0);\n  let turned = vec3f(\n    0.74 * rest.x + 0.57 * rest.y - 0.36 * rest.z,\n    -0.42 * rest.x + 0.80 * rest.y + 0.43 * rest.z,\n    0.53 * rest.x - 0.17 * rest.y + 0.83 * rest.z);\n  let islands = dustNoise(turned * 6.5 + vec3f(3.1, 7.7, 1.3)) * 0.5\n    + dustNoise(turned * 17.0 + vec3f(9.2, 0.4, 5.5)) * 0.25\n    + dustNoise(turned * 47.0 + vec3f(1.7, 4.2, 8.8)) * 0.25;\n  let broken = smoothstep(0.2, 0.8, islands);\n  return order * (1.0 - width) + broken * width;\n}\n\nconst DUST_GRAIN: f32 = 0.14; // the range the fine grain takes: the crumbling lip of the front\n\nfn erosionAt(rest: vec3f, width: f32) -> f32 {\n  let grain = dustNoise(rest * 150.0) * 0.6 + dustNoise(rest * 410.0) * 0.4 - 0.5;\n  return clamp(0.03 + 0.94 * (erosionCoarse(rest, width) + grain * DUST_GRAIN), 0.01, 0.99);\n}\n\n// THE BODY HAS THICKNESS. Under the paint lies a crust of raw pigment, and inside that a\n// core. Both are the same mesh drawn nearer its bones. The crust goes later than the paint\n// above it by CRUST_LATER of the same field, so the front shows a band of raw material. The\n// core has no holes while paint or crust stand at its height: coreSpent runs 0 to 1 from\n// the moment the first paint there goes until the last crust there has gone. Over that\n// stretch the core thins (coreKeep), and in the last of it it crumbles away (coreThere).\nconst CRUST_LATER: f32 = 0.05;\n\nfn coreSpent(rest: vec3f, width: f32, progress: f32) -> f32 {\n  let height = clamp(rest.y / 1.8, 0.0, 1.0);\n  let reach = clamp(length(rest.xz) / 0.6, 0.0, 1.0);\n  let order = clamp(1.0 - height - 0.2 * reach, 0.0, 1.0);\n  let first = 0.03 + 0.94 * (order * (1.0 - width) - 0.5 * DUST_GRAIN);\n  let last = min(0.03 + 0.94 * (order * (1.0 - width) + width + 0.5 * DUST_GRAIN) + CRUST_LATER, 0.985);\n  return clamp((progress - first) / max(last - first, 1e-4), 0.0, 1.0);\n}\n\nfn coreKeep(rest: vec3f, width: f32, progress: f32) -> f32 {\n  let t = coreSpent(rest, width, progress);\n  return 1.0 - 0.25 * t;\n}\n\nfn coreThere(rest: vec3f, width: f32, progress: f32) -> bool {\n  let t = coreSpent(rest, width, progress);\n  let crumb = dustNoise(rest * 40.0) * 0.6 + dustNoise(rest * 150.0) * 0.4;\n  return t < 0.5 + 0.5 * crumb && t < 0.999;\n}\n\n// Where a place sits on the skeleton, in the reference pose: x = the part (0 torso, 1 head,\n// 2 upper arm, 3 forearm and hand, 4 thigh, 5 shin and foot), y = how far along its bone,\n// z = its distance from the bone, in metres. The landmarks are the fixture's.\nfn boneSpan(p: vec3f, a: vec3f, b: vec3f) -> vec2f {\n  let ab = b - a;\n  let t = clamp(dot(p - a, ab) / dot(ab, ab), 0.0, 1.0);\n  return vec2f(t, length(p - (a + ab * t)));\n}\n\nfn boneAt(rest: vec3f) -> vec3f {\n  let side = vec3f(abs(rest.x), rest.y, rest.z);\n  var s = boneSpan(side, vec3f(0.0, 1.4, 0.02), vec3f(0.0, 0.94, 0.0));\n  var best = s.y - 0.15;\n  var found = vec3f(0.0, s.x, s.y);\n  s = boneSpan(side, vec3f(0.0, 1.61, 0.035), vec3f(0.0, 1.66, 0.04));\n  if (s.y - 0.1 < best) { best = s.y - 0.1; found = vec3f(1.0, s.x, s.y); }\n  s = boneSpan(side, vec3f(0.187, 1.401, 0.019), vec3f(0.355, 1.207, 0.018));\n  if (s.y - 0.055 < best) { best = s.y - 0.055; found = vec3f(2.0, s.x, s.y); }\n  s = boneSpan(side, vec3f(0.355, 1.207, 0.018), vec3f(0.5, 1.06, 0.23));\n  if (s.y - 0.045 < best) { best = s.y - 0.045; found = vec3f(3.0, s.x, s.y); }\n  s = boneSpan(side, vec3f(0.109, 0.936, -0.006), vec3f(0.152, 0.506, 0.028));\n  if (s.y - 0.085 < best) { best = s.y - 0.085; found = vec3f(4.0, s.x, s.y); }\n  s = boneSpan(side, vec3f(0.152, 0.506, 0.028), vec3f(0.197, 0.072, 0.015));\n  if (s.y - 0.055 < best) { best = s.y - 0.055; found = vec3f(5.0, s.x, s.y); }\n  return found;\n}\n\n// Raw pigment under a paint: chalkier, a little darker, with its own grain.\nfn rawOf(paint: vec3f, rest: vec3f) -> vec3f {\n  let grey = dot(paint, vec3f(0.3, 0.55, 0.15));\n  let speck = 0.82 + 0.36 * dustNoise(rest * 260.0);\n  return mix(vec3f(grey) * 0.9 + vec3f(0.05, 0.035, 0.03), paint, 0.62) * 0.78 * speck;\n}\n\n// The core: packed pigment, most of its paint's hue gone.\nfn coreOf(paint: vec3f, rest: vec3f) -> vec3f {\n  let grey = dot(paint, vec3f(0.3, 0.55, 0.15));\n  let speck = 0.8 + 0.4 * dustNoise(rest * 200.0);\n  return mix(vec3f(grey) * 0.8 + vec3f(0.07, 0.045, 0.04), paint, 0.3) * 0.6 * speck;\n}\n\n// The paint: flat shapes laid out in the reference pose. Broad diagonal bands, hooped\n// shins and forearms, and a few large discs.\nfn paletteAt(rest: vec3f) -> vec3f {\n  let coral = vec3f(0.86, 0.17, 0.11);\n  let saffron = vec3f(0.93, 0.58, 0.05);\n  let cream = vec3f(0.82, 0.76, 0.63);\n  let ink = vec3f(0.035, 0.05, 0.27);\n  let rose = vec3f(0.74, 0.07, 0.33);\n  let band = i32(floor((rest.y + rest.x * 0.6 + 4.0) / 0.2)) % 4;\n  var c = coral;\n  if (band == 1) { c = cream; }\n  if (band == 2) { c = ink; }\n  if (band == 3) { c = saffron; }\n  // Hoops below the knee and along the forearm.\n  let forearm = length(rest.xz) > 0.33 && rest.y < 1.3;\n  if (rest.y < 0.46 || forearm) {\n    let along = select(rest.y, length(rest.xz) * 1.4, forearm);\n    c = select(ink, cream, fract(along / 0.085) > 0.5);\n  }\n  // Discs: a sphere in the reference pose cuts the skin in a circle.\n  let side = vec3f(abs(rest.x), rest.y, rest.z);\n  let chest = length(rest - vec3f(0.07, 1.32, 0.1));\n  if (chest < 0.15) { c = select(rose, saffron, chest < 0.07); }\n  let hip = length(rest - vec3f(-0.12, 0.92, 0.06));\n  if (hip < 0.14) { c = select(cream, coral, hip < 0.065); }\n  let back = length(rest - vec3f(-0.05, 1.25, -0.12));\n  if (back < 0.16) { c = select(saffron, ink, back < 0.08); }\n  let knee = length(side - vec3f(0.11, 0.62, 0.03));\n  if (knee < 0.1) { c = rose; }\n  let crown = length(rest - vec3f(0.0, 1.74, 0.0));\n  if (crown < 0.13) { c = select(saffron, rose, crown < 0.075); }\n  return c;\n}\n// ---- end of the one field ------------------------------------------------------------\n\n// A joint's centre in the pose: the midpoint of two skin vertices either side of it (the\n// fixture's vertex numbers, fixture-joints.json; a live body brings joints of its own).\nfn joint(a: u32, b: u32) -> vec3f {\n  return (lookupAt(a).position + lookupAt(b).position) * 0.5;\n}\n\n// When a body part stops being solid: the front's value at its middle in the reference\n// pose, without the islands.\nfn solidUntil(rest: vec3f, width: f32) -> f32 {\n  let height = clamp(rest.y / 1.8, 0.0, 1.0);\n  let reach = clamp(length(rest.xz) / 0.6, 0.0, 1.0);\n  let order = clamp(1.0 - height - 0.2 * reach, 0.0, 1.0);\n  return 0.03 + 0.94 * (order * (1.0 - width) + 0.5 * width);\n}\n\nfn process(p: Point, ctx: PointCtx) -> Point {\n  var q = p;\n  let rest = p.position; // the Sprinkle's position is the reference pose, every frame\n  let a = lookupAt(p.prim.x);\n  let b = lookupAt(p.prim.y);\n  let c = lookupAt(p.prim.z);\n  let w = p.primuv;\n  let pos = a.position * w.x + b.position * w.y + c.position * w.z;\n  q.position = pos;\n  q.normal = normalize(a.normal * w.x + b.normal * w.y + c.normal * w.z + vec3f(0.0, 1e-6, 0.0));\n\n  // Surface velocity from TIMED pose differences: the step since the pose last changed over\n  // the time it took, so a 30 Hz input under a 60 Hz frame is not read as stop-go.\n  let step = pos - p.lastPos;\n  let dt = ctx.absTime - p.lastT;\n  if (ctx.firstRun == 1u || dt <= 0.0 || dt > 0.5 || length(step) > ctx.params.fastest * dt) {\n    q.vel = vec3f(0.0); // new storage, a clock that went back, a stall, or a cut\n    q.lastPos = pos;\n    q.lastT = ctx.absTime;\n  } else if (length(step) > 1e-6) {\n    q.vel = step / dt;\n    q.lastPos = pos;\n    q.lastT = ctx.absTime;\n  } else if (dt > ctx.params.hold) {\n    q.vel = vec3f(0.0); // a held pose\n    q.lastT = ctx.absTime;\n  }\n  q.tint = vec4f(paletteAt(rest), erosionAt(rest, ctx.params.width));\n  // How deep the crust is under this seed: the share of its distance from the bone that the\n  // crust layer gives up (kernel_crust's keep), and never less than a grain.\n  q.thick = max(boneAt(rest).z * (1.0 - ctx.params.crustKeep), 0.002);\n\n  // THE BODY AS TEN CAPSULES, for falling grains to run off. They are not seeds' data: they\n  // ride in the first ten slots because the grains kernel has one lookup, and this is it.\n  // capA = one end and the radius, capB = the other end and the progress up to which that\n  // part is still solid.\n  if (ctx.index < 10u) {\n    let w0 = ctx.params.width;\n    let shoulderL = joint(17623u, 8325u);\n    let shoulderR = joint(18340u, 1653u);\n    let hipL = joint(10917u, 16735u);\n    let hipR = joint(4287u, 13888u);\n    var a0 = (shoulderL + shoulderR) * 0.5;\n    var b0 = (hipL + hipR) * 0.5;\n    var r0 = 0.14;\n    var mid = vec3f(0.0, 1.17, 0.0);\n    switch ctx.index {\n      case 1u {\n        let neck = joint(857u, 799u);\n        let top = lookupAt(881u).position;\n        a0 = mix(neck, top, 0.45); b0 = mix(neck, top, 0.62); r0 = 0.1; mid = vec3f(0.0, 1.64, 0.04);\n      }\n      case 2u { a0 = shoulderL; b0 = joint(10037u, 10051u); r0 = 0.052; mid = vec3f(0.27, 1.3, 0.02); }\n      case 3u { a0 = shoulderR; b0 = joint(3369u, 3383u); r0 = 0.052; mid = vec3f(0.27, 1.3, 0.02); }\n      case 4u { a0 = joint(10037u, 10051u); b0 = joint(10561u, 10582u); r0 = 0.044; mid = vec3f(0.44, 1.12, 0.14); }\n      case 5u { a0 = joint(3369u, 3383u); b0 = joint(3896u, 3917u); r0 = 0.044; mid = vec3f(0.44, 1.12, 0.14); }\n      case 6u { a0 = hipL; b0 = joint(17132u, 11245u); r0 = 0.08; mid = vec3f(0.13, 0.72, 0.01); }\n      case 7u { a0 = hipR; b0 = joint(17914u, 4627u); r0 = 0.08; mid = vec3f(0.13, 0.72, 0.01); }\n      case 8u { a0 = joint(17132u, 11245u); b0 = joint(12940u, 13036u); r0 = 0.055; mid = vec3f(0.175, 0.29, 0.02); }\n      case 9u { a0 = joint(17914u, 4627u); b0 = joint(6343u, 6440u); r0 = 0.055; mid = vec3f(0.175, 0.29, 0.02); }\n      default {}\n    }\n    q.capA = vec4f(a0, r0);\n    q.capB = vec4f(b0, solidUntil(mid, w0));\n  }\n  return q;\n}\n",
           "substeps": 1,
           "width": {
             "bindings": {
               "expression": {
                 "kind": "expression",
-                "source": "op('slider_width').chan.value"
+                "source": "op('slider_width').chan.width"
               },
               "static": {
                 "kind": "static",
@@ -1042,28 +1467,24 @@
         },
         "type": "pointKernel"
       },
-      "nd_shadowshot": {
-        "definitionVersion": 1,
-        "id": "nd_shadowshot",
-        "label": "render_shadow",
+      "nd_sfling": {
+        "definitionVersion": 2,
+        "id": "nd_sfling",
+        "label": "slider_fling",
         "parameters": {
-          "background": [
-            0,
-            0,
-            0,
-            1
-          ],
-          "camera": "camera_stage",
-          "depthOutput": true,
-          "lights": "light_shadow",
-          "scenes": "geometry_floor geometry_bodyshadow geometry_grainshadow",
-          "shadowOutput": true
+          "caption": "Fling",
+          "channel": "fling",
+          "defaultValue": 1,
+          "max": 2,
+          "min": 0,
+          "step": 0,
+          "value": 1
         },
         "position": {
-          "x": 1280,
-          "y": 600
+          "x": -320,
+          "y": -620
         },
-        "type": "render"
+        "type": "slider"
       },
       "nd_shell": {
         "definitionVersion": 1,
@@ -1073,36 +1494,8 @@
           "attributes": "[{\"name\": \"position\", \"type\": \"vec3f\", \"default\": [0, 0, 0], \"semantic\": \"position\"}, {\"name\": \"normal\", \"type\": \"vec3f\", \"default\": [0, 1, 0]}, {\"name\": \"rest\", \"type\": \"vec3f\", \"default\": [0, 0, 0]}, {\"name\": \"restx\", \"type\": \"vec4f\", \"default\": [0, 0, 0, 1]}]",
           "capacity": 18394,
           "iterations": 1,
-          "kernel": "// Between the body and its Geometry. Two jobs.\n// 1. It hands the material each vertex's place in the reference pose (`restx`, which the\n//    Geometry maps to Tint), so paint and erosion are per pixel in that pose.\n// 2. It removes the surface the front has passed from EVERY pass. A discard in the material\n//    cuts the lit picture only: the shadow maps, the depth output and the occlusion prepass\n//    still draw the whole body (measured 2026-12-01). So a vertex whose whole neighbourhood\n//    is below the progress is written as not-a-number, and the GPU drops every triangle\n//    that touches it. The neighbourhood is `reach` metres in the reference pose, the longest\n//    edge of the mesh, so a dropped triangle is one the material had fully discarded.\nstruct Params {\n  progress: f32,  // @default 0  The crumble, 0 intact to 1 gone. The same number the material and the grains read.\n  width: f32,     // @default 0.45  The same front width the material and the seeds read.\n  reach: f32,     // @default 0.02  Longest edge of the mesh, in metres: how far round a vertex must be gone before it is dropped.\n  nothing: f32,   // @default 0  Leave at 0. Dividing it by itself is how a dropped vertex becomes not-a-number.\n}\n\n// ---- THE ONE FIELD -------------------------------------------------------------------\n// This block is the same text in material_body, kernel_shell and kernel_seeds. It is a\n// function of the REFERENCE pose only (metres, floor y = 0), so a place on the body keeps\n// its value and its colour whatever the body does. erosionAt is the progress at which that\n// place leaves the body: the material discards below it, the shell drops what is wholly\n// below it, and a seed emits its grains on the frame the progress crosses it.\nfn dustHash(p: vec3f) -> f32 {\n  var q = fract(p * vec3f(0.1031, 0.1030, 0.0973));\n  q += dot(q, q.yxz + 33.33);\n  return fract((q.x + q.y) * q.z);\n}\n\nfn dustNoise(p: vec3f) -> f32 {\n  let i = floor(p);\n  let f = fract(p);\n  let u = f * f * (3.0 - 2.0 * f);\n  let a = mix(dustHash(i), dustHash(i + vec3f(1.0, 0.0, 0.0)), u.x);\n  let b = mix(dustHash(i + vec3f(0.0, 1.0, 0.0)), dustHash(i + vec3f(1.0, 1.0, 0.0)), u.x);\n  let c = mix(dustHash(i + vec3f(0.0, 0.0, 1.0)), dustHash(i + vec3f(1.0, 0.0, 1.0)), u.x);\n  let d = mix(dustHash(i + vec3f(0.0, 1.0, 1.0)), dustHash(i + vec3f(1.0, 1.0, 1.0)), u.x);\n  return mix(mix(a, b, u.y), mix(c, d, u.y), u.z);\n}\n\n// The front without its grain: head and hands go first, the feet last, and `width` is the\n// share of the range the noise takes, which is what leaves islands behind the front.\nfn erosionCoarse(rest: vec3f, width: f32) -> f32 {\n  let height = clamp(rest.y / 1.8, 0.0, 1.0);\n  let reach = clamp(length(rest.xz) / 0.6, 0.0, 1.0);\n  let order = clamp(1.0 - height - 0.2 * reach, 0.0, 1.0);\n  let islands = dustNoise(rest * 6.5 + vec3f(3.1, 7.7, 1.3)) * 0.65 + dustNoise(rest * 17.0 + vec3f(9.2, 0.4, 5.5)) * 0.35;\n  let broken = smoothstep(0.18, 0.82, islands);\n  return order * (1.0 - width) + broken * width;\n}\n\nconst DUST_GRAIN: f32 = 0.05; // the range the fine grain takes: the powdery edge of the front\n\nfn erosionAt(rest: vec3f, width: f32) -> f32 {\n  let grain = dustNoise(rest * 150.0) - 0.5;\n  return clamp(0.03 + 0.94 * (erosionCoarse(rest, width) + grain * DUST_GRAIN), 0.01, 0.99);\n}\n\n// The paint: flat shapes laid out in the reference pose. Broad diagonal bands, hooped\n// shins and forearms, and a few large discs.\nfn paletteAt(rest: vec3f) -> vec3f {\n  let coral = vec3f(0.86, 0.17, 0.11);\n  let saffron = vec3f(0.93, 0.58, 0.05);\n  let cream = vec3f(0.82, 0.76, 0.63);\n  let ink = vec3f(0.035, 0.05, 0.27);\n  let rose = vec3f(0.74, 0.07, 0.33);\n  let band = i32(floor((rest.y + rest.x * 0.6 + 4.0) / 0.2)) % 4;\n  var c = coral;\n  if (band == 1) { c = cream; }\n  if (band == 2) { c = ink; }\n  if (band == 3) { c = saffron; }\n  // Hoops below the knee and along the forearm.\n  let forearm = length(rest.xz) > 0.33 && rest.y < 1.3;\n  if (rest.y < 0.46 || forearm) {\n    let along = select(rest.y, length(rest.xz) * 1.4, forearm);\n    c = select(ink, cream, fract(along / 0.085) > 0.5);\n  }\n  // Discs: a sphere in the reference pose cuts the skin in a circle.\n  let side = vec3f(abs(rest.x), rest.y, rest.z);\n  let chest = length(rest - vec3f(0.07, 1.32, 0.1));\n  if (chest < 0.15) { c = select(rose, saffron, chest < 0.07); }\n  let hip = length(rest - vec3f(-0.12, 0.92, 0.06));\n  if (hip < 0.14) { c = select(cream, coral, hip < 0.065); }\n  let back = length(rest - vec3f(-0.05, 1.25, -0.12));\n  if (back < 0.16) { c = select(saffron, ink, back < 0.08); }\n  let knee = length(side - vec3f(0.11, 0.62, 0.03));\n  if (knee < 0.1) { c = rose; }\n  let crown = length(rest - vec3f(0.0, 1.74, 0.0));\n  if (crown < 0.13) { c = select(saffron, rose, crown < 0.075); }\n  return c;\n}\n// ---- end of the one field ------------------------------------------------------------\n\nfn process(p: Point, ctx: PointCtx) -> Point {\n  var q = p;\n  q.restx = vec4f(p.rest, 1.0);\n  let w = ctx.params.width;\n  let r = ctx.params.reach;\n  var last = erosionCoarse(p.rest, w);\n  last = max(last, erosionCoarse(p.rest + vec3f(r, 0.0, 0.0), w));\n  last = max(last, erosionCoarse(p.rest - vec3f(r, 0.0, 0.0), w));\n  last = max(last, erosionCoarse(p.rest + vec3f(0.0, r, 0.0), w));\n  last = max(last, erosionCoarse(p.rest - vec3f(0.0, r, 0.0), w));\n  last = max(last, erosionCoarse(p.rest + vec3f(0.0, 0.0, r), w));\n  last = max(last, erosionCoarse(p.rest - vec3f(0.0, 0.0, r), w));\n  // The same scaling erosionAt applies, with the whole of the fine grain on top.\n  let whole = 0.03 + 0.94 * (last + 0.5 * DUST_GRAIN) + 0.01;\n  if (whole < ctx.params.progress) {\n    q.position = vec3f(ctx.params.nothing / ctx.params.nothing);\n  }\n  return q;\n}\n",
-          "nothing": 0,
-          "progress": {
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('slider_take').chan.value"
-              },
-              "static": {
-                "kind": "static",
-                "value": 0
-              }
-            },
-            "mode": "expression"
-          },
-          "reach": 0.02,
-          "substeps": 1,
-          "width": {
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('slider_width').chan.value"
-              },
-              "static": {
-                "kind": "static",
-                "value": 0.45
-              }
-            },
-            "mode": "expression"
-          }
+          "kernel": "// Between the body and the Geometry of its PAINT. It hands the material each vertex's place\n// in the reference pose (`restx`, which the Geometry maps to Tint), so paint and erosion are\n// per pixel in that pose. The surface itself is cut by the material's `coverage`, in every\n// pass; nothing is moved here.\n\nfn process(p: Point, ctx: PointCtx) -> Point {\n  var q = p;\n  q.restx = vec4f(p.rest, 1.0);\n  return q;\n}\n",
+          "substeps": 1
         },
         "position": {
           "x": 320,
@@ -1134,11 +1527,11 @@
             1
           ],
           "camera": "camera_stage",
-          "depthOutput": true,
+          "depthOutput": false,
           "environmentIntensity": 0.22,
           "environmentTaps": 16,
-          "lights": "light_key light_fill light_rim light_wall",
-          "scenes": "geometry_wall geometry_floor geometry_body geometry_grains geometry_dust"
+          "lights": "light_key light_top light_fill light_rim",
+          "scenes": "geometry_wall geometry_floor geometry_body geometry_crust geometry_core geometry_grains geometry_dust"
         },
         "position": {
           "x": 1280,
@@ -1165,8 +1558,8 @@
         "id": "nd_sprog",
         "label": "slider_progress",
         "parameters": {
-          "caption": "Crumble",
-          "channel": "value",
+          "caption": "Scrub",
+          "channel": "scrub",
           "defaultValue": 0,
           "max": 1,
           "min": 0,
@@ -1184,8 +1577,8 @@
         "id": "nd_sreform",
         "label": "slider_reform",
         "parameters": {
-          "caption": "Take: reform time (s)",
-          "channel": "value",
+          "caption": "Reform time (s)",
+          "channel": "reform",
           "defaultValue": 2.2,
           "max": 20,
           "min": 0.2,
@@ -1203,8 +1596,8 @@
         "id": "nd_sreset",
         "label": "slider_reset",
         "parameters": {
-          "caption": "Take: reset at (s)",
-          "channel": "value",
+          "caption": "Take: reform at (s)",
+          "channel": "reset",
           "defaultValue": 11.2,
           "max": 120,
           "min": 0,
@@ -1217,66 +1610,13 @@
         },
         "type": "slider"
       },
-      "nd_stake": {
-        "definitionVersion": 2,
-        "id": "nd_stake",
-        "label": "slider_take",
-        "parameters": {
-          "caption": "Progress (read only)",
-          "channel": "value",
-          "defaultValue": 0,
-          "max": 1,
-          "min": 0,
-          "step": 0,
-          "value": {
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "clamp(max(op('slider_progress').chan.value, clamp((time - op('slider_cue').chan.value) / op('slider_collapse').chan.value, 0, 1) - clamp((time - op('slider_reset').chan.value) / op('slider_reform').chan.value, 0, 1)), 0, 1)"
-              },
-              "static": {
-                "kind": "static",
-                "value": 0
-              }
-            },
-            "mode": "expression"
-          }
-        },
-        "position": {
-          "x": -320,
-          "y": -900
-        },
-        "type": "slider"
-      },
-      "nd_sun": {
-        "definitionVersion": 1,
-        "id": "nd_sun",
-        "label": "light_shadow",
-        "parameters": {
-          "direction": [
-            -0.08,
-            -1,
-            -0.06
-          ],
-          "intensity": 1,
-          "kind": "directional",
-          "shadowExtent": 3.4,
-          "shadowSoftness": 4,
-          "shadows": true
-        },
-        "position": {
-          "x": 1280,
-          "y": 1000
-        },
-        "type": "light"
-      },
       "nd_swidth": {
         "definitionVersion": 2,
         "id": "nd_swidth",
         "label": "slider_width",
         "parameters": {
           "caption": "Front width",
-          "channel": "value",
+          "channel": "width",
           "defaultValue": 0.45,
           "max": 1,
           "min": 0,
@@ -1288,6 +1628,90 @@
           "y": -760
         },
         "type": "slider"
+      },
+      "nd_swind": {
+        "definitionVersion": 2,
+        "id": "nd_swind",
+        "label": "slider_wind",
+        "parameters": {
+          "caption": "Wind",
+          "channel": "wind",
+          "defaultValue": 0,
+          "max": 2,
+          "min": -2,
+          "step": 0,
+          "value": 0
+        },
+        "position": {
+          "x": -320,
+          "y": -480
+        },
+        "type": "slider"
+      },
+      "nd_tcrumble": {
+        "definitionVersion": 2,
+        "id": "nd_tcrumble",
+        "label": "toggle_crumble",
+        "parameters": {
+          "caption": "Crumble",
+          "channel": "crumble",
+          "defaultOn": false,
+          "on": false
+        },
+        "position": {
+          "x": -960,
+          "y": -900
+        },
+        "type": "toggle"
+      },
+      "nd_top": {
+        "definitionVersion": 1,
+        "id": "nd_top",
+        "label": "light_top",
+        "parameters": {
+          "color": [
+            0.92,
+            0.96,
+            1,
+            1
+          ],
+          "direction": [
+            0.06,
+            -1,
+            0.12
+          ],
+          "intensity": 0.7,
+          "kind": "directional",
+          "shadowCenter": [
+            0,
+            0.9,
+            0
+          ],
+          "shadowExtent": 1.7,
+          "shadowSoftness": 4,
+          "shadows": true
+        },
+        "position": {
+          "x": 960,
+          "y": 200
+        },
+        "type": "light"
+      },
+      "nd_ttake": {
+        "definitionVersion": 2,
+        "id": "nd_ttake",
+        "label": "toggle_take",
+        "parameters": {
+          "caption": "Timeline take",
+          "channel": "take",
+          "defaultOn": true,
+          "on": true
+        },
+        "position": {
+          "x": -960,
+          "y": -760
+        },
+        "type": "toggle"
       },
       "nd_wgrid": {
         "definitionVersion": 1,
@@ -1346,6 +1770,34 @@
           "y": 1000
         },
         "type": "light"
+      },
+      "nd_xprog": {
+        "definitionVersion": 1,
+        "id": "nd_xprog",
+        "label": "expression_progress",
+        "parameters": {
+          "defaults": "rate = 0; scrub = 0",
+          "expressions": "progress = clamp(max(rate, scrub), 0, 1)"
+        },
+        "position": {
+          "x": 0,
+          "y": -1080
+        },
+        "type": "valueExpression"
+      },
+      "nd_xrate": {
+        "definitionVersion": 1,
+        "id": "nd_xrate",
+        "label": "expression_rate",
+        "parameters": {
+          "defaults": "crumble = 0; take = 0; cue = 0; reset = 0; collapse = 3; reform = 2",
+          "expressions": "rate = max(crumble, take * (time >= cue) * (time < reset)) * (1 / collapse + 1 / reform) - 1 / reform - (abstime < 0.1) * 1000"
+        },
+        "position": {
+          "x": -640,
+          "y": -1080
+        },
+        "type": "valueExpression"
       }
     },
     "revision": 2
