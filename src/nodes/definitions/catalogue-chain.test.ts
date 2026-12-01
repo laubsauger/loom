@@ -91,7 +91,7 @@ function errorsOf(diagnostics: ReadonlyArray<{ severity: string; message: string
  * meshFileIn (T1353b) too: its buffers are FED by a registered source, never written by a
  * pass, so its whole output is the pointset payload naming them.
  */
-const PAYLOAD_ONLY: ReadonlySet<string> = new Set(["pointTopology", "meshFileIn", "camera", "light", "projector", "geometry", "materialUnlit", "materialPhong", "materialPbr", "materialGlass", "materialWgsl"]);
+const PAYLOAD_ONLY: ReadonlySet<string> = new Set(["pointTopology", "meshFileIn", "camera", "light", "projector", "geometry", "materialUnlit", "materialPhong", "materialPbr", "materialGlass", "materialHair", "materialWgsl"]);
 
 describe("the catalogue compiles through the real compiler", () => {
   it("registers the whole catalogue in one registry with no type collisions", () => {

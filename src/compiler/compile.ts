@@ -4,6 +4,7 @@ import type { NodeRegistryView } from "../nodes/registry/registry.ts";
 import { instanceShapeIndex } from "../nodes/definitions/render-instances.ts";
 import { attributeBinding } from "../nodes/definitions/point-storage.ts";
 import { lineStorage, lineUniforms } from "../nodes/definitions/line-draw.ts";
+import { hairUniforms } from "../nodes/definitions/material-hair.ts";
 import { bypassPassthroughPairs } from "../domain/graph/bypass.ts";
 import { supportsChannelMask } from "../domain/graph/channel-mask.ts";
 import { isDefaultChannelMask } from "../domain/types/graph.ts";
@@ -2350,7 +2351,8 @@ export function compileGraphRetaining(request: CompileRequest): CompileGraphResu
               topology: "triangle-strip",
               ...(payload.blend === "additive" ? { blend: "additive" as const, depthWrite: false } : {}),
               shader: sceneSurfaceWgsl({
-                model: geometryModel,
+                /* T1889b: lines under a Material · Hair are lit by it in the tile too. */
+                model: material.model === "hair" ? "hair" : geometryModel,
                 lightCount: 2,
                 lines: storage.option,
                 ...(payload.blend === "additive" ? { additive: true } : {}),
@@ -2364,6 +2366,7 @@ export function compileGraphRetaining(request: CompileRequest): CompileGraphResu
                 model: identityMatrix(),
                 modelNormal: identityMatrix(),
                 ...lineUniforms(payload, storage.strips, previewSize[1]),
+                ...(material.model === "hair" ? hairUniforms(material) : {}),
               },
             });
           }

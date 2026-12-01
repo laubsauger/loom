@@ -270,6 +270,19 @@ export interface GeometryPayload {
     readonly density: number;
     /** How much of its share of a shadow-map texel a line thinner than one casts: 1 is its own width. */
     readonly shadowDensity: number;
+    /** Multiplies the light a lit model receives on the lines; a mapped `occlusion` multiplies it per point. */
+    readonly occlusion: number;
+    /**
+     * What the lines' points carry for a material to read, each mapped by name on the
+     * Geometry and absent when it is not: where a point is along its line (0 to 1), the
+     * line's own number (read at its first point), the direction a material shades by, the
+     * normal a lit model shades by, and the light multiplier per point.
+     */
+    readonly along?: ScenePairRef & { readonly type: string; readonly channel?: string };
+    readonly id?: ScenePairRef & { readonly type: string; readonly channel?: string };
+    readonly tangent?: ScenePairRef;
+    readonly shadeNormal?: ScenePairRef;
+    readonly occlusionMap?: ScenePairRef & { readonly type: string; readonly channel?: string };
   };
   /**
    * The per-point primitive's sizing. Instances wear the `shape` (T428b); the two
@@ -389,7 +402,33 @@ export type MapExtend = "hold" | "repeat" | "mirror";
 
 export interface MaterialPayload {
   readonly kind: "material";
-  readonly model: "unlit" | "lambert" | "phong" | "pbr" | "glass";
+  readonly model: "unlit" | "lambert" | "phong" | "pbr" | "glass" | "hair";
+  /**
+   * T1889b — present exactly when model === "hair": how LINES are lit as fibers (Material ·
+   * Hair, `src/nodes/definitions/material-hair.ts`, which holds every default and clamp).
+   * `baseColor` is the fibers' colour and `roughness` the width of the highlight along one.
+   * All of it is values but `shadow`, which picks how a line reads a shadow map.
+   */
+  readonly hair?: {
+    readonly rootColor: readonly [number, number, number];
+    readonly rootExtent: number;
+    readonly tipColor: readonly [number, number, number];
+    readonly tipFrom: number;
+    readonly colorVariation: number;
+    readonly roughnessVariation: number;
+    /** The cuticle's tilt, in degrees. */
+    readonly shift: number;
+    readonly shiftVariation: number;
+    readonly specular: number;
+    readonly scatter: number;
+    readonly wrap: number;
+    readonly selfShadow: number;
+    readonly rootShade: number;
+    readonly shadeExtent: number;
+    readonly shadow: "attenuated" | "hard";
+    /** Per world unit of depth behind the shadow map's first surface. */
+    readonly shadowAbsorption: number;
+  };
   /** Linear-space base/diffuse colour. */
   readonly baseColor: readonly [number, number, number, number];
   readonly specularColor: readonly [number, number, number];

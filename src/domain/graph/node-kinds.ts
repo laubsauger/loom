@@ -297,6 +297,7 @@ export const NODE_KINDS: Readonly<Record<string, string>> = {
   materialPbr: "material",
   materialGlass: "material",
   materialWgsl: "material",
+  materialHair: "material",
 
   // points: sources
   pointGenerator: "generator",

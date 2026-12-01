@@ -13,8 +13,9 @@ import { packedAccessorWgsl, packedBindingsWgsl, type PackedRead } from "./insta
  * THREE TEXTS, so the rasteriser can change without the node's inputs changing (D20):
  *
  *   REPRESENTATION  `lineStation(line, station)`: where the line is, which way it runs, how
- *                   thick it is there, how far along. It knows the claim, the maps, the taper
- *                   and Density. It knows no camera, no pixel and no light.
+ *                   thick it is there, how far along, and what its points carry for a
+ *                   material to read. It knows the claim, the maps, the taper and Density.
+ *                   It knows no camera, no pixel and no light.
  *   VISIBILITY      `lineVertex(line, vertex)`: the station pushed out across the one axis
  *                   the pass's VIEWER can see, and held to a floor in pixels. It knows the
  *                   target. It knows no material.
@@ -29,6 +30,9 @@ import { packedAccessorWgsl, packedBindingsWgsl, type PackedRead } from "./insta
  * row (so whatever moves the camera of a pass moves its lines' faces with it: a preview's
  * orbit writes the eye). A depth sweep has a `viewer` row: a point (w = 1) or a direction
  * (w = 0).
+ *
+ * WHAT A LINE'S POINTS CARRY arrives by name, in Map mode on the Geometry, and has a
+ * default when nothing is mapped (D0): the renderer invents none of it.
  */
 
 /** Where a Lines draw reads from: the producer's buffers, bound whole. */
@@ -40,6 +44,16 @@ export interface SceneLinesOption {
   readonly width?: PackedRead & { readonly channel?: string };
   /** Tint in Map mode: a vec4f per point. */
   readonly tint?: PackedRead;
+  /** Along in Map mode: where a point is along its line, 0 to 1 (Curve Frames' `curveU`). Absent: by its place in the strip. */
+  readonly along?: PackedRead & { readonly channel?: string };
+  /** Id in Map mode: the line's own number, read at its first point (an f32, or a channel of a float vector). Absent: its row in the claim. */
+  readonly id?: PackedRead & { readonly channel?: string };
+  /** Tangent in Map mode: the direction a material shades by, a vec3f per point. Absent: the drawn line's own. Lit draws only. */
+  readonly tangent?: PackedRead;
+  /** Shade Normal in Map mode: the normal a lit model shades by, a vec3f per point. Absent: the tube's. Lit draws only. */
+  readonly shadeNormal?: PackedRead;
+  /** Occlusion in Map mode: an f32 per point multiplying the light a lit model receives. Lit draws only. */
+  readonly occlusion?: PackedRead & { readonly channel?: string };
 }
 
 /**
@@ -47,7 +61,7 @@ export interface SceneLinesOption {
  * surface block's own row and holds the claim: x = points a line, y = lines.
  */
 export const LINES_PARAM_FIELDS = `  line: vec4f,              // T1889b: x = radius, y = min pixel width, z = half the target's height in pixels, w = density
-  lineShape: vec4f,         // x = tip width, y = taper from, z = soft, w reserved
+  lineShape: vec4f,         // x = tip width, y = taper from, z = soft, w = occlusion (the constant; a map multiplies it)
 `;
 /** A depth sweep's extra row: who looks. xyz the eye, or the way to a light; w = 1 a point, 0 a direction. */
 export const LINES_VIEWER_FIELD = `  viewer: vec4f,            // T1889b: who the ribbon faces
@@ -59,25 +73,36 @@ export const LINES_CASTERS_FIELD = `  lineShadow: vec4f,        // T1889b: x = s
 /**
  * THE REPRESENTATION: the bindings, an accessor per attribute read, and `lineStation`.
  *
- * `lineHash` is a PCG step on the line's row, 24 bits of it as a float in [0, 1): exact in
- * f32, so the CPU reference keeps the same lines at the same Density to the line.
+ * `lineHash` is a PCG step on the line's number, 24 bits of it as a float in [0, 1): exact
+ * in f32, so the CPU reference keeps the same lines at the same Density to the line. The
+ * number is the line's row in the claim, or its mapped Id, which stays the line's when the
+ * pointset is re-ordered or thinned.
  *
  * A PADDED line (the curve family's D2: a line shorter than the claim repeats its last
  * point) has segments of no length. The tangent there is the last one the line had, found
  * by walking back; the ribbon has no area there whatever the tangent is.
+ *
+ * `normalMatrix` is the expression of the object's normal matrix in the pass's block, or
+ * absent where the pass has none (a depth sweep reads no Shade Normal).
  */
-export function linesStorageWgsl(lines: SceneLinesOption, binding: { readonly prefix: string; readonly base: number }): string {
+export function linesStorageWgsl(lines: SceneLinesOption, binding: { readonly prefix: string; readonly base: number }, normalMatrix?: string): string {
   const read = (name: string, attribute: PackedRead | undefined): string =>
     attribute === undefined ? "" : `${packedAccessorWgsl(name, binding.prefix, { group: attribute.group, offset: attribute.offset, type: attribute.type })}\n`;
-  const width = lines.width === undefined ? "1.0" : `linePointWidth(slot)${lines.width.channel === undefined ? "" : `.${lines.width.channel}`}`;
-  return `${packedBindingsWgsl(binding.prefix, lines.groups, binding.base)}${read("linePointPosition", lines.position)}${read("linePointWidth", lines.width)}${read("linePointTint", lines.tint)}
+  const channel = (attribute: { readonly channel?: string } | undefined): string => (attribute?.channel === undefined ? "" : `.${attribute.channel}`);
+  const width = lines.width === undefined ? "1.0" : `linePointWidth(slot)${channel(lines.width)}`;
+  const id = lines.id === undefined ? "line" : `u32(max(linePointId(line * cols)${channel(lines.id)}, 0.0))`;
+  const shadeNormal = lines.shadeNormal === undefined || normalMatrix === undefined ? "vec3f(0.0)" : `(${normalMatrix} * vec4f(linePointShadeNormal(slot), 0.0)).xyz`;
+  return `${packedBindingsWgsl(binding.prefix, lines.groups, binding.base)}${read("linePointPosition", lines.position)}${read("linePointWidth", lines.width)}${read("linePointTint", lines.tint)}${read("linePointAlong", lines.along)}${read("linePointId", lines.id)}${read("linePointTangent", lines.tangent)}${normalMatrix === undefined ? "" : read("linePointShadeNormal", lines.shadeNormal)}${read("linePointOcclusion", lines.occlusion)}
 struct LineStation {
   position: vec3f,   // world
   local: vec3f,      // the pointset's own frame, before the object transform
-  tangent: vec3f,    // unit, first point to last
+  tangent: vec3f,    // unit, first point to last: the drawn line's own
   radius: f32,       // world units; 0 where the line is not drawn
   along: f32,        // 0 at the first point, 1 at the last
   tint: vec4f,
+  flow: vec3f,       // the direction a material shades by: the mapped Tangent, or the line's own
+  shade: vec4f,      // xyz = the mapped Shade Normal (zero: none), w = occlusion
+  id: u32,           // the line's own number
 };
 
 fn lineHash(line: u32) -> f32 {
@@ -106,14 +131,17 @@ fn lineStation(line: u32, station: u32) -> LineStation {
   }
   let length2 = dot(along, along);
   var out: LineStation;
+  out.id = ${id};
   out.local = linePointPosition(slot);
   out.position = (params.model * vec4f(out.local, 1.0)).xyz;
   out.tangent = select(vec3f(0.0, 0.0, 1.0), along / sqrt(max(length2, 1e-30)), length2 >= 1e-20);
-  out.along = f32(k) / max(f32(cols - 1u), 1.0);
+  out.along = ${lines.along === undefined ? "f32(k) / max(f32(cols - 1u), 1.0)" : `clamp(linePointAlong(slot)${channel(lines.along)}, 0.0, 1.0)`};
   let taper = mix(1.0, params.lineShape.x, smoothstep(params.lineShape.y, 1.0, out.along));
-  let kept = lineHash(line) < params.line.w;
+  let kept = lineHash(out.id) < params.line.w;
   out.radius = select(0.0, max(params.line.x * ${width} * taper, 0.0), kept);
   out.tint = ${lines.tint === undefined ? "vec4f(1.0)" : "linePointTint(slot)"};
+  out.flow = ${lines.tangent === undefined ? "out.tangent" : "(params.model * vec4f(linePointTangent(slot), 0.0)).xyz"};
+  out.shade = vec4f(${shadeNormal}, params.lineShape.w${lines.occlusion === undefined ? "" : ` * linePointOcclusion(slot)${channel(lines.occlusion)}`});
   return out;
 }
 `;
@@ -152,11 +180,9 @@ fn lineStation(line: u32, station: u32) -> LineStation {
 export function linesVisibilityWgsl(matrix: string, viewer: string, casters = false): string {
   return `struct LineVertex {
   world: vec3f,
-  local: vec3f,
-  side: vec3f,
-  tangent: vec3f,
-  tint: vec4f,
+  side: vec3f,       // across the line, as long as the ribbon is wide there
   coord: vec4f,      // x = across (-1..1), y = along (0..1), z = thin (true ÷ drawn width), w = drawn half-width in pixels
+  station: LineStation,
 };
 
 fn lineSide(tangent: vec3f, position: vec3f) -> vec3f {
@@ -182,17 +208,15 @@ fn lineVertex(line: u32, vertex: u32) -> LineVertex {
   let floored = select(0.0, max(station.radius, floorRadius), station.radius > 0.0);
 ${
     casters
-      ? `  let casts = lineHash(line + 2654435769u) < (station.radius / max(floored, 1e-30)) * params.lineShadow.x;
+      ? `  let casts = lineHash(station.id + 2654435769u) < (station.radius / max(floored, 1e-30)) * params.lineShadow.x;
   let drawn = select(0.0, floored, casts);`
       : "  let drawn = floored;"
   }
   var out: LineVertex;
   out.world = station.position + side * (across * drawn);
-  out.local = station.local;
   /* The side, as long as the ribbon is wide: the fragment stage reads the radius off it. */
   out.side = side * drawn;
-  out.tangent = station.tangent;
-  out.tint = station.tint;
+  out.station = station;
   out.coord = vec4f(across, station.along, select(0.0, station.radius / max(drawn, 1e-30), drawn > 0.0), drawn * pixelsPerUnit);
   return out;
 }
@@ -217,6 +241,9 @@ export function linesVertexWgsl(carriesLocal: boolean): string {
   @location(5) lineSide: vec3f,
 ${carriesLocal ? "  @location(6) local: vec3f,\n  @location(7) localNormal: vec3f,\n" : ""}  @location(8) @interpolate(flat) slot: u32,
   @location(9) lineTangent: vec3f,
+  @location(10) lineFlow: vec3f,
+  @location(11) lineShade: vec4f,
+  @location(12) @interpolate(flat) lineId: u32,
 };
 
 ${linesVisibilityWgsl("params.viewProjection", "vec4f(params.eye.xyz, 1.0)")}
@@ -225,24 +252,30 @@ fn vs(@builtin(vertex_index) vertex: u32, @builtin(instance_index) line: u32) ->
   let placed = lineVertex(line, vertex);
   var out: VertexOut;
   out.position = params.viewProjection * vec4f(placed.world, 1.0);
-  out.normal = normalize(cross(placed.side, placed.tangent) + vec3f(0.0, 0.0, 1e-30));
+  out.normal = normalize(cross(placed.side, placed.station.tangent) + vec3f(0.0, 0.0, 1e-30));
   out.world = placed.world;
   out.uv = vec2f(placed.coord.x * 0.5 + 0.5, placed.coord.y);
-  out.tint = placed.tint;
+  out.tint = placed.station.tint;
   out.lineCoord = placed.coord;
-  out.lineSide = placed.side;${carriesLocal ? "\n  out.local = placed.local;\n  out.localNormal = out.normal;" : ""}
+  out.lineSide = placed.side;${carriesLocal ? "\n  out.local = placed.station.local;\n  out.localNormal = out.normal;" : ""}
   out.slot = line;
-  out.lineTangent = placed.tangent;
+  out.lineTangent = placed.station.tangent;
+  out.lineFlow = placed.station.flow;
+  out.lineShade = placed.station.shade;
+  out.lineId = placed.station.id;
   return out;
 }`;
 }
 
 /**
- * The fragment stage's reading of a line, in front of the surface's own head: the TUBE
- * NORMAL. Across the width it runs from one side, over the direction the ribbon faces, to
- * the other, as a cylinder's does, so pbr, phong and lambert light a line as a round cable.
- * `lineNormal` then stands where the surface reads `input.normal`. The soft edge below
- * reads the across coordinate itself, never this one.
+ * The fragment stage's reading of a line, in front of the surface's own head.
+ *
+ * THE TUBE NORMAL. Across the width it runs from one side, over the direction the ribbon
+ * faces, to the other, as a cylinder's does, so pbr, phong and lambert light a line as a
+ * round cable. `lineNormal` then stands where the surface reads `input.normal`: the mapped
+ * Shade Normal where the points carry one (the body a coat grows on, so the coat turns from
+ * a light as the body does), the tube's otherwise. The soft edge below reads the across
+ * coordinate itself, never this one.
  *
  * `lineWorld` is THE PLACE ON THE TUBE the fragment shows: the ribbon's own point lifted
  * toward the viewer by the tube's height there, and it stands where the surface reads
@@ -252,6 +285,9 @@ fn vs(@builtin(vertex_index) vertex: u32, @builtin(instance_index) line: u32) ->
  * ribbon would lie BEHIND the light's across half the line's width and shadow itself there.
  * On the tube, a point the light can reach is in front of the light's ribbon by the radius
  * times its own lambert term, and a point it cannot reach is dark already.
+ *
+ * `lineLight` is the Geometry's Occlusion at this point: it multiplies the light a lit
+ * model receives, a light's and the ambient's.
  *
  * SOFT (`lineShape.z`): the edge falls off over that share of the half-width, for lines
  * that are light (Blend: Additive). 0 is a hard edge and coverage 1.
@@ -265,8 +301,11 @@ export const LINES_FRAGMENT_HEAD_WGSL = `  let lineT = normalize(input.lineTange
   let lineRadius = length(input.lineSide);
   let lineS = (input.lineSide - lineT * dot(lineT, input.lineSide)) / max(lineRadius, 1e-30);
   let lineHeight = sqrt(max(1.0 - lineAcross * lineAcross, 0.0));
-  let lineNormal = cross(lineS, lineT) * lineHeight + lineS * lineAcross;
+  let lineTube = cross(lineS, lineT) * lineHeight + lineS * lineAcross;
+  let lineShaded = dot(input.lineShade.xyz, input.lineShade.xyz);
+  let lineNormal = select(lineTube, input.lineShade.xyz / sqrt(max(lineShaded, 1e-30)), lineShaded > 1e-12);
   let lineWorld = input.world + cross(lineS, lineT) * (lineHeight * lineRadius);
+  let lineLight = input.lineShade.w;
 `;
 export const LINES_COVER_WGSL = `  let lineSoft = params.lineShape.z;
   let cover = select(1.0, clamp((1.0 - abs(input.lineCoord.x)) / max(lineSoft, 1e-4), 0.0, 1.0), lineSoft > 0.0);

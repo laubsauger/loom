@@ -321,7 +321,8 @@ export function minimalGraphFor(
       nodes["obscam"] = { ...mk("obscam", "camera"), label: "obscam1" };
       nodes["obslight"] = { ...mk("obslight", "light"), label: "obslight1" };
       if (firstOutput.type.kind === "material") {
-        nodes["obsgeo"] = { ...nodes["obsgeo"], parameters: { material: "subject1" } };
+        /* T1889b: a Material · Hair lights lines and is refused on anything else, so it is observed on lines. */
+        nodes["obsgeo"] = { ...nodes["obsgeo"], parameters: { material: "subject1", ...(definition.type === "materialHair" ? { mode: "lines" } : {}) } };
       }
       nodes["observe"] = mk("observe", "render", {
         scenes: firstOutput.type.kind === "scene" ? "subject1" : "obsgeo1",

@@ -183,3 +183,48 @@ export function lineCoverage(ribbon: ReadonlyArray<LineEdge>, matrix: ArrayLike<
   }
   return mask;
 }
+
+/**
+ * THE HAIR MODEL, one light's worth: what `HAIR_LIGHT_WGSL` (`scene-render.wgsl.ts`) adds to
+ * a fragment for a light of unit radiance, before the line's occlusion and root shade. The
+ * same terms in the same order.
+ *
+ *  - PRIMARY: light off the fiber's surface. A Gaussian in `sin θ_light + sin θ_view` (the
+ *    angles from the plane across the fiber), shifted by twice the cuticle's tilt and as
+ *    wide as roughness squared; the cosine of half the angle round the fiber between light
+ *    and view, over four; a dielectric's Fresnel term at index 1.55.
+ *  - DIFFUSE: the coat's colour under the body-form lambert (wrapped), a third of it Kajiya's
+ *    (a fiber across the light is bright, one along it dark).
+ *
+ * All four directions are unit; `tangent` runs first point to last, `toLight` and `toView`
+ * leave the fragment, `normal` is the one the model shades by (the Geometry's Shade Normal).
+ */
+export interface HairLobe {
+  /** After the line's own variation. */
+  readonly roughness: number;
+  /** Radians, after the line's own variation. */
+  readonly shift: number;
+  readonly specular: number;
+  readonly scatter: number;
+  readonly wrap: number;
+}
+
+export function hairLight(tangent: Vec3, toLight: Vec3, toView: Vec3, normal: Vec3, albedo: Vec3, lobe: HairLobe): Vec3 {
+  const lambert = Math.min(1, Math.max(0, (dot(normal, toLight) + lobe.wrap) / ((1 + lobe.wrap) * (1 + lobe.wrap))));
+  const sinL = dot(tangent, toLight);
+  const sinV = dot(tangent, toView);
+  const width = lobe.roughness * lobe.roughness;
+  const x = sinL + sinV - 2 * lobe.shift;
+  const longitudinal = Math.exp((-0.5 * x * x) / (width * width)) / (2.50662827 * width);
+  const lp = sub(toLight, scale(tangent, sinL));
+  const vp = sub(toView, scale(tangent, sinV));
+  const cosPhi = dot(lp, vp) / Math.sqrt(dot(lp, lp) * dot(vp, vp) + 1e-4);
+  const cosHalfPhi = Math.sqrt(Math.min(1, Math.max(0, 0.5 + 0.5 * cosPhi)));
+  const fresnel = 0.0465 + 0.9535 * (1 - Math.sqrt(Math.min(1, Math.max(0, 0.5 + 0.5 * dot(toView, toLight))))) ** 5;
+  const primary = longitudinal * 0.25 * cosHalfPhi * fresnel * (2 * lobe.specular);
+  const diffuse = lobe.scatter * (lambert + (1 - Math.abs(sinL) - lambert) * 0.33);
+  return [primary + albedo[0] * diffuse, primary + albedo[1] * diffuse, primary + albedo[2] * diffuse];
+}
+
+/** A line's three numbers under the Hair model: its colour's, its roughness's and its shift's, each in [0, 1). */
+export const hairNumbers = (id: number): readonly [number, number, number] => [lineHash(id >>> 0), lineHash((id + 7919) >>> 0), lineHash((id + 104729) >>> 0)];

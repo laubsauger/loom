@@ -478,6 +478,7 @@ export const DIAGNOSTIC_CLASSES: Readonly<Record<string, DiagnosticClassRow>> = 
   "node.scene.group": { class: "never" },
   "node.scene.instanceAttribute": { class: "notYet", splits: { task: "T1641b", holds: ["never", "notYet"] } },
   "node.scene.lightCapacity": { class: "never" },
+  "node.scene.hair": { class: "never" },
   "node.scene.lines": { class: "notYet" },
   "node.scene.lightDepth": { class: "notYet" },
   "node.scene.lightDraw": { class: "degraded" },

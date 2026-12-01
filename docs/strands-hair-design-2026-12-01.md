@@ -775,6 +775,37 @@ Lines are in every depth sweep. In a light's own (`casters`) the ribbon faces th
 
 The shadow of the whole coat, cast and received with nine taps, is 0.98 ms. This is P3 of section 7.5.
 
+### 11.4 Slice 3 as built, 2026-12-01
+
+The Hair model is `HAIR_PARAM_FIELDS`, `HAIR_SETUP_WGSL` and `HAIR_LIGHT_WGSL` in `scene-render.wgsl.ts`, in the one `lightBlock`; Material · Hair, its one schema and its one reader are `src/nodes/definitions/material-hair.ts`; `hairLight` in `src/points/lines.ts` is the same arithmetic on the CPU. The Geometry gains Occlusion and four Map-only rows (Shade Normal, Tangent, Along, Id).
+
+**Where the build differs from the design:**
+
+- **A positive Shift moves the highlight toward the line's FIRST point**: the lobe is a Gaussian in `sin θ_light + sin θ_view − 2 × shift`. D11's text had the sign the other way round, from memory; the test of the arc showed which way it went, and the node says the one it is.
+- **The diffuse term is the fibers' colour, not its square root**, and carries no 1 ÷ π, as the house's other models carry none. Karis' square root brightens a dark, absorbing base colour; here Color is what the artist reads on the coat, and Root Color darkens it as authored.
+- **Occlusion is the Geometry's and reaches every lit model**; the model's Self Shadow scales its Root Shade alone. D14's one formula mixed the two; kept apart they are a fact about the lines and a look of the material.
+- **The line members of `SurfaceIn` (`tangent`, `along`, `across`) are in the struct only for a source that names one of them**, the way a grid's `uv` is bound only for a source that reads it. Added to every source, every Material · WGSL program in every saved network would have been another text; the pinned programs of `material-textures.test.ts` said so.
+- **On Material · WGSL the model's rows are prefixed** (`hairShift`, `hairRootColor`): bare, `shift` took the name of a field in a shipped network's own `struct Params` (`projects/sentinel-bot`, found by `never-effective.test.ts`).
+- **A material's `struct Instance` reads its defaults on lines**; binding a field to a line's attributes at its first point (D8) is not built. Per-line values reach the model through Tint, Id and the maps.
+- **Material · Hair has no Albedo Map input yet**, and its own tile shows its colour on the stock solid. Projectors light hair through the surface's own lambert, not the model.
+- **Id maps an f32** (or a channel of a float vector): the scalar map resolver takes no u32.
+- **A point light's shadow is the hard compare** under either Shadow setting; the attenuated receive reads a directional or spot map.
+- **Slice 3 has no lobe widening under the pixel floor** (slice 4) and no Lobes enum (slice 6): the model is the Primary lobe and the diffuse.
+
+**Measured**, the review picture's network: 125,000 lines of 8 points, Material · Hair with Shade Normal, Occlusion and Tint mapped, a casting directional key (Softness 1), a fill and a rim (rows of the light table), a floor, 1920 × 1080, MSAA 4x. Method as 11.2 (reference graph 0.33 ms in every round).
+
+| Variant | GPU ms a frame | Over the kernel, the floor and one line |
+|---|---|---|
+| the kernel, the floor, the passes, one line drawn | 1.11 | |
+| Density 0 (every vertex, lit and shadow, no fragment) | 1.70 | 0.59 |
+| Density 0.25 | 2.42 | 1.31 |
+| Density 0.5 | 2.88 | 1.77 |
+| Density 0.75 | 3.54 | 2.43 |
+| Density 1 | 4.26 | 3.15 |
+| Density 1, the key casts nothing | 3.28 | 2.17 |
+
+**The three costs of section 7.5, as far as they exist.** Expansion and coverage (P2): 0.59 ms of vertices in two passes and about 2.6 ms of fill at full density under three lights, linear in the count. Shadow (P3): 0.98 ms for the sweep and the nine attenuated taps. Solver (P1): not measured; the fixture's kernel is a formula, not a solver, and is 0.5 ms of the 1.11 for a million points. At 30 frames a second the whole frame is 4.3 of 33 ms on this machine.
+
 ## 12. Sources
 
 Fetched 2026-12-01:
