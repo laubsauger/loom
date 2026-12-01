@@ -949,6 +949,7 @@
             0.9,
             0
           ],
+          "shadowExclude": "geometry_wall geometry_floor",
           "shadowExtent": 1.9,
           "shadowSoftness": 3,
           "shadows": true
@@ -1435,7 +1436,7 @@
           "camera": "camera_stage",
           "depthOutput": false,
           "environmentIntensity": 0.22,
-          "environmentTaps": 16,
+          "environmentTaps": 1,
           "lights": "light_key light_top light_fill light_rim",
           "scenes": "geometry_wall geometry_floor geometry_body geometry_inner geometry_grains geometry_dust"
         },
@@ -1612,6 +1613,7 @@
             0.9,
             0
           ],
+          "shadowExclude": "geometry_wall geometry_floor",
           "shadowExtent": 1.7,
           "shadowSoftness": 4,
           "shadows": true
