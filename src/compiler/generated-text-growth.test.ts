@@ -364,7 +364,7 @@ const mirrored = (render: Record<string, unknown>, geometry: Record<string, unkn
     geometries,
     geometry: () => geometry,
     points: {
-      nodes: [mk("grid_floor", "pointGrid", { cols: 8, rows: 8 }), mk("material_mirror", "materialPbr", { mirror: true }), mk("geometry_mirror", "geometry", { mode: "surface", material: "material_mirror" })],
+      nodes: [mk("grid_floor", "pointGrid", { cols: 8, rows: 8 }), mk("material_mirror", "materialPbr", { mirrorPlane: true }), mk("geometry_mirror", "geometry", { mode: "surface", material: "material_mirror" })],
       wires: [["grid_floor", "out", "geometry_mirror", "points"]],
       last: "grid_floor",
       drivers: [],

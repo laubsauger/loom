@@ -473,7 +473,7 @@ export interface MaterialPayload {
    */
   readonly mapExtend?: { readonly u: MapExtend; readonly v: MapExtend };
   /**
-   * T1915b: present exactly when the material READS a Render's mirror plane (its Mirror):
+   * T1915b: present exactly when the material READS a Render's mirror plane (its Mirror Plane):
    * `reflection` scales the mirrored picture it adds by Fresnel, a value. Structure by its
    * presence: a material without it is the payload, and draws by the text, it always was.
    */

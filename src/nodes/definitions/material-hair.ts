@@ -234,26 +234,28 @@ export const materialHairNode: NodeDefinition = {
 
 /**
  * T1915b — a lit material READS THE RENDER'S MIRROR PLANE (Material · Phong, PBR and WGSL;
- * here because all three import this file). `mirror` is structure (the mirror
+ * here because all three import this file). The keys carry the feature's name, so they take
+ * no plausible name out of a Material · WGSL's own `struct Params` (`mirror` was one, and a
+ * saved component had it). `mirrorPlane` is structure (the mirror
  * picture's bindings and the text that reads them); the strength is a value.
  */
 export const MIRROR_PARAMETERS: ParameterSchema = {
-  mirror: {
+  mirrorPlane: {
     type: "boolean",
-    label: "Mirror",
+    label: "Mirror Plane",
     default: false,
     compileTime: true,
     description:
       "This surface lies in its Render's Mirror Plane and shows the mirror picture: the scene reflected in the plane, added by this material's Fresnel (a dielectric returns about 4 % seen from above and nearly all at a glancing angle; Metallic 1 returns it all, tinted by the colour) and blurred by Roughness with the reflected thing's distance from the plane. It stands in for the environment's reflection there. Needs Mirror Plane on in the Render; a surface off the plane (beyond the Render's Mirror Tolerance) reads none. A geometry wearing this is the mirror and is not drawn in the mirror picture. Surface geometry and mesh instances.",
   },
-  mirrorReflection: {
+  mirrorPlaneReflection: {
     type: "number",
-    label: "Reflection",
+    label: "Mirror Plane Reflection",
     default: 1,
     min: 0,
     range: "floor",
-    description: "Scales the mirror picture this surface adds, on top of its Fresnel. 1 is the physical amount; a value, drivable. At 0 the mirror picture is still drawn: turn Mirror off to stop paying for it.",
-    inactiveWhen: (values) => (values["mirror"] === true ? null : "Mirror is off."),
+    description: "Scales the mirror picture this surface adds, on top of its Fresnel. 1 is the physical amount; a value, drivable. At 0 the mirror picture is still drawn: turn Mirror Plane off to stop paying for it.",
+    inactiveWhen: (values) => (values["mirrorPlane"] === true ? null : "Mirror Plane is off."),
   },
 };
 

@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 
+import { effectiveParameterSchema } from "../../domain/parameters/resolve.ts";
 import type { GraphNode } from "../../domain/types/graph.ts";
 import type { Vec3 } from "../../points/lines.ts";
-import { authoredPoints, compileCurveGraph, curveEdge, curveGraph, curveNode, onDawn } from "./curve-test-support.ts";
+import { authoredPoints, compileCurveGraph, CURVE_TEST_REGISTRY, curveEdge, curveGraph, curveNode, onDawn } from "./curve-test-support.ts";
 
 /**
  * T1915b — A MIRROR PLANE ON THE RENDER, on a real device.
@@ -61,7 +62,7 @@ function stage(options: Stage) {
   const nodes: GraphNode[] = [
     authoredPoints("kernel_floor", FLOOR).node,
     curveNode("topology_floor", "pointTopology", { connectivity: "grid", cols: 2, rows: 2 }),
-    curveNode("material_floor", options.floorType ?? "materialPbr", { color: [1, 1, 1, 1], metallic: 1, roughness: 0, ...(options.before === true ? {} : { mirror: true }), ...options.floor }),
+    curveNode("material_floor", options.floorType ?? "materialPbr", { color: [1, 1, 1, 1], metallic: 1, roughness: 0, ...(options.before === true ? {} : { mirrorPlane: true }), ...options.floor }),
     curveNode("geometry_floor", "geometry", { mode: "surface", material: "material_floor" }),
     curveNode("material_red", "materialUnlit", { color: RED }),
     curveNode("material_green", "materialUnlit", { color: GREEN }),
@@ -175,7 +176,7 @@ describe("T1915b: other cameras and other materials read the same picture", () =
     for (const [x, y] of [[30, 39], [30, 46], [16, 30], [47, 30]] as const) expect([x, y, at(x, y)]).toEqual([x, y, [0, 0, 255]]);
   }, 120_000);
 
-  it("a Material · WGSL with Mirror on reads it after its own code, as the stock material does", async () => {
+  it("a Material · WGSL with Mirror Plane on reads it after its own code, as the stock material does", async () => {
     const stock = await picture({ bodies: [wall, board] });
     const coded = await picture({ bodies: [wall, board], floorType: "materialWgsl" });
     for (let y = 21; y <= 54; y += 3) for (let x = 2; x < SIZE; x += 5) expect([x, y, coded(x, y)]).toEqual([x, y, stock(x, y)]);
@@ -183,12 +184,66 @@ describe("T1915b: other cameras and other materials read the same picture", () =
   }, 120_000);
 
   it("Reflection scales what the floor adds: at a half, half the wall", async () => {
-    const at = await picture({ bodies: [wall], floor: { mirrorReflection: 0.5 } });
+    const at = await picture({ bodies: [wall], floor: { mirrorPlaneReflection: 0.5 } });
     /* Half the wall's linear red, as the output stores it (the sRGB curve): 1.055 × 0.5^(1/2.4) −
        0.055 = 0.7354, byte 187.5: either rounding. */
     expect(Math.abs((at(32, 26)[0] as number) - 255 * (1.055 * 0.5 ** (1 / 2.4) - 0.055))).toBeLessThanOrEqual(0.5);
     expect(at(32, 26).slice(1)).toEqual([0, 0]);
   }, 120_000);
+});
+
+describe("T1915b: a Material · WGSL's own Params fields keep their names", () => {
+  /* The cause: the stock keys were first `mirror` and `mirrorReflection`, and a saved component's
+     material had a `struct Params` field `mirror: f32`. The node's boolean took the name, the
+     published number no longer matched, and the project did not open. A field is the author's:
+     `mirror` is free again, and a field with the very name of a stock mirror key wins it. */
+  const source = `struct Params {
+  mirror: f32,       // @default 0.25
+  mirrorPlane: f32,  // @default 0.5
+};
+fn surface(s: SurfaceIn, p: Params) -> SurfaceOut {
+  var o = surfaceDefaults(s);
+  o.albedo = vec4f(p.mirror, p.mirrorPlane, 0.0, 1.0);
+  return o;
+}`;
+  const coded = (parameters: Record<string, unknown>) => {
+    const graph = stage({ bodies: [wall], before: true });
+    const nodes = graph.nodes as Record<string, GraphNode>;
+    nodes["material_red"] = curveNode("material_red", "materialWgsl", { model: "unlit", source, ...parameters });
+    return graph;
+  };
+
+  it("fields named mirror and mirrorPlane are numbers in the node's schema, and the stock key gives way", () => {
+    const definition = CURVE_TEST_REGISTRY.get("materialWgsl");
+    if (definition === undefined) throw new Error("no materialWgsl in the registry");
+    const schema = effectiveParameterSchema(definition, { source });
+    expect(schema["mirror"]?.type).toBe("number");
+    expect(schema["mirrorPlane"]?.type).toBe("number");
+    /* The other stock mirror key is not taken, and stays. */
+    expect(schema["mirrorPlaneReflection"]?.type).toBe("number");
+    /* A source that names neither has the stock boolean. */
+    const plain = effectiveParameterSchema(definition, {});
+    expect(plain["mirrorPlane"]?.type).toBe("boolean");
+    expect(plain["mirror"]).toBeUndefined();
+  });
+
+  it("it compiles, says the field took the name, and both numbers reach the code", async () => {
+    const plan = compileCurveGraph(coded({ mirror: 1, mirrorPlane: 1 }), SIZE);
+    expect(plan.diagnostics.filter((entry) => entry.severity === "error")).toEqual([]);
+    const said = plan.diagnostics.filter((entry) => entry.code === "node.materialWgsl.params");
+    expect(said.map((entry) => entry.severity)).toEqual(["info"]);
+    expect(said[0]?.message).toContain('"mirrorPlane"');
+    /* The wall is painted (p.mirror, p.mirrorPlane, 0): yellow at 1 and 1, red at 1 and 0. */
+    const pixel = (parameters: Record<string, unknown>) => onDawn(coded(parameters), async (session) => Array.from((await session.readOutput()).bytes.subarray(15 * SIZE * 4 + 32 * 4, 15 * SIZE * 4 + 32 * 4 + 3)), SIZE);
+    expect(await pixel({ mirror: 1, mirrorPlane: 1 })).toEqual([255, 255, 0]);
+    expect(await pixel({ mirror: 1, mirrorPlane: 0 })).toEqual([255, 0, 0]);
+    expect(await pixel({ mirror: 0, mirrorPlane: 1 })).toEqual([0, 255, 0]);
+  }, 120_000);
+
+  it("the keys this node always had stay reserved: a field named roughness is refused by name", () => {
+    const plan = compileCurveGraph(coded({ source: source.replace("mirror: f32,       // @default 0.25", "roughness: f32,") }), SIZE);
+    expect(plan.diagnostics.filter((entry) => entry.severity === "error").map((entry) => entry.code)).toContain("node.materialWgsl.params");
+  });
 });
 
 describe("T1915b: the mirror picture is lit and shadowed as the picture is", () => {
@@ -258,7 +313,7 @@ describe("T1915b: a coat's vertices in the mirror picture are its own count", ()
 describe("T1915b: what the mirror plane costs, and that off it costs nothing", () => {
   it("off, the plan is the plan of a document written before the feature, pass for pass", () => {
     const before = compileCurveGraph(stage({ bodies: [wall, board], before: true }), SIZE);
-    /* Every mirror parameter present and the Render's switch off; the floor's Mirror on. */
+    /* Every mirror parameter present and the Render's switch off; the floor's Mirror Plane on. */
     const off = compileCurveGraph(stage({ bodies: [wall, board], render: { mirrorPlane: false, mirrorResolution: "half", mirrorOutput: true } }), SIZE);
     expect(JSON.stringify(off.passes)).toBe(JSON.stringify(before.passes));
     expect(JSON.stringify(off.resources)).toBe(JSON.stringify(before.resources));
@@ -308,7 +363,7 @@ describe("T1915b: what the mirror plane costs, and that off it costs nothing", (
   }, 120_000);
 
   it("with nothing reading it, no mirror picture is drawn and the Render says so", () => {
-    const plan = compileCurveGraph(stage({ bodies: [wall], floor: { mirror: false } }), SIZE);
+    const plan = compileCurveGraph(stage({ bodies: [wall], floor: { mirrorPlane: false } }), SIZE);
     expect(plan.passes.filter((pass) => pass.id.includes("mirror"))).toEqual([]);
     expect(plan.diagnostics.map((entry) => entry.code)).toContain("node.scene.mirror");
   });

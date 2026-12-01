@@ -2551,7 +2551,7 @@ export const renderNode: NodeDefinition = {
       default: false,
       compileTime: true,
       description:
-        "A planar reflection for a floor, a wall of mirror, still water. The Render draws its geometries a second time through the camera reflected in the plane (Mirror Point, Mirror Normal), clipped at the plane, under the same lights and the frame's own shadow maps, into a mirror picture; a Material · Phong, PBR or WGSL with Mirror on reads it where its surface lies in the plane, by its Fresnel, blurred by its roughness and by how far the reflected thing is from the plane (sharp at a foot, soft further up). Unlike a screen-space reflection it shows what is hidden or out of frame in the picture. COSTS A SECOND LIT DRAW of every mirrored geometry (no second shadow sweep), a second light grid, and eight small blur passes; lower Mirror Resolution or shorten Mirror Scenes to pay less. Glass and the mirror surface itself are not drawn in it; no ambient occlusion in it. With the camera behind the plane the mirror picture is its backdrop. Set a material's Mirror, or Mirror Output, or nothing is drawn for it.",
+        "A planar reflection for a floor, a wall of mirror, still water. The Render draws its geometries a second time through the camera reflected in the plane (Mirror Point, Mirror Normal), clipped at the plane, under the same lights and the frame's own shadow maps, into a mirror picture; a Material · Phong, PBR or WGSL with its own Mirror Plane on reads it where its surface lies in the plane, by its Fresnel, blurred by its roughness and by how far the reflected thing is from the plane (sharp at a foot, soft further up). Unlike a screen-space reflection it shows what is hidden or out of frame in the picture. COSTS A SECOND LIT DRAW of every mirrored geometry (no second shadow sweep), a second light grid, and eight small blur passes; lower Mirror Resolution or shorten Mirror Scenes to pay less. Glass and the mirror surface itself are not drawn in it; no ambient occlusion in it. With the camera behind the plane the mirror picture is its backdrop. Set a material's Mirror Plane, or Mirror Output, or nothing is drawn for it.",
     },
     mirrorPoint: {
       type: "vector",
@@ -2618,7 +2618,7 @@ export const renderNode: NodeDefinition = {
       min: 0,
       range: "floor",
       description:
-        "How far from the plane, in world units, a surface with Mirror on still reads the mirror picture in full; by twice that it reads none (and takes the environment's reflection again). Raise it for a floor with relief. A value.",
+        "How far from the plane, in world units, a surface whose material has Mirror Plane on still reads the mirror picture in full; by twice that it reads none (and takes the environment's reflection again). Raise it for a floor with relief. A value.",
       inactiveWhen: mirrorOff,
     },
     mirrorOutput: {
@@ -2978,7 +2978,7 @@ export const renderNode: NodeDefinition = {
      * distance, so the depth test orders as it always does. No text changes and no fragment
      * is discarded, in either generator.
      *
-     * What exists only when something READS the picture: a material with Mirror on (then the
+     * What exists only when something READS the picture: a material with Mirror Plane on (then the
      * blur pyramid too), or Mirror Output.
      */
     const readsMirror = (payload: GeometryPayload): boolean =>
@@ -2995,9 +2995,9 @@ export const renderNode: NodeDefinition = {
         diagnostics.push({
           severity: "warning",
           code: "node.scene.mirror",
-          message: `Node "${nodeId}": Mirror Plane is on and nothing reads it: no geometry it draws as a Surface or as mesh instances wears a Material · Phong, PBR or WGSL with Mirror on, and Mirror Output is off. No mirror picture is drawn.`,
+          message: `Node "${nodeId}": Mirror Plane is on and nothing reads it: no geometry it draws as a Surface or as mesh instances wears a Material · Phong, PBR or WGSL with its own Mirror Plane on, and Mirror Output is off. No mirror picture is drawn.`,
           nodeId,
-          suggestion: "Turn Mirror on in the floor's material, or Mirror Output on here, or Mirror Plane off.",
+          suggestion: "Turn Mirror Plane on in the floor's material, or Mirror Output on here, or Mirror Plane off here.",
         });
         return undefined;
       }
@@ -5379,7 +5379,7 @@ function materialCompile(model: MaterialPayload["model"]) {
       // T1618b: said only when an axis tiles, so a material that holds is the payload it was.
       ...(extendU === "hold" && extendV === "hold" ? {} : { mapExtend: { u: extendU, v: extendV } }),
       // T1915b: said only when the material reads a mirror plane.
-      ...((model === "phong" || model === "pbr") && parameters["mirror"] === true ? { mirror: { reflection: Math.max(0, readNumber(parameters, "mirrorReflection", 1)) } } : {}),
+      ...((model === "phong" || model === "pbr") && parameters["mirrorPlane"] === true ? { mirror: { reflection: Math.max(0, readNumber(parameters, "mirrorPlaneReflection", 1)) } } : {}),
     };
     return { passes: [], scene: { out: payload } } as CompiledNodeDescription;
   };
