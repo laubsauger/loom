@@ -102,17 +102,6 @@
           "portId": "points"
         }
       },
-      "ed_b0_mirrored": {
-        "id": "ed_b0_mirrored",
-        "source": {
-          "nodeId": "nd_wgsl_reflect",
-          "portId": "out"
-        },
-        "target": {
-          "nodeId": "nd_blur_reflect",
-          "portId": "input"
-        }
-      },
       "ed_cyc0": {
         "id": "ed_cyc0",
         "source": {
@@ -157,50 +146,6 @@
           "portId": "environment"
         }
       },
-      "ed_f0_picture": {
-        "id": "ed_f0_picture",
-        "source": {
-          "nodeId": "nd_shot",
-          "portId": "out"
-        },
-        "target": {
-          "nodeId": "nd_wgsl_floor",
-          "portId": "input"
-        }
-      },
-      "ed_f1_mirrored": {
-        "id": "ed_f1_mirrored",
-        "source": {
-          "nodeId": "nd_wgsl_reflect",
-          "portId": "out"
-        },
-        "target": {
-          "nodeId": "nd_wgsl_floor",
-          "portId": "more"
-        }
-      },
-      "ed_f2_depth": {
-        "id": "ed_f2_depth",
-        "source": {
-          "nodeId": "nd_shot",
-          "portId": "depth"
-        },
-        "target": {
-          "nodeId": "nd_wgsl_floor",
-          "portId": "more"
-        }
-      },
-      "ed_f3_soft": {
-        "id": "ed_f3_soft",
-        "source": {
-          "nodeId": "nd_blur_reflect",
-          "portId": "out"
-        },
-        "target": {
-          "nodeId": "nd_wgsl_floor",
-          "portId": "more"
-        }
-      },
       "ed_guides_hairs_lookup": {
         "id": "ed_guides_hairs_lookup",
         "source": {
@@ -215,7 +160,7 @@
       "ed_h0_picture": {
         "id": "ed_h0_picture",
         "source": {
-          "nodeId": "nd_wgsl_floor",
+          "nodeId": "nd_shot",
           "portId": "out"
         },
         "target": {
@@ -243,28 +188,6 @@
         "target": {
           "nodeId": "nd_out",
           "portId": "input"
-        }
-      },
-      "ed_r0_picture": {
-        "id": "ed_r0_picture",
-        "source": {
-          "nodeId": "nd_shot",
-          "portId": "out"
-        },
-        "target": {
-          "nodeId": "nd_wgsl_reflect",
-          "portId": "input"
-        }
-      },
-      "ed_r1_depth": {
-        "id": "ed_r1_depth",
-        "source": {
-          "nodeId": "nd_shot",
-          "portId": "depth"
-        },
-        "target": {
-          "nodeId": "nd_wgsl_reflect",
-          "portId": "more"
         }
       },
       "ed_set_a_blade": {
@@ -325,21 +248,6 @@
     },
     "groups": {},
     "nodes": {
-      "nd_blur_reflect": {
-        "definitionVersion": 1,
-        "id": "nd_blur_reflect",
-        "label": "blur_reflect",
-        "parameters": {
-          "extend": "hold",
-          "filter": "gaussian",
-          "size": 14
-        },
-        "position": {
-          "x": 3040,
-          "y": -520
-        },
-        "type": "blur"
-      },
       "nd_body": {
         "definitionVersion": 1,
         "id": "nd_body",
@@ -1394,7 +1302,9 @@
             1
           ],
           "metallic": 0,
-          "roughness": 0.3
+          "roughness": 0.3,
+          "mirrorPlane": true,
+          "mirrorPlaneReflection": 2.0
         },
         "position": {
           "x": 640,
@@ -1530,7 +1440,8 @@
           "environmentIntensity": 0.035,
           "environmentTaps": 1,
           "lights": "light_key light_top light_fill light_rim light_kick light_edge light_cyc",
-          "scenes": "geometry_floor geometry_cyc geometry_row geometry_strip geometry_bladeback geometry_blade geometry_body geometry_coat"
+          "scenes": "geometry_floor geometry_cyc geometry_row geometry_strip geometry_bladeback geometry_blade geometry_body geometry_coat",
+          "mirrorPlane": true
         },
         "position": {
           "x": 1280,
@@ -1566,142 +1477,6 @@
           "y": 0
         },
         "type": "pointTopology"
-      },
-      "nd_wgsl_floor": {
-        "definitionVersion": 1,
-        "id": "nd_wgsl_floor",
-        "label": "wgsl_floor",
-        "parameters": {
-          "amount": 1,
-          "eye": [
-            0,
-            1.0,
-            4.7
-          ],
-          "eye.x": {
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('camera_stage').par.eye.x"
-              },
-              "static": {
-                "kind": "static",
-                "value": 0
-              }
-            },
-            "mode": "expression"
-          },
-          "eye.y": {
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('camera_stage').par.eye.y"
-              },
-              "static": {
-                "kind": "static",
-                "value": 1.0
-              }
-            },
-            "mode": "expression"
-          },
-          "eye.z": {
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('camera_stage').par.eye.z"
-              },
-              "static": {
-                "kind": "static",
-                "value": 4.7
-              }
-            },
-            "mode": "expression"
-          },
-          "facing": 0.06,
-          "far": {
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('camera_stage').par.far"
-              },
-              "static": {
-                "kind": "static",
-                "value": 100
-              }
-            },
-            "mode": "expression"
-          },
-          "fov": {
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('camera_stage').par.fov"
-              },
-              "static": {
-                "kind": "static",
-                "value": 34
-              }
-            },
-            "mode": "expression"
-          },
-          "gloss": 0.7,
-          "lookAt": [
-            0,
-            1.0,
-            0
-          ],
-          "lookAt.x": {
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('camera_stage').par.lookAt.x"
-              },
-              "static": {
-                "kind": "static",
-                "value": 0
-              }
-            },
-            "mode": "expression"
-          },
-          "lookAt.y": {
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('camera_stage').par.lookAt.y"
-              },
-              "static": {
-                "kind": "static",
-                "value": 1.0
-              }
-            },
-            "mode": "expression"
-          },
-          "lookAt.z": {
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('camera_stage').par.lookAt.z"
-              },
-              "static": {
-                "kind": "static",
-                "value": 0
-              }
-            },
-            "mode": "expression"
-          },
-          "satin": 0.6,
-          "source": "// The floor's finish. Input: the lit picture. More: 1 the mirrored picture from\n// wgsl_reflect (rgb colour, a ray distance), 2 the Render's depth. On floor pixels the\n// reflection is added by the floor's Fresnel: weak looking down, strong at a glancing\n// angle. More 3 is the mirrored picture through a Blur: the reflection goes from the sharp\n// one to the soft one with the distance the mirrored ray travelled, so a foot's reflection\n// is sharp where it meets the foot and soft further out, as a satin floor's is.\nstruct Params {\n  amount: f32,\n  eye: vec3f,      // @default 0  The camera's Eye (bound to camera_stage).\n  lookAt: vec3f,   // @default 0  The camera's Look At (bound to camera_stage).\n  fov: f32,        // @default 34  The camera's field of view, degrees.\n  far: f32,        // @default 100  The camera's far plane.\n  gloss: f32,      // @default 0.55  How much of the mirrored light the floor returns at a glancing angle.\n  facing: f32,     // @default 0.05  How much it returns seen from straight above.\n  satin: f32,      // @default 0.6  The length of mirrored ray, in metres, by which the reflection has gone from sharp to soft.\n  tint: vec3f,     // @default 1  Colour of the floor's reflection (a lacquer's own colour).\n};\n@group(0) @binding(0) var inputSampler: sampler;\n@group(0) @binding(1) var inputTexture: texture_2d<f32>;\n@group(0) @binding(3) var<uniform> params: Params;\n@group(0) @binding(4) var inputTexture1: texture_2d<f32>;\n@group(0) @binding(5) var inputTexture2: texture_2d<f32>;\n@group(0) @binding(6) var inputTexture3: texture_2d<f32>;\n\nfn mirrored(uv: vec2f) -> vec4f {\n  let size = vec2i(textureDimensions(inputTexture1));\n  return textureLoad(inputTexture1, clamp(vec2i(uv * vec2f(size)), vec2i(0), size - vec2i(1)), 0);\n}\n\n@fragment\nfn fs(@location(0) uv: vec2f) -> @location(0) vec4f {\n  let color = textureSampleLevel(inputTexture, inputSampler, uv, 0.0);\n  let dsize = vec2i(textureDimensions(inputTexture2));\n  let z = textureLoad(inputTexture2, clamp(vec2i(uv * vec2f(dsize)), vec2i(0), dsize - vec2i(1)), 0).r * params.far;\n  if (z <= 0.0) { return color; }\n  let size = vec2f(textureDimensions(inputTexture));\n  let aspect = size.x / size.y;\n  let tanHalf = tan(radians(params.fov) * 0.5);\n  let fwd = normalize(params.lookAt - params.eye);\n  let right = normalize(cross(fwd, vec3f(0.0, 1.0, 0.0)));\n  let up = cross(right, fwd);\n  let ndc = vec2f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);\n  let ray = fwd + right * ndc.x * tanHalf * aspect + up * ndc.y * tanHalf;\n  let world = params.eye + ray * z;\n  if (abs(world.y) > 0.02 || ray.y >= 0.0) { return color; }\n  // Sharp where the mirrored ray is short (a foot on its own reflection), soft where it is long.\n  let sharp = mirrored(uv);\n  let softSize = vec2i(textureDimensions(inputTexture3));\n  let soft = textureLoad(inputTexture3, clamp(vec2i(uv * vec2f(softSize)), vec2i(0), softSize - vec2i(1)), 0);\n  let travelled = max(sharp.a, soft.a);\n  let reflection = mix(sharp.rgb, soft.rgb, smoothstep(0.0, params.satin, travelled));\n  let grazing = pow(1.0 - clamp(-normalize(ray).y, 0.0, 1.0), 5.0);\n  let fresnel = mix(params.facing, params.gloss, grazing);\n  return vec4f(color.rgb + reflection * params.tint * fresnel * params.amount, color.a);\n}\n",
-          "tint": [
-            1,
-            1,
-            1
-          ]
-        },
-        "position": {
-          "x": 2720,
-          "y": -520
-        },
-        "type": "customWgslMulti"
       },
       "nd_wgsl_haze": {
         "definitionVersion": 1,
@@ -2131,136 +1906,6 @@
         },
         "position": {
           "x": 3360,
-          "y": -520
-        },
-        "type": "customWgslMulti"
-      },
-      "nd_wgsl_reflect": {
-        "definitionVersion": 1,
-        "id": "nd_wgsl_reflect",
-        "label": "wgsl_reflect",
-        "parameters": {
-          "amount": 1,
-          "eye": [
-            0,
-            1.0,
-            4.7
-          ],
-          "eye.x": {
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('camera_stage').par.eye.x"
-              },
-              "static": {
-                "kind": "static",
-                "value": 0
-              }
-            },
-            "mode": "expression"
-          },
-          "eye.y": {
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('camera_stage').par.eye.y"
-              },
-              "static": {
-                "kind": "static",
-                "value": 1.0
-              }
-            },
-            "mode": "expression"
-          },
-          "eye.z": {
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('camera_stage').par.eye.z"
-              },
-              "static": {
-                "kind": "static",
-                "value": 4.7
-              }
-            },
-            "mode": "expression"
-          },
-          "far": {
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('camera_stage').par.far"
-              },
-              "static": {
-                "kind": "static",
-                "value": 100
-              }
-            },
-            "mode": "expression"
-          },
-          "fov": {
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('camera_stage').par.fov"
-              },
-              "static": {
-                "kind": "static",
-                "value": 34
-              }
-            },
-            "mode": "expression"
-          },
-          "lookAt": [
-            0,
-            1.0,
-            0
-          ],
-          "lookAt.x": {
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('camera_stage').par.lookAt.x"
-              },
-              "static": {
-                "kind": "static",
-                "value": 0
-              }
-            },
-            "mode": "expression"
-          },
-          "lookAt.y": {
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('camera_stage').par.lookAt.y"
-              },
-              "static": {
-                "kind": "static",
-                "value": 1.0
-              }
-            },
-            "mode": "expression"
-          },
-          "lookAt.z": {
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('camera_stage').par.lookAt.z"
-              },
-              "static": {
-                "kind": "static",
-                "value": 0
-              }
-            },
-            "mode": "expression"
-          },
-          "reach": 7,
-          "source": "// What the floor mirrors, found in the picture itself. Input: the lit picture. More: 1 the\n// Render's depth (view distance over the camera's far plane). For every pixel that shows the\n// floor (the plane y = 0) the mirrored ray is walked through the depth picture; where it\n// lands on something, that pixel's colour is the reflection. Out: rgb the reflected colour,\n// a the distance the ray travelled (0: nothing found). The floor pass reads it.\nstruct Params {\n  amount: f32,\n  eye: vec3f,      // @default 0  The camera's Eye (bound to camera_stage).\n  lookAt: vec3f,   // @default 0  The camera's Look At (bound to camera_stage).\n  fov: f32,        // @default 34  The camera's field of view, degrees.\n  far: f32,        // @default 100  The camera's far plane.\n  reach: f32,      // @default 7  How far a mirrored ray is followed, in metres.\n  thickness: f32,  // @default 0.4  How deep a thing in the picture is taken to be, in metres.\n};\n@group(0) @binding(0) var inputSampler: sampler;\n@group(0) @binding(1) var inputTexture: texture_2d<f32>;\n@group(0) @binding(3) var<uniform> params: Params;\n@group(0) @binding(4) var inputTexture1: texture_2d<f32>;\n\nconst STEPS = 40;\n\nfn depthAt(uv: vec2f) -> f32 {\n  let size = vec2i(textureDimensions(inputTexture1));\n  return textureLoad(inputTexture1, clamp(vec2i(uv * vec2f(size)), vec2i(0), size - vec2i(1)), 0).r * params.far;\n}\n\n@fragment\nfn fs(@location(0) uv: vec2f) -> @location(0) vec4f {\n  let size = vec2f(textureDimensions(inputTexture));\n  let aspect = size.x / size.y;\n  let tanHalf = tan(radians(params.fov) * 0.5);\n  let fwd = normalize(params.lookAt - params.eye);\n  let right = normalize(cross(fwd, vec3f(0.0, 1.0, 0.0)));\n  let up = cross(right, fwd);\n  let z = depthAt(uv);\n  if (z <= 0.0) { return vec4f(0.0); }\n  let ndc = vec2f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);\n  let ray = fwd + right * ndc.x * tanHalf * aspect + up * ndc.y * tanHalf;\n  let world = params.eye + ray * z;\n  if (abs(world.y) > 0.02 || ray.y >= 0.0) { return vec4f(0.0); }\n  let dir = reflect(normalize(ray), vec3f(0.0, 1.0, 0.0));\n  // Steps grow with distance: a foot is found within millimetres, a wall within decimetres.\n  var t0 = 0.0;\n  var t1 = 0.0;\n  var found = false;\n  var hitUv = vec2f(0.0);\n  for (var i = 1; i <= STEPS; i++) {\n    let f = f32(i) / f32(STEPS);\n    let t = params.reach * f * f + 0.012 * f32(i);\n    let q = world + dir * t - params.eye;\n    let vz = dot(q, fwd);\n    if (vz <= 0.01) { break; }\n    let suv = vec2f(dot(q, right) / (vz * tanHalf * aspect), dot(q, up) / (vz * tanHalf)) * vec2f(0.5, -0.5) + vec2f(0.5);\n    if (suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0) { break; }\n    let seen = depthAt(suv);\n    if (seen > 0.0 && seen < vz - 0.01 && seen > vz - params.thickness - (t - t0)) {\n      t1 = t; found = true; hitUv = suv; break;\n    }\n    t0 = t;\n  }\n  if (!found) { return vec4f(0.0); }\n  // Halve the last step five times: the reflection meets the foot it belongs to.\n  for (var k = 0; k < 5; k++) {\n    let t = 0.5 * (t0 + t1);\n    let q = world + dir * t - params.eye;\n    let vz = dot(q, fwd);\n    let suv = vec2f(dot(q, right) / (vz * tanHalf * aspect), dot(q, up) / (vz * tanHalf)) * vec2f(0.5, -0.5) + vec2f(0.5);\n    let seen = depthAt(suv);\n    if (seen > 0.0 && seen < vz - 0.01) { t1 = t; hitUv = suv; } else { t0 = t; }\n  }\n  // Fade where the ray is about to leave the picture: nothing is known beyond it.\n  let margin = min(min(hitUv.x, 1.0 - hitUv.x), min(hitUv.y, 1.0 - hitUv.y));\n  let c = textureSampleLevel(inputTexture, inputSampler, hitUv, 0.0).rgb;\n  return vec4f(c * smoothstep(0.0, 0.04, margin) * params.amount, t1);\n}\n",
-          "thickness": 0.4
-        },
-        "position": {
-          "x": 2400,
           "y": -520
         },
         "type": "customWgslMulti"
