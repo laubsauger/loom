@@ -259,7 +259,14 @@ export function minimalGraphFor(
        DECLARES, and Curve Frames declares no `orient` because a switch decides it. So the
        stand-in is named here: a one-row grid behind a Curve Frames. */
     const wantsFramedPath = definition.type === "pointSweep" && port.id === "points";
-    if (wantsAdjacency) {
+    /* T1888b: a Sprinkle scatters on TRIANGLES, and like the Sweep's path it says so only
+       in its refusal: the port's kind is a pointset, the mesh claim rides the edge. A grid
+       fed to it was the refusal read as a broken node (§V886). The stand-in is a Mesh File
+       In sized for one triangle, which publishes the mesh claim without a file. */
+    const wantsMesh = definition.type === "pointSprinkle" && port.id === "points";
+    if (wantsMesh) {
+      nodes[feedId] = mk(feedId, "meshFileIn", { vertices: 3, triangles: 1 });
+    } else if (wantsAdjacency) {
       nodes[`${feedId}src`] = mk(`${feedId}src`, "pointGrid");
       nodes[feedId] = mk(feedId, "pointProximity", { neighbors: 2, radius: 1 });
       edges[`${feedId}link`] = mkEdge(`${feedId}link`, [`${feedId}src`, "out"], [feedId, "points"]);
