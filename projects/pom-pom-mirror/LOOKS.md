@@ -11,7 +11,7 @@ are in git history before that date. State as of 2026-12-01. "First version" mea
 | Long Pom-Pom (default) | preset `Long_PomPom` | The owner: "a good direction". Open: lighting, strand realism (curves, soft coverage, deeper shading), scene too bright |
 | Combed Fur | preset `Combed_Fur` (values below) | First version. Not yet reviewed by the owner on the current solver |
 | Velvet Pile | preset `Velvet_Pile` (values below) | First version: an even pile, but flat. Needs a grazing sheen (Hair model lobes, T1889b slice 6) |
-| Leaves | preset `Leaves` | Reworked once: solid leaves in shingled rows. Open: loud accents, thin coat, no visible ripple |
+| Leaves | preset `Leaves` | Rebuilt 2026-12-01 after the owner's reference (slimmer, longer, flowy): 9,000 lanceolate blades 9-18 cm, each a 3x9-point sheet bent along a simulated 5-point chain (stiff hinge, soft blade, drag, flutter), random layers, pink accents on the outer layer, two-sided leaf material; +0.3 ms. Open: greens darker than the reference's daylight studio, leg leaves hang straighter with fewer tiers, no leaf-leaf collision, sways a little at rest, live head on the live canon fix |
 | Scales | preset `Scales` | Reworked once: solid scales in rows. Open: reads satin, not lacquered; hands and feet bristle |
 | Crumble to Dust | preset `Dust` | The owner: "the closest to what I want". In rework: layered fall, a body with substance, real shadows, a playable cue |
 | Long Filaments, Satin Ribbons, cables | none | Not started. Needs its own branch: few thick strands of many points |
