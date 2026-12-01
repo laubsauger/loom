@@ -2922,7 +2922,8 @@ export const renderNode: NodeDefinition = {
                 ? "hair"
                 : "lambert";
       /* T1889b: how a line under Hair reads a directional light's shadow map. */
-      const hairOption = model === "hair" && material.hair?.shadow !== "hard" ? { hair: { attenuate: true } } : {};
+      const hairLobes = material.hair?.lobes === "secondary" || material.hair?.lobes === "full" ? { lobes: material.hair.lobes } : {};
+      const hairOption = model === "hair" && (material.hair?.shadow !== "hard" || material.hair?.lobes === "secondary" || material.hair?.lobes === "full") ? { hair: { ...(material.hair?.shadow !== "hard" ? { attenuate: true } : {}), ...hairLobes } } : {};
       /*
        * T428, superseded by T1284 for the MODEL: `pbr` now generates a GGX/Smith lobe
        * of its own. What survives here is the mapping BELOW — metallic tints the

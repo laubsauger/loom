@@ -47,6 +47,10 @@ export const HAIR_DEFAULTS = {
   shadeExtent: 0.5,
   shadow: "attenuated",
   shadowAbsorption: 40,
+  lobes: "primary",
+  secondary: 1,
+  backlit: 1,
+  shadeColor: 1,
 } as const;
 
 /**
@@ -95,6 +99,30 @@ export function hairParameters(host?: { readonly inactive: (values: Readonly<Rec
     selfShadow: { type: "number", label: "Self Shadow", default: HAIR_DEFAULTS.selfShadow, ...unit, ...when, description: "How much of Root Shade is applied. 0 lights a line the same from root to tip." },
     rootShade: { type: "number", label: "Root Shade", default: HAIR_DEFAULTS.rootShade, ...unit, ...when, description: "The share of the light a line keeps at its first point, deep in the coat. It rises to all of it over Shade Extent." },
     shadeExtent: { type: "number", label: "Shade Extent", default: HAIR_DEFAULTS.shadeExtent, ...unit, ...when, description: "The share of a line, from its first point, over which Root Shade rises to full light." },
+    lobes: {
+      type: "enum",
+      label: "Lobes",
+      default: HAIR_DEFAULTS.lobes,
+      compileTime: true,
+      options: [
+        { value: "primary", label: "Primary" },
+        { value: "secondary", label: "Primary + Secondary" },
+        { value: "full", label: "Full" },
+      ],
+      ...when,
+      description:
+        "Which paths of light through a fiber are lit; a path that is not chosen costs nothing. Primary: the white highlight off the fiber's surface, and the coat's soft colour. Primary + Secondary: also the COLOURED glint of light that went into the fiber and came back (wider, on the other side of the white one), and Shade Color, which keeps a light coat's colour in its own shadow. Full: also light THROUGH the fibers, which makes a fringe glow against a light behind it (a rim). A light, bright coat wants Full; a dark one loses little with Primary.",
+    },
+    secondary: { type: "number", label: "Secondary", default: HAIR_DEFAULTS.secondary, min: 0, range: "floor", ...when, description: "Lobes: Secondary or Full. The strength of the coloured glint." },
+    backlit: { type: "number", label: "Backlit", default: HAIR_DEFAULTS.backlit, min: 0, range: "floor", ...when, description: "Lobes: Full. The strength of light through the fibers. It reaches a fiber only where the body it grows on is not between it and the light (read off the Geometry's Shade Normal), so a rim lights the fringe and not the chest." },
+    shadeColor: {
+      type: "number",
+      label: "Shade Color",
+      default: HAIR_DEFAULTS.shadeColor,
+      ...unit,
+      ...when,
+      description: "Lobes: Secondary or Full. How much a fiber in shade (in a light's shadow, or deep in the coat by the Geometry's Occlusion) takes its neighbours' colour: at 1 the shaded side of a pink coat is deep pink; at 0 it is the same pink, darker, which reads grey beside the lit side.",
+    },
     shadow: {
       type: "enum",
       label: "Shadow",
@@ -106,7 +134,7 @@ export function hairParameters(host?: { readonly inactive: (values: Readonly<Rec
       ],
       ...when,
       description:
-        "How a line takes a directional or spot light's shadow map. Attenuated: by how deep it sits behind what the light saw first, so a fiber just under the coat's surface is nearly lit and one deep inside is dark; a body in front of the coat shadows it as before. Hard: in or out, as every other surface. A point light's shadow is always hard.",
+        "How a line takes a directional or spot light's shadow map. Attenuated: by how deep it sits behind what the light saw first, so a fiber just under the coat's surface is nearly lit and one deep inside is dark; a body in front of the coat shadows it as before. Hard: in or out, as every other surface.  ",
     },
     shadowAbsorption: {
       type: "number",
@@ -130,7 +158,7 @@ export function readHair(values: Params, prefixed = false): Hair {
     const colour = readColor(values, keyOf(key, prefixed), [...HAIR_DEFAULTS[key]] as [number, number, number, number]);
     return [colour[0] ?? 1, colour[1] ?? 1, colour[2] ?? 1];
   };
-  const number = (key: Exclude<keyof typeof HAIR_DEFAULTS, "rootColor" | "tipColor" | "shadow">, low: number, high: number): number =>
+  const number = (key: Exclude<keyof typeof HAIR_DEFAULTS, "rootColor" | "tipColor" | "shadow" | "lobes">, low: number, high: number): number =>
     Math.min(high, Math.max(low, readNumber(values, keyOf(key, prefixed), HAIR_DEFAULTS[key])));
   return {
     rootColor: rgb("rootColor"),
@@ -148,6 +176,10 @@ export function readHair(values: Params, prefixed = false): Hair {
     rootShade: number("rootShade", 0, 1),
     shadeExtent: number("shadeExtent", 0, 1),
     shadow: values[keyOf("shadow", prefixed)] === "hard" ? "hard" : "attenuated",
+    lobes: values[keyOf("lobes", prefixed)] === "secondary" ? "secondary" : values[keyOf("lobes", prefixed)] === "full" ? "full" : "primary",
+    secondary: number("secondary", 0, Number.MAX_VALUE),
+    backlit: number("backlit", 0, Number.MAX_VALUE),
+    shadeColor: number("shadeColor", 0, 1),
     shadowAbsorption: number("shadowAbsorption", 0, Number.MAX_VALUE),
   };
 }
@@ -161,6 +193,8 @@ export function hairUniforms(material: MaterialPayload): Record<string, number[]
     hairLobe: [0, (hair.shift * Math.PI) / 180, hair.specular, hair.scatter],
     hairVary: [hair.colorVariation, hair.roughnessVariation, hair.shiftVariation, hair.wrap],
     hairShade: [hair.selfShadow, hair.rootShade, hair.shadeExtent, hair.shadowAbsorption],
+    /* The row the lobes beyond the primary declare, and only they. */
+    ...(hair.lobes === "secondary" || hair.lobes === "full" ? { hairMore: [hair.secondary ?? 1, hair.backlit ?? 1, hair.shadeColor ?? 1, 0] } : {}),
   };
 }
 
@@ -170,7 +204,7 @@ export const materialHairNode: NodeDefinition = {
   title: "Material · Hair",
   category: "render",
   description:
-    "Lights LINES as fibers: hair, fur, grass, thread. Worn by a Geometry in Mode: Lines (it is refused on any other geometry: the model is lit by the direction a line runs). A highlight runs ACROSS the fibers and travels along them as they or the light move (Roughness is its width, Shift where it sits, Specular its strength); the coat's own colour is soft light on the body the lines grow from, darker at the roots (Root Color, Root Shade). Each line differs a little from the next by its own number, the same on every frame (the three Variations). What the points must carry is on the Geometry, in Map mode: Shade Normal (the body's normal at each root, so the coat turns from a light as the body does), Occlusion (how deep a point sits in the coat), Tint. Under a key that casts, Shadow: Attenuated lets light die gradually inside the coat. The secondary and backlit lobes are not built yet.",
+    "Lights LINES as fibers: hair, fur, grass, thread. Worn by a Geometry in Mode: Lines (it is refused on any other geometry: the model is lit by the direction a line runs). A highlight runs ACROSS the fibers and travels along them as they or the light move (Roughness is its width, Shift where it sits, Specular its strength); the coat's own colour is soft light on the body the lines grow from, darker at the roots (Root Color, Root Shade). Each line differs a little from the next by its own number, the same on every frame (the three Variations). What the points must carry is on the Geometry, in Map mode: Shade Normal (the body's normal at each root, so the coat turns from a light as the body does), Occlusion (how deep a point sits in the coat), Tint. Under a key that casts, Shadow: Attenuated lets light die gradually inside the coat (a directional, a point or a casting spot alike). Lobes adds the coloured secondary glint, colour kept in shade, and light through the fringe against a rim: a light, bright coat wants Full.",
   tags: ["3d", "material", "hair", "fur", "fiber", "strands", "lines", "scene"],
   /* Its own tile shows its Color on the stock solid: there is no line there to light. The look is on the tile of a Geometry in Lines mode that wears it. */
   inputs: [],

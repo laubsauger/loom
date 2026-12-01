@@ -265,6 +265,15 @@ export interface HairLobe {
   readonly shift: number;
   /** The line's true width over the width it is drawn at: under 1 its lobe is that much wider, up to twice. Absent: 1. */
   readonly thin?: number;
+  /**
+   * The lobes beyond the primary (slice 6), and their strengths. `lit` is the share of the
+   * light that reached the fiber (a shadow, the Geometry's Occlusion): what Shade Color reads.
+   */
+  readonly lobes?: "secondary" | "full";
+  readonly secondary?: number;
+  readonly backlit?: number;
+  readonly shadeColor?: number;
+  readonly lit?: number;
   readonly specular: number;
   readonly scatter: number;
   readonly wrap: number;
@@ -284,7 +293,36 @@ export function hairLight(tangent: Vec3, toLight: Vec3, toView: Vec3, normal: Ve
   const fresnel = 0.0465 + 0.9535 * (1 - Math.sqrt(Math.min(1, Math.max(0, 0.5 + 0.5 * dot(toView, toLight))))) ** 5;
   const primary = longitudinal * 0.25 * cosHalfPhi * fresnel * (2 * lobe.specular);
   const diffuse = lobe.scatter * (lambert + (1 - Math.abs(sinL) - lambert) * 0.33);
-  return [primary + albedo[0] * diffuse, primary + albedo[1] * diffuse, primary + albedo[2] * diffuse];
+  if (lobe.lobes === undefined) return [primary + albedo[0] * diffuse, primary + albedo[1] * diffuse, primary + albedo[2] * diffuse];
+  const clamp1 = (value: number): number => Math.min(1, Math.max(-1, value));
+  const fresnelOf = (cosine: number): number => 0.0465 + 0.9535 * (1 - cosine) ** 5;
+  const cosD = Math.cos(0.5 * Math.abs(Math.asin(clamp1(sinV)) - Math.asin(clamp1(sinL))));
+  const flux = sinL + sinV;
+  const glint: [number, number, number] = [primary, primary, primary];
+  {
+    /* Secondary (TRT): twice as wide, shifted the other way by four times the tilt, the fiber's colour. */
+    const xs = flux + 4 * lobe.shift;
+    const m = Math.exp((-0.5 * xs * xs) / (4 * width * width)) / (2.50662827 * 2 * width);
+    const f = fresnelOf(0.5 * cosD);
+    const scale3 = m * Math.exp(17 * cosPhi - 16.78) * (1 - f) * (1 - f) * f * (lobe.secondary ?? 1);
+    for (let c = 0; c < 3; c += 1) glint[c] = (glint[c] as number) + scale3 * Math.max(albedo[c] as number, 1e-4) ** (0.8 / Math.max(cosD, 1e-3));
+  }
+  if (lobe.lobes === "full") {
+    /* Transmission (TT): half as wide, strongest with the light behind the fiber, held to where the body is not in the way. */
+    const xt = flux + lobe.shift;
+    const m = Math.exp((-0.5 * xt * xt) / (0.25 * width * width)) / (2.50662827 * 0.5 * width);
+    const a = 1 / (1.19 / Math.max(cosD, 1e-3) + 0.36 * cosD);
+    const h = cosHalfPhi * (1 + a * (0.6 - 0.8 * cosPhi));
+    const f = fresnelOf(cosD * Math.sqrt(Math.min(1, Math.max(0, 1 - h * h))));
+    const through = smoothstep(-0.7, 0.1, dot(normal, toLight));
+    const scale3 = m * Math.exp(-3.65 * cosPhi - 3.98) * (1 - f) * (1 - f) * (lobe.backlit ?? 1) * through;
+    const power = (0.5 * Math.sqrt(Math.min(1, Math.max(0, 1 - h * h * a * a)))) / Math.max(cosD, 1e-3);
+    for (let c = 0; c < 3; c += 1) glint[c] = (glint[c] as number) + scale3 * Math.max(albedo[c] as number, 1e-4) ** power;
+  }
+  /* Shade Color: in shade the diffuse term takes the fibers' own chroma, raised by how much light did not arrive. */
+  const luma = Math.max(0.2126 * albedo[0] + 0.7152 * albedo[1] + 0.0722 * albedo[2], 1e-4);
+  const exponent = (1 - Math.min(1, Math.max(0, lobe.lit ?? 1))) * (lobe.shadeColor ?? 1);
+  return [0, 1, 2].map((c) => (glint[c] as number) + (albedo[c] as number) * Math.max((albedo[c] as number) / luma, 1e-4) ** exponent * diffuse) as unknown as Vec3;
 }
 
 /** A line's three numbers under the Hair model: its colour's, its roughness's and its shift's, each in [0, 1). */

@@ -2382,6 +2382,7 @@ export function compileGraphRetaining(request: CompileRequest): CompileGraphResu
               shader: sceneSurfaceWgsl({
                 /* T1889b: lines under a Material · Hair are lit by it in the tile too. */
                 model: material.model === "hair" ? "hair" : geometryModel,
+                ...(material.model === "hair" && (material.hair?.lobes === "secondary" || material.hair?.lobes === "full") ? { hair: { lobes: material.hair.lobes } } : {}),
                 lightCount: 2,
                 lines: storage.option,
                 ...(payload.blend === "additive" ? { additive: true } : {}),

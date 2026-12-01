@@ -41,7 +41,18 @@ export interface SceneShadingOptions {
    * is nearly lit and one deep in it is dark. Absent or false: the hard compare every other
    * receiver makes.
    */
-  readonly hair?: { readonly attenuate?: boolean };
+  readonly hair?: {
+    readonly attenuate?: boolean;
+    /**
+     * T1889b slice 6: the lobes beyond the primary one. `"secondary"`: light that entered the
+     * fiber, reflected off its far wall and left (TRT), coloured by the fiber and shifted
+     * toward the tip; and the coat keeps its colour in shade. `"full"`: also light straight
+     * THROUGH the fiber (TT), which is what a rim light does to a fringe. Absent: the primary
+     * lobe and the diffuse term, the text the model had (§V309). A lobe that is not asked for
+     * is not in the text.
+     */
+    readonly lobes?: "secondary" | "full";
+  };
   /** Lights the shader is compiled for. 0 is legal: ambient floor only. */
   readonly lightCount: number;
   readonly maps?: { readonly albedo?: boolean; readonly roughness?: boolean };
@@ -630,7 +641,7 @@ export const ggxSpecularWgsl = (roughnessExpr: string): string => `    let halfw
  */
 const HAIR_PARAM_FIELDS = `  hairRoot: vec4f,          // T1889b: rgb = root colour (multiplies), a = root extent
   hairTip: vec4f,           // rgb = tip colour (multiplies), a = tip from
-  hairLobe: vec4f,          // x unused, y = shift (radians), z = specular, w = scatter
+  hairLobe: vec4f,          // x reserved, y = shift (radians), z = specular, w = scatter
   hairVary: vec4f,          // x = colour variation, y = roughness variation, z = shift variation, w = wrap
   hairShade: vec4f,         // x = self shadow, y = root shade, z = shade extent, w = shadow absorption (per world unit)
 `;
@@ -653,8 +664,68 @@ const HAIR_SETUP_WGSL = `  let hairT = normalize(input.lineFlow);
   let hairShift = params.hairLobe.y * (1.0 + params.hairVary.z * (hairC - 0.5));
   let hairRootShade = mix(1.0, mix(params.hairShade.y, 1.0, smoothstep(0.0, max(params.hairShade.z, 1e-4), hairAlong)), params.hairShade.x);
 `;
+/** T1889b slice 6: the row the lobes beyond the primary add: x = secondary, y = backlit, z = shade colour, w reserved. */
+const HAIR_LOBES_FIELD = `  hairMore: vec4f,          // T1889b: x = secondary, y = backlit, z = shade colour
+`;
+/**
+ * T1889b slice 6 — THE LOBES BEYOND THE PRIMARY, per light, after it. Karis' fits to
+ * Marschner's three paths (docs/strands-hair-design-2026-12-01.md, section 5; the constants
+ * are that talk's), with this model's sign of Shift.
+ *
+ *  SECONDARY (TRT): light that entered the fiber, reflected off its far wall and left. It
+ *    took the fiber's colour on the way (`albedo ^ (0.8 ÷ cos θd)`), it is twice as wide as
+ *    the primary and shifted the OTHER way, toward the last point, by four times the tilt,
+ *    and it is tight round the fiber about the light's own side (`exp(17 cos φ − 16.78)`).
+ *    It is the coloured glint beside the white one.
+ *  TRANSMISSION (TT, `full`): light straight THROUGH the fiber, strongest when the light is
+ *    behind it (`exp(−3.65 cos φ − 3.98)`), narrow (half the primary's width), tinted a
+ *    little. It is what a rim light does to a fringe: the fibers at the outline glow. It is
+ *    held to where the BODY is not in the way, by the body-form normal: a fiber whose root
+ *    faces away from the light has the body between it and the light, and takes none.
+ *  SHADE COLOUR: among many light fibers, light arrives in shade by passing through
+ *    neighbours, and comes out their colour. The stand-in (Karis'): the diffuse term is
+ *    multiplied by `(albedo ÷ its luminance) ^ (1 − lit)`, lit the share of the light that
+ *    reached the fiber (its shadow, and the Geometry's Occlusion). In full light it is 1; in
+ *    shade a pink goes deep pink and not grey.
+ *
+ * `casts`: this light has a shadow slot, and `shadow` is in scope.
+ */
+function hairLobesWgsl(lobes: "secondary" | "full", casts: boolean): string {
+  return `    let hairCosD = cos(0.5 * abs(asin(clamp(hairSinV, -1.0, 1.0)) - asin(clamp(hairSinL, -1.0, 1.0))));
+    let hairFlux = hairSinL + hairSinV;
+    {
+      let x = hairFlux + 4.0 * hairShift;
+      let m = exp(-0.5 * x * x / (4.0 * hairWidth * hairWidth)) / (2.50662827 * 2.0 * hairWidth);
+      let f = 0.0465 + 0.9535 * pow(1.0 - 0.5 * hairCosD, 5.0);
+      hairGlint += m * exp(17.0 * hairCosPhi - 16.78) * (1.0 - f) * (1.0 - f) * f * pow(max(hairAlbedo, vec3f(1e-4)), vec3f(0.8 / max(hairCosD, 1e-3))) * params.hairMore.x;
+    }
+${
+    lobes === "full"
+      ? `    {
+      let x = hairFlux + hairShift;
+      let m = exp(-0.5 * x * x / (0.25 * hairWidth * hairWidth)) / (2.50662827 * 0.5 * hairWidth);
+      let a = 1.0 / (1.19 / max(hairCosD, 1e-3) + 0.36 * hairCosD);
+      let h = hairCosHalfPhi * (1.0 + a * (0.6 - 0.8 * hairCosPhi));
+      let f = 0.0465 + 0.9535 * pow(1.0 - hairCosD * sqrt(clamp(1.0 - h * h, 0.0, 1.0)), 5.0);
+      let through = smoothstep(-0.7, 0.1, dot(normal, toLight));
+      hairGlint += m * exp(-3.65 * hairCosPhi - 3.98) * (1.0 - f) * (1.0 - f) * pow(max(hairAlbedo, vec3f(1e-4)), vec3f(0.5 * sqrt(clamp(1.0 - h * h * a * a, 0.0, 1.0)) / max(hairCosD, 1e-3))) * (params.hairMore.y * through);
+    }
+`
+      : ""
+  }    let hairLit = clamp(${casts ? "shadow * " : ""}lineLight, 0.0, 1.0);
+    let hairLuma = max(dot(hairAlbedo, vec3f(0.2126, 0.7152, 0.0722)), 1e-4);
+    hairShadeTint = pow(max(hairAlbedo / hairLuma, vec3f(1e-4)), vec3f((1.0 - hairLit) * params.hairMore.z));
+`;
+}
 /** Per light, in the one light block: `toLight`, `viewDir`, `lambert` (the wrapped body-form term) and `radiance` are in scope. */
-const HAIR_LIGHT_WGSL = `    let hairSinL = dot(hairT, toLight);
+const hairLightWgsl = (lobes: "secondary" | "full" | undefined, casts: boolean): string =>
+  lobes === undefined
+    ? HAIR_LIGHT_WGSL
+    : `${HAIR_LIGHT_HEAD_WGSL}    var hairGlint = vec3f(hairPrimary);
+    var hairShadeTint = vec3f(1.0);
+${hairLobesWgsl(lobes, casts)}    lit += radiance * hairRootShade * (hairGlint + hairAlbedo * hairShadeTint * (params.hairLobe.w * mix(lambert, hairKajiya, 0.33)));
+`;
+const HAIR_LIGHT_HEAD_WGSL = `    let hairSinL = dot(hairT, toLight);
     let hairSinV = dot(hairT, viewDir);
     let hairX = hairSinL + hairSinV - 2.0 * hairShift;
     let hairM = exp(-0.5 * hairX * hairX / (hairWidth * hairWidth)) / (2.50662827 * hairWidth);
@@ -665,7 +736,9 @@ const HAIR_LIGHT_WGSL = `    let hairSinL = dot(hairT, toLight);
     let hairFresnel = 0.0465 + 0.9535 * pow(1.0 - sqrt(clamp(0.5 + 0.5 * dot(viewDir, toLight), 0.0, 1.0)), 5.0);
     let hairPrimary = hairM * 0.25 * hairCosHalfPhi * hairFresnel * (2.0 * params.hairLobe.z);
     let hairKajiya = 1.0 - abs(hairSinL);
-    lit += radiance * hairRootShade * (vec3f(hairPrimary) + hairAlbedo * (params.hairLobe.w * mix(lambert, hairKajiya, 0.33)));
+`;
+/** The primary lobe and the diffuse term alone: the text the model had before it had other lobes. */
+const HAIR_LIGHT_WGSL = `${HAIR_LIGHT_HEAD_WGSL}    lit += radiance * hairRootShade * (vec3f(hairPrimary) + hairAlbedo * (params.hairLobe.w * mix(lambert, hairKajiya, 0.33)));
 `;
 
 /** The models that carry a specular response, and so an environment (T1284 added pbr). */
@@ -1515,8 +1588,11 @@ function biasLiteral(metres: number): string {
  * the range grows with it — at an 80 m range it was over a metre, thicker than a furnace
  * shell, and the arc shone through the wall it sits behind.
  */
-function pointShadowFactorWgsl(slot: number, radius: number, extraBias = 0): EmittedWgsl {
+function pointShadowFactorWgsl(slot: number, radius: number, extraBias = 0, absorption?: string): EmittedWgsl {
   const r = Math.max(0, Math.min(4, Math.floor(radius)));
+  /* T1889b: as `shadowFactorWgsl`'s, for a cube: the stored value is radial distance over the
+     light's range, so a depth behind the first surface is their difference times the range. */
+  const through = absorption === undefined ? undefined : `exp(-${absorption} * max(current - bias - stored, 0.0) * params.shadow${slot}Light.w)`;
   const extra = extraBias > 0 ? ` + ${biasLiteral(extraBias)}` : "";
   const taps = (2 * r + 1) * (2 * r + 1);
   const faceCases = [1, 2, 3, 4, 5].map((face) => `        case ${face}u: { faceMatrix = params.shadow${slot}Face${face}; }`).join("\n");
@@ -1552,7 +1628,7 @@ ${faceCases}
         for (var oy = -${r}; oy <= ${r}; oy = oy + 1) {
           for (var ox = -${r}; ox <= ${r}; ox = ox + 1) {
             let stored = textureLoad(shadowMap${slot}, clamp(centre + vec2i(ox, oy), origin, last), 0).r;
-            lit = lit + select(1.0, 0.0, current - bias > stored);
+            lit = lit + ${through === undefined ? "select(1.0, 0.0, current - bias > stored)" : through};
           }
         }
         shadow = lit / ${taps}.0;
@@ -1710,7 +1786,7 @@ function buildSceneSurfaceModule(asked: SceneShadingOptions): SceneSurfaceModule
     const slot = shadowSlotOf(index);
     if (slot < 0) return "";
     return pointSlots.has(slot)
-      ? pointShadowFactorWgsl(slot, options.shadowSoftness?.[slot] ?? 0, options.shadowBias?.[slot] ?? 0)
+      ? pointShadowFactorWgsl(slot, options.shadowSoftness?.[slot] ?? 0, options.shadowBias?.[slot] ?? 0, hair && options.hair?.attenuate === true ? "params.hairShade.w" : undefined)
       : shadowFactorWgsl(slot, options.shadowSoftness?.[slot] ?? 0, options.shadowBias?.[slot] ?? 0, hair && options.hair?.attenuate === true ? "params.hairShade.w" : undefined);
   };
   const environment = options.environment === true && lit(options.model);
@@ -1864,7 +1940,7 @@ ${
 }${shadowFactor(index)}    let radiance = lightColor.rgb * lightMeta.y * attenuation${shadowSlotOf(index) >= 0 ? " * shadow" : ""}${!oneSided || hair ? "" : " * sign(lambert)"}${lines === undefined ? "" : " * lineLight"};
 ${
   hair
-    ? HAIR_LIGHT_WGSL
+    ? hairLightWgsl(options.hair?.lobes, shadowSlotOf(index) >= 0)
     : options.model === "pbr"
     ? ggxSpecularWgsl("roughness") +
       /* The diffuse half, AFTER the lobe so it can read `fresnel`: energy the facets sent
@@ -2145,7 +2221,7 @@ ${modelFields}  eye: vec4f,
   specular: vec4f,          // rgb specular colour, w = shininess
   material: vec4f,          // x = metallic, y = roughness, zw reserved
   grid: vec4f,              // cols, rows, wrapU, wrapV
-${lines === undefined ? "" : LINES_PARAM_FIELDS}${hair ? HAIR_PARAM_FIELDS : ""}${lightField}${shadowFields}${envField}${projectors.fields}${customFields}${lightGrid ? LIGHT_GRID_FIELDS_WGSL : ""}${depthFields}};
+${lines === undefined ? "" : LINES_PARAM_FIELDS}${hair ? `${HAIR_PARAM_FIELDS}${options.hair?.lobes === undefined ? "" : HAIR_LOBES_FIELD}` : ""}${lightField}${shadowFields}${envField}${projectors.fields}${customFields}${lightGrid ? LIGHT_GRID_FIELDS_WGSL : ""}${depthFields}};
 
 @group(0) @binding(0) var<uniform> params: SceneParams;
 ${pointBindings}${mapBindings}${shadowBindings}${envDeclarations}${aoDeclarations}${projectors.bindings}${meshDeclarations}${lightGrid ? lightGridDeclarationsWgsl() : ""}${customTextures}`;
@@ -3520,7 +3596,7 @@ const ALL_LINES_FEATURES: SceneShadingOptions = (() => {
 })();
 
 export const SURFACE_RESERVED_NAMES: ReadonlySet<string> = new Set(
-  [ALL_SURFACE_FEATURES, ALL_INSTANCED_FEATURES, ALL_LINES_FEATURES, { ...ALL_LINES_FEATURES, model: "hair" as const, hair: { attenuate: true } }]
+  [ALL_SURFACE_FEATURES, ALL_INSTANCED_FEATURES, ALL_LINES_FEATURES, { ...ALL_LINES_FEATURES, model: "hair" as const, hair: { attenuate: true, lobes: "full" as const } }]
     .flatMap((features) => declaredNames(String(sceneSurfaceWgsl(features))))
     .filter((name) => name !== "surface"),
 );

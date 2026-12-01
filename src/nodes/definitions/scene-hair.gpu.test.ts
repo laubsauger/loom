@@ -157,24 +157,27 @@ const unit = (v: Vec3): Vec3 => {
 const worldX = (column: number): number => (column + 0.5) / (SIZE / 2) - 1;
 /** The reference at one point of a line a pixel wide: its place on the tube, the view vector from there, the direction it faces. */
 function expected(axis: Vec3, tangent: Vec3, toLight: Vec3, lobe: Partial<HairLobe> & { normal?: Vec3; shadeTangent?: Vec3; albedo?: number } = {}): number {
+  return expectedColour(axis, tangent, toLight, lobe)[0];
+}
+/** The same, every channel: `colour` is the fibers' own, linear. */
+function expectedColour(axis: Vec3, tangent: Vec3, toLight: Vec3, lobe: Partial<HairLobe> & { normal?: Vec3; shadeTangent?: Vec3; albedo?: number; colour?: Vec3 } = {}): Vec3 {
   const toEye = unit([EYE[0] - axis[0], EYE[1] - axis[1], EYE[2] - axis[2]]);
   const along = tangent[0] * toEye[0] + tangent[1] * toEye[1] + tangent[2] * toEye[2];
   const facing = unit([toEye[0] - tangent[0] * along, toEye[1] - tangent[1] * along, toEye[2] - tangent[2] * along]);
   const place: Vec3 = [axis[0] + facing[0] * HALF_PIXEL, axis[1] + facing[1] * HALF_PIXEL, axis[2] + facing[2] * HALF_PIXEL];
   const view = unit([EYE[0] - place[0], EYE[1] - place[1], EYE[2] - place[2]]);
   const albedo = lobe.albedo ?? 1;
-  return (
-    INTENSITY *
-    hairLight(lobe.shadeTangent ?? tangent, toLight, view, lobe.normal ?? facing, [albedo, albedo, albedo], {
-      /* The line is 0.0002 wide and drawn a pixel wide: its lobe is nearly twice as wide (slice 4). */
-      thin: 0.0001 / HALF_PIXEL,
-      roughness: lobe.roughness ?? NEUTRAL.roughness,
-      shift: lobe.shift ?? 0,
-      specular: lobe.specular ?? NEUTRAL.specular,
-      scatter: lobe.scatter ?? NEUTRAL.scatter,
-      wrap: lobe.wrap ?? NEUTRAL.wrap,
-    })[0]
-  );
+  const light = hairLight(lobe.shadeTangent ?? tangent, toLight, view, lobe.normal ?? facing, lobe.colour ?? [albedo, albedo, albedo], {
+    ...lobe,
+    /* The line is 0.0002 wide and drawn a pixel wide: its lobe is nearly twice as wide (slice 4). */
+    thin: 0.0001 / HALF_PIXEL,
+    roughness: lobe.roughness ?? NEUTRAL.roughness,
+    shift: lobe.shift ?? 0,
+    specular: lobe.specular ?? NEUTRAL.specular,
+    scatter: lobe.scatter ?? NEUTRAL.scatter,
+    wrap: lobe.wrap ?? NEUTRAL.wrap,
+  });
+  return [INTENSITY * light[0], INTENSITY * light[1], INTENSITY * light[2]];
 }
 /** Within a half float's step and the device's own rounding of the terms. */
 const near = (measured: number, reference: number): boolean => Math.abs(measured - reference) <= 1.5e-3 + 4e-3 * Math.abs(reference);
@@ -415,5 +418,99 @@ describe("T1889b: a line under Hair takes a shadow by its depth in the coat", ()
       expect(openHard(32, row)).toEqual(plain(32, row));
       expect(openSoft(32, row)).toEqual(plain(32, row));
     }
+  }, 180_000);
+});
+
+describe("T1889b slice 6: the lobes beyond the primary", () => {
+  /* The fibers' colour, authored for the display and handed to the shader as light. */
+  const display: Vec3 = [1, 0.5, 0.25];
+  const toLinear = (value: number): number => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+  const colour: Vec3 = [toLinear(display[0]), toLinear(display[1]), toLinear(display[2])];
+  const tinted = { color: [...display, 1] };
+
+  it("the secondary lobe is the reference's: coloured by the fiber, on the other side of the white one", async () => {
+    const hair = { ...tinted, lobes: "secondary", specular: 0, scatter: 0, secondary: 6, shift: 5, roughness: 0.35 };
+    const lobe = { colour, lobes: "secondary" as const, specular: 0, scatter: 0, secondary: 6, shift: (5 * Math.PI) / 180, roughness: 0.35 };
+    for (const direction of [[0, 0, -1], [-0.3, 0, -1], [0.3, 0.1, -1]] as Vec3[]) {
+      const picture = await shoot({ strips: [STRAIGHT], hair, light: { direction } });
+      for (const column of COLUMNS) {
+        const reference = expectedColour([worldX(column), LINE_Y, 0], [1, 0, 0], toLightOf(direction), lobe);
+        const measured = picture(column, ROW);
+        for (const channel of [0, 1, 2]) expect([direction, column, channel, measured[channel], reference[channel], near(measured[channel] as number, reference[channel] as number)]).toEqual([direction, column, channel, measured[channel], reference[channel], true]);
+      }
+      /* It has the fiber's colour: red most, blue least. */
+      const [r, g, b] = picture(32, ROW);
+      expect(r).toBeGreaterThan(g * 1.5);
+      expect(g).toBeGreaterThan(b);
+    }
+    /* The edge cut: Secondary at 0 leaves nothing of it, and Lobes: Primary has no such term at all. */
+    const none = await shoot({ strips: [STRAIGHT], hair: { ...hair, secondary: 0 }, light: { direction: [0, 0, -1] } });
+    const primary = await shoot({ strips: [STRAIGHT], hair: { ...hair, lobes: "primary" }, light: { direction: [0, 0, -1] } });
+    expect(none(32, ROW)).toEqual([0, 0, 0]);
+    expect(primary(32, ROW)).toEqual([0, 0, 0]);
+  }, 240_000);
+
+  it("light through the fibers reaches a fiber whose body is not in the way, and no other", async () => {
+    /* A light behind the line, shining at the camera. */
+    const behind: Vec3 = [0.2, 0, 1];
+    const hair = { ...tinted, lobes: "full", specular: 0, scatter: 0, secondary: 0, backlit: 0.5, roughness: 0.4 };
+    const lobe = { colour, lobes: "full" as const, specular: 0, scatter: 0, secondary: 0, backlit: 0.5, roughness: 0.4 };
+    /* The body's normal across the light: the fiber is at the outline. */
+    const outline: Vec3 = [0, 1, 0];
+    const normals = (normal: Vec3): AuthoredAttribute => ({ name: "body", type: "vec3f", values: STRAIGHT.map(() => [...normal]) });
+    const fringe = await shoot({ strips: [STRAIGHT], extras: [normals(outline)], geometry: { shadeNormal: mappedTo("body", [0, 0, 0]) }, hair, light: { direction: behind } });
+    for (const column of COLUMNS) {
+      const reference = expectedColour([worldX(column), LINE_Y, 0], [1, 0, 0], toLightOf(behind), { ...lobe, normal: outline });
+      const measured = fringe(column, ROW);
+      for (const channel of [0, 1, 2]) expect([column, channel, near(measured[channel] as number, reference[channel] as number)]).toEqual([column, channel, true]);
+    }
+    expect(fringe(32, ROW)[0]).toBeGreaterThan(0.02);
+    /* The body's normal toward the camera: the body is between the fiber and that light. */
+    const chest = await shoot({ strips: [STRAIGHT], extras: [normals([0, 0, 1])], geometry: { shadeNormal: mappedTo("body", [0, 0, 0]) }, hair, light: { direction: behind } });
+    expect(chest(32, ROW)[0]).toBeLessThan(fringe(32, ROW)[0] / 50);
+    /* The edge cut: with Lobes: Primary + Secondary there is no light through at all. */
+    const without = await shoot({ strips: [STRAIGHT], extras: [normals(outline)], geometry: { shadeNormal: mappedTo("body", [0, 0, 0]) }, hair: { ...hair, lobes: "secondary" }, light: { direction: behind } });
+    expect(without(32, ROW)).toEqual([0, 0, 0]);
+  }, 240_000);
+
+  it("in a shadow the coat keeps its colour: the shaded fiber is the reference's, and more saturated than a darker copy", async () => {
+    /* The light shines down the view; a screen the light alone sees, and one line behind it. */
+    const screen: ReadonlyArray<Vec3> = [[-1, -1, 0.5], [1, -1, 0.5], [-1, 1, 0.5], [1, 1, 0.5]];
+    const light = { direction: [0, 0, -1], shadows: true, shadowExtent: 1, shadowSoftness: 0 };
+    const hair = { ...tinted, lobes: "secondary", specular: 0, secondary: 0, shadow: "attenuated", shadowAbsorption: 4 };
+    const bias = (0.0015 + 0.012 * (1 - 1.5 / 2.25)) * 2.99;
+    const reached = Math.exp(-4 * (0.5 - (0 + HALF_PIXEL) - bias));
+    const lobe = { colour, lobes: "secondary" as const, specular: 0, secondary: 0 };
+    const shaded = await shoot({ strips: [STRAIGHT], hair, light, screen });
+    const reference = expectedColour([worldX(32), LINE_Y, 0], [1, 0, 0], [0, 0, 1], { ...lobe, lit: reached });
+    const measured = shaded(32, ROW);
+    for (const channel of [0, 1, 2]) expect([channel, Math.abs((measured[channel] as number) / ((reference[channel] as number) * reached) - 1) < 0.02]).toEqual([channel, true]);
+    /* The edge cut: Shade Color 0 is the lit colour, darker, channel for channel. */
+    const plain = await shoot({ strips: [STRAIGHT], hair: { ...hair, shadeColor: 0 }, light, screen });
+    const open = await shoot({ strips: [STRAIGHT], hair: { ...hair, shadeColor: 0 }, light });
+    const ratio = (picture: Picture): number => picture(32, ROW)[0] / picture(32, ROW)[2];
+    expect(Math.abs(ratio(plain) / ratio(open) - 1)).toBeLessThan(0.02);
+    expect(ratio(shaded)).toBeGreaterThan(ratio(plain) * 1.5);
+    /* In full light Shade Color changes nothing. */
+    const lit = await shoot({ strips: [STRAIGHT], hair, light });
+    for (const channel of [0, 1, 2]) expect(near(lit(32, ROW)[channel] as number, open(32, ROW)[channel] as number)).toBe(true);
+  }, 240_000);
+
+  it("under a POINT light the attenuated shadow is the same law, on the cube's own depth", async () => {
+    const screen: ReadonlyArray<Vec3> = [[-1, -1, 0.5], [1, -1, 0.5], [-1, 1, 0.5], [1, 1, 0.5]];
+    const lamp = { kind: "point", position: [0, LINE_Y, 2], intensity: 2, shadows: true, shadowExtent: 6, shadowSoftness: 0 };
+    const hair = { specular: 0, shadow: "attenuated", shadowAbsorption: 4 };
+    const open = await shoot({ strips: [STRAIGHT], hair, light: lamp });
+    const behind = await shoot({ strips: [STRAIGHT], hair, light: lamp, screen });
+    const hard = await shoot({ strips: [STRAIGHT], hair: { ...hair, shadow: "hard" }, light: lamp, screen });
+    expect(open(32, ROW)[0]).toBeGreaterThan(0.05);
+    expect(hard(32, ROW)[0]).toBe(0);
+    /* Straight under the lamp the fragment is 2 − half a pixel from it and the screen 1.5: the
+       depth behind is their difference less the cube's bias, one texel of its 48-texel face at
+       that distance, widened by the slope term (the body-form lambert is 1.5 ÷ 2.25), and a millimetre. */
+    const distance = 2 - HALF_PIXEL;
+    const bias = ((2 * distance) / 48) * (1 + 2 * (1 - 1.5 / 2.25)) + 1e-3;
+    const through = Math.exp(-4 * (distance - 1.5 - bias));
+    expect(Math.abs(behind(32, ROW)[0] / open(32, ROW)[0] / through - 1)).toBeLessThan(0.04);
   }, 180_000);
 });

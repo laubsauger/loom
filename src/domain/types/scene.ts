@@ -444,6 +444,11 @@ export interface MaterialPayload {
     readonly shadow: "attenuated" | "hard";
     /** Per world unit of depth behind the shadow map's first surface. */
     readonly shadowAbsorption: number;
+    /** T1889b slice 6: the lobes lit. Structure. Absent on a payload built before it: primary. */
+    readonly lobes?: "primary" | "secondary" | "full";
+    readonly secondary?: number;
+    readonly backlit?: number;
+    readonly shadeColor?: number;
   };
   /** Linear-space base/diffuse colour. */
   readonly baseColor: readonly [number, number, number, number];
