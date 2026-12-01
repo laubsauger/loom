@@ -66,6 +66,16 @@ export interface PreviewSystemFrame {
   readonly devicePixelRatio: number;
   readonly previewFps: number;
   readonly previewLongEdge: number;
+  /** T1919b: the frame clock says the frame runs behind (`ScheduleInput.runningBehind`). */
+  readonly runningBehind?: boolean;
+  /**
+   * T1919b — PERFORM: tiles hold the picture they have. Nothing refreshes; the tiles are
+   * still placed (a pan moves a held tile with its node). The one refresh a hold allows is
+   * the one a REINSTALLED program needs: its tiles are new textures with nothing in them
+   * (a zoom across a ladder step, a node added), and "the last picture" of an empty
+   * texture is black.
+   */
+  readonly hold?: boolean;
 }
 
 export interface PreviewSystemResult {
@@ -192,6 +202,8 @@ export function createPreviewSystem(options: PreviewSystemOptions): PreviewSyste
       devicePixelRatio: input.devicePixelRatio,
       previewFps: input.previewFps,
       previewLongEdge: input.previewLongEdge,
+      ...(input.runningBehind === true ? { runningBehind: true } : {}),
+      ...(input.hold === true ? { hold: true } : {}),
     });
 
     // Allocation follows the REQUEST set, not per-frame visibility (§V142, B13). A preview the
@@ -301,7 +313,7 @@ export function createPreviewSystem(options: PreviewSystemOptions): PreviewSyste
         uniforms.push({ passId: synthPassId, values: synthValues });
         changed = true;
       }
-      if (entry.due || changed) {
+      if (input.hold === true ? programChanged : entry.due || changed) {
         // T563: a synthesized preview re-renders its source target first — the splat or
         // stock scene draws, in descriptor order, then the lens pass samples the result.
         // Encode order is THIS list's order; the program's pass array is sorted for the

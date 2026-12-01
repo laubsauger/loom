@@ -57,6 +57,9 @@ import { useNodePreviews } from "./use-node-previews.ts";
 import type { NodeStackBox } from "./use-node-previews.ts";
 import { useGraphBackground } from "./use-graph-background.ts";
 import { revisionWatchFor } from "./revision-watch.ts";
+import { editorSuspension, usePerformMode } from "./perform-mode.ts";
+import { transportHolderFor } from "./transport-commands.ts";
+import { frameClockVerdict } from "@runtime/telemetry/frame-clock.ts";
 import styles from "./panes.module.css";
 
 /**
@@ -182,6 +185,10 @@ function useStableNodeSet(next: ReadonlySet<NodeId>): ReadonlySet<NodeId> {
   return held.current;
 }
 
+/** T1919b: what a tile says, and offers, while Perform holds it. */
+const NO_PREVIEW_INSPECT = (): null => null;
+const PREVIEW_PAUSED_NOTE = (): string => "paused";
+
 export function GraphPane(props: GraphPaneProps) {
   // The canvas mounts its own provider when there is none; hoisting it here lets the
   // pane use the same store the canvas renders from, without editing the canvas.
@@ -218,7 +225,7 @@ function GraphPaneInner({
   // T519: `documentIdentity` — which DOCUMENT the previews below are showing. Taken
   // from the runtime rather than threaded as a prop, because the runtime IS the loaded
   // document: `adoptDocument` builds a new one per open (`app.tsx`, `app-runtime.ts`).
-  const { bus, components, documentIdentity, invocation, nodeRuntime, registry, settings, flattened } = useAppRuntime();
+  const { bus, components, documentIdentity, invocation, nodeRuntime, registry, settings, flattened, telemetry } = useAppRuntime();
   /*
    * §T1696b: the APP's bus, which is `bus` itself unless this pane is showing a component's
    * inside. The commands a canvas answers (select all, frame, home) are the app's: they are
@@ -228,6 +235,25 @@ function GraphPaneInner({
    */
   const appBus = bus.root;
   const isExporting = useCallback(() => renderRangeHolderFor(appBus).current?.busy() === true, [appBus]);
+  /*
+   * T1919b — PERFORM, on the path a take already suspends these loops by. The background
+   * stops as it does for a take; the tiles HOLD, because the graph is edited under them.
+   */
+  const performing = usePerformMode(appBus);
+  const isSuspended = useCallback(() => editorSuspension(appBus, isExporting()) !== null, [appBus, isExporting]);
+  const isHeld = useCallback(() => editorSuspension(appBus, isExporting()) === "perform", [appBus, isExporting]);
+  /* T1919b: the frame clock's own verdict (`frame-clock.ts`), fed this pane's facts, for the tiles' budget. */
+  const isRunningBehind = useCallback(
+    () =>
+      frameClockVerdict({
+        playing: transportHolderFor(appBus).current?.isPlaying() === true,
+        hidden: typeof document !== "undefined" && document.visibilityState === "hidden",
+        settings,
+        recentFrameTimes: telemetry.recentFrameTimes(),
+        now: typeof performance === "undefined" ? 0 : performance.now(),
+      }).kind === "running-behind",
+    [appBus, settings, telemetry],
+  );
   // T601: the component catalogue view, for resolving an instance's preview target.
   const componentsView = useMemo(() => components.view(), [components]);
   const flow = useReactFlow();
@@ -339,7 +365,7 @@ function GraphPaneInner({
   // preview machinery on a second canvas one z-layer down (see use-graph-background).
 
   useGraphBackground({
-    isExporting,
+    isExporting: isSuspended,
     backend: previewBackend,
     canvasRef: backgroundCanvasRef,
     graph,
@@ -352,6 +378,8 @@ function GraphPaneInner({
 
   useNodePreviews({
     isExporting,
+    isHeld,
+    isRunningBehind,
     ...(previewSinks === undefined ? {} : { previewSinks }),
     backend: previewBackend,
     canvasRef: previewCanvasRef,
@@ -1193,7 +1221,7 @@ function GraphPaneInner({
         above node chrome and below popovers/tooltips/dialogs, and `pointer-events: none`
         keeps it out of every gesture the canvas below handles.
       */}
-      <canvas ref={previewCanvasRef} className={styles.previewSurface} aria-hidden="true" />
+      <canvas ref={previewCanvasRef} className={styles.previewSurface} data-held={performing ? "true" : undefined} data-testid="node-preview-surface" aria-hidden="true" />
       {/*
         T892 — the camera toggle, drawn ON the tile it drives, at its bottom-right corner.
 
@@ -1224,11 +1252,17 @@ function GraphPaneInner({
           onNodeLayoutChange={bumpNodeLayout}
           onPatchResult={onPatchResult}
           underlay={
-            <canvas ref={backgroundCanvasRef} className={styles.graphBackground} aria-hidden="true" />
+            <canvas ref={backgroundCanvasRef} className={styles.graphBackground} data-held={performing ? "true" : undefined} aria-hidden="true" />
           }
         />
       </GraphMenuHost>
-      <PreviewInspectOverlays bounds={previewBounds} inspect={previewInspect} note={previewCameraNote} hint={lookHint} />
+      {/* T1919b: held, every tile says so at its corner, in the place of a camera control that could move nothing. */}
+      <PreviewInspectOverlays
+        bounds={previewBounds}
+        inspect={performing ? NO_PREVIEW_INSPECT : previewInspect}
+        note={performing ? PREVIEW_PAUSED_NOTE : previewCameraNote}
+        hint={lookHint}
+      />
       <PreviewGizmoOverlays
         bounds={previewBounds}
         tile={gizmoTile}

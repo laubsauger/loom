@@ -180,6 +180,8 @@ export function canvasMenu(registry: NodeRegistryView): MenuSchema {
               { command: SET_WIRE_STYLE_COMMAND, input: { style: "straight" }, label: "Straight" },
             ],
           },
+          // T1919b: Perform. This row, the top bar's button and `mod+alt+o` are one command.
+          { command: "perform.mode", label: "Perform (hold previews)" },
         ],
       },
       { separator: true },

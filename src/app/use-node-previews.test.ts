@@ -212,7 +212,7 @@ describe("useNodePreviews (T185)", () => {
    * host is asked to draw (one `presentPreviews` per step), with the editor hidden and its
    * own rAF answering nobody.
    */
-  describe("T1488b — the hidden-page step follows the parked tick, not the hidden editor", () => {
+  describe("T1488b, T1919b — a hidden editor steps once a recompile, whoever serves its frames", () => {
     let restoreVisibility: (() => void) | null = null;
     afterEach(() => {
       restoreVisibility?.();
@@ -226,8 +226,8 @@ describe("useNodePreviews (T185)", () => {
         delete (document as { visibilityState?: unknown }).visibilityState;
       };
     }
-    function mount(foreign: boolean) {
-      hideEditor();
+    function mount(foreign: boolean, hidden = true) {
+      if (hidden) hideEditor();
       vi.stubGlobal("requestAnimationFrame", () => 1);
       vi.stubGlobal("cancelAnimationFrame", () => {});
       const waiting: Array<(time: number) => void> = [];
@@ -265,15 +265,33 @@ describe("useNodePreviews (T185)", () => {
       };
     }
 
-    it("a recompile adds no step while a perform window serves the tick", () => {
+    /*
+     * T1919b — a hidden editor's tiles are drawn for nobody, and a perform window's frames
+     * were drawing them at the show's rate (§T1409b put the tick on those frames). The
+     * owner's fur network paid a third of its frame for tiles behind the perform window.
+     * So the frames of a perform window step nothing in a hidden editor, and a recompile
+     * steps once, as it does for an editor whose own frames are parked: one draw, never
+     * two (T1488b's rule, still), and the preview program still follows the plan (T620's).
+     */
+    it("a perform window's frames draw no tile in a hidden editor; a recompile steps exactly once", () => {
       const h = mount(true);
-      h.frame();
-      const before = h.draws();
+      /* The mount is the first plan a hidden editor meets: one step, T620's own. */
+      const mounted = h.draws();
+      expect(mounted).toBe(1);
+      for (let frame = 0; frame < 10; frame += 1) h.frame();
+      expect(h.draws()).toBe(mounted);
       h.recompile();
-      expect(h.draws()).toBe(before);
-      // The perform window's next frame picks the plan up — one draw, not two.
+      expect(h.draws()).toBe(mounted + 1);
+      for (let frame = 0; frame < 10; frame += 1) h.frame();
+      expect(h.draws()).toBe(mounted + 1);
+      h.dispose();
+    });
+
+    it("an editor that is VISIBLE while a perform window serves the frames ticks on them (§T1409b)", () => {
+      const h = mount(true, false);
+      expect(h.draws()).toBe(0);
       h.frame();
-      expect(h.draws()).toBe(before + 1);
+      expect(h.draws()).toBe(1);
       h.dispose();
     });
 
@@ -1530,6 +1548,7 @@ describe("the tick skips itself when nothing it reads has moved (T1241)", () => 
   function mount(options: {
     readonly withLayoutSignal?: boolean;
     readonly isExporting?: () => boolean;
+    readonly isHeld?: () => boolean;
     readonly outputs?: ReadonlyArray<ResolvedOutput>;
     readonly graph?: GraphDocument;
   } = {}) {
@@ -1595,6 +1614,7 @@ describe("the tick skips itself when nothing it reads has moved (T1241)", () => 
           },
           ...(options.withLayoutSignal === true ? { nodeLayoutRevision: () => revision } : {}),
           ...(options.isExporting === undefined ? {} : {isExporting: options.isExporting}),
+          ...(options.isHeld === undefined ? {} : { isHeld: options.isHeld }),
           previewSinks,
           previewFps: 60,
           previewLongEdge: 192,
@@ -1642,6 +1662,49 @@ describe("the tick skips itself when nothing it reads has moved (T1241)", () => 
     expect(t.presents).toHaveLength(2);
     expect(t.setPreviewProgram).toHaveBeenCalledTimes(builds);
     expect(t.createHost).toHaveBeenCalledOnce();
+    t.dispose();
+  });
+
+  /*
+   * T1919b — PERFORM. The owner's fur network spent more than half its frame on tiles;
+   * held, a playing network must cost the tiles nothing, and the graph under them is
+   * still being edited, so a tile has to follow its node.
+   */
+  it("Perform: a playing network draws no tile; a pan places the held tiles once; leaving refreshes them", () => {
+    let held = false;
+    const t = mount({ isHeld: () => held });
+    t.status.framesSubmitted += 1;
+    t.ticks(1);
+    expect(t.presents).toHaveLength(1);
+    expect(t.presents[0]?.refresh.length).toBeGreaterThan(0);
+
+    /* Turning it on is itself one tick: the tiles are placed, nothing is refreshed. */
+    held = true;
+    t.status.framesSubmitted += 1;
+    t.ticks(1);
+    expect(t.presents).toHaveLength(2);
+    expect(t.presents[1]?.refresh).toEqual([]);
+    /* A hundred cooked frames: nothing is presented at all. Without the hold this is a hundred. */
+    for (let frame = 0; frame < 100; frame += 1) {
+      t.status.framesSubmitted += 1;
+      t.ticks(1);
+    }
+    expect(t.presents).toHaveLength(2);
+
+    /* The graph is still edited under them: a pan composites the tile at its new place, and draws nothing into it. */
+    t.viewport.x = 40;
+    t.ticks(1);
+    expect(t.presents).toHaveLength(3);
+    expect(t.presents[2]?.refresh).toEqual([]);
+    expect(t.presents[2]?.composite).toHaveLength(1);
+    expect(t.presents[2]?.composite[0]?.dest.x).toBe((t.presents[1]?.composite[0]?.dest.x ?? 0) + 40);
+
+    /* Off again: the next tick refreshes. */
+    held = false;
+    t.status.framesSubmitted += 1;
+    t.ticks(1);
+    expect(t.presents).toHaveLength(4);
+    expect(t.presents[3]?.refresh.length).toBeGreaterThan(0);
     t.dispose();
   });
 

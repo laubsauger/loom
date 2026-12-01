@@ -600,6 +600,18 @@ const APP_BINDINGS: readonly KeyBinding[] = [
     description: "Open the selected Window Out nodes' windows — every Window Out when none is selected — or close them if they are all open.",
   },
   {
+    // T1919b: Perform, the MODE: the editor stops drawing its own pictures (preview tiles
+    // hold, no graph background) while the viewer and the outputs go on. Beside the
+    // perform windows' chord and not on it: that one opens a window, this one makes the
+    // editor behind it free. `o` for "outputs only"; a chord a browser leaves alone.
+    id: "perform.mode",
+    keys: "mod+alt+o",
+    context: "global",
+    command: "perform.mode",
+    label: "Perform (hold previews)",
+    description: "Hold every node preview at the picture it has and stop the graph background, while the viewer and the outputs keep presenting. Press again to draw them again.",
+  },
+  {
     // T1500b: the cue list's GO and BACK. Global, because the performer's hands are on the
     // show and not on a pane, and chords a browser leaves alone, beside `perform.toggle`.
     // No node travels with a key: the command acts on the ONE cue list whose Keys switch is

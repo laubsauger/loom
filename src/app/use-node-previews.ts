@@ -91,6 +91,18 @@ export interface NodePreviewInputs {
   /** Live export ownership: retain resources/sinks, but suspend preview submissions. */
   readonly isExporting?: () => boolean;
   /**
+   * T1919b — PERFORM (`perform-mode.ts`): the tiles hold the picture they have. Unlike a
+   * take the graph is being edited under them, so the tick still places them (a pan
+   * moves a held tile with its node) and it runs only when something it places has moved:
+   * a graph left alone submits nothing at all.
+   */
+  readonly isHeld?: () => boolean;
+  /**
+   * T1919b: the frame clock's verdict is running-behind (`frame-clock.ts`), so synthesized
+   * tiles take turns (`ScheduleInput.runningBehind`). Absent: never behind.
+   */
+  readonly isRunningBehind?: () => boolean;
+  /**
    * T252 (§V158): where the scheduler's kept set goes, so the COMPILER materializes
    * exactly what is watched. Optional: absent means nobody is gating on previews.
    */
@@ -627,9 +639,13 @@ export function useNodePreviews(inputs: NodePreviewInputs): void {
       const layout = current.nodeLayoutRevision?.() ?? current.getNodeBoxes();
 
       // T1241 — nothing this tick reads has moved since the last one: see `TickStamp`.
+      /* T1919b: held, a cooked frame is no reason to tick (no tile will take its pixels),
+         so the stamp stops reading it and a graph left alone is quiet while it plays. The
+         -1 is no frame count, so turning the hold on or off is itself a tick. */
+      const held = current.isHeld?.() === true;
       const stamp: TickStamp = {
         inputs: current,
-        framesSubmitted: backend.status.framesSubmitted,
+        framesSubmitted: held ? -1 : backend.status.framesSubmitted,
         resourceBuilds: backend.status.resourceBuilds,
         deviceGeneration: backend.status.deviceGeneration,
         viewport,
@@ -944,6 +960,8 @@ export function useNodePreviews(inputs: NodePreviewInputs): void {
         devicePixelRatio,
         previewFps: current.previewFps,
         previewLongEdge: current.previewLongEdge,
+        ...(held ? { hold: true } : {}),
+        ...(current.isRunningBehind?.() === true ? { runningBehind: true } : {}),
       });
 
       // T252: the compiler's preview-sink set = what the scheduler KEEPS, plus the
@@ -1078,8 +1096,22 @@ export function useNodePreviews(inputs: NodePreviewInputs): void {
     // T1409b: on the backend's frames — a perform window's while one drives the show, so
     // the tiles do not park with a hidden editor while the realtime loop keeps running.
     const frames = backend.frames ?? window;
+    /*
+     * T1919b — AND NOT FOR AN EDITOR NOBODY CAN SEE. §T1409b put this tick on the perform
+     * window's frames so that it does not park with the editor's own; with the editor
+     * HIDDEN (a background tab, or a window wholly behind the perform window, which the
+     * browser also reports hidden) that made every tile redraw at the show's rate for no
+     * eye, on the show's GPU. What a hidden editor still needs from this tick is that the
+     * preview program and the sink set follow the plan, and T620's step below does that,
+     * once a recompile, as it does for an editor whose own frames are parked. An editor
+     * that is VISIBLE while a perform window serves the frames (a second screen) ticks as
+     * §T1409b meant.
+     */
+    const unseen = (): boolean =>
+      backend.frames?.foreign === true && typeof document !== "undefined" && document.visibilityState === "hidden";
     const tick = (): void => {
       frameHandle = frames.requestAnimationFrame(tick);
+      if (unseen()) return;
       step();
     };
     /*
@@ -1122,15 +1154,14 @@ export function useNodePreviews(inputs: NodePreviewInputs): void {
    * tab, or a fully occluded window, which Chrome also reports as hidden — this is the
    * ONLY thing keeping the preview program and the sink set in step with the document.
    *
-   * T1488b — "hidden" stands in for "the tick is parked", and since §T1409b the two part
-   * company: the tick follows `backend.frames`, so a perform window keeps serving it while
-   * the editor is hidden, and a step here would be one more on top of the running ticks —
-   * the same perturbation. So the gate is the editor hidden AND its own frames answering
-   * the tick (no `frames`, or `frames` not answered by a foreign source).
+   * T1488b — "hidden" stands in for "the tick is parked". §T1409b made the two part company
+   * (a perform window served the tick of a hidden editor, and a step here was one more on
+   * top of the running ticks); §T1919b joined them again from the other side: a hidden
+   * editor's tick does not step whoever serves its frames (`unseen` above), so hidden IS
+   * parked, and this is the one step a recompile gets.
    */
   useEffect(() => {
-    const parked = typeof document !== "undefined" && document.visibilityState === "hidden" &&
-      inputsRef.current.backend?.frames?.foreign !== true;
+    const parked = typeof document !== "undefined" && document.visibilityState === "hidden";
     if (parked) {
       stepRef.current?.();
     }
