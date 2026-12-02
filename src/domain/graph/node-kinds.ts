@@ -149,6 +149,7 @@ export const NODE_KINDS: Readonly<Record<string, string>> = {
   displace: "displace",
   remap: "remap",
   slope: "slope",
+  distance: "distance",
   streak: "streak",
   halo: "halo",
   lens: "lens",

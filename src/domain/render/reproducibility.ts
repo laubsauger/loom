@@ -220,6 +220,7 @@ export const NODE_REPRODUCIBILITY: Readonly<Record<string, Reproducibility>> = {
   displace: "pure",
   remap: "pure",
   slope: "pure",
+  distance: "pure",
   // T1402b. Film Grade's grain and CRT's jitter and flicker read the frame clock, exactly
   // as Noise's Time Speed does — a function of the frame, not of the wall.
   streak: "pure",

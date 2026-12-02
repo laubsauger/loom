@@ -123,6 +123,7 @@ describe("core catalogue (T70, T40)", () => {
       "displace",
       "remap",
       "slope",
+      "distance",
       // T1402b: the On Nothing project's optics and finish, as stock nodes.
       "streak",
       "halo",

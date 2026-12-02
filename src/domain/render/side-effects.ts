@@ -172,6 +172,7 @@ export const NODE_SIDE_EFFECTS: Readonly<Record<string, SideEffect>> = {
   displace: "none",
   remap: "none",
   slope: "none",
+  distance: "none",
   streak: "none",
   halo: "none",
   lens: "none",

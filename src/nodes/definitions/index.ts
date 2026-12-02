@@ -5,6 +5,7 @@ import { outputNode } from "./output.ts";
 import { noiseNode } from "./noise.ts";
 import { generatorNodes } from "./generators.ts";
 import { transformNodes } from "./transforms.ts";
+import { distanceNodes } from "./distance.ts";
 import { fitNodes } from "./fit.ts";
 import { cornerPinNode } from "./corner-pin.ts";
 import { gridWarpNode } from "./grid-warp.ts";
@@ -308,6 +309,8 @@ export const coreNodeDefinitions: readonly NodeDefinition[] = [
   gridWarpNode,
   ...colorNodes,
   ...filterNodes,
+  // T1997b: the signed distance to the contour of any shape.
+  ...distanceNodes,
   // T1402b: the look-building filters promoted from the On Nothing project's passes.
   ...opticsNodes,
   ...filmNodes,
