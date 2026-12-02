@@ -4918,7 +4918,8 @@ export const renderNode: NodeDefinition = {
               ...surfaceMaterialOptions,
               lightCount: blockLights.length,
               gbuffer: "shadow",
-              ...(blockShadows.length === 0 ? {} : { shadows: blockShadows, shadowSoftness, ...blockSlotKinds }),
+              /* The light's Shadow Bias too: without it the matte kept a shadow the picture had lost. */
+              ...(blockShadows.length === 0 ? {} : { shadows: blockShadows, shadowSoftness, shadowBias, ...blockSlotKinds }),
             }),
             target,
             textures: [...mapTextures, ...shadowTextures()],
