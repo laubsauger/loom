@@ -5,7 +5,10 @@
       "args": [
         "--import",
         "/Users/flo/work/code/shaderloom/src/tooling/alias-hooks.ts",
-        "/Users/flo/work/code/shaderloom/src/mcp/serve.ts"
+        "/Users/flo/work/code/shaderloom/src/mcp/serve.ts",
+        "--grant-export",
+        "--grant-live-sources",
+        "--phone"
       ]
     }
   }
