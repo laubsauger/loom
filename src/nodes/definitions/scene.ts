@@ -1220,6 +1220,7 @@ const GEOMETRY_PARAMETERS: ParameterSchema = {
    * `place` is the points' own `position` unless this is in Map mode, when it is whichever
    * vec3f attribute the map names. The value ADDS to it either way — the rule every target
    * with both a value and an attribute follows: they compose, and the default is neutral.
+   * `size` is one number, or (T1929b) a whole vec3f on Size's map: a factor per own axis.
    */
   instanceTranslate: {
     type: "vector",
@@ -1243,7 +1244,7 @@ const GEOMETRY_PARAMETERS: ParameterSchema = {
         ? null
         : "Size sizes instances and point billboards; a surface spans its grid.",
     description:
-      "Lines: the line's RADIUS in scene units (half its width), before Tip Width and the pixel floor. Instances: the primitive's size; a MESH instance's scale, which defaults to 1 — the mesh's own size. Points: the billboard's. Beam: its HALF-WIDTH — a beam takes its length from the data, so this is the only dimension left to set. In Map mode an f32 attribute (or one channel of a float vector) MULTIPLIES this per point, so the number here stays the object's size and the attribute is a factor — size by depth for a circle of confusion, by age, by confidence.",
+      "Lines: the line's RADIUS in scene units (half its width), before Tip Width and the pixel floor. Instances: the primitive's size; a MESH instance's scale, which defaults to 1 — the mesh's own size. Points: the billboard's. Beam: its HALF-WIDTH — a beam takes its length from the data, so this is the only dimension left to set. In Map mode an f32 attribute (or one channel of a float vector) MULTIPLIES this per point, so the number here stays the object's size and the attribute is a factor — size by depth for a circle of confusion, by age, by confidence. On MESH instances a whole vec3f attribute (no channel) sizes each instance PER AXIS (T1929b): its x, y and z multiply this along the shape's own X, Y and Z before Orient turns it, so (2, 1, 0.5) makes a ball an ellipsoid lying along its own X wherever Orient points it, lit by the ellipsoid's own normals and the same in its shadow, its depth and a mirror. A squash along a contact or motion axis is a kernel writing that vec3f with its orient.",
   },
   /*
    * T723 — ORIENTATION, as a unit QUATERNION, and the map is the whole of it.
@@ -1660,7 +1661,31 @@ export const geometryNode: NodeDefinition = {
         ],
       };
     }
-    const resolvedScale = resolveScalarMap(nodeId, parameterMaps["scale"], pointset, "points", "scale");
+    /*
+     * T1929b — SIZE PER AXIS. On mesh instances Size's map may name a WHOLE vec3f attribute (no
+     * channel): each instance is then sized along the shape's own three axes before Orient turns
+     * it, in the resolve pass, so every pass that reads the record draws the same body. Anywhere
+     * else a size is one number a point, and a vector without a channel refuses as it did — with
+     * the reason, where per axis is what was meant.
+     */
+    const scaleBinding = parameterMaps["scale"];
+    const scaleCarried = scaleBinding === undefined || scaleBinding.channel !== undefined || (scaleBinding.port !== undefined && scaleBinding.port !== "points") ? undefined : pointset.pairs[scaleBinding.attribute];
+    const perAxisScale = scaleCarried?.type === "vec3f" ? scaleCarried : undefined;
+    if (perAxisScale !== undefined && !meshShape) {
+      return {
+        passes: [],
+        diagnostics: [
+          {
+            severity: "error",
+            code: "node.parameter.map",
+            message: `Node "${nodeId}": scale maps the whole vec3f attribute "${scaleBinding?.attribute ?? ""}", which sizes per axis only on mesh instances (Mode: Instances, Shape: Mesh); this geometry draws ${mode === "instances" ? `${String(parameters["shape"] ?? "box")} instances` : mode === "beam" ? "beams" : mode} and takes one number a point.`,
+            nodeId,
+            suggestion: `Map one channel (${scaleBinding?.attribute ?? "attribute"}:x), or draw the shape as a mesh: Shape: Mesh with a mesh on Shape Mesh.`,
+          },
+        ],
+      };
+    }
+    const resolvedScale = perAxisScale !== undefined ? { map: { ...perAxisScale, type: "vec3f" } } : resolveScalarMap(nodeId, parameterMaps["scale"], pointset, "points", "scale");
     if ("refusal" in resolvedScale) return resolvedScale.refusal;
     const scaleMap = resolvedScale.map;
     if (mode === "lines" && scaleMap !== undefined && !isPackedType(scaleMap.type)) {

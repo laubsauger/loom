@@ -22,6 +22,10 @@ import { regionAccessorWgsl, regionStoreWgsl } from "../../points/packing.ts";
  * the instance chain is written down: the lit generator, the depth generator and whatever
  * draws these instances next all read what it wrote.
  *
+ * `scale_i` is one number, or three (T1929b): a size per axis along the shape's own axes,
+ * applied before the turn, so a stretched instance is never sheared by it. The draws' normals
+ * already take the record's cofactor, the inverse transpose such a stretch needs.
+ *
  * ## Only the instances that are drawn are drawn (F1)
  *
  * An instance may not be drawn at all: its Group predicate says no, or its slot is beyond a
@@ -108,7 +112,10 @@ export interface InstanceResolveOptions {
   readonly translate: PackedRead;
   /** A unit quaternion per instance (x, y, z, w). Absent: no turn. */
   readonly orient?: PackedRead;
-  /** A per-instance size factor: an f32, or one channel of a float vector. */
+  /**
+   * A per-instance size factor: an f32, or one channel of a float vector, or (T1929b) a whole
+   * vec3f, a factor for each of the shape's own axes.
+   */
   readonly scale?: PackedRead & { readonly channel?: string };
   /** A per-instance tint, copied into the record. */
   readonly tint?: PackedRead;
@@ -214,16 +221,20 @@ ${group.binds.map((bind) => `  gp.${bind.attribute} = group_${bind.attribute}(sl
 `;
   const scale = options.scale;
   const size = scale === undefined ? "params.scale.x" : `params.scale.x * scaleAt(slot)${scale.channel === undefined ? "" : `.${scale.channel}`}`;
+  /* T1929b: a whole vec3f is a size PER AXIS of the shape's own frame, so each axis takes its
+     own component before the turn. Otherwise all three take the one number, in the text they
+     always had. */
+  const [sx, sy, sz] = scale?.type === "vec3f" && scale.channel === undefined ? ["size.x", "size.y", "size.z"] : ["size", "size", "size"];
   /* Without an orientation the axes are the sized basis itself: no arithmetic to round. */
   const axes =
     options.orient === undefined
-      ? `  let cx = vec3f(size, 0.0, 0.0);
-  let cy = vec3f(0.0, size, 0.0);
-  let cz = vec3f(0.0, 0.0, size);`
+      ? `  let cx = vec3f(${sx}, 0.0, 0.0);
+  let cy = vec3f(0.0, ${sy}, 0.0);
+  let cz = vec3f(0.0, 0.0, ${sz});`
       : `  let q = orientAt(slot);
-  let cx = turn(q, vec3f(size, 0.0, 0.0));
-  let cy = turn(q, vec3f(0.0, size, 0.0));
-  let cz = turn(q, vec3f(0.0, 0.0, size));`;
+  let cx = turn(q, vec3f(${sx}, 0.0, 0.0));
+  let cy = turn(q, vec3f(0.0, ${sy}, 0.0));
+  let cz = turn(q, vec3f(0.0, 0.0, ${sz}));`;
   /**
    * A vector turned by a UNIT quaternion, Rodrigues form — the arithmetic the primitives'
    * generator has turned by since T723 (`qrot`), right-handed and active:
