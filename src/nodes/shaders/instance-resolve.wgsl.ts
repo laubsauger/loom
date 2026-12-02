@@ -51,9 +51,31 @@ import { regionAccessorWgsl, regionStoreWgsl } from "../../points/packing.ts";
  * many were accepted before its run and writes its own into `visible` from there. The runs
  * are disjoint and in slot order, so the list is too. Measured (M3 Max, Dawn on Metal):
  * 0.07 to 0.13 ms at 4,000 slots, 0.66 ms at 100,000, 2.6 ms at a million, where a kernel
- * over the same slots at the GPU's full width is 0.07, 0.07 and 0.26. Under roughly 100,000
- * slots that is less than the three further dispatches the lifecycle's scan and scatter
- * would cost; above it, that scan is the better tool (docs, section 13).
+ * over the same slots at the GPU's full width is 0.07, 0.07 and 0.26.
+ *
+ * ## Wide, over many slots (T1990b)
+ *
+ * One workgroup walks its slots 256 at a time, so above some size that walk is the frame's
+ * cost: 1.8 ms at 240,000 live slots and 4.8 ms at 720,000 on the pom-pom Dust. A geometry
+ * over more slots than `RESOLVE_WIDE_FROM` compacts in THREE dispatches instead, each the
+ * GPU wide, and lists the same slots in the same order:
+ *
+ *     resolve   a workgroup per block of 256 slots, a slot an invocation: resolves what it
+ *               accepts and writes the block's accepted set as 8 words of bits into `scan`
+ *     count     one workgroup: each invocation sums the bits of a run of blocks, the
+ *               invocations meet at a barrier, and each writes where its blocks' slots start
+ *               in `visible` (their offsets, after the masks in `scan`) and the last writes
+ *               the indirect arguments
+ *     list      a workgroup per block again: an accepted slot's place in `visible` is its
+ *               block's offset plus the bits set below its own
+ *
+ * Still deterministic and without atomics, and the list is the accepted slots ascending,
+ * exactly as the one workgroup writes it (`instance-resolve-wide.gpu.test.ts` compares the
+ * two byte for byte). The lifecycle's scan (`points/lifecycle.ts`) is not reused: it scans a
+ * flag per slot into a word per slot and its block totals on one thread, where a bit per
+ * slot is all this needs and the count pass is 256 wide. On the Dust (720,000 slots) the
+ * three passes are 0.31 ms where the one workgroup was 4.8 to 10. Below `RESOLVE_WIDE_FROM`
+ * the one workgroup stays: the two passes more cost CPU, and there it saves too little GPU.
  *
  * A geometry that draws EVERY point does none of this: its draws take a literal count and
  * the pass is the plain one below, a slot an invocation at the GPU's full width. That is
@@ -137,6 +159,13 @@ export interface InstanceResolveOptions {
    * (`params.shadowVertexCount`), into `shadowDrawArgs`, bound after the sources.
    */
   readonly shadowArgs?: boolean;
+  /**
+   * T1990b: a compacting resolve over more than `RESOLVE_WIDE_FROM` slots runs WIDE (see the
+   * header): this pass resolves and writes each block's accepted bits into `scan`, and
+   * `instanceCountWgsl` and `instanceListWgsl` count and list them. Ignored when nothing is
+   * compacted. Absent, not one byte of the one-workgroup pass changes.
+   */
+  readonly wide?: boolean;
 }
 
 /** F1: does a resolve with these options leave instances out, and so compact and count? */
@@ -156,10 +185,171 @@ export const RESOLVE_LIVE_BINDING = "liveCount";
 export const RESOLVE_LANES = 256;
 /** The plain pass's workgroup: one slot an invocation. */
 export const RESOLVE_PLAIN_WORKGROUP = 64;
+/** T1990b: the wide passes' scratch, `scan`: a block's accepted bits, then where each block's slots start. */
+export const RESOLVE_SCAN_BINDING = "scan";
+/** T1990b: a wide block is one workgroup of `RESOLVE_LANES` slots, its accepted set eight words of bits. */
+const BLOCK_WORDS = RESOLVE_LANES / 32;
 
-/** How many workgroups a resolve pass over `capacity` slots dispatches. */
+/**
+ * T1990b: above how many slots a compacting resolve runs wide. MEASURED, not chosen (M3 Max,
+ * Dawn on Metal, both paths in lockstep in one process, eight geometries a document so the
+ * difference clears the timer's 0.066 ms step). Per geometry, the wide passes' GPU time
+ * against the one workgroup's: +0.04 ms at 500 slots, +0.009 at 8,000, −0.009 at 12,000,
+ * −0.033 at 16,000, −0.058 at 24,000, −0.16 at 48,000, −2.8 at 240,000. The two passes more
+ * cost 0.045 ms of CPU a frame at every size. So the GPU crosses at about 10,000 slots, and
+ * its saving covers the CPU's cost from about 20,000 (interpolated, 16,000 to 24,000).
+ */
+export const RESOLVE_WIDE_FROM = 20_000;
+
+/** T1990b: does a compacting resolve over `capacity` slots run wide? */
+export function resolveRunsWide(capacity: number): boolean {
+  return capacity > RESOLVE_WIDE_FROM;
+}
+
+/** T1990b: the blocks of a wide resolve over `capacity` slots: a workgroup each in its resolve and list passes. */
+export function resolveBlocks(capacity: number): number {
+  return Math.ceil(capacity / RESOLVE_LANES);
+}
+
+/** T1990b: the u32 words of a wide resolve's `scan`: eight of bits and one offset per block. */
+export function resolveScanWords(capacity: number): number {
+  return resolveBlocks(capacity) * (BLOCK_WORDS + 1);
+}
+
+/** How many workgroups a resolve pass over `capacity` slots dispatches (T1990b: wide above `RESOLVE_WIDE_FROM`). */
 export function resolveWorkgroups(compact: boolean, capacity: number): readonly [number, number, number] {
-  return compact ? [1, 1, 1] : [Math.ceil(capacity / RESOLVE_PLAIN_WORKGROUP), 1, 1];
+  if (!compact) return [Math.ceil(capacity / RESOLVE_PLAIN_WORKGROUP), 1, 1];
+  return resolveRunsWide(capacity) ? [resolveBlocks(capacity), 1, 1] : [1, 1, 1];
+}
+
+/**
+ * T1990b: the uniform block of the wide resolve's count and list passes: how many slots, and
+ * the vertex counts the arguments start with. Their values are `compactUniforms`.
+ */
+/* A FRAGMENT interpolated into the passes below (§T1335b: the brand is for pass text). */
+function compactParamsWgsl(shadowArgs: boolean): string {
+  return `struct CompactParams {
+  count: u32,               // slots
+  vertexCount: u32,         // the shape's vertices: the first of the indirect arguments
+${shadowArgs ? "  shadowVertexCount: u32,   // the shadow mesh's vertices: the first of ITS indirect arguments\n" : ""}};`;
+}
+
+/** T1990b: the values of `CompactParams`, from the resolve pass's own. */
+export function compactUniforms(resolve: { readonly count: number; readonly vertexCount: number; readonly shadowVertexCount?: number }): Record<string, number> {
+  return { count: resolve.count, vertexCount: resolve.vertexCount, ...(resolve.shadowVertexCount === undefined ? {} : { shadowVertexCount: resolve.shadowVertexCount }) };
+}
+
+/** The uniform block every resolve pass declares. */
+/* A FRAGMENT interpolated into the pass below (§T1335b: the brand is for pass text). */
+function resolveParamsWgsl(shadowArgs: boolean): string {
+  return `struct ResolveParams {
+  object0: vec4f,           // the object matrix, as the three rows of its 3x4
+  object1: vec4f,
+  object2: vec4f,
+  translate: vec4f,         // xyz: Translate's own value, added to every instance
+  scale: vec4f,             // x: Size's own value, multiplied into every instance
+  count: u32,               // slots to resolve
+  vertexCount: u32,         // the shape's vertices: the first of the indirect arguments
+${shadowArgs ? "  shadowVertexCount: u32,   // the shadow mesh's vertices: the first of ITS indirect arguments\n" : ""}};`;
+}
+
+/**
+ * T1990b — the wide resolve's COUNT: one workgroup over the blocks' bits. Each invocation
+ * owns a contiguous run of blocks and sums what they accepted, the invocations meet at a
+ * barrier, and each then writes where each of its blocks' slots start in `visible`, after
+ * the masks in `scan`. The last invocation has summed every block: it writes the indirect
+ * arguments, as the one-workgroup pass does.
+ */
+export const instanceCountWgsl = generatedOnce("instanceCountWgsl", buildInstanceCountWgsl);
+function buildInstanceCountWgsl(options: { readonly shadowArgs: boolean }): EmittedWgsl {
+  const args = (binding: string, vertices: string): string => `
+    ${binding}[0] = ${vertices};
+    ${binding}[1] = at;
+    ${binding}[2] = 0u;
+    ${binding}[3] = 0u;`;
+  return wgsl`${compactParamsWgsl(options.shadowArgs)}
+
+@group(0) @binding(0) var<uniform> params: CompactParams;
+@group(0) @binding(1) var<storage, read_write> ${RESOLVE_SCAN_BINDING}: array<u32>;
+@group(0) @binding(2) var<storage, read_write> ${RESOLVE_ARGS_BINDING}: array<u32>;
+${options.shadowArgs ? `@group(0) @binding(3) var<storage, read_write> ${RESOLVE_SHADOW_ARGS_BINDING}: array<u32>;\n` : ""}
+/* How many slots each invocation's blocks accepted: written by its owner, read after the barrier. */
+var<workgroup> acceptedBy: array<u32, ${RESOLVE_LANES}>;
+
+fn acceptedIn(block: u32) -> u32 {
+  var kept = 0u;
+  for (var word = 0u; word < ${BLOCK_WORDS}u; word++) {
+    kept += countOneBits(${RESOLVE_SCAN_BINDING}[block * ${BLOCK_WORDS}u + word]);
+  }
+  return kept;
+}
+
+@compute @workgroup_size(${RESOLVE_LANES})
+fn main(@builtin(local_invocation_index) lane: u32) {
+  let blocks = (params.count + ${RESOLVE_LANES - 1}u) / ${RESOLVE_LANES}u;
+  /* This invocation's run of blocks: [first, last). */
+  let share = (blocks + ${RESOLVE_LANES - 1}u) / ${RESOLVE_LANES}u;
+  let first = min(lane * share, blocks);
+  let last = min(first + share, blocks);
+  var kept = 0u;
+  for (var block = first; block < last; block++) {
+    kept += acceptedIn(block);
+  }
+  acceptedBy[lane] = kept;
+  workgroupBarrier();
+  var at = 0u;
+  for (var before = 0u; before < lane; before++) {
+    at += acceptedBy[before];
+  }
+  /* The offsets follow the masks: block b's slots start in visible at the offset after all the blocks' bits. */
+  for (var block = first; block < last; block++) {
+    ${RESOLVE_SCAN_BINDING}[blocks * ${BLOCK_WORDS}u + block] = at;
+    at += acceptedIn(block);
+  }
+  /* The last invocation has summed every block: its cursor is the count of the whole set. */
+  if (lane == ${RESOLVE_LANES - 1}u) {${args(RESOLVE_ARGS_BINDING, "params.vertexCount")}${options.shadowArgs ? args(RESOLVE_SHADOW_ARGS_BINDING, "params.shadowVertexCount") : ""}
+  }
+}`;
+}
+
+/**
+ * T1990b — the wide resolve's LIST: a workgroup per block, a slot an invocation. An accepted
+ * slot goes to `visible` at its block's offset plus the number of its block's slots below it
+ * that were accepted: the bits below its own in its word, and the whole words before it.
+ */
+export const instanceListWgsl = generatedOnce("instanceListWgsl", buildInstanceListWgsl);
+function buildInstanceListWgsl(options: { readonly visible: number; readonly shadowArgs: boolean }): EmittedWgsl {
+  return wgsl`${compactParamsWgsl(options.shadowArgs)}
+
+@group(0) @binding(0) var<uniform> params: CompactParams;
+@group(0) @binding(1) var<storage, read_write> ${RESOLVE_RECORDS_BINDING}: array<u32>;
+@group(0) @binding(2) var<storage, read> ${RESOLVE_SCAN_BINDING}: array<u32>;
+
+${regionStoreWgsl("storeVisible", RESOLVE_RECORDS_BINDING, { type: "u32", offset: options.visible, stride: 4 })}
+
+@compute @workgroup_size(${RESOLVE_LANES})
+fn main(
+  @builtin(global_invocation_id) gid: vec3u,
+  @builtin(local_invocation_index) lane: u32,
+  @builtin(workgroup_id) block: vec3u,
+) {
+  let slot = gid.x;
+  if (slot >= params.count) {
+    return;
+  }
+  let word = lane / 32u;
+  let bit = lane % 32u;
+  let bits = ${RESOLVE_SCAN_BINDING}[block.x * ${BLOCK_WORDS}u + word];
+  if (((bits >> bit) & 1u) == 0u) {
+    return;
+  }
+  let blocks = (params.count + ${RESOLVE_LANES - 1}u) / ${RESOLVE_LANES}u;
+  var at = ${RESOLVE_SCAN_BINDING}[blocks * ${BLOCK_WORDS}u + block.x] + countOneBits(bits & ((1u << bit) - 1u));
+  for (var before = 0u; before < word; before++) {
+    at += countOneBits(${RESOLVE_SCAN_BINDING}[block.x * ${BLOCK_WORDS}u + before]);
+  }
+  storeVisible(at, slot);
+}`;
 }
 
 export const instanceResolveWgsl = generatedOnce("instanceResolveWgsl", buildInstanceResolveWgsl);
@@ -167,6 +357,8 @@ function buildInstanceResolveWgsl(options: InstanceResolveOptions): EmittedWgsl 
   const visible = resolveCompacts(options) ? options.record.visible : undefined;
   /* T1689b: a second set of arguments only where there are arguments at all. */
   const shadowArgs = options.shadowArgs === true && visible !== undefined;
+  /* T1990b: wide, this pass lists nothing and writes no arguments: the count and list passes do. */
+  const wide = options.wide === true && visible !== undefined;
   /* A Group or a live count with nowhere to list what it accepts would be dropped in silence. */
   if (resolveCompacts(options) && visible === undefined) {
     throw new Error("instanceResolveWgsl: a compacting resolve (group or counted) needs record.visible.");
@@ -187,7 +379,7 @@ function buildInstanceResolveWgsl(options: InstanceResolveOptions): EmittedWgsl 
     row(options.record.m0, "storeM0"),
     row(options.record.m1, "storeM1"),
     row(options.record.m2, "storeM2"),
-    ...(visible === undefined ? [] : [regionStoreWgsl("storeVisible", RESOLVE_RECORDS_BINDING, { type: "u32", offset: visible, stride: 4 })]),
+    ...(visible === undefined || wide ? [] : [regionStoreWgsl("storeVisible", RESOLVE_RECORDS_BINDING, { type: "u32", offset: visible, stride: 4 })]),
     ...(options.record.tint === undefined ? [] : [row(options.record.tint, "storeTint")]),
     ...fields.flatMap((field, index) => [
       packedAccessorWgsl(`fieldAt${index}`, RESOLVE_SOURCE_PREFIX, field.read),
@@ -302,19 +494,47 @@ fn main(@builtin(local_invocation_index) lane: u32) {
     }
   }
 }`;
-  return wgsl`struct ResolveParams {
-  object0: vec4f,           // the object matrix, as the three rows of its 3x4
-  object1: vec4f,
-  object2: vec4f,
-  translate: vec4f,         // xyz: Translate's own value, added to every instance
-  scale: vec4f,             // x: Size's own value, multiplied into every instance
-  count: u32,               // slots to resolve
-  vertexCount: u32,         // the shape's vertices: the first of the indirect arguments
-${shadowArgs ? "  shadowVertexCount: u32,   // the shadow mesh's vertices: the first of ITS indirect arguments\n" : ""}};
+  /* T1990b, the wide resolve: a slot an invocation, and the block's accepted set as bits. */
+  const wideMain = `${accepted}
+/* Whether each invocation of this block accepted its slot: written by its owner, read after the barrier. */
+var<workgroup> keptBy: array<u32, ${RESOLVE_LANES}>;
+
+@compute @workgroup_size(${RESOLVE_LANES})
+fn main(
+  @builtin(global_invocation_id) gid: vec3u,
+  @builtin(local_invocation_index) lane: u32,
+  @builtin(workgroup_id) block: vec3u,
+) {
+  let slot = gid.x;
+  var kept = 0u;
+  if (slot < params.count) {
+    if (accepted(slot)) {
+      resolve(slot);
+      kept = 1u;
+    }
+  }
+  keptBy[lane] = kept;
+  workgroupBarrier();
+  /* Eight invocations pack the block's 256 answers into eight words, bit i of word w for lane 32w + i. */
+  if (lane < ${BLOCK_WORDS}u) {
+    var word = 0u;
+    for (var bit = 0u; bit < 32u; bit++) {
+      word = word | (keptBy[lane * 32u + bit] << bit);
+    }
+    ${RESOLVE_SCAN_BINDING}[block.x * ${BLOCK_WORDS}u + lane] = word;
+  }
+}`;
+  /* Wide: the scan takes binding 2, where the arguments are when one workgroup writes them. */
+  const listBindings = wide
+    ? `@group(0) @binding(2) var<storage, read_write> ${RESOLVE_SCAN_BINDING}: array<u32>;\n`
+    : visible === undefined
+      ? ""
+      : `@group(0) @binding(2) var<storage, read_write> ${RESOLVE_ARGS_BINDING}: array<u32>;\n`;
+  return wgsl`${resolveParamsWgsl(shadowArgs)}
 
 @group(0) @binding(0) var<uniform> params: ResolveParams;
 @group(0) @binding(1) var<storage, read_write> ${RESOLVE_RECORDS_BINDING}: array<u32>;
-${visible === undefined ? "" : `@group(0) @binding(2) var<storage, read_write> ${RESOLVE_ARGS_BINDING}: array<u32>;\n`}${options.counted === true ? `@group(0) @binding(3) var<storage, read> ${RESOLVE_LIVE_BINDING}: array<u32>;\n` : ""}${packedBindingsWgsl(RESOLVE_SOURCE_PREFIX, options.groups, 4)}${shadowArgs ? `@group(0) @binding(${4 + options.groups}) var<storage, read_write> ${RESOLVE_SHADOW_ARGS_BINDING}: array<u32>;\n` : ""}
+${listBindings}${options.counted === true ? `@group(0) @binding(3) var<storage, read> ${RESOLVE_LIVE_BINDING}: array<u32>;\n` : ""}${packedBindingsWgsl(RESOLVE_SOURCE_PREFIX, options.groups, 4)}${shadowArgs && !wide ? `@group(0) @binding(${4 + options.groups}) var<storage, read_write> ${RESOLVE_SHADOW_ARGS_BINDING}: array<u32>;\n` : ""}
 ${accessors}
 ${groupDeclarations}${turn}
 /* One row of Object · Instance: the object's row against the instance's three axes and its place. */
@@ -322,7 +542,7 @@ fn recordRow(object: vec4f, cx: vec3f, cy: vec3f, cz: vec3f, place: vec3f) -> ve
   return vec4f(dot(object.xyz, cx), dot(object.xyz, cy), dot(object.xyz, cz), dot(object.xyz, place) + object.w);
 }
 
-${visible === undefined ? plain : compacting}
+${visible === undefined ? plain : wide ? wideMain : compacting}
 
 /* The record of one accepted instance. */
 fn resolve(slot: u32) {

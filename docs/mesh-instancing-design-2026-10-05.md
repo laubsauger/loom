@@ -702,7 +702,7 @@ So the order after slice E is performance first: F1's compaction, T1598b, and a 
 | 1,000,000 | 2.6 ms | 0.26 ms |
 
 - One workgroup is 256 invocations wide where a kernel is the GPU wide, so the walk grows with the slots. The alternative, the lifecycle's scan and scatter (`points/lifecycle.ts`), is three dispatches more per Geometry at about 0.07 ms of GPU each plus their CPU cost (the profile: a pass is what is expensive). The two are about equal near 100,000 slots; under that the single dispatch is cheaper, above it the scan is.
-- **Kept: the single dispatch.** A geometry over more than about 100,000 points that also rejects would be better served by the scan; that is a follow-up, chosen by capacity, which is structural.
+- **Kept: the single dispatch.** A geometry over more than about 100,000 points that also rejects would be better served by the scan; that is a follow-up, chosen by capacity, which is structural. (Built as T1990b, below, with its own three passes rather than the lifecycle's scan, and the crossover measured at about 20,000 slots, not 100,000: the 0.07 ms a dispatch above was the timer's step.)
 
 **The gate case, measured** (the consumer's hull, 152,490 vertices and 206,990 triangles, one pointset of 631 points, a Group keeping 1; 1280×720; GPU per render, clean runs)
 
@@ -714,6 +714,18 @@ So the order after slice E is performance first: F1's compaction, T1598b, and a 
 **What a Group costs now.** Not the rejected instances: an indirect draw in each pass. A Group that rejects nothing is worth removing. The consumer's documents carry one on every instanced Geometry (`p.kind > -0.5`, from when the pieces shared a pointset) although each kernel now writes exactly its points; with them the hinged document's GPU frame is 18.5 ms and the rigid one's 9.2, against 11.1 and 8.5 with those Groups gone.
 
 **Per-view lists** (a camera frustum cull, a light's range) are further `visible_<view>` regions and counts, as planned. Each such list is an indirect draw in the passes that read it, which is the cost to weigh there. T1598b built the two coarser cuts first, per geometry rather than per instance: the Light's caster lists, and skipping a geometry whose CPU bound a point light cannot reach. A per-light list for instances is still open; see `docs/shadow-casters-design-2026-10-05.md`.
+
+### T1990b — the compaction runs wide over many slots (built)
+
+**Found on** the pom-pom Dust: 720,000 grain slots, a Group, a counted pointset. The one workgroup walked them 256 at a time, 4.8 ms of a 31 ms frame with every grain alive.
+
+**What it does.** A compacting geometry over more than `RESOLVE_WIDE_FROM` (20,000) slots resolves in three dispatches, each the GPU wide: `resolve` (a workgroup per block of 256 slots, a slot an invocation, writing the block's accepted set as eight words of bits into a scratch `instanceScan`), `count` (one workgroup sums the blocks' bits, writes each block's offset in `visible` and the indirect arguments) and `list` (a workgroup per block: an accepted slot's place is its block's offset plus the bits below its own). No atomics; the list is the accepted slots ascending, so the records, the list and the arguments are the one workgroup's to the byte (`instance-resolve-wide.gpu.test.ts`, 1 to 720,000 slots). The draws are untouched.
+
+**Why not the lifecycle's scan.** It scans a flag per slot into a word per slot (two capacity-sized scratch buffers) and its block totals on one thread; a bit per slot is all this needs and the count pass is 256 wide.
+
+**Where the threshold comes from** (M3 Max, Dawn on Metal; both paths in lockstep in one process, eight geometries a document so the difference clears the timer's step). Per geometry, the wide passes' GPU time against the one workgroup's: +0.04 ms at 500 slots, +0.009 at 8,000, −0.009 at 12,000, −0.033 at 16,000, −0.058 at 24,000, −0.16 at 48,000, −2.8 at 240,000. The two passes more cost 0.045 ms of CPU a frame at any size. The GPU crosses at about 10,000; its saving covers the CPU's cost from about 20,000.
+
+**The Dust, measured** (1080p headless, alone, two runs each): intact 8.9 to 8.8–9.0 ms, crumble 28.2–28.9 to 24.0–24.2, every grain alive 31.1 to 26.8–26.9 (held 32.2–32.4 to 28.3), reform 25.0–26.5 to 21.3–22.0. The three passes are 0.31 ms where the one workgroup was 4.8 (alone) to 10 (beside two other documents).
 
 ### Slice E — custom instance attributes (T1581b, built)
 

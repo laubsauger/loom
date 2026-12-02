@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { allNodeDefinitions } from "../nodes/definitions/index.ts";
 import { minimalGraphFor } from "../nodes/definitions/test-support.ts";
 import { createNodeRegistry } from "../nodes/registry/registry.ts";
+import { RESOLVE_WIDE_FROM } from "../nodes/shaders/instance-resolve.wgsl.ts";
 import { generatedTextCounts } from "../runtime/backend/wgsl.ts";
 import { compileGraph, isDisplaySink } from "./index.ts";
 
@@ -1370,6 +1371,16 @@ const LEDGER: Readonly<Record<string, Row>> = {
   "render.scenes/primitive instances under a casting light": flat("the instances generator and its depth sweep.", { passes: 2, build: (count) => scene({ geometries: count, light: casting("directional"), geometry: () => ({ mode: "instances" }) }) }),
   "render.scenes/file meshes under a casting point light": flat("an indexed mesh: six sweeps of the cube.", { passes: 7, build: (count) => scene({ geometries: count, points: "mesh", light: casting("point") }) }),
   "render.scenes/mesh instances": flat("a mesh at every point: a resolve dispatch per geometry.", { passes: 2, build: (count) => scene({ geometries: count, points: instancePoints("a"), shape: true, geometry: meshInstances() }) }),
+  "render.scenes/mesh instances compacting wide": flat("over more than RESOLVE_WIDE_FROM points a geometry that leaves instances out resolves in three dispatches, resolve, count and list (T1990b).", {
+    passes: 4,
+    build: (count) =>
+      scene({
+        geometries: count,
+        points: { nodes: [mk("kernel_places", "pointKernel", { capacity: RESOLVE_WIDE_FROM + 1, attributes: schema(2), kernel: PASS_THROUGH })], wires: [], last: "kernel_places", drivers: ["kernel_places"] },
+        shape: true,
+        geometry: meshInstances({ group: predicate(1) }),
+      }),
+  }),
   "render.scenes/glass": flat("transmissive surfaces draw after the pyramid.", { passes: 1, build: (count) => scene({ geometries: count, material: ["materialGlass"] }) }),
   "render.scenes/glass on a file mesh": flat("as glass.", { passes: 1, build: (count) => scene({ geometries: count, points: "mesh", material: ["materialGlass"] }) }),
   "render.scenes/glass on primitive instances": flat("as glass.", { passes: 1, build: (count) => scene({ geometries: count, material: ["materialGlass"], geometry: () => ({ mode: "instances" }) }) }),

@@ -3,7 +3,7 @@ import type { PointsetAttributeRef } from "../../domain/types/node-definition.ts
 import { COMPONENT_COUNTS, POINT_ATTRIBUTE_TYPES, type PointAttributeSchema, type PointAttributeType } from "../../points/attributes.ts";
 import { packAttributes } from "../../points/packing.ts";
 import type { BufferBindingDescriptor } from "../../runtime/backend/plan.ts";
-import type { InstanceRecordOffsets, PackedRead } from "../shaders/instance-resolve.wgsl.ts";
+import { resolveScanWords, type InstanceRecordOffsets, type PackedRead } from "../shaders/instance-resolve.wgsl.ts";
 
 /**
  * T1581b — the INSTANCE RECORDS of a mesh-instancing geometry, at the node seam
@@ -23,6 +23,10 @@ import type { InstanceRecordOffsets, PackedRead } from "../shaders/instance-reso
  * shape's vertex count and how many instances are visible). Its draws read both, so an
  * instance its Group rejects, or a dead slot of a counted set, is in no draw. A geometry
  * that draws every point has neither: its draws take a literal count.
+ *
+ * T1990b: a geometry that compacts WIDE (over more than `RESOLVE_WIDE_FROM` slots) owns one
+ * buffer more, `instanceScan`, which its three resolve passes hand each other and no draw
+ * reads: each block of 256 slots' accepted bits, then where each block's slots start.
  */
 
 /** The scratch key of a geometry's record buffer. */
@@ -31,6 +35,8 @@ export const INSTANCE_RECORDS_KEY = "instanceRecords";
 export const INSTANCE_ARGS_KEY = "instanceArgs";
 /** T1689b: the indirect arguments of the draws of a geometry's SHADOW MESH: its vertex count, the same instances. */
 export const INSTANCE_SHADOW_ARGS_KEY = "instanceShadowArgs";
+/** T1990b: a wide resolve's scratch between its passes: each block's accepted bits, then each block's offset. */
+export const INSTANCE_SCAN_KEY = "instanceScan";
 
 const ROW = (name: string): PointAttributeSchema => ({ name, type: "vec4f", default: [0, 0, 0, 0] });
 
@@ -43,6 +49,8 @@ export interface InstanceRecordOptions {
   readonly fields?: ReadonlyArray<{ readonly name: string; readonly type: PointAttributeType }>;
   /** T1689b: the geometry has a shadow mesh: when it compacts, that mesh's draws need arguments of their own. */
   readonly shadowMesh?: boolean;
+  /** T1990b: it compacts WIDE (`resolveRunsWide`): its resolve passes hand each other a `scan` buffer. */
+  readonly wide?: boolean;
 }
 
 /** The region a bound instance field is stored under. Prefixed: a field may be called `tint`. */
@@ -76,6 +84,11 @@ export interface InstanceRecordStorage {
     readonly resourceId: string;
     readonly scratch: { readonly kind: "buffer"; readonly key: string; readonly stride: number; readonly capacity: number; readonly usage: "indirect" };
   };
+  /** T1990b, when compacting wide: the scratch its resolve, count and list passes share, and no draw reads. */
+  readonly scan?: {
+    readonly resourceId: string;
+    readonly scratch: { readonly kind: "buffer"; readonly key: string; readonly stride: number; readonly capacity: number };
+  };
 }
 
 export function instanceRecordStorage(
@@ -95,6 +108,9 @@ export function instanceRecordStorage(
       : {}),
     ...(options.compact === true && options.shadowMesh === true
       ? { shadowArgs: { resourceId: scratchResourceId(nodeId, INSTANCE_SHADOW_ARGS_KEY), scratch: { kind: "buffer" as const, key: INSTANCE_SHADOW_ARGS_KEY, stride: 4, capacity: 4, usage: "indirect" as const } } }
+      : {}),
+    ...(options.compact === true && options.wide === true
+      ? { scan: { resourceId: scratchResourceId(nodeId, INSTANCE_SCAN_KEY), scratch: { kind: "buffer" as const, key: INSTANCE_SCAN_KEY, stride: 4, capacity: resolveScanWords(capacity) } } }
       : {}),
     offsets: {
       m0: offset("m0"),
