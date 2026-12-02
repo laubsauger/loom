@@ -269,6 +269,36 @@ describe("T1915b: the mirror picture is lit and shadowed as the picture is", () 
     expect(at(32, 26)).toEqual(at(19, 26));
     expect(at(32, 26)[0]).toBeGreaterThan(100);
   }, 120_000);
+
+  /*
+   * B314: the Render's layers with Mirror Plane on. The floor reads the mirror, so its lit draw
+   * carries the mirror's rows, and each layer was its lit draw less the lights' rows: the Shadow
+   * layer's text declares no mirror and the device refused the frame ("$.mirror not declared").
+   * A plate hangs level over the floor, x −0.5..0.5 at y = 0.5, z 0.5..1.5, under a sun straight
+   * down: its shadow is that square of floor, rows 38..48 of columns 24..39, and the plate itself
+   * covers rows 32..43 of them on screen, so rows 44..48 show the shadowed floor. The matte there
+   * is whole, and on the lit floor beside it (column 10) and past it (row 52) nothing. The Normal
+   * and Albedo layers read no mirror: they are the same bytes as with the Render's Mirror Plane off.
+   */
+  it("B314: with Mirror Plane on, the Shadow, Normal and Albedo outputs are drawn, and the mirror changes none of them", async () => {
+    const plate: Body = { name: "plate", points: [[-0.5, 0.5, 0.5], [0.5, 0.5, 0.5], [-0.5, 0.5, 1.5], [0.5, 0.5, 1.5]], material: "material_matte" };
+    const down = { direction: [0, -1, 0], shadows: true, shadowExtent: 3, shadowSoftness: 0 };
+    const layers = ["shadow", "normal", "albedo"] as const;
+    const read = (mirrorPlane: boolean) =>
+      onDawn(
+        stage({ bodies: [plate], light: down, render: { mirrorPlane, shadowOutput: true, normalOutput: true, albedoOutput: true } }),
+        async (session) => Object.fromEntries(await Promise.all(layers.map(async (port) => [port, Array.from((await session.readPort("render_shot", port)).bytes)] as const))),
+        SIZE,
+        0,
+        layers.map((portId) => ({ nodeId: "render_shot", portId })),
+      );
+    const on = await read(true);
+    const off = await read(false);
+    const matte = (x: number, y: number): number[] => (on["shadow"] as number[]).slice((y * SIZE + x) * 4, (y * SIZE + x) * 4 + 4);
+    for (const y of [44, 46, 48]) for (const x of [26, 32, 37]) expect([x, y, matte(x, y)]).toEqual([x, y, [255, 0, 0, 255]]);
+    for (const [x, y] of [[10, 46], [54, 46], [32, 52]] as const) expect([x, y, matte(x, y)]).toEqual([x, y, [0, 0, 0, 255]]);
+    for (const layer of layers) expect([layer, on[layer]]).toEqual([layer, off[layer]]);
+  }, 120_000);
 });
 
 describe("T1915b: lines are in the mirror picture", () => {
