@@ -234,8 +234,9 @@ export interface KernelModuleRequest {
   readonly mesh?: { readonly vertices: number; readonly triangles: number; readonly ring: boolean };
   /**
    * T1955b: a Mesh SDF's field is wired to the kernel node's `sdf` input. When the kernel
-   * calls `sdfAt`/`sdfGrad`/`sdfBand` the module binds this frame's half of the field and
-   * writes the helpers; `sdfPrevAt`/`sdfPrevGrad` bind last frame's half too. A kernel that
+   * calls `sdfAt`/`sdfGrad`/`sdfSample`/`sdfBand` the module binds this frame's half of the
+   * field and writes the helpers; `sdfPrevAt`/`sdfPrevGrad`/`sdfPrevSample` bind last frame's
+   * half too (T1965b: the two `Sample`s give gradient and distance from one read). A kernel that
    * calls them with nothing wired is refused by name (§V288); a wired field an incurious
    * kernel never reads binds nothing (§V309).
    */
@@ -1174,7 +1175,7 @@ function buildGenerateKernelModule(request: KernelModuleRequest): KernelModuleRe
   const usesSdf = usesSdfPrev || SDF_NOW_REFERENCE.test(kernelCode) || SDF_NOW_REFERENCE.test(groupCode);
   if (usesSdf && request.sdf === undefined) {
     errors.push(
-      "kernel calls sdfAt(...), sdfGrad(...), sdfBand() or sdfPrevAt/sdfPrevGrad, but nothing is wired to the sdf input — " +
+      "kernel calls sdfAt(...), sdfGrad(...), sdfSample(...), sdfBand() or sdfPrevAt/sdfPrevGrad/sdfPrevSample, but nothing is wired to the sdf input — " +
         "they read the signed distance field a Mesh SDF node builds of a posed mesh (T1955b). Wire a Mesh SDF to the sdf input.",
     );
   }

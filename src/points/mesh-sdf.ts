@@ -62,8 +62,8 @@ export function meshSdfMinimumResolution(bandCells: number): number {
  * pair binds the other half of the producer's buffer, so it is detected on its own and a
  * kernel that only reads this frame spends one binding.
  */
-export const SDF_NOW_REFERENCE = /\bsdf(?:At|Grad|Band)\s*\(/;
-export const SDF_PREV_REFERENCE = /\bsdfPrev(?:At|Grad)\s*\(/;
+export const SDF_NOW_REFERENCE = /\bsdf(?:At|Grad|Sample|Band)\s*\(/;
+export const SDF_PREV_REFERENCE = /\bsdfPrev(?:At|Grad|Sample)\s*\(/;
 
 /** What the codegen needs of the edge: the cells a side, from its `grid:NxNxN` claim. */
 export interface KernelSdfRequest {
@@ -80,11 +80,17 @@ export interface KernelSdfRequest {
  * distance is linear across the eight (a flat face) both are exact. Out of the box the read
  * is clamped to the box, whose outermost cells are further than the band from the mesh by
  * construction, so a point outside reads +band and a zero gradient.
+ *
+ * T1965b: `sdfSample(p)` is both from ONE sampling, (the unit gradient, the distance): the
+ * eight loads once. `sdfAt` and `sdfGrad` each sample on their own, eight loads each, so a
+ * kernel that wanted both, and last frame's too, spent 32 loads where 16 do. All three are
+ * written over the one sampler, so `sdfSample(p)` is `vec4f(sdfGrad(p), sdfAt(p))` bit for
+ * bit, and the same for the `Prev` three (`mesh-sdf.gpu.test.ts` asserts it on a device).
  */
 export function meshSdfQueryWgsl(request: KernelSdfRequest, prev: boolean): string {
   const n = request.n;
   const header = MESH_SDF_HEADER_WORDS;
-  const sampler = (variable: string, suffix: string): string => `fn sdfSample_${suffix}(p: vec3f) -> vec4f {
+  const sampler = (variable: string, suffix: string): string => `fn sdfTrilinear_${suffix}(p: vec3f) -> vec4f {
   let origin = vec3f(bitcast<f32>(${variable}[${MESH_SDF_WORD.originX}u]), bitcast<f32>(${variable}[${MESH_SDF_WORD.originY}u]), bitcast<f32>(${variable}[${MESH_SDF_WORD.originZ}u]));
   let h = bitcast<f32>(${variable}[${MESH_SDF_WORD.cell}u]);
   let u = clamp((p - origin) / h, vec3f(0.0), vec3f(${n - 1}.0));
@@ -118,9 +124,14 @@ export function meshSdfQueryWgsl(request: KernelSdfRequest, prev: boolean): stri
 `;
   const now = `/* T1955b: the signed distance to the mesh on the sdf input (metres, negative inside),
    THIS frame, trilinear between the eight cell centres round p; clamped to ±sdfBand(). */
-fn sdfAt(p: vec3f) -> f32 { return sdfSample_now(p).w; }
+fn sdfAt(p: vec3f) -> f32 { return sdfTrilinear_now(p).w; }
 /* Out of the body: the unit gradient of that interpolant, zero where the field is flat. */
-fn sdfGrad(p: vec3f) -> vec3f { return sdfUnit_(sdfSample_now(p).xyz); }
+fn sdfGrad(p: vec3f) -> vec3f { return sdfUnit_(sdfTrilinear_now(p).xyz); }
+/* T1965b: both from one read, vec4f(sdfGrad(p), sdfAt(p)): half the loads of calling the two. */
+fn sdfSample(p: vec3f) -> vec4f {
+  let s = sdfTrilinear_now(p);
+  return vec4f(sdfUnit_(s.xyz), s.w);
+}
 /* This frame's band in metres: sdfAt never reads beyond ±this. */
 fn sdfBand() -> f32 { return bitcast<f32>(sdfNow[${MESH_SDF_WORD.band}u]); }
 `;
@@ -129,12 +140,21 @@ fn sdfBand() -> f32 { return bitcast<f32>(sdfNow[${MESH_SDF_WORD.band}u]); }
    from nothing, it is this frame's. mix(sdfPrevAt(x), sdfAt(x), f) is the surface moving
    through the frame. */
 fn sdfPrevAt(p: vec3f) -> f32 {
-  if (sdfPrev[${MESH_SDF_WORD.built}u] == 1u) { return sdfSample_prev(p).w; }
-  return sdfSample_now(p).w;
+  if (sdfPrev[${MESH_SDF_WORD.built}u] == 1u) { return sdfTrilinear_prev(p).w; }
+  return sdfTrilinear_now(p).w;
 }
 fn sdfPrevGrad(p: vec3f) -> vec3f {
-  if (sdfPrev[${MESH_SDF_WORD.built}u] == 1u) { return sdfUnit_(sdfSample_prev(p).xyz); }
-  return sdfUnit_(sdfSample_now(p).xyz);
+  if (sdfPrev[${MESH_SDF_WORD.built}u] == 1u) { return sdfUnit_(sdfTrilinear_prev(p).xyz); }
+  return sdfUnit_(sdfTrilinear_now(p).xyz);
+}
+/* T1965b: vec4f(sdfPrevGrad(p), sdfPrevAt(p)) from one read. mix(sdfPrevSample(x), sdfSample(x), f)
+   is the surface moving through the frame, the way out and the distance together. */
+fn sdfPrevSample(p: vec3f) -> vec4f {
+  if (sdfPrev[${MESH_SDF_WORD.built}u] == 1u) {
+    let s = sdfTrilinear_prev(p);
+    return vec4f(sdfUnit_(s.xyz), s.w);
+  }
+  return sdfSample(p);
 }
 `
     : "";

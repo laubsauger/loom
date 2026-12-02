@@ -621,6 +621,74 @@ fn process(p: Point, ctx: PointCtx) -> Point {
     });
   });
 
+  it("sdfSample is vec4f(sdfGrad, sdfAt) bit for bit, and sdfPrevSample the same of last frame's field (T1965b)", async () => {
+    /* WHY: the skin read of a strip solver called sdfAt and sdfGrad and their Prev pair, four
+       samplings of eight loads each, where two sample everything. A kernel switched to the
+       one-read helpers has to collide exactly as it did, so the two must agree to the bit,
+       inside, outside, beyond the band, outside the box and between centres. The mesh moves a
+       cell a frame, so on frame 1 last frame's field is not this frame's. */
+    const mover = `// timeline-anchored: the frame number is the pose under test.
+fn process(p: Point, ctx: PointCtx) -> Point {
+  var q = p;
+  q.position = p.position + vec3f(f32(ctx.frameIndex) / 48.0, 0.0, 0.0);
+  return q;
+}`;
+    // 256 probes of a Halton sequence over a cube wider than the lattice's own box.
+    const halton = (index: number, base: number): number => {
+      let f = 1;
+      let r = 0;
+      for (let i = index; i > 0; i = Math.floor(i / base)) {
+        f /= base;
+        r += f * (i % base);
+      }
+      return r;
+    };
+    const probes: Vec3[] = Array.from({ length: 256 }, (_, i) => [halton(i + 1, 2) * 1.6 - 0.8, halton(i + 1, 3) * 1.6 - 0.8, halton(i + 1, 5) * 1.6 - 0.8]);
+    const both: Kernel = {
+      id: "both",
+      capacity: probes.length,
+      attributes: [["sg", "vec3f"], ["sw", "f32"], ["g", "vec3f"], ["d", "f32"], ["psg", "vec3f"], ["psw", "f32"], ["pg", "vec3f"], ["pd", "f32"]],
+      kernel: `${probesWgsl(probes)}
+fn process(p: Point, ctx: PointCtx) -> Point {
+  var q = p;
+  let x = PROBES[ctx.index];
+  q.position = x;
+  let s = sdfSample(x);
+  q.sg = s.xyz;
+  q.sw = s.w;
+  q.g = sdfGrad(x);
+  q.d = sdfAt(x);
+  let ps = sdfPrevSample(x);
+  q.psg = ps.xyz;
+  q.psw = ps.w;
+  q.pg = sdfPrevGrad(x);
+  q.pd = sdfPrevAt(x);
+  return q;
+}`,
+    };
+    const bits = (values: Float32Array): number[] => Array.from(new Uint32Array(values.buffer, values.byteOffset, values.length));
+    await withScene({ mesh: icosphere(0.4, 3), resolution: 48, bandCells: 3, mover, readers: [both] }, async (rig) => {
+      for (const frame of [0, 1]) {
+        rig.render(frame);
+        const read = async (name: string): Promise<number[]> => bits(await rig.read("both", name));
+        expect(await read("sw")).toEqual(await read("d"));
+        expect(await read("sg")).toEqual(await read("g"));
+        expect(await read("psw")).toEqual(await read("pd"));
+        expect(await read("psg")).toEqual(await read("pg"));
+        // Not a comparison of two empty buffers: inside, outside and a turning gradient.
+        const d = await rig.read("both", "d");
+        expect(Array.from(d).some((value) => value < 0)).toBe(true);
+        expect(Array.from(d).some((value) => value > 0)).toBe(true);
+        if (frame === 1) {
+          // Last frame's field is not this frame's: the Prev reads were compared on a moved field
+          // (where the probes are within the band; beyond it both read the same ±band).
+          const pd = await rig.read("both", "pd");
+          expect(Array.from(pd).some((value, i) => value !== d[i])).toBe(true);
+        }
+      }
+    });
+  });
+
   it("two builds of one pose are equal word for word: the atomics cannot see thread order", async () => {
     await withScene({ mesh: icosphere(0.4, 4), resolution: 48, bandCells: 3, readers: [readerKernel([[0, 0, 0]])] }, async (rig) => {
       rig.render(0);

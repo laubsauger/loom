@@ -132,6 +132,24 @@ describe("Mesh SDF: the field's edge and its build (T1955b)", () => {
     expect(now?.shader).toContain(`${MESH_SDF_HEADER_BYTES / 4}u + (i.z * 40u + i.y) * 40u + i.x`);
   });
 
+  it("sdfSample binds this frame's half once; sdfPrevSample binds the other half too (T1965b)", () => {
+    /* The one-read helpers are found by use like the others: a kernel switched from the
+       sdfAt/sdfGrad pairs to them binds what it bound before, and one that reads only
+       sdfPrevSample still gets this frame's half for its first frame. */
+    const field = (body: string) =>
+      passOf(compile({ mesh: MESH, sdf: SDF, reader: kernelNode(reader(body)) }, FIELD_WIRES, "reader"), "reader", "kernel")?.buffers.filter(
+        (buffer) => buffer.resourceId === pointStorageId("sdf"),
+      );
+    expect(field("q.d = sdfSample(p.position).w;")).toEqual([{ binding: "sdfNow", resourceId: pointStorageId("sdf"), half: "write" }]);
+    expect(field("q.d = sdfPrevSample(p.position).w;")).toEqual([
+      { binding: "sdfNow", resourceId: pointStorageId("sdf"), half: "write" },
+      { binding: "sdfPrev", resourceId: pointStorageId("sdf"), half: "read" },
+    ]);
+    // With nothing wired, the new names are refused like the old ones.
+    const errors = errorsOf(compile({ reader: kernelNode(reader("q.d = sdfSample(p.position).w;")) }, [], "reader"));
+    expect(errors[0]?.message).toContain("nothing is wired to the sdf input");
+  });
+
   it("a substepped kernel that reads last frame's field still steps: the field's two halves are input, not its state", () => {
     /* Found on the pom-pom ribbons: binding both halves of the Mesh SDF's pair made the
        compiler see two pairs read and written, take neither as the one that steps, and run

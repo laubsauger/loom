@@ -125,7 +125,8 @@ if (d < margin) {
 | --- | --- |
 | `sdfAt(p: vec3f) -> f32` | This frame's signed distance at p, trilinear between the eight cell centres round it. |
 | `sdfGrad(p: vec3f) -> vec3f` | The unit gradient of that interpolant (out of the body), or zero where the field is flat (beyond the band, outside the box). |
-| `sdfPrevAt(p)`, `sdfPrevGrad(p)` | Last frame's field, the same way. On the first frame, or after the field was rebuilt from nothing, they read this frame's. |
+| `sdfSample(p: vec3f) -> vec4f` | Both from one sampling (§T1965b): `vec4f(sdfGrad(p), sdfAt(p))`, bit for bit, from eight loads where calling the two takes sixteen. |
+| `sdfPrevAt(p)`, `sdfPrevGrad(p)`, `sdfPrevSample(p)` | Last frame's field, the same way. On the first frame, or after the field was rebuilt from nothing, they read this frame's. |
 | `sdfBand() -> f32` | This frame's band in metres: `sdfAt` never reads beyond ±this. |
 
 `mix(sdfPrevAt(x), sdfAt(x), f)` at the substep's fraction f is the surface moving through the frame, the way
@@ -205,6 +206,13 @@ the margin), against the same walk without the reads: 0.50 ms more, **about 15 p
 eight loads cached because neighbouring points read neighbouring cells. The ribbon solver's
 43,200 points × 24 substeps reading the field at the point and its two cell ends is about 3 M
 reads a frame: a few hundredths of a millisecond.
+
+**One read for both (§T1965b).** The ribbon solver's skin read took the distance and the
+gradient of this frame's and last frame's field with four calls, four samplings. Rewritten to
+`mix(sdfPrevSample(x), sdfSample(x), f)` on a scratch copy of the show (Ribbons recalled, 30 fps,
+24 substeps, alternated in one process beside the reference pass, about 260 frames each, two
+runs): the strip solver 0.202 and 0.212 ms a frame before, 0.179 and 0.196 after; with the
+capsules alone (Collider 0) 0.175. The one read takes about half of what the skin added.
 
 ## On the pom-pom: the ribbons collide with the skin
 
