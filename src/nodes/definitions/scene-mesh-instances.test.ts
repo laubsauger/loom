@@ -321,8 +321,21 @@ describe("a Geometry drawing a mesh at every point (T1581b)", () => {
     expect(passesOf(moved).find((pass) => pass.id === "geo:instances:resolve")?.uniforms?.["object0"]).toEqual([2, 0, 0, 1]);
     // … and ignored by a primitive, never refused (scene-transform.test.ts says why and how exactly).
     expect(errors(compile(graph({ shape: "none", geometry: { shape: "box", translate: [1, 0, 0] } })))).toEqual([]);
-    // Glass on mesh instances is not built: said, not drawn as a box.
-    expect(refusal({ material: { type: "materialGlass", parameters: {} } }, "node.scene.glass")).toContain("wears glass as mesh instances, which is not built yet");
+  });
+
+  it("T1982b: glass on mesh instances refracts the shape at every instance, never a box", () => {
+    const glassy = compile(graph({ material: { type: "materialGlass", parameters: {} } }));
+    expect(errors(glassy)).toEqual([]);
+    const lit = passesOf(glassy).find((pass) => pass.id === "shot0:scene:0") as DrawPassDescriptor;
+    const glass = passesOf(glassy).find((pass) => pass.id === "shot0:glass:0") as DrawPassDescriptor;
+    // No lit draw: glass has its own phase. Its draw is the shape's triangles at the instances' records.
+    expect(lit).toBeUndefined();
+    expect(String(glass.shader)).toContain("instanceSlot");
+    expect(String(glass.shader)).toContain("fn samplePyramid(");
+    // The shape's own index list and packed buffers, never the primitive generator's `positions` box.
+    expect(glass.buffers?.map((buffer) => buffer.binding)).toContain("meshIndices");
+    expect(glass.buffers?.map((buffer) => buffer.binding)).not.toContain("positions");
+    expect(String(glass.shader)).not.toContain("fn shapeVertex(");
   });
 
   it("reserves the names an instanced draw declares, so a Material · WGSL cannot shadow them", () => {

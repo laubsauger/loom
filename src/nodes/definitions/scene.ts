@@ -36,11 +36,9 @@ import {
   MIRROR_OUT_WGSL,
   SHADOW_CLEAR_WGSL,
   backdropWgsl,
-  glassInstancesWgsl,
-  glassMeshWgsl,
-  glassSurfaceWgsl,
   sceneInstancesWgsl,
   sceneSurfaceModule,
+  sceneSurfaceWgsl,
   INSTANCED_BINDING_PREFIX,
   type SceneInstancedOption,
   type SceneShadingOptions,
@@ -3041,6 +3039,15 @@ export const renderNode: NodeDefinition = {
         ...spotConeRows(light, lightIndex),
       ]),
     );
+    /* The INSTANCES generator's rows: a block for every Light in Single mode, by list index. */
+    const listLightUniforms = Object.fromEntries(
+      lights.flatMap((light, lightIndex) => [
+        [`light${lightIndex}Meta`, lightMetaUniform(light)],
+        [`light${lightIndex}Color`, [...light.color, 0]],
+        [`light${lightIndex}Vector`, [...(light.type === "point" ? light.position : light.direction), 0]],
+        ...spotConeRows(light, lightIndex),
+      ]),
+    );
     /* T1915b: what the two lit generators are told of the slots' kinds. The Surface generator's
        blocks are the casting slots; the Instances generator's are every Light in Single mode. */
     const spotBlocks = casting.flatMap(({ light }, slot) => (light.spot !== undefined && light.type === "point" ? [slot] : []));
@@ -4132,7 +4139,7 @@ export const renderNode: NodeDefinition = {
      * walks the table whatever it holds, so the first Light added to a Render is a write and
      * compiles nothing. A Render with no such draw has none.
      */
-    const walksTable = geometries.some(({ payload }) => litSurfaceDraw(payload));
+    const walksTable = geometries.some(({ payload }) => litSurfaceDraw(payload) || glassSurfaceDraw(payload));
     const plannedLights = !walksTable
       ? undefined
       : lightTablePlan({
@@ -4750,14 +4757,7 @@ export const renderNode: NodeDefinition = {
                   billboardUp: [view.up[0], view.up[1], view.up[2], 0],
                 }
               : {}),
-            ...Object.fromEntries(
-              lights.flatMap((light, lightIndex) => [
-                [`light${lightIndex}Meta`, lightMetaUniform(light)],
-                [`light${lightIndex}Color`, [...light.color, 0]],
-                [`light${lightIndex}Vector`, [...(light.type === "point" ? light.position : light.direction), 0]],
-                ...spotConeRows(light, lightIndex),
-              ]),
-            ),
+            ...listLightUniforms,
             ...Object.fromEntries(
               shadowUniforms(),
             ),
@@ -5234,6 +5234,11 @@ export const renderNode: NodeDefinition = {
           : [{ binding: "environmentMap", resourceId: environmentResource, sampled: "unfiltered" as const }]),
       ];
       const glassShaderOptions = environmentResource === undefined ? {} : { environment: true };
+      /* T1983b: what a glass draw lights by, as the lit draws do: the casting Lights' blocks and
+         the Render's light table on a Surface or mesh instances, a block for every Light in
+         Single mode on primitive instances (the instances generator has no table yet). */
+      const glassBlockShadows = blockShadows.length === 0 ? {} : { shadows: blockShadows, shadowSoftness, shadowBias, ...blockSlotKinds };
+      const glassTable = mainView.table;
 
       for (const { payload, source, index } of transmissive) {
         const glass = payload.material.glass;
@@ -5266,19 +5271,7 @@ export const renderNode: NodeDefinition = {
           glassB: [glass.absorption[0], glass.absorption[1], glass.absorption[2], environmentIntensity],
           fallback: [background[0] ?? 0, background[1] ?? 0, background[2] ?? 0, 0],
         };
-        if (payload.instanceMesh !== undefined) {
-          /* T1581b: glass on mesh instances is its own row; a draw that fell through to the
-             primitives' glass would refract a box nobody asked for (§V288). */
-          diagnostics.push({
-            severity: "error",
-            code: "node.scene.glass",
-            message: `Node "${nodeId}": geometry "${source}" wears glass as mesh instances, which is not built yet — glass refracts a Surface, or Quad, Box and Octahedron instances.`,
-            nodeId,
-            suggestion: "Give the mesh instances a lit material, or draw the glass body as a Surface.",
-          });
-          continue;
-        }
-        if (payload.mode === "instances") {
+        if (payload.mode === "instances" && payload.instanceMesh === undefined) {
           let counted = countedByIndex.get(index);
           if (counted === undefined) {
             counted = countedDrawSupport(nodeId, payload, {
@@ -5297,59 +5290,55 @@ export const renderNode: NodeDefinition = {
             kind: "draw",
             id: `${nodeId}:glass:${index}`,
             nodeId,
-            shader: text(() => glassInstancesWgsl(glassShaderOptions)),
+            shader: text(() =>
+              sceneInstancesWgsl({
+                model: "pbr",
+                lightCount: lights.length,
+                ...(castingIndices.length === 0 ? {} : { shadows: castingIndices, shadowSoftness, shadowBias, ...listSlotKinds }),
+                glass: glassShaderOptions,
+              }),
+            ),
             target,
             topology: "triangle-list",
             instances: counted?.instances ?? payload.capacity,
             vertexCount: 36,
             buffers: [attributeBinding("positions", position)],
-            textures: glassTextures,
+            textures: [...shadowTextures(), ...glassTextures],
             uniforms: {
               ...glassUniforms,
               instance: [instance.scale, instanceShapeIndex(instance.shape), 0, 0],
+              ...listLightUniforms,
+              ...shadowSlotUniforms,
             },
             uniformBinding: "params",
             clear: false,
           });
           continue;
         }
-        const topology = typeof payload.topology === "string" ? parseTopology(payload.topology) : null;
+        const topology = payload.instanceMesh !== undefined ? null : typeof payload.topology === "string" ? parseTopology(payload.topology) : null;
+        /* T1982b: MESH INSTANCES refract as a mesh does, each placed by its record: the surface
+           generator's instanced vertex stage under the glass's optics. */
+        const instancedStorage = payload.instanceMesh === undefined ? undefined : meshInstanceStorage(payload.instanceMesh, true);
+        if (payload.instanceMesh !== undefined && instancedStorage === undefined) {
+          diagnostics.push({ severity: "error", code: "node.scene.geometry", message: `Node "${nodeId}": geometry "${source}" carries no position pair.`, nodeId });
+          continue;
+        }
         /* T1357b: an indexed mesh refracts through the lit mesh generator's vertex chunk —
            and needs its normal attribute for the same reason the lit mesh does. */
-        if (topology !== null && topology.kind === "mesh") {
-          const normal = payload.pairs["normal"];
-          if (normal === undefined || normal.type !== "vec3f") {
-            diagnostics.push({
-              severity: "error",
-              code: "node.scene.topology",
-              message: `Node "${nodeId}": geometry "${source}" is a mesh without a vec3f \`normal\` attribute; glass refracts through the surface normal.`,
-              nodeId,
-              suggestion: "Keep the normal attribute through any kernel between the Mesh File In and the Geometry.",
-            });
-            continue;
-          }
-          passes.push({
-            kind: "draw",
-            id: `${nodeId}:glass:${index}`,
+        const meshTopology = instancedStorage !== undefined ? undefined : topology !== null && topology.kind === "mesh" ? topology : undefined;
+        const normal = meshTopology === undefined ? undefined : payload.pairs["normal"];
+        if (meshTopology !== undefined && (normal === undefined || normal.type !== "vec3f")) {
+          diagnostics.push({
+            severity: "error",
+            code: "node.scene.topology",
+            message: `Node "${nodeId}": geometry "${source}" is a mesh without a vec3f \`normal\` attribute; glass refracts through the surface normal.`,
             nodeId,
-            shader: text(() => glassMeshWgsl(glassShaderOptions)),
-            target,
-            topology: "triangle-list",
-            instances: 1,
-            vertexCount: topology.triangles * 3,
-            buffers: [
-              attributeBinding("positions", position),
-              { binding: "meshIndices", resourceId: topology.indexBuffer },
-              attributeBinding("meshNormals", normal),
-            ],
-            textures: glassTextures,
-            uniforms: { ...glassUniforms, ...modelAndNormalOf(payload) },
-            uniformBinding: "params",
-            clear: false,
+            suggestion: "Keep the normal attribute through any kernel between the Mesh File In and the Geometry.",
           });
           continue;
         }
-        if (topology === null || topology.kind !== "grid") {
+        const gridTopology = instancedStorage === undefined && meshTopology === undefined && topology !== null && topology.kind === "grid" ? topology : undefined;
+        if (instancedStorage === undefined && meshTopology === undefined && gridTopology === undefined) {
           diagnostics.push({
             severity: "error",
             code: "node.scene.topology",
@@ -5358,35 +5347,60 @@ export const renderNode: NodeDefinition = {
           });
           continue;
         }
-        if (gridPointCount(topology) > payload.capacity) {
+        if (gridTopology !== undefined && gridPointCount(gridTopology) > payload.capacity) {
           diagnostics.push({
             severity: "error",
             code: "node.scene.topology",
-            message: `Node "${nodeId}": geometry "${source}" claims ${gridPointCount(topology)} grid points but carries ${payload.capacity}.`,
+            message: `Node "${nodeId}": geometry "${source}" claims ${gridPointCount(gridTopology)} grid points but carries ${payload.capacity}.`,
             nodeId,
           });
           continue;
         }
-        passes.push({
+        const mesh = { uv: false, surface: false, emissive: false } as const;
+        const instanceMesh = payload.instanceMesh;
+        const glassPass: DrawPassDescriptor = {
           kind: "draw",
           id: `${nodeId}:glass:${index}`,
           nodeId,
-          // T1587b: several sheets, as the lit grid draws them.
-          shader: text(() => glassSurfaceWgsl(gridSheets(topology) > 1 ? { ...glassShaderOptions, sheets: true } : glassShaderOptions)),
+          shader: text(() =>
+            sceneSurfaceWgsl({
+              model: "pbr",
+              lightCount: blockLights.length,
+              ...glassBlockShadows,
+              ...(glassTable === undefined ? {} : { lightGrid: true }),
+              // T1587b: several sheets, as the lit grid draws them.
+              ...(gridTopology !== undefined && gridSheets(gridTopology) > 1 ? { sheets: true } : {}),
+              ...(gridTopology !== undefined ? {} : { mesh }),
+              ...(instancedStorage === undefined ? {} : { instanced: instancedStorage.option }),
+              glass: glassShaderOptions,
+            }),
+          ),
           target,
           topology: "triangle-list",
-          instances: 1,
-          vertexCount: gridVertexCount(topology),
-          buffers: [attributeBinding("positions", position)],
-          textures: glassTextures,
+          instances: instanceMesh !== undefined ? meshInstanceCount(payload) : 1,
+          vertexCount: instanceMesh !== undefined ? instanceMesh.triangles * 3 : meshTopology !== undefined ? meshTopology.triangles * 3 : gridTopology !== undefined ? gridVertexCount(gridTopology) : 0,
+          buffers: [
+            ...(instancedStorage !== undefined
+              ? instancedStorage.buffers
+              : [
+                  attributeBinding("positions", position),
+                  ...(meshTopology === undefined ? [] : [{ binding: "meshIndices", resourceId: meshTopology.indexBuffer }, attributeBinding("meshNormals", normal as ScenePairRef)]),
+                ]),
+            ...(glassTable === undefined ? [] : [glassTable.buffer]),
+          ],
+          textures: [...shadowTextures(), ...glassTextures],
           uniforms: {
             ...glassUniforms,
-            ...modelAndNormalOf(payload),
-            grid: [topology.cols, topology.rows, topology.wrapU ? 1 : 0, topology.wrapV ? 1 : 0],
+            ...(instancedStorage === undefined ? modelAndNormalOf(payload) : {}),
+            grid: gridTopology === undefined ? [0, 0, 0, 0] : [gridTopology.cols, gridTopology.rows, gridTopology.wrapU ? 1 : 0, gridTopology.wrapV ? 1 : 0],
+            ...blockLightUniforms,
+            ...shadowSlotUniforms,
+            ...(glassTable === undefined ? {} : glassTable.uniforms),
           },
           uniformBinding: "params",
           clear: false,
-        });
+        };
+        passes.push(glassPass);
       }
     }
 
@@ -5580,8 +5594,8 @@ export function shadowLayers(
 
 /**
  * T1623b: a geometry the SURFACE generator draws with a lit model: a Surface or mesh
- * instances, in a material that takes light. Glass has its own phase and generators, which
- * take none. Such a draw walks the Render's light table, so a Render with one has a table.
+ * instances, in a material that takes light. Glass has its own phase (`glassSurfaceDraw`, which
+ * walks the table too, T1983b). Such a draw walks the Render's light table, so a Render with one has a table.
  */
 /**
  * T1889b — who looks in a light's own depth sweep: the light. A point (or spot) light is a
@@ -5598,6 +5612,9 @@ const lightViewer = (light: LightPayload["light"]): number[] =>
 
 const litSurfaceDraw = (payload: GeometryPayload): boolean =>
   (payload.mode === "surface" || payload.mode === "lines" || payload.instanceMesh !== undefined) && payload.material.model !== "glass" && payload.material.model !== "unlit";
+
+/** T1983b: glass the SURFACE generator draws (a Surface, mesh instances): it takes the lights, and walks the light table as a lit draw does. */
+const glassSurfaceDraw = (payload: GeometryPayload): boolean => (payload.mode === "surface" || payload.instanceMesh !== undefined) && payload.material.model === "glass";
 
 /**
  * B256 — geometry of ANY mode drawn with Blend: Additive: light laid over the picture, not
@@ -5757,6 +5774,9 @@ export const materialPbrNode: NodeDefinition = {
  * the sampled scene + Fresnel environment), not unlit (nothing interacts with light
  * more) — and it casts no shadow: light passes through glass, and the dark stamp an
  * opaque caster leaves would be a lie (a caustic is a different feature).
+ *
+ * T1983b: and it REFLECTS the lights, which are drawn nowhere and so are in neither the
+ * sampled scene nor the environment: a GGX lobe per light, the PBR model's own.
  */
 export const materialGlassNode: NodeDefinition = {
   type: "materialGlass",
@@ -5764,7 +5784,7 @@ export const materialGlassNode: NodeDefinition = {
   title: "Material · Glass",
   category: "render",
   description:
-    "Screen-space transmission: the surface refracts what the render already drew behind it, through a blur pyramid so roughness reads as frost. IOR bends, Dispersion splits colours, Absorption tints by removal (Beer-Lambert over Thickness), and a Fresnel-weighted environment reflection takes over at grazing angles. Draws after the opaques, on grid, mesh (T1357b) and instance geometry; casts no shadow (light passes through). The node preview shows a phong stand-in — there is no scene behind a preview ball to refract.",
+    "Screen-space transmission: the surface refracts what the render already drew behind it, through a blur pyramid so roughness reads as frost. IOR bends, Dispersion splits colours, Absorption tints by removal (Beer-Lambert over Thickness), and a Fresnel-weighted environment reflection takes over at grazing angles. The Render's lights are reflected too (T1983b): a GGX highlight per light at this Roughness and this IOR's Fresnel, through each light's shadow, on top of the rest (a light behind the glass is not seen through it). Draws after the opaques, on grid, mesh (T1357b), mesh instances (T1982b) and primitive instances; casts no shadow (light passes through). The node preview shows a phong stand-in — there is no scene behind a preview ball to refract.",
   tags: ["3d", "material", "glass", "transmission", "refraction", "dispersion", "scene"],
   inputs: [],
   outputs: [MATERIAL_OUT],

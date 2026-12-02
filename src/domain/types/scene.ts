@@ -506,7 +506,8 @@ export interface MaterialPayload {
    * surface SAMPLES what was already rendered behind it (§V644: sampled light, never
    * an albedo tint — baseColor is not even a glass parameter; absorption is), bent by
    * Snell refraction, dispersed per wavelength, attenuated by Beer-Lambert, and mixed
-   * against a Fresnel-weighted reflection.
+   * against a Fresnel-weighted reflection. T1983b: each of the Render's lights adds its GGX
+   * lobe at `roughness` and this IOR's F0.
    */
   readonly glass?: {
     /** Index of refraction, 1–2.4. 1 is optically inert (the identity gate). */
