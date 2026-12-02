@@ -5,6 +5,8 @@
     $B --background --factory-startup --python tools/blender/pom-pom-mirror/suit.py -- \
        --fixture public/media/pom-pom-mirror/fixture.glb --out public/media/pom-pom-mirror/suit-shell.glb
 
+    --profile pieces               the inflated suit as nine SEPARATE closed balloons (PIECES below; the
+                                   command for suit-pieces.glb is in README.md)
     --profile suit | marshmallow   suit: the INFLATED suit (INFLATED below, a signed offset; the command
                                    for suit-inflated.glb: --profile suit --cell 0.012 --smooth 20
                                    --smooth-final 10 --voxel 0.02 --cleft 0.05 --out .../suit-inflated.glb);
@@ -63,20 +65,21 @@ OFFSETS = {
                     "hand": 0.06, "thigh": 0.12, "calf": 0.1, "foot": 0.06},
 }
 # THE INFLATED SUIT (the owner's reference, 2026-12-02): thighs, calves, upper arms, forearms and the
-# trunk inflated far beyond the body, as pear-shaped bulges tapering to true ankles and wrists; the
+# trunk inflated far beyond the body, as pear-shaped bulges tapering to true ankles and wrists and
+# pinched at the knees and elbows (a bent knee folds two bulges together, not one into the other); the
 # head, hands and feet left as the TRUE BODY (no smoothing anywhere): there the shell lies a few
 # millimetres INSIDE the skin, hidden, so the body drawn in gold is what shows. Thickness per part as
 # (position along the part's bone from its first joint, 0..1; metres) pairs, linear between them; the
 # bones run between the fixture's rest joints (CANON).
 INFLATED = {
-    "torso": [(0.0, 0.11), (0.45, 0.13), (1.0, 0.1)],
-    "neck": [(0.0, 0.04), (1.0, -0.006)],
-    "head": [(0.0, -0.008), (1.0, -0.008)],
-    "upperarm": [(0.0, 0.11), (0.5, 0.14), (1.0, 0.09)],
-    "lowerarm": [(0.0, 0.09), (0.45, 0.085), (0.85, 0.02), (1.0, -0.004)],
+    "torso": [(0.0, 0.11), (0.45, 0.13), (0.8, 0.11), (1.0, 0.045)],
+    "neck": [(0.0, 0.035), (0.12, 0.015), (0.24, 0.0), (1.0, -0.01)],
+    "head": [(0.0, -0.01), (1.0, -0.01)],
+    "upperarm": [(0.0, 0.11), (0.5, 0.14), (0.85, 0.09), (1.0, 0.06)],
+    "lowerarm": [(0.0, 0.06), (0.2, 0.075), (0.45, 0.085), (0.7, 0.045), (0.9, 0.008), (1.0, -0.004)],
     "hand": [(0.0, -0.006), (1.0, -0.006)],
-    "thigh": [(0.0, 0.16), (0.35, 0.2), (1.0, 0.1)],
-    "calf": [(0.0, 0.1), (0.35, 0.13), (0.85, 0.03), (1.0, -0.004)],
+    "thigh": [(0.0, 0.16), (0.35, 0.2), (0.85, 0.1), (1.0, 0.06)],
+    "calf": [(0.0, 0.06), (0.15, 0.08), (0.4, 0.13), (0.72, 0.055), (0.9, 0.01), (1.0, -0.004)],
     "foot": [(0.0, -0.006), (1.0, -0.006)],
 }
 # The groom frame's joints (kernel_suit_bind's CANON): shoulder L, R; hip L, R; neck; crown; elbow L,
@@ -93,6 +96,16 @@ BONE_OF = {"torso": (14, 4), "neck": (4, 5), "head": (4, 5), "upperarm": (0, 6),
 # reference's do (a belly over the thighs, shoulders over the arms).
 GROUP_OF = {"torso": 0, "neck": 0, "head": 0, "upperarm": 1, "lowerarm": 1, "hand": 1, "thigh": 3, "calf": 3, "foot": 3}
 CLEFTS = [(3, 4)]
+# THE SUIT AS SEPARATE BALLOONS (--profile pieces; owner, 2026-12-02: one continuous shell filled the
+# armpits and the crotch and stretched into webs between the limbs). Nine closed pieces, each over its
+# own part of the skin: (name, the parts whose skin it covers, side, its part for v, its capsule bit for
+# u). The head, hands and feet have none: the true body shows there, and each piece's thickness tapers
+# to nothing into it (INFLATED). A piece reaches Overlap past the middle between its skin and its
+# neighbour's, with its rim rounded over Round, so neighbours press into one another at a joint and no
+# gap opens; nothing joins one limb to another or to the trunk.
+PIECES = [("trunk", ("torso", "neck"), "", 0, 0), ("upperarm_l", ("upperarm",), "_l", 3, 3), ("upperarm_r", ("upperarm",), "_r", 3, 4),
+          ("forearm_l", ("lowerarm",), "_l", 4, 5), ("forearm_r", ("lowerarm",), "_r", 4, 6), ("thigh_l", ("thigh",), "_l", 6, 7),
+          ("thigh_r", ("thigh",), "_r", 6, 8), ("calf_l", ("calf",), "_l", 7, 9), ("calf_r", ("calf",), "_r", 7, 10)]
 
 
 def part_of(bone):
@@ -251,6 +264,37 @@ def inflated_field(points, values, normals, groups, cell, reach, cleft):
                         # Where both shells would reach: a V crease along the middle between the two
                         # skins (two round balloons pressed together meet in a crease, not a flat cut).
                         f = min(f, 0.5 * abs(d1 - d2) - 0.1 * cleft)
+                field[i, j, k] = f
+    field = np.minimum(field, ys.reshape(1, -1, 1))
+    return field, lo
+
+
+def piece_field(points, values, normals, mine, cell, reach, overlap, round_k):
+    """One piece's field (positive inside): its balloon (the thickness of ITS skin less the signed
+    distance to its skin) cut where the other skin is nearer than its own by more than twice Overlap
+    (inside the body that cut is the piece's closing wall, hidden in the body or in its neighbour), the
+    cut's rim rounded over Round; cells below the floor outside."""
+    own = np.flatnonzero(mine)
+    rest = np.flatnonzero(~mine)
+    tree, other = kd(points[own]), kd(points[rest])
+    lo = points[own].min(0) - reach
+    hi = points[own].max(0) + reach
+    dims = np.ceil((hi - lo) / cell).astype(int) + 1
+    xs, ys, zs = (lo[a] + cell * np.arange(dims[a]) for a in range(3))
+    field = np.empty(dims)
+    for i, x in enumerate(xs):
+        for j, y in enumerate(ys):
+            for k, z in enumerate(zs):
+                here = np.array((x, y, z))
+                co, n, d = tree.find(here)
+                index = own[n]
+                sign = 1.0 if float((here - np.array(co)) @ normals[index]) >= 0.0 else -1.0
+                f = values[index] - sign * d
+                if f > -2.0 * cell:
+                    _c, _n, d_other = other.find(here)
+                    cut = 0.5 * (d_other - d) + overlap
+                    h = max(round_k - abs(f - cut), 0.0) / round_k
+                    f = min(f, cut) - h * h * round_k * 0.25
                 field[i, j, k] = f
     field = np.minimum(field, ys.reshape(1, -1, 1))
     return field, lo
@@ -484,12 +528,89 @@ def write_glb(path, name, positions, normals, texcoords, triangles):
         f.write(struct.pack("<I4s", len(binary), b"BIN\0") + binary)
 
 
+def sample_field(field, lo, cell, points):
+    """The field at points, trilinear; outside the grid, far outside (-1)."""
+    g = (points - lo) / cell
+    i0 = np.floor(g).astype(int)
+    t = g - i0
+    shape = np.array(field.shape)
+    inside = np.all((i0 >= 0) & (i0 + 1 < shape), axis=1)
+    out = -np.ones(len(points))
+    i0, t = i0[inside], t[inside]
+    total = np.zeros(len(i0))
+    for dx in (0, 1):
+        for dy in (0, 1):
+            for dz in (0, 1):
+                w = (t[:, 0] if dx else 1 - t[:, 0]) * (t[:, 1] if dy else 1 - t[:, 1]) * (t[:, 2] if dz else 1 - t[:, 2])
+                total += w * field[i0[:, 0] + dx, i0[:, 1] + dy, i0[:, 2] + dz]
+    out[inside] = total
+    return out
+
+
+def build_pieces(args, positions, normals, triangles, joints, weights, names):
+    """--profile pieces: the nine balloons of PIECES, each closed and genus 0, in PIECES order in one
+    object `suit` (u: the piece's capsule bit, trunk 0; v: its part)."""
+    count = len(positions)
+    src, dst, valence = neighbours(count, triangles)
+    thickness = inflated_thickness(positions, joints, weights, names)
+    for _ in range(40):
+        thickness = 0.5 * thickness + 0.5 * average(thickness, src, dst, valence)
+    top = [part_of(names[int(joints[v, int(np.argmax(weights[v]))])]) for v in range(count)]
+    piece_of = np.array([next((i for i, (_n, parts, side, _p, _b) in enumerate(PIECES) if part in parts and (side == "" or side == s)), -1)
+                         for part, s in top])
+    points, values = skin_samples(positions, triangles, thickness)
+    sample_normals, _ = skin_samples(normals, triangles, np.zeros(count))
+    sample_normals /= np.maximum(np.linalg.norm(sample_normals, axis=1, keepdims=True), 1e-9)
+    p0 = piece_of[triangles[:, 0]]
+    sample_piece = np.concatenate([piece_of, p0, p0, p0, p0])
+    reach = max(v for pts in INFLATED.values() for _, v in pts) + 3 * args.cell
+    all_positions, all_triangles, texcoords, report_pieces, fields = [], [], [], [], []
+    base = 0
+    for index, (name, _parts, _side, part, bit) in enumerate(PIECES):
+        field, lo = piece_field(points, values, sample_normals, sample_piece == index, args.cell, reach, args.overlap, args.round)
+        fields.append((field, lo))
+        nets, nets_triangles = surface_nets(field, lo, args.cell)
+        fused, fused_triangles, _ = voxel_remesh(to_object(name + "_nets", nets, nets_triangles), args.cell)
+        rounded = taubin(fused, fused_triangles, args.smooth)
+        shell, shell_triangles, crumbs = voxel_remesh(to_object(name, rounded, fused_triangles), args.voxel)
+        shell = taubin(shell, shell_triangles, args.smooth_final)
+        genus, volume, area = check(shell, shell_triangles)
+        if genus != 0:
+            raise SystemExit(f"suit.py: piece {name} has genus {genus}")
+        all_positions.append(shell)
+        all_triangles.append(shell_triangles + base)
+        texcoords.append(np.tile([float(1 << bit) if bit else 3.0, float(part)], (len(shell), 1)))
+        report_pieces.append({"piece": name, "first": base, "vertices": len(shell), "volume_m3": round(volume, 5),
+                              "area_m2": round(area, 4), "crumbs_dropped": crumbs})
+        base += len(shell)
+    # Hidden at rest: a vertex more than 5 mm inside another piece in the rest pose (a joint's
+    # overlap, the thighs pressed together) is marked in v (its part + 0.25), so the solver neither
+    # presses it nor presses against it: that overlap is the design, not a collision.
+    texcoords = np.concatenate(texcoords)
+    piece_of_vertex = np.concatenate([np.full(len(p), i) for i, p in enumerate(all_positions)])
+    shell = np.concatenate(all_positions)
+    hidden = np.zeros(len(shell), bool)
+    for index, (field, lo) in enumerate(fields):
+        others = piece_of_vertex != index
+        hidden[others] |= sample_field(field, lo, args.cell, shell[others]) > 0.005
+    texcoords[hidden, 1] += 0.25
+    shell_triangles = np.concatenate(all_triangles)
+    write_glb(args.out, "suit", shell, vertex_normals(shell, shell_triangles), texcoords, shell_triangles)
+    centre = (shell.min(0) + shell.max(0)) / 2
+    radius = float(np.linalg.norm(shell - centre, axis=1).max())
+    print("SUIT " + json.dumps({"file": args.out, "object": "suit", "vertices": len(shell), "triangles": len(shell_triangles),
+                                "bounds": f"{centre[0]:.4f},{centre[1]:.4f},{centre[2]:.4f},{radius:.4f}",
+                                "lowest_y": round(float(shell[:, 1].min()), 4), "hidden_at_rest": int(hidden.sum()), "pieces": report_pieces}))
+
+
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     ap = argparse.ArgumentParser()
     ap.add_argument("--fixture", default="public/media/pom-pom-mirror/fixture.glb")
     ap.add_argument("--out", default="public/media/pom-pom-mirror/suit-shell.glb")
-    ap.add_argument("--profile", default="suit", choices=sorted(OFFSETS) + ["suit"])
+    ap.add_argument("--profile", default="suit", choices=sorted(OFFSETS) + ["suit", "pieces"])
+    ap.add_argument("--overlap", type=float, default=0.03)
+    ap.add_argument("--round", type=float, default=0.03)
     ap.add_argument("--voxel", type=float, default=0.021)
     ap.add_argument("--cell", type=float, default=0.008)
     ap.add_argument("--smooth", type=int, default=90)
@@ -504,6 +625,8 @@ def main():
 
     positions, normals, triangles, joints, weights, names = read_fixture(args.fixture)
     count = len(positions)
+    if args.profile == "pieces":
+        return build_pieces(args, positions, normals, triangles, joints, weights, names)
     inflated = args.profile == "suit"
     src, dst, valence = neighbours(count, triangles)
     if inflated:

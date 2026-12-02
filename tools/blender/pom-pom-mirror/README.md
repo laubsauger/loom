@@ -89,16 +89,31 @@ figure at the origin facing +Z, the floor at y = 0 (the floor itself is a grid i
 
 ## Soft shell: the Inflated Suit (and the Marshmallow)
 
-The inflated suit of 2026-12-02 (`suit-inflated.glb`, object `suit`, 12,478 vertices): thighs, calves,
-upper arms, forearms and the trunk inflated 10 to 20 cm as pear-shaped bulges that taper to the true
-ankles and wrists, the two thighs two balloons pressed together (a crease between them); the head, hands
-and feet the true body (the shell lies a few millimetres inside the skin there, hidden):
+The inflated suit as SEPARATE BALLOONS (`suit-pieces.glb`, object `suit`, 22,042 vertices, owner's notes
+of 2026-12-02: one continuous shell filled the armpits and crotch and stretched into webs between the
+limbs): nine closed pieces of genus 0, one after another in the file (trunk with neck, upper arms,
+forearms, thighs, calves), each an offset of 6 to 20 cm over its OWN part of the skin, cut where the
+next part's skin is nearer (plus a 3 cm overlap, its rim rounded over 3 cm), so neighbours press into
+one another at a joint and nothing joins one limb to another. Each tapers to nothing into the true neck,
+wrists and ankles; the head, hands and feet have no piece. u is the piece (one capsule bit; the trunk
+3), v its part, plus 0.25 where the vertex lies more than 5 mm inside another piece at rest:
 
 ```bash
-$B --background --factory-startup --python tools/blender/pom-pom-mirror/suit.py -- --profile suit \
-   --cell 0.012 --smooth 20 --smooth-final 10 --voxel 0.02 --cleft 0.05 \
-   --out public/media/pom-pom-mirror/suit-inflated.glb
+$B --background --factory-startup --python tools/blender/pom-pom-mirror/suit.py -- --profile pieces \
+   --cell 0.012 --smooth 20 --smooth-final 10 --voxel 0.02 \
+   --out public/media/pom-pom-mirror/suit-pieces.glb
 ```
+
+Its pin (`suit-pin.glb`, object `pin`, 30 triangles): a round-capped cylinder in units of its diameter,
+its root at y = 0, its tip at y = 1.5, drawn once per pin as a mesh instance:
+
+```bash
+$B --background --factory-startup --python tools/blender/pom-pom-mirror/pin.py -- \
+   --sides 6 --rings 2 --height 1.5 --out public/media/pom-pom-mirror/suit-pin.glb
+```
+
+The earlier one-skin inflated suit (`suit-inflated.glb`) is still built by the same script with
+`--profile suit --cell 0.012 --smooth 20 --smooth-final 10 --voxel 0.02 --cleft 0.05`.
 
 The Marshmallow's shell (`marshmallow-shell.glb`, object `marshmallow`, 10,304 vertices, 8 to 14 cm thick):
 
