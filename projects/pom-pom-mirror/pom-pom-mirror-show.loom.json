@@ -1056,6 +1056,105 @@
           "nodeId": "nd_panel_operator",
           "portId": "controls"
         }
+      },
+      "ed_voxels_00_body_sprinkle": {
+        "id": "ed_voxels_00_body_sprinkle",
+        "source": {
+          "nodeId": "nd_source_body",
+          "portId": "body"
+        },
+        "target": {
+          "nodeId": "nd_sprinkle_voxels",
+          "portId": "points"
+        }
+      },
+      "ed_voxels_01_sprinkle_voxels": {
+        "id": "ed_voxels_01_sprinkle_voxels",
+        "source": {
+          "nodeId": "nd_sprinkle_voxels",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_kernel_voxels",
+          "portId": "in"
+        }
+      },
+      "ed_voxels_02_body_voxels": {
+        "id": "ed_voxels_02_body_voxels",
+        "source": {
+          "nodeId": "nd_source_body",
+          "portId": "body"
+        },
+        "target": {
+          "nodeId": "nd_kernel_voxels",
+          "portId": "lookup"
+        }
+      },
+      "ed_voxels_03_voxels_cubes": {
+        "id": "ed_voxels_03_voxels_cubes",
+        "source": {
+          "nodeId": "nd_kernel_voxels",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_kernel_voxels_cubes",
+          "portId": "lookup"
+        }
+      },
+      "ed_voxels_04_cubes_geometry": {
+        "id": "ed_voxels_04_cubes_geometry",
+        "source": {
+          "nodeId": "nd_kernel_voxels_cubes",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_geometry_voxels",
+          "portId": "points"
+        }
+      },
+      "ed_voxels_05_mesh_geometry": {
+        "id": "ed_voxels_05_mesh_geometry",
+        "source": {
+          "nodeId": "nd_mesh_voxels",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_geometry_voxels",
+          "portId": "mesh"
+        }
+      },
+      "ed_p_voxels_0_cell": {
+        "id": "ed_p_voxels_0_cell",
+        "source": {
+          "nodeId": "nd_slider_voxels_cell",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_panel_operator",
+          "portId": "controls"
+        }
+      },
+      "ed_p_voxels_1_lag": {
+        "id": "ed_p_voxels_1_lag",
+        "source": {
+          "nodeId": "nd_slider_voxels_lag",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_panel_operator",
+          "portId": "controls"
+        }
+      },
+      "ed_p_voxels_2_decay": {
+        "id": "ed_p_voxels_2_decay",
+        "source": {
+          "nodeId": "nd_slider_voxels_decay",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_panel_operator",
+          "portId": "controls"
+        }
       }
     },
     "groups": {},
@@ -1202,7 +1301,7 @@
         "id": "nd_cuelist_looks",
         "label": "cuelist_looks",
         "parameters": {
-          "cues": "{\n  \"version\": 1,\n  \"cues\": [\n    {\n      \"name\": \"1 Long PomPom\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Long_PomPom\"\n    },\n    {\n      \"name\": \"2 Combed Fur\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Combed_Fur\"\n    },\n    {\n      \"name\": \"3 Velvet Pile\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Velvet_Pile\"\n    },\n    {\n      \"name\": \"4 Leaves\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Leaves\"\n    },\n    {\n      \"name\": \"5 Scales\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Scales\"\n    },\n    {\n      \"name\": \"6 Dust\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Dust\"\n    },\n    {\n      \"name\": \"7 Spheres\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Spheres\"\n    }\n  ]\n}\n",
+          "cues": "{\n  \"version\": 1,\n  \"cues\": [\n    {\n      \"name\": \"1 Long PomPom\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Long_PomPom\"\n    },\n    {\n      \"name\": \"2 Combed Fur\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Combed_Fur\"\n    },\n    {\n      \"name\": \"3 Velvet Pile\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Velvet_Pile\"\n    },\n    {\n      \"name\": \"4 Leaves\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Leaves\"\n    },\n    {\n      \"name\": \"5 Scales\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Scales\"\n    },\n    {\n      \"name\": \"6 Dust\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Dust\"\n    },\n    {\n      \"name\": \"7 Spheres\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Spheres\"\n    },\n    {\n      \"name\": \"8 Voxels\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Voxels\"\n    }\n  ]\n}\n",
           "current": "1 Long PomPom",
           "follow": "live",
           "keys": true,
@@ -3525,7 +3624,7 @@
         "id": "nd_panel_operator",
         "label": "panel_operator",
         "parameters": {
-          "board": "{\n  \"columns\": 24,\n  \"items\": [\n    {\"group\": \"Look\", \"rect\": {\"x\": 0, \"y\": 0, \"w\": 12, \"h\": 5}},\n    {\"member\": \"cuelist_looks\", \"rect\": {\"x\": 0, \"y\": 1, \"w\": 4, \"h\": 4}},\n    {\"member\": \"presets_looks\", \"rect\": {\"x\": 4, \"y\": 1, \"w\": 8, \"h\": 4}},\n    {\"group\": \"Colour\", \"rect\": {\"x\": 12, \"y\": 0, \"w\": 12, \"h\": 3}},\n    {\"member\": \"presets_colour\", \"rect\": {\"x\": 12, \"y\": 1, \"w\": 12, \"h\": 2}},\n    {\"group\": \"Fur\", \"rect\": {\"x\": 0, \"y\": 5, \"w\": 12, \"h\": 5}},\n    {\"member\": \"slider_fur_length\", \"rect\": {\"x\": 0, \"y\": 6, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_fur_stiffness\", \"rect\": {\"x\": 6, \"y\": 6, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_fur_damping\", \"rect\": {\"x\": 0, \"y\": 7, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_fur_gravity\", \"rect\": {\"x\": 6, \"y\": 7, \"w\": 6, \"h\": 1}},\n    {\"member\": \"presets_density\", \"rect\": {\"x\": 0, \"y\": 8, \"w\": 6, \"h\": 2}},\n    {\"group\": \"Dust\", \"rect\": {\"x\": 12, \"y\": 3, \"w\": 12, \"h\": 9}},\n    {\"member\": \"toggle_crumble\", \"rect\": {\"x\": 12, \"y\": 4, \"w\": 5, \"h\": 2}},\n    {\"member\": \"button_clear\", \"rect\": {\"x\": 17, \"y\": 4, \"w\": 3, \"h\": 2}},\n    {\"member\": \"slider_progress\", \"rect\": {\"x\": 20, \"y\": 4, \"w\": 4, \"h\": 2}},\n    {\"member\": \"presets_crumble\", \"rect\": {\"x\": 12, \"y\": 6, \"w\": 12, \"h\": 2}},\n    {\"member\": \"slider_collapse\", \"rect\": {\"x\": 12, \"y\": 8, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_reform\", \"rect\": {\"x\": 18, \"y\": 8, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_width\", \"rect\": {\"x\": 12, \"y\": 9, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_band\", \"rect\": {\"x\": 18, \"y\": 9, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_fling\", \"rect\": {\"x\": 12, \"y\": 10, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_wind\", \"rect\": {\"x\": 18, \"y\": 10, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_thickness\", \"rect\": {\"x\": 12, \"y\": 11, \"w\": 6, \"h\": 1}},\n    {\"group\": \"Body\", \"rect\": {\"x\": 0, \"y\": 10, \"w\": 12, \"h\": 3}},\n    {\"member\": \"presets_source\", \"rect\": {\"x\": 0, \"y\": 11, \"w\": 12, \"h\": 2}},\n    {\"group\": \"Spheres\", \"rect\": {\"x\": 12, \"y\": 12, \"w\": 12, \"h\": 3}},\n    {\"member\": \"slider_spheres_size\", \"rect\": {\"x\": 12, \"y\": 13, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_spheres_spring\", \"rect\": {\"x\": 18, \"y\": 13, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_spheres_bounce\", \"rect\": {\"x\": 12, \"y\": 14, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_spheres_sag\", \"rect\": {\"x\": 18, \"y\": 14, \"w\": 6, \"h\": 1}}\n  ]\n}",
+          "board": "{\n  \"columns\": 24,\n  \"items\": [\n    {\"group\": \"Look\", \"rect\": {\"x\": 0, \"y\": 0, \"w\": 12, \"h\": 5}},\n    {\"member\": \"cuelist_looks\", \"rect\": {\"x\": 0, \"y\": 1, \"w\": 4, \"h\": 4}},\n    {\"member\": \"presets_looks\", \"rect\": {\"x\": 4, \"y\": 1, \"w\": 8, \"h\": 4}},\n    {\"group\": \"Colour\", \"rect\": {\"x\": 12, \"y\": 0, \"w\": 12, \"h\": 3}},\n    {\"member\": \"presets_colour\", \"rect\": {\"x\": 12, \"y\": 1, \"w\": 12, \"h\": 2}},\n    {\"group\": \"Fur\", \"rect\": {\"x\": 0, \"y\": 5, \"w\": 12, \"h\": 5}},\n    {\"member\": \"slider_fur_length\", \"rect\": {\"x\": 0, \"y\": 6, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_fur_stiffness\", \"rect\": {\"x\": 6, \"y\": 6, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_fur_damping\", \"rect\": {\"x\": 0, \"y\": 7, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_fur_gravity\", \"rect\": {\"x\": 6, \"y\": 7, \"w\": 6, \"h\": 1}},\n    {\"member\": \"presets_density\", \"rect\": {\"x\": 0, \"y\": 8, \"w\": 6, \"h\": 2}},\n    {\"group\": \"Dust\", \"rect\": {\"x\": 12, \"y\": 3, \"w\": 12, \"h\": 9}},\n    {\"member\": \"toggle_crumble\", \"rect\": {\"x\": 12, \"y\": 4, \"w\": 5, \"h\": 2}},\n    {\"member\": \"button_clear\", \"rect\": {\"x\": 17, \"y\": 4, \"w\": 3, \"h\": 2}},\n    {\"member\": \"slider_progress\", \"rect\": {\"x\": 20, \"y\": 4, \"w\": 4, \"h\": 2}},\n    {\"member\": \"presets_crumble\", \"rect\": {\"x\": 12, \"y\": 6, \"w\": 12, \"h\": 2}},\n    {\"member\": \"slider_collapse\", \"rect\": {\"x\": 12, \"y\": 8, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_reform\", \"rect\": {\"x\": 18, \"y\": 8, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_width\", \"rect\": {\"x\": 12, \"y\": 9, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_band\", \"rect\": {\"x\": 18, \"y\": 9, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_fling\", \"rect\": {\"x\": 12, \"y\": 10, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_wind\", \"rect\": {\"x\": 18, \"y\": 10, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_thickness\", \"rect\": {\"x\": 12, \"y\": 11, \"w\": 6, \"h\": 1}},\n    {\"group\": \"Body\", \"rect\": {\"x\": 0, \"y\": 10, \"w\": 12, \"h\": 3}},\n    {\"member\": \"presets_source\", \"rect\": {\"x\": 0, \"y\": 11, \"w\": 12, \"h\": 2}},\n    {\"group\": \"Spheres\", \"rect\": {\"x\": 12, \"y\": 12, \"w\": 12, \"h\": 3}},\n    {\"member\": \"slider_spheres_size\", \"rect\": {\"x\": 12, \"y\": 13, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_spheres_spring\", \"rect\": {\"x\": 18, \"y\": 13, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_spheres_bounce\", \"rect\": {\"x\": 12, \"y\": 14, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_spheres_sag\", \"rect\": {\"x\": 18, \"y\": 14, \"w\": 6, \"h\": 1}},\n    {\"group\": \"Voxels\", \"rect\": {\"x\": 0, \"y\": 13, \"w\": 12, \"h\": 4}},\n    {\"member\": \"slider_voxels_cell\", \"rect\": {\"x\": 0, \"y\": 14, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_voxels_lag\", \"rect\": {\"x\": 6, \"y\": 14, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_voxels_decay\", \"rect\": {\"x\": 0, \"y\": 15, \"w\": 6, \"h\": 1}},\n    {\"member\": \"presets_voxels\", \"rect\": {\"x\": 6, \"y\": 15, \"w\": 6, \"h\": 2}}\n  ]\n}",
           "layout": "",
           "remote": true,
           "title": "Pom-pom mirror"
@@ -3602,9 +3701,9 @@
           "curve": "smooth",
           "morph": 0,
           "morphs": "{\n  \"version\": 1,\n  \"records\": []\n}\n",
-          "presets": "{\n  \"version\": 1,\n  \"presets\": [\n    {\n      \"name\": \"Long_PomPom\",\n      \"values\": {\n        \"slider_fur_length\": {\n          \"value\": 0.28\n        },\n        \"slider_fur_stiffness\": {\n          \"value\": 1\n        },\n        \"slider_fur_damping\": {\n          \"value\": 4.8\n        },\n        \"slider_fur_gravity\": {\n          \"value\": 9.81\n        },\n        \"kernel_guides\": {\n          \"lift\": 0.5,\n          \"openLift\": 0.75,\n          \"droop\": 1.1,\n          \"hold\": {\n            \"mode\": \"expression\",\n            \"bindings\": {\n              \"expression\": {\n                \"kind\": \"expression\",\n                \"source\": \"50 * op('slider_fur_stiffness').chan.stiffness\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 50\n              }\n            }\n          },\n          \"holdReach\": 0.25,\n          \"bend\": {\n            \"mode\": \"expression\",\n            \"bindings\": {\n              \"expression\": {\n                \"kind\": \"expression\",\n                \"source\": \"2.5 * op('slider_fur_stiffness').chan.stiffness\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 2.5\n              }\n            }\n          }\n        },\n        \"kernel_hairs\": {\n          \"colorful\": 1,\n          \"tipColor\": [\n            0.42,\n            0.43,\n            0.47\n          ],\n          \"rootColor\": [\n            0.25,\n            0.06,\n            0.2\n          ],\n          \"clump\": 0.2,\n          \"frizz\": 0.008,\n          \"under\": 0.4,\n          \"underDark\": 0.8,\n          \"radius\": 2.2,\n          \"strays\": 0.2,\n          \"lengthVary\": 0.3\n        },\n        \"material_skin\": {\n          \"color\": [\n            0.25,\n            0.06,\n            0.2,\n            1\n          ]\n        },\n        \"geometry_coat\": {\n          \"scale\": {\n            \"bindings\": {\n              \"map\": {\n                \"attribute\": \"width\",\n                \"kind\": \"map\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 0.0022\n              }\n            },\n            \"mode\": \"map\"\n          }\n        }\n      },\n      \"on\": {\n        \"geometry_body\": true,\n        \"geometry_coat\": true,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Dusk\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Combed_Fur\",\n      \"values\": {\n        \"slider_fur_length\": {\n          \"value\": 0.11\n        },\n        \"slider_fur_stiffness\": {\n          \"value\": 1\n        },\n        \"slider_fur_damping\": {\n          \"value\": 4.8\n        },\n        \"slider_fur_gravity\": {\n          \"value\": 9.81\n        },\n        \"kernel_guides\": {\n          \"lift\": 0.3,\n          \"openLift\": 0.5,\n          \"droop\": 0.7,\n          \"hold\": {\n            \"mode\": \"expression\",\n            \"bindings\": {\n              \"expression\": {\n                \"kind\": \"expression\",\n                \"source\": \"140 * op('slider_fur_stiffness').chan.stiffness\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 140\n              }\n            }\n          },\n          \"holdReach\": 0.25,\n          \"bend\": {\n            \"mode\": \"expression\",\n            \"bindings\": {\n              \"expression\": {\n                \"kind\": \"expression\",\n                \"source\": \"40 * op('slider_fur_stiffness').chan.stiffness\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 40\n              }\n            }\n          }\n        },\n        \"kernel_hairs\": {\n          \"colorful\": 0,\n          \"tipColor\": [\n            0.5,\n            0.51,\n            0.55\n          ],\n          \"rootColor\": [\n            0.2,\n            0.2,\n            0.22\n          ],\n          \"clump\": 0.45,\n          \"frizz\": 0.004,\n          \"under\": 0.4,\n          \"underDark\": 0.85,\n          \"radius\": 2.2,\n          \"strays\": 0.2,\n          \"lengthVary\": 0.3\n        },\n        \"material_skin\": {\n          \"color\": [\n            0.3,\n            0.3,\n            0.33,\n            1\n          ]\n        },\n        \"geometry_coat\": {\n          \"scale\": {\n            \"bindings\": {\n              \"map\": {\n                \"attribute\": \"width\",\n                \"kind\": \"map\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 0.0022\n              }\n            },\n            \"mode\": \"map\"\n          }\n        }\n      },\n      \"on\": {\n        \"geometry_body\": true,\n        \"geometry_coat\": true,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Ember\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Velvet_Pile\",\n      \"values\": {\n        \"slider_fur_length\": {\n          \"value\": 0.045\n        },\n        \"slider_fur_stiffness\": {\n          \"value\": 1\n        },\n        \"slider_fur_damping\": {\n          \"value\": 4.8\n        },\n        \"slider_fur_gravity\": {\n          \"value\": 9.81\n        },\n        \"kernel_guides\": {\n          \"lift\": 0.6,\n          \"openLift\": 0.8,\n          \"droop\": 0.3,\n          \"hold\": {\n            \"mode\": \"expression\",\n            \"bindings\": {\n              \"expression\": {\n                \"kind\": \"expression\",\n                \"source\": \"300 * op('slider_fur_stiffness').chan.stiffness\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 300\n              }\n            }\n          },\n          \"holdReach\": 1,\n          \"bend\": {\n            \"mode\": \"expression\",\n            \"bindings\": {\n              \"expression\": {\n                \"kind\": \"expression\",\n                \"source\": \"120 * op('slider_fur_stiffness').chan.stiffness\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 120\n              }\n            }\n          }\n        },\n        \"kernel_hairs\": {\n          \"colorful\": 0,\n          \"tipColor\": [\n            0.22,\n            0.19,\n            0.78\n          ],\n          \"rootColor\": [\n            0.1,\n            0.08,\n            0.45\n          ],\n          \"clump\": 0,\n          \"frizz\": 0.004,\n          \"under\": 0,\n          \"underDark\": 0.8,\n          \"radius\": 2.6,\n          \"strays\": 1,\n          \"lengthVary\": 0.25\n        },\n        \"material_skin\": {\n          \"color\": [\n            0.13,\n            0.11,\n            0.5,\n            1\n          ]\n        },\n        \"geometry_coat\": {\n          \"scale\": {\n            \"mode\": \"map\",\n            \"bindings\": {\n              \"map\": {\n                \"attribute\": \"width\",\n                \"kind\": \"map\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 0.00248\n              }\n            }\n          }\n        }\n      },\n      \"on\": {\n        \"geometry_body\": true,\n        \"geometry_coat\": true,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Brass\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Leaves\",\n      \"values\": {\n        \"material_skin\": {\n          \"color\": [\n            0.03,\n            0.07,\n            0.02,\n            1\n          ]\n        }\n      },\n      \"on\": {\n        \"geometry_body\": true,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": true,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Chalk\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Scales\",\n      \"values\": {\n        \"material_skin\": {\n          \"color\": [\n            0.02,\n            0.06,\n            0.2,\n            1\n          ]\n        }\n      },\n      \"on\": {\n        \"geometry_body\": true,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": true,\n        \"geometry_scaleb\": true,\n        \"geometry_spheres\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Brass\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Dust\",\n      \"values\": {\n        \"toggle_crumble\": {\n          \"on\": false\n        },\n        \"toggle_take\": {\n          \"on\": false\n        },\n        \"slider_progress\": {\n          \"value\": 0\n        }\n      },\n      \"on\": {\n        \"geometry_body\": false,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": true,\n        \"geometry_inner\": true,\n        \"geometry_grains\": true,\n        \"geometry_dust\": true,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Chalk\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Spheres\",\n      \"values\": {\n        \"material_skin\": {\n          \"color\": [\n            0.012,\n            0.012,\n            0.016,\n            1\n          ]\n        }\n      },\n      \"on\": {\n        \"geometry_body\": true,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": true\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Dusk\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    }\n  ]\n}\n",
+          "presets": "{\n  \"version\": 1,\n  \"presets\": [\n    {\n      \"name\": \"Long_PomPom\",\n      \"values\": {\n        \"slider_fur_length\": {\n          \"value\": 0.28\n        },\n        \"slider_fur_stiffness\": {\n          \"value\": 1\n        },\n        \"slider_fur_damping\": {\n          \"value\": 4.8\n        },\n        \"slider_fur_gravity\": {\n          \"value\": 9.81\n        },\n        \"kernel_guides\": {\n          \"lift\": 0.5,\n          \"openLift\": 0.75,\n          \"droop\": 1.1,\n          \"hold\": {\n            \"mode\": \"expression\",\n            \"bindings\": {\n              \"expression\": {\n                \"kind\": \"expression\",\n                \"source\": \"50 * op('slider_fur_stiffness').chan.stiffness\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 50\n              }\n            }\n          },\n          \"holdReach\": 0.25,\n          \"bend\": {\n            \"mode\": \"expression\",\n            \"bindings\": {\n              \"expression\": {\n                \"kind\": \"expression\",\n                \"source\": \"2.5 * op('slider_fur_stiffness').chan.stiffness\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 2.5\n              }\n            }\n          }\n        },\n        \"kernel_hairs\": {\n          \"colorful\": 1,\n          \"tipColor\": [\n            0.42,\n            0.43,\n            0.47\n          ],\n          \"rootColor\": [\n            0.25,\n            0.06,\n            0.2\n          ],\n          \"clump\": 0.2,\n          \"frizz\": 0.008,\n          \"under\": 0.4,\n          \"underDark\": 0.8,\n          \"radius\": 2.2,\n          \"strays\": 0.2,\n          \"lengthVary\": 0.3\n        },\n        \"material_skin\": {\n          \"color\": [\n            0.25,\n            0.06,\n            0.2,\n            1\n          ]\n        },\n        \"geometry_coat\": {\n          \"scale\": {\n            \"bindings\": {\n              \"map\": {\n                \"attribute\": \"width\",\n                \"kind\": \"map\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 0.0022\n              }\n            },\n            \"mode\": \"map\"\n          }\n        }\n      },\n      \"on\": {\n        \"geometry_body\": true,\n        \"geometry_coat\": true,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false,\n        \"geometry_voxels\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Dusk\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Combed_Fur\",\n      \"values\": {\n        \"slider_fur_length\": {\n          \"value\": 0.11\n        },\n        \"slider_fur_stiffness\": {\n          \"value\": 1\n        },\n        \"slider_fur_damping\": {\n          \"value\": 4.8\n        },\n        \"slider_fur_gravity\": {\n          \"value\": 9.81\n        },\n        \"kernel_guides\": {\n          \"lift\": 0.3,\n          \"openLift\": 0.5,\n          \"droop\": 0.7,\n          \"hold\": {\n            \"mode\": \"expression\",\n            \"bindings\": {\n              \"expression\": {\n                \"kind\": \"expression\",\n                \"source\": \"140 * op('slider_fur_stiffness').chan.stiffness\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 140\n              }\n            }\n          },\n          \"holdReach\": 0.25,\n          \"bend\": {\n            \"mode\": \"expression\",\n            \"bindings\": {\n              \"expression\": {\n                \"kind\": \"expression\",\n                \"source\": \"40 * op('slider_fur_stiffness').chan.stiffness\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 40\n              }\n            }\n          }\n        },\n        \"kernel_hairs\": {\n          \"colorful\": 0,\n          \"tipColor\": [\n            0.5,\n            0.51,\n            0.55\n          ],\n          \"rootColor\": [\n            0.2,\n            0.2,\n            0.22\n          ],\n          \"clump\": 0.45,\n          \"frizz\": 0.004,\n          \"under\": 0.4,\n          \"underDark\": 0.85,\n          \"radius\": 2.2,\n          \"strays\": 0.2,\n          \"lengthVary\": 0.3\n        },\n        \"material_skin\": {\n          \"color\": [\n            0.3,\n            0.3,\n            0.33,\n            1\n          ]\n        },\n        \"geometry_coat\": {\n          \"scale\": {\n            \"bindings\": {\n              \"map\": {\n                \"attribute\": \"width\",\n                \"kind\": \"map\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 0.0022\n              }\n            },\n            \"mode\": \"map\"\n          }\n        }\n      },\n      \"on\": {\n        \"geometry_body\": true,\n        \"geometry_coat\": true,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false,\n        \"geometry_voxels\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Ember\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Velvet_Pile\",\n      \"values\": {\n        \"slider_fur_length\": {\n          \"value\": 0.045\n        },\n        \"slider_fur_stiffness\": {\n          \"value\": 1\n        },\n        \"slider_fur_damping\": {\n          \"value\": 4.8\n        },\n        \"slider_fur_gravity\": {\n          \"value\": 9.81\n        },\n        \"kernel_guides\": {\n          \"lift\": 0.6,\n          \"openLift\": 0.8,\n          \"droop\": 0.3,\n          \"hold\": {\n            \"mode\": \"expression\",\n            \"bindings\": {\n              \"expression\": {\n                \"kind\": \"expression\",\n                \"source\": \"300 * op('slider_fur_stiffness').chan.stiffness\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 300\n              }\n            }\n          },\n          \"holdReach\": 1,\n          \"bend\": {\n            \"mode\": \"expression\",\n            \"bindings\": {\n              \"expression\": {\n                \"kind\": \"expression\",\n                \"source\": \"120 * op('slider_fur_stiffness').chan.stiffness\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 120\n              }\n            }\n          }\n        },\n        \"kernel_hairs\": {\n          \"colorful\": 0,\n          \"tipColor\": [\n            0.22,\n            0.19,\n            0.78\n          ],\n          \"rootColor\": [\n            0.1,\n            0.08,\n            0.45\n          ],\n          \"clump\": 0,\n          \"frizz\": 0.004,\n          \"under\": 0,\n          \"underDark\": 0.8,\n          \"radius\": 2.6,\n          \"strays\": 1,\n          \"lengthVary\": 0.25\n        },\n        \"material_skin\": {\n          \"color\": [\n            0.13,\n            0.11,\n            0.5,\n            1\n          ]\n        },\n        \"geometry_coat\": {\n          \"scale\": {\n            \"mode\": \"map\",\n            \"bindings\": {\n              \"map\": {\n                \"attribute\": \"width\",\n                \"kind\": \"map\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 0.00248\n              }\n            }\n          }\n        }\n      },\n      \"on\": {\n        \"geometry_body\": true,\n        \"geometry_coat\": true,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false,\n        \"geometry_voxels\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Brass\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Leaves\",\n      \"values\": {\n        \"material_skin\": {\n          \"color\": [\n            0.03,\n            0.07,\n            0.02,\n            1\n          ]\n        }\n      },\n      \"on\": {\n        \"geometry_body\": true,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": true,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false,\n        \"geometry_voxels\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Chalk\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Scales\",\n      \"values\": {\n        \"material_skin\": {\n          \"color\": [\n            0.02,\n            0.06,\n            0.2,\n            1\n          ]\n        }\n      },\n      \"on\": {\n        \"geometry_body\": true,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": true,\n        \"geometry_scaleb\": true,\n        \"geometry_spheres\": false,\n        \"geometry_voxels\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Brass\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Dust\",\n      \"values\": {\n        \"toggle_crumble\": {\n          \"on\": false\n        },\n        \"toggle_take\": {\n          \"on\": false\n        },\n        \"slider_progress\": {\n          \"value\": 0\n        }\n      },\n      \"on\": {\n        \"geometry_body\": false,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": true,\n        \"geometry_inner\": true,\n        \"geometry_grains\": true,\n        \"geometry_dust\": true,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false,\n        \"geometry_voxels\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Chalk\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Spheres\",\n      \"values\": {\n        \"material_skin\": {\n          \"color\": [\n            0.012,\n            0.012,\n            0.016,\n            1\n          ]\n        }\n      },\n      \"on\": {\n        \"geometry_body\": true,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": true,\n        \"geometry_voxels\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Dusk\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Voxels\",\n      \"values\": {},\n      \"on\": {\n        \"geometry_body\": false,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false,\n        \"geometry_voxels\": true\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Chalk\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    }\n  ]\n}\n",
           "select": "",
-          "targets": "slider_fur_length.value slider_fur_stiffness.value slider_fur_damping.value slider_fur_gravity.value kernel_guides.lift kernel_guides.openLift kernel_guides.droop kernel_guides.hold kernel_guides.holdReach kernel_guides.bend kernel_hairs.colorful kernel_hairs.tipColor kernel_hairs.rootColor kernel_hairs.clump kernel_hairs.frizz kernel_hairs.under kernel_hairs.underDark kernel_hairs.radius kernel_hairs.strays kernel_hairs.lengthVary material_skin.color geometry_coat.scale toggle_crumble.on toggle_take.on slider_progress.value geometry_body.@on geometry_coat.@on geometry_dust_body.@on geometry_inner.@on geometry_grains.@on geometry_dust.@on geometry_leaves.@on geometry_scalea.@on geometry_scaleb.@on geometry_spheres.@on"
+          "targets": "slider_fur_length.value slider_fur_stiffness.value slider_fur_damping.value slider_fur_gravity.value kernel_guides.lift kernel_guides.openLift kernel_guides.droop kernel_guides.hold kernel_guides.holdReach kernel_guides.bend kernel_hairs.colorful kernel_hairs.tipColor kernel_hairs.rootColor kernel_hairs.clump kernel_hairs.frizz kernel_hairs.under kernel_hairs.underDark kernel_hairs.radius kernel_hairs.strays kernel_hairs.lengthVary material_skin.color geometry_coat.scale toggle_crumble.on toggle_take.on slider_progress.value geometry_body.@on geometry_coat.@on geometry_dust_body.@on geometry_inner.@on geometry_grains.@on geometry_dust.@on geometry_leaves.@on geometry_scalea.@on geometry_scaleb.@on geometry_spheres.@on geometry_voxels.@on"
         },
         "position": {
           "x": -960,
@@ -3850,7 +3949,7 @@
           "environmentTaps": 1,
           "lights": "light_key light_top light_fill light_rim light_kick light_edge light_cyc",
           "mirrorPlane": true,
-          "scenes": "geometry_floor geometry_cyc geometry_row geometry_strip geometry_bladeback geometry_blade geometry_body geometry_coat geometry_dust_body geometry_inner geometry_grains geometry_dust geometry_leaves geometry_scalea geometry_scaleb geometry_spheres"
+          "scenes": "geometry_floor geometry_cyc geometry_row geometry_strip geometry_bladeback geometry_blade geometry_body geometry_coat geometry_dust_body geometry_inner geometry_grains geometry_dust geometry_leaves geometry_scalea geometry_scaleb geometry_spheres geometry_voxels"
         },
         "position": {
           "x": 1280,
@@ -4985,6 +5084,292 @@
           "y": 1820
         },
         "type": "slider"
+      },
+      "nd_mesh_voxels": {
+        "definitionVersion": 1,
+        "id": "nd_mesh_voxels",
+        "label": "mesh_voxels",
+        "parameters": {
+          "bounds": "0,0,0,0.7942",
+          "clipFrames": 0,
+          "clips": "",
+          "file": "media/pom-pom-mirror/voxels.glb",
+          "frame": "object",
+          "frameOrigin": "voxel@0,0,0",
+          "joints": "",
+          "parts": "",
+          "select": "voxel",
+          "triangles": 92,
+          "vertices": 48
+        },
+        "position": {
+          "x": 320,
+          "y": 7000
+        },
+        "type": "meshFileIn"
+      },
+      "nd_material_voxels": {
+        "definitionVersion": 1,
+        "id": "nd_material_voxels",
+        "label": "material_voxels",
+        "parameters": {
+          "color": [
+            1,
+            1,
+            1,
+            1
+          ],
+          "metallic": 0,
+          "roughness": 0.45
+        },
+        "position": {
+          "x": 640,
+          "y": 7000
+        },
+        "type": "materialPbr"
+      },
+      "nd_sprinkle_voxels": {
+        "definitionVersion": 1,
+        "id": "nd_sprinkle_voxels",
+        "label": "sprinkle_voxels",
+        "parameters": {
+          "count": 24000,
+          "seed": 31
+        },
+        "position": {
+          "x": 160,
+          "y": 7200
+        },
+        "type": "pointSprinkle"
+      },
+      "nd_kernel_voxels": {
+        "definitionVersion": 1,
+        "id": "nd_kernel_voxels",
+        "label": "kernel_voxels",
+        "parameters": {
+          "attributes": "[{\"name\":\"position\",\"type\":\"vec3f\",\"default\":[0,0,0],\"semantic\":\"position\"},{\"name\":\"prim\",\"type\":\"vec4u\",\"default\":[0,0,0,0]},{\"name\":\"primuv\",\"type\":\"vec3f\",\"default\":[0,0,0]},{\"name\":\"rest\",\"type\":\"vec3f\",\"default\":[0,0,0]},{\"name\":\"skin\",\"type\":\"vec3f\",\"default\":[0,0,0]},{\"name\":\"lag\",\"type\":\"vec3f\",\"default\":[0,0,0]},{\"name\":\"vel\",\"type\":\"vec3f\",\"default\":[0,0,0]},{\"name\":\"cell\",\"type\":\"vec3f\",\"default\":[0,0,0]},{\"name\":\"left\",\"type\":\"vec3f\",\"default\":[0,0,0]},{\"name\":\"leftAt\",\"type\":\"vec3f\",\"default\":[0,0,0]},{\"name\":\"searched\",\"type\":\"vec3f\",\"default\":[0,0,0]},{\"name\":\"tint\",\"type\":\"vec4f\",\"default\":[1,1,1,1]},{\"name\":\"n0\",\"type\":\"vec4u\",\"default\":[0,0,0,0]},{\"name\":\"n1\",\"type\":\"vec4u\",\"default\":[0,0,0,0]},{\"name\":\"n2\",\"type\":\"vec4u\",\"default\":[0,0,0,0]},{\"name\":\"age\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"size\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"leftSize\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"owner\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"wasOwner\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"valid\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"leaving\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"trail\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"cold\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"gen\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"cellSeen\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"stage\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"enter\",\"type\":\"u32\",\"default\":[0]},{\"name\":\"ownEnter\",\"type\":\"u32\",\"default\":[0]},{\"name\":\"ownId\",\"type\":\"u32\",\"default\":[0]}]",
+          "capacity": 24000,
+          "iterations": 5,
+          "substeps": 1,
+          "kernel": "// THE BODY AS A FIGURE OF CUBES ON THE WORLD'S GRID (NEXT-LOOKS.md section 7, V1). One point per\n// SAMPLE of the skin: the Sprinkle upstream scatters them by area (prim = three vertex slots,\n// primuv = their weights) and each reads its triangle in the posed body (Lookup) every frame.\n// A cube stands in every cell of the grid a sample is in. The grid is the world's, cells Cell\n// metres on a side, its origin on the floor (the bottom layer stands on it); several samples\n// share a cell, and ONE of them, the cell's OWNER, draws its cube.\n//\n// Each run of a frame (Iterations runs; run 0 moves, the rest elect):\n//   run 0  each sample reads its skin point and follows it on a critically damped spring with a\n//          delay that grows from the trunk out to the hands, feet and head (Lag, Lag Spread),\n//          so a fast limb strings out behind the body and the cells it is in trail it in a\n//          staircase. The delay changes smoothly over the skin, so neighbours on the body stay\n//          together in their cells (the election below needs them to). It moves to the next\n//          cell only once it is Hysteresis past its cell's border, so nothing flickers at a\n//          border. A sample that reaches a new cell is the newest there.\n//   1..    THE ELECTION. Each sample keeps the best KEY it knows of in its cell: the earliest\n//          frame of arrival, then the lowest number. It starts with its own, and each run takes\n//          the best of its 12 nearest neighbours' (nearest on the body in the groom frame, found\n//          once) that are in the same cell. After a few runs every sample of a cell knows its\n//          best: the one whose own key it is owns the cube. The earliest arrival owns, so a\n//          sample passing through an occupied cell never takes it over: a cube keeps its size\n//          and colour until the body leaves it.\n//   last   a sample that owned its cell last frame and has left it, with none of its neighbours\n//          left in it, hands that cell on as a TRAIL: kernel_voxels_cubes draws it shrinking\n//          away. A sample that reaches a cell a neighbour was in last frame (whose cube was\n//          showing) takes it at full size; a cell that was empty grows in over Grow seconds.\n// A cell whose samples the election cannot connect (two patches of skin in one cell, a sample\n// whose neighbours are all in other cells) draws two cubes: each a little larger by the\n// sample's rank (up to 1 %), so the larger wins the depth test whole and the two never fight.\n// Everything is read in the GROOM FRAME where it is a place on the body (`canon`, the fixture's\n// rest pose in metres, whatever body is wired): the paint and the neighbours. A change of\n// `generation` (the live body's discontinuities), a jump of a skin point past Snap in one frame,\n// a change of Cell and the first frame each land the samples where the skin is, with no trail.\nstruct Params {\n  cell: f32,       // @default 0.035  Edge of a grid cell, in metres. The grid is the world's, its origin on the floor.\n  fill: f32,       // @default 0.94  Share of its cell a cube fills: the rest is the dark seam between cubes.\n  hysteresis: f32, // @default 0.15  How far past its cell's border (a share of the cell) a sample goes before it moves to the next cell.\n  lag: f32,        // @default 0.08  Delay of the samples behind the skin halfway out on the body, in seconds: a critically damped spring of rate 2 / delay (the hands at 18 rad/s by default). 0 follows the skin exactly.\n  lagSpread: f32,  // @default 0.4  How much more the hands, feet and head lag than the trunk, as a share either way of Lag: a fast limb's cubes string out behind it in a staircase.\n  grow: f32,       // @default 0.06  Seconds a cube in a cell that was empty takes to grow to full size; quicker when the body crosses the cell quicker.\n  snap: f32,       // @default 0.5  A skin point that jumps further than this in one frame, in metres, is a discontinuity: it lands where it is, with no trail.\n  generation: f32, // @default -1  The body's generation: a change lands every sample at the current pose, with no trail (the first-run path). Static until the reset route (SPEC T1942b) binds it to op('expression_generation').chan.generation.\n  colorA: vec3f,   // @default [0.86, 0.64, 0.46]  Skin: face, neck and hands.\n  colorB: vec3f,   // @default [0.8, 0.13, 0.08]  The shirt: chest, back and arms to the wrist.\n  colorC: vec3f,   // @default [0.94, 0.6, 0.06]  The belt, round the waist.\n  colorD: vec3f,   // @default [0.08, 0.2, 0.55]  The trousers: hips and legs.\n  colorE: vec3f,   // @default [0.04, 0.04, 0.05]  Shoes.\n  colorF: vec3f,   // @default [0.1, 0.055, 0.03]  Hair: the back and the top of the head, so a turn reads.\n}\n\nstruct Lookup {\n  position: vec3f,\n  canon: vec3f,\n}\n\nfn hash1(n: u32) -> f32 {\n  var h = (n + 1u) * 2654435761u;\n  h = (h ^ (h >> 15u)) * 2246822519u;\n  h = (h ^ (h >> 13u)) * 3266489917u;\n  return f32((h ^ (h >> 16u)) >> 8u) * (1.0 / 16777216.0);\n}\n\nfn toSegment(p: vec3f, a: vec3f, b: vec3f) -> f32 {\n  let ab = b - a;\n  let t = clamp(dot(p - a, ab) / dot(ab, ab), 0.0, 1.0);\n  return length(p - (a + ab * t));\n}\n\n// THE PAINT: one flat colour per region of the body, in the groom frame (the fixture's rest\n// pose; the segments are its joints, mirrored across x = 0), so a colour stays with its place\n// on the body however the cubes switch: a figure dressed in a few flat colours, the hair on\n// the back of the head so its front and back read.\nfn paintAt(rest: vec3f, P: Params) -> vec3f {\n  let m = vec3f(abs(rest.x), rest.y, rest.z);\n  var c = P.colorB;\n  if (m.y < 1.0) { c = P.colorC; }\n  if (m.y < 0.92) { c = P.colorD; }\n  var best = toSegment(m, vec3f(0.0, 1.4, 0.02), vec3f(0.0, 0.94, 0.0)) - 0.15;\n  let dHead = min(toSegment(m, vec3f(0.0, 1.47, 0.0), vec3f(0.0, 1.56, 0.01)) - 0.065, toSegment(m, vec3f(0.0, 1.61, 0.035), vec3f(0.0, 1.66, 0.04)) - 0.1);\n  if (dHead < best && m.y > 1.46) {\n    best = dHead;\n    c = P.colorA;\n    // The hair: behind the ears and over the crown.\n    if (m.y > 1.58 && (m.z < 0.005 + (m.y - 1.58) * 0.4 || m.y > 1.715)) { c = P.colorF; }\n  }\n  let dUpper = toSegment(m, vec3f(0.187, 1.401, 0.019), vec3f(0.355, 1.207, 0.018)) - 0.055;\n  if (dUpper < best) { best = dUpper; c = P.colorB; }\n  let dFore = toSegment(m, vec3f(0.355, 1.207, 0.018), vec3f(0.49, 1.08, 0.21)) - 0.045;\n  if (dFore < best) { best = dFore; c = P.colorB; }\n  let dHand = toSegment(m, vec3f(0.49, 1.08, 0.21), vec3f(0.53, 1.0, 0.36)) - 0.04;\n  if (dHand < best) { best = dHand; c = P.colorA; }\n  let dLeg = min(toSegment(m, vec3f(0.109, 0.936, -0.006), vec3f(0.152, 0.506, 0.028)) - 0.085, toSegment(m, vec3f(0.152, 0.506, 0.028), vec3f(0.197, 0.072, 0.015)) - 0.055);\n  if (dLeg < best && m.y < 0.9) { best = dLeg; c = P.colorD; }\n  let dFoot = toSegment(m, vec3f(0.197, 0.05, -0.03), vec3f(0.2, 0.03, 0.17)) - 0.05;\n  if (dFoot < best && m.y < 0.13) { best = dFoot; c = P.colorE; }\n  return c;\n}\n\nfn neighbour(p: Point, k: u32) -> u32 {\n  if (k < 4u) { return p.n0[k]; }\n  if (k < 8u) { return p.n1[k - 4u]; }\n  return p.n2[k - 8u];\n}\n\nfn earlier(e0: u32, i0: u32, e1: u32, i1: u32) -> bool {\n  return e0 < e1 || (e0 == e1 && i0 < i1);\n}\n\nfn process(p: Point, ctx: PointCtx) -> Point {\n  var q = p;\n  let i = ctx.index;\n  let s = max(ctx.params.cell, 0.005);\n  let dt = ctx.delta;\n  let valid = p.primuv.x + p.primuv.y + p.primuv.z > 0.5;\n\n  if (ctx.iteration == 0u) {\n    // Where its skin is now, and where that is in the groom frame.\n    let a = lookupAt(p.prim.x);\n    let b = lookupAt(p.prim.y);\n    let c = lookupAt(p.prim.z);\n    let w = p.primuv;\n    let skin = a.position * w.x + b.position * w.y + c.position * w.z;\n    let rest = a.canon * w.x + b.canon * w.y + c.canon * w.z;\n    q.rest = rest;\n    q.tint = vec4f(paintAt(rest, ctx.params), 1.0);\n    // The neighbours are found on the next run, once every sample has written its rest; and\n    // again whenever the body under the samples is another (Fixture and Live, a new topology).\n    if (p.stage < 0.5 || (p.stage > 1.5 && length(rest - p.searched) > 0.005)) { q.stage = 1.0; }\n    let cold = ctx.firstRun == 1u || p.stage < 0.5 || p.gen != ctx.params.generation\n      || abs(s - p.cellSeen) > 1e-6 || length(skin - p.skin) > ctx.params.snap;\n    q.gen = ctx.params.generation;\n    q.cellSeen = s;\n    q.cold = select(0.0, 1.0, cold);\n    q.wasOwner = p.owner;\n    q.leaving = 0.0;\n    var lagged = p.lag;\n    var vel = p.vel;\n    if (cold) {\n      lagged = skin;\n      vel = vec3f(0.0);\n    } else if (dt > 0.0) {\n      // Critically damped, exact over the step for a target that holds still within it.\n      // How far out on the body: 0 on the trunk's axis, 1 at the hands and feet.\n      let reach = clamp(toSegment(rest, vec3f(0.0, 1.4, 0.02), vec3f(0.0, 0.94, 0.0)) / 0.75, 0.0, 1.0);\n      let delay = ctx.params.lag * (1.0 + ctx.params.lagSpread * (2.0 * reach - 1.0));\n      if (delay < 1e-3) {\n        lagged = skin;\n        vel = vec3f(0.0);\n      } else {\n        let rate = 2.0 / delay;\n        let d = lagged - skin;\n        let e = exp(-rate * dt);\n        let t = (vel + d * rate) * dt;\n        lagged = skin + (d + t) * e;\n        vel = (vel - t * rate) * e;\n      }\n    }\n    q.skin = skin;\n    q.lag = lagged;\n    q.vel = vel;\n    // Its cell: the floor is the bottom of the grid, so no cube stands below it.\n    let here = vec3f(lagged.x, max(lagged.y, 0.0), lagged.z);\n    let h = ctx.params.hysteresis;\n    let lo = (p.cell - vec3f(h)) * s;\n    let hi = (p.cell + vec3f(1.0 + h)) * s;\n    let inside = all(here >= lo) && all(here < hi);\n    if (cold) {\n      q.cell = floor(here / s);\n      q.enter = ctx.absFrame;\n      q.age = ctx.params.grow;\n    } else if (!inside && dt > 0.0) {\n      q.left = p.cell;\n      q.leaving = 1.0;\n      q.cell = floor(here / s);\n      q.enter = ctx.absFrame;\n      // A cell a neighbour was in last frame was showing its cube: take it at full size.\n      var shown = false;\n      if (p.stage > 1.5) {\n        for (var k = 0u; k < 12u; k += 1u) {\n          let j = neighbour(p, k);\n          if (j == i) { continue; }\n          let o = pointAt(j);\n          if (o.valid > 0.5 && all(o.cell == q.cell)) { shown = true; }\n        }\n      }\n      // A cube grows in Grow seconds, or as fast as the sample crosses a cell when that is\n      // quicker: a surface moving a cell a frame or faster lands whole (it would never grow).\n      let crossing = length(vel) * ctx.params.grow / s;\n      q.age = select(ctx.params.grow * clamp(crossing, 0.0, 1.0), ctx.params.grow, shown);\n    } else if (dt > 0.0) {\n      q.age = p.age + dt;\n    }\n    q.ownEnter = q.enter;\n    q.ownId = i;\n  } else {\n    if (p.stage > 0.5 && p.stage < 1.5) {\n      // THE NEIGHBOURS: the 12 nearest samples on the body, in the groom frame. Every pair\n      // once, on the frame the look is switched in (and when the body under it changes).\n      var d0 = vec4f(1e9);\n      var d1 = vec4f(1e9);\n      var d2 = vec4f(1e9);\n      var n0 = vec4u(i);\n      var n1 = vec4u(i);\n      var n2 = vec4u(i);\n      var worst = 1e9;\n      var slot = 0u;\n      let me = p.rest;\n      for (var j = 0u; j < ctx.count; j += 1u) {\n        if (j == i) { continue; }\n        let v = pointAt(j).rest - me;\n        let dd = dot(v, v);\n        if (dd >= worst) { continue; }\n        if (slot < 4u) { d0[slot] = dd; n0[slot] = j; }\n        else if (slot < 8u) { d1[slot - 4u] = dd; n1[slot - 4u] = j; }\n        else { d2[slot - 8u] = dd; n2[slot - 8u] = j; }\n        worst = -1.0;\n        for (var k = 0u; k < 4u; k += 1u) {\n          if (d0[k] > worst) { worst = d0[k]; slot = k; }\n          if (d1[k] > worst) { worst = d1[k]; slot = k + 4u; }\n          if (d2[k] > worst) { worst = d2[k]; slot = k + 8u; }\n        }\n      }\n      q.n0 = n0;\n      q.n1 = n1;\n      q.n2 = n2;\n      q.searched = me;\n      q.stage = 2.0;\n    }\n    // THE ELECTION: the best key among the neighbours in the same cell, as they had it a run ago.\n    var bestEnter = p.ownEnter;\n    var bestId = p.ownId;\n    if (q.stage > 1.5) {\n      for (var k = 0u; k < 12u; k += 1u) {\n        let j = neighbour(q, k);\n        if (j == i) { continue; }\n        let o = pointAt(j);\n        if (o.valid > 0.5 && all(o.cell == p.cell) && earlier(o.ownEnter, o.ownId, bestEnter, bestId)) {\n          bestEnter = o.ownEnter;\n          bestId = o.ownId;\n        }\n      }\n    }\n    q.ownEnter = bestEnter;\n    q.ownId = bestId;\n  }\n\n  // What every run hands on; the last run's is drawn.\n  q.valid = select(0.0, 1.0, valid);\n  let owner = valid && q.ownId == i;\n  q.owner = select(0.0, 1.0, owner);\n  let rank = 1.0 + 0.01 * hash1(i * 3u + 2u);\n  let grown = clamp((q.age + dt) / max(ctx.params.grow, 1e-4), 0.0, 1.0);\n  q.position = (q.cell + vec3f(0.5)) * s;\n  q.size = select(0.0, s * ctx.params.fill * grown * rank, owner);\n  q.leftAt = (q.left + vec3f(0.5)) * s;\n  q.leftSize = s * ctx.params.fill * 0.97 * rank;\n  q.trail = 0.0;\n  if (ctx.iteration + 1u == ctx.iterations && q.leaving > 0.5 && q.wasOwner > 0.5 && q.cold < 0.5 && valid) {\n    // The cell it left still has a sample in it: its cube stays, no trail.\n    var empty = true;\n    for (var k = 0u; k < 12u; k += 1u) {\n      let j = neighbour(q, k);\n      if (j == i) { continue; }\n      let o = pointAt(j);\n      if (o.valid > 0.5 && all(o.cell == q.left)) { empty = false; }\n    }\n    q.trail = select(0.0, 1.0, empty);\n  }\n  return q;\n}\n",
+          "cell": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('slider_voxels_cell').chan.cell"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.035
+              }
+            },
+            "mode": "expression"
+          },
+          "lag": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('slider_voxels_lag').chan.lag"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.08
+              }
+            },
+            "mode": "expression"
+          },
+          "generation": -1,
+          "colorA": [
+            0.86,
+            0.64,
+            0.46
+          ],
+          "colorB": [
+            0.8,
+            0.13,
+            0.08
+          ],
+          "colorC": [
+            0.94,
+            0.6,
+            0.06
+          ],
+          "colorD": [
+            0.08,
+            0.2,
+            0.55
+          ],
+          "colorE": [
+            0.04,
+            0.04,
+            0.05
+          ],
+          "colorF": [
+            0.1,
+            0.055,
+            0.03
+          ]
+        },
+        "position": {
+          "x": 320,
+          "y": 7200
+        },
+        "type": "pointKernel"
+      },
+      "nd_kernel_voxels_cubes": {
+        "definitionVersion": 1,
+        "id": "nd_kernel_voxels_cubes",
+        "label": "kernel_voxels_cubes",
+        "parameters": {
+          "attributes": "[{\"name\":\"position\",\"type\":\"vec3f\",\"default\":[0,0,0],\"semantic\":\"position\"},{\"name\":\"id\",\"type\":\"u32\",\"default\":[0],\"semantic\":\"id\"},{\"name\":\"tint\",\"type\":\"vec4f\",\"default\":[1,1,1,1]},{\"name\":\"leftAt\",\"type\":\"vec3f\",\"default\":[0,0,0]},{\"name\":\"src\",\"type\":\"u32\",\"default\":[0]},{\"name\":\"kind\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"draw\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"size\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"size0\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"leftSize\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"age\",\"type\":\"f32\",\"default\":[0]}]",
+          "capacity": 56768,
+          "kernel": "// WHAT IS DRAWN of the voxel figure: the cubes of the cells the body is in, and the cubes of the\n// cells it has just left, shrinking away. One pool, two populations.\n// CELLS: the first points, one per sample of kernel_voxels (Lookup), immortal (kind 0). Each\n// shows its sample's cube when that sample owns its cell (draw 1), and nothing otherwise; on\n// the frame its sample hands on a cell it has left (trail), it emits one child.\n// TRAILS: everything born (kind 1). A child arrives as its emitter's copy, and the spawn hook\n// puts it on the cell that was left at 0.97 of the cube's size (so a cube the cell still shows\n// covers it whole). It shrinks to nothing over Decay seconds and dies; it dies at once when its\n// sample lands somewhere with no trail (a discontinuity, a change of Cell).\n// POOL: capacity = the samples and room for the trails of a quick turn; a birth that does not\n// fit is dropped (the node counts it), nothing already shrinking is cut short.\nstruct Params {\n  decay: f32, // @default 0.2  Seconds a cube of a cell the body has left takes to shrink away.\n}\n\nstruct Lookup {\n  position: vec3f,\n  tint: vec4f,\n  size: f32,\n  owner: f32,\n  trail: f32,\n  cold: f32,\n  leftAt: vec3f,\n  leftSize: f32,\n}\n\nfn process(p: Point, ctx: PointCtx) -> Point {\n  var q = p;\n  if (ctx.firstRun == 1u) {\n    q.id = ctx.index;\n    q.spawnCount = 0u;\n    q.src = ctx.index;\n    q.kind = 0.0;\n    q.draw = 0.0;\n    q.size = 0.0;\n    q.age = 0.0;\n    if (ctx.index >= ctx.lookup.count) { q.alive = 0u; return q; }\n  }\n  let v = lookupAt(q.src);\n  if (q.kind < 0.5) {\n    // A CELL.\n    q.position = v.position;\n    q.tint = v.tint;\n    q.size = v.size;\n    q.draw = select(0.0, 1.0, v.owner > 0.5 && v.size > 0.0);\n    q.leftAt = v.leftAt;\n    q.leftSize = v.leftSize;\n    q.spawnCount = select(0u, 1u, v.trail > 0.5);\n    return q;\n  }\n  // A TRAIL.\n  q.spawnCount = 0u;\n  q.age += ctx.delta;\n  let u = q.age / max(ctx.params.decay, 1e-3);\n  if (u >= 1.0 || v.cold > 0.5) { q.alive = 0u; q.draw = 0.0; return q; }\n  q.size = q.size0 * (1.0 - u);\n  q.draw = 1.0;\n  return q;\n}\n",
+          "spawn": "// A newborn arrives as its cell's copy, on the frame its sample left that cell: here it becomes\n// that cell's cube, a little smaller than the cube was, in the cube's colour, about to shrink.\nfn spawn(child: Point, ctx: PointCtx) -> Point {\n  var q = child;\n  q.kind = 1.0;\n  q.position = child.leftAt;\n  q.size0 = child.leftSize;\n  q.size = child.leftSize;\n  q.age = 0.0;\n  q.draw = 1.0;\n  return q;\n}\n",
+          "decay": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('slider_voxels_decay').chan.decay"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.2
+              }
+            },
+            "mode": "expression"
+          }
+        },
+        "position": {
+          "x": 480,
+          "y": 7200
+        },
+        "type": "pointKernelAdvanced"
+      },
+      "nd_geometry_voxels": {
+        "definitionVersion": 1,
+        "id": "nd_geometry_voxels",
+        "label": "geometry_voxels",
+        "parameters": {
+          "group": "p.draw > 0.5",
+          "material": "material_voxels",
+          "mode": "instances",
+          "shape": "mesh",
+          "scale": {
+            "bindings": {
+              "map": {
+                "attribute": "size",
+                "kind": "map"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1
+              }
+            },
+            "mode": "map"
+          },
+          "tint": {
+            "bindings": {
+              "map": {
+                "attribute": "tint",
+                "kind": "map"
+              },
+              "static": {
+                "kind": "static",
+                "value": [
+                  1,
+                  1,
+                  1,
+                  1
+                ]
+              }
+            },
+            "mode": "map"
+          }
+        },
+        "position": {
+          "x": 640,
+          "y": 7200
+        },
+        "type": "geometry",
+        "ui": {
+          "bypassed": true
+        }
+      },
+      "nd_slider_voxels_cell": {
+        "definitionVersion": 2,
+        "id": "nd_slider_voxels_cell",
+        "label": "slider_voxels_cell",
+        "parameters": {
+          "caption": "Voxel cell (m)",
+          "channel": "cell",
+          "defaultValue": 0.035,
+          "max": 0.08,
+          "min": 0.02,
+          "step": 0,
+          "value": 0.035
+        },
+        "position": {
+          "x": -320,
+          "y": 7000
+        },
+        "type": "slider"
+      },
+      "nd_slider_voxels_lag": {
+        "definitionVersion": 2,
+        "id": "nd_slider_voxels_lag",
+        "label": "slider_voxels_lag",
+        "parameters": {
+          "caption": "Voxel lag (s)",
+          "channel": "lag",
+          "defaultValue": 0.08,
+          "max": 0.3,
+          "min": 0,
+          "step": 0,
+          "value": 0.08
+        },
+        "position": {
+          "x": -320,
+          "y": 7140
+        },
+        "type": "slider"
+      },
+      "nd_slider_voxels_decay": {
+        "definitionVersion": 2,
+        "id": "nd_slider_voxels_decay",
+        "label": "slider_voxels_decay",
+        "parameters": {
+          "caption": "Voxel trail (s)",
+          "channel": "decay",
+          "defaultValue": 0.2,
+          "max": 0.6,
+          "min": 0.05,
+          "step": 0,
+          "value": 0.2
+        },
+        "position": {
+          "x": -320,
+          "y": 7280
+        },
+        "type": "slider"
+      },
+      "nd_presets_voxels": {
+        "definitionVersion": 1,
+        "id": "nd_presets_voxels",
+        "label": "presets_voxels",
+        "parameters": {
+          "current": "Dressed",
+          "curve": "smooth",
+          "morph": 0,
+          "morphs": "{\n  \"version\": 1,\n  \"records\": []\n}\n",
+          "presets": "{\n  \"version\": 1,\n  \"presets\": [\n    {\n      \"name\": \"Dressed\",\n      \"values\": {\n        \"kernel_voxels\": {\n          \"colorA\": [\n            0.86,\n            0.64,\n            0.46\n          ],\n          \"colorB\": [\n            0.8,\n            0.13,\n            0.08\n          ],\n          \"colorC\": [\n            0.94,\n            0.6,\n            0.06\n          ],\n          \"colorD\": [\n            0.08,\n            0.2,\n            0.55\n          ],\n          \"colorE\": [\n            0.04,\n            0.04,\n            0.05\n          ],\n          \"colorF\": [\n            0.1,\n            0.055,\n            0.03\n          ]\n        }\n      },\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Plaster\",\n      \"values\": {\n        \"kernel_voxels\": {\n          \"colorA\": [\n            0.8,\n            0.78,\n            0.74\n          ],\n          \"colorB\": [\n            0.8,\n            0.78,\n            0.74\n          ],\n          \"colorC\": [\n            0.8,\n            0.78,\n            0.74\n          ],\n          \"colorD\": [\n            0.8,\n            0.78,\n            0.74\n          ],\n          \"colorE\": [\n            0.42,\n            0.41,\n            0.39\n          ],\n          \"colorF\": [\n            0.42,\n            0.41,\n            0.39\n          ]\n        }\n      },\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    }\n  ]\n}\n",
+          "select": "",
+          "targets": "kernel_voxels.colorA kernel_voxels.colorB kernel_voxels.colorC kernel_voxels.colorD kernel_voxels.colorE kernel_voxels.colorF"
+        },
+        "position": {
+          "x": -640,
+          "y": 7000
+        },
+        "type": "presets"
       }
     },
     "revision": 0
