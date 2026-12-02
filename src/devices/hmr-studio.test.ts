@@ -46,8 +46,13 @@ async function connected(clock: { t: number }): Promise<{ fake: FakeHmrStudio; c
 
 /** Sends one frame and waits until the client has packed it (or recorded the person lost). */
 async function deliver(on: { fake: FakeHmrStudio; client: HmrStudioClient }, persons: FakePerson[]): Promise<void> {
+  await deliverWith(on, persons, {});
+}
+
+/** `deliver`, with fields for the frame's header (HMR Studio's `frameId`, `ts`). */
+async function deliverWith(on: { fake: FakeHmrStudio; client: HmrStudioClient }, persons: FakePerson[], header: Record<string, unknown>): Promise<void> {
   const before = on.fake.pulls();
-  await on.fake.send(persons);
+  await on.fake.send(persons, undefined, header);
   // The client pulls again only after it has handled the frame: one request outstanding.
   await until(() => on.fake.pulls() === before + 1, "the pull after a frame");
 }
@@ -83,7 +88,7 @@ describe("HMR Studio client (T1891b)", () => {
     expect(session.channels()).toMatchObject({ connected: 1, persons: 1, tracked: 1, trackId: 7, score: 0.5, frames: 1, generation: 1 });
   });
 
-  it("raises motion and generation on a new track and on a person found again, generation alone on a capture", async () => {
+  it("raises motion and generation on a new track and on a person found again far away or after a stall, generation alone on a capture", async () => {
     const clock = { t: 0 };
     const on = await connected(clock);
     const person = (trackId: number, lift = 0): FakePerson => ({ trackId, joints: JOINTS, vertices: quad(lift) });
@@ -98,20 +103,93 @@ describe("HMR Studio client (T1891b)", () => {
     await deliver(on, []);
     expect(on.client.session.newest()?.frameId).toBe(3);
     expect(on.client.session.channels()).toMatchObject({ tracked: 0, persons: 0, trackId: 2 });
-    await deliver(on, [person(2)]);
+    // Found again a metre and a half from where they were: not one motion (T1942b).
+    await deliver(on, [person(2, 1.5)]);
     expect(header(on.client.session.newest()!.bytes)).toMatchObject({ seq: 4, motion: 3, generation: 3 });
 
-    // A depth-empty is a stall: held, and found again is a discontinuity.
+    // A depth-empty is a stall: held, and found again is a discontinuity, even where they were.
     await on.fake.sendEmpty();
     await until(() => on.client.session.channels().tracked === 0, "the stall");
-    await deliver(on, [person(2)]);
+    await deliver(on, [person(2, 1.5)]);
     expect(header(on.client.session.newest()!.bytes)).toMatchObject({ seq: 5, motion: 4, generation: 4 });
 
     on.client.session.capture();
-    await deliver(on, [person(2, 0.25)]);
+    await deliver(on, [person(2, 1.75)]);
     expect(header(on.client.session.newest()!.bytes)).toMatchObject({ seq: 6, motion: 4, generation: 5 });
     expect(on.client.session.reference()?.frameId).toBe(2);
-    expect(payload(on.client.session.reference()!.bytes)).toEqual([...JOINTS.flat(), ...quad(0.25).flat()]);
+    expect(payload(on.client.session.reference()!.bytes)).toEqual([...JOINTS.flat(), ...quad(1.75).flat()]);
+  });
+
+  it("glides across a short dropout of the same track: motion and generation stay, tracked reads 0 while they are missing (T1942b)", async () => {
+    const clock = { t: 0 };
+    const on = await connected(clock);
+    on.client.session.configure({ interpolate: true, delayMs: 62.5 });
+    // Track 21 rising 1/32 m a frame, 32 frames a second, HMR Studio's frame numbers with it.
+    const at = (frame: number, persons: FakePerson[]) => {
+      clock.t = frame * 31.25;
+      return deliverWith(on, persons, { frameId: 100 + frame });
+    };
+    const rising = (frame: number): FakePerson => ({ trackId: 21, joints: JOINTS, vertices: quad(frame / 32) });
+    for (const frame of [0, 1, 2, 3]) await at(frame, [rising(frame)]);
+    expect(header(on.client.session.newest()!.bytes)).toMatchObject({ seq: 4, motion: 1, generation: 1 });
+    // Frames 4 and 5 come without them: held, and stale.
+    await at(4, []);
+    await at(5, []);
+    expect(on.client.session.channels()).toMatchObject({ tracked: 0, persons: 0, trackId: 21, generation: 1 });
+    // Back at frame 6, three frame numbers on and 9.4 cm from the held pose: one motion.
+    await at(6, [rising(6)]);
+    expect(header(on.client.session.newest()!.bytes)).toMatchObject({ seq: 5, motion: 1, generation: 1 });
+    expect(on.client.session.channels()).toMatchObject({ tracked: 1, generation: 1 });
+    // The playout mixes across the gap: presented at 203.125 the body is at 140.625, half way
+    // from frame 3's sample (93.75) to frame 6's (187.5).
+    const shown = on.client.session.present(203.125)!;
+    expect([shown.from.seq, shown.to.seq, shown.weight, shown.mode]).toEqual([4, 5, 0.5, 1]);
+    expect(on.client.session.channels().generation).toBe(1);
+  });
+
+  it("still raises at a new track, a stall, a reconnect, a change of person, a frame number that went back, more than three frames lost or 40 cm moved (T1942b)", () => {
+    const frameOf = (persons: FakePerson[], frameId?: number) => {
+      const bytes = encodeFakeMeshFrame(persons, frameId === undefined ? {} : { frameId });
+      return parseHmrMeshFrame(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+    };
+    const shiftedQuad = (dx: number): FakePerson["vertices"] => quad().map(([x, y, z]) => [x + dx, y, z] as const);
+    const shiftedJoints = (dx: number): FakePerson["joints"] => JOINTS.map(([x, y, z]) => [x + dx, y, z] as const);
+    const body = (trackId: number, dx = 0): FakePerson => ({ trackId, joints: shiftedJoints(dx), vertices: shiftedQuad(dx) });
+    /** Track 21 on frames 100..103, then `lost` frames without them, then `back` (or nothing): the motion counter after. */
+    const motionAfter = (back: FakePerson | undefined, options: { lost?: number; between?: (session: ReturnType<typeof createHmrBodySession>) => void; frameId?: number; numbered?: boolean } = {}) => {
+      const numbered = options.numbered ?? true;
+      const session = createHmrBodySession({ now: () => 0 });
+      session.ready({ faces: new Uint32Array(QUAD_FACES), family: "test", coordinates: "studio-y-up" });
+      let frame = 100;
+      const step = (persons: FakePerson[], frameId = frame) => {
+        session.frame(frameOf(persons, numbered ? frameId : undefined), (frame - 100) * 31.25);
+        frame += 1;
+      };
+      for (let index = 0; index < 4; index += 1) step([body(21)]);
+      for (let index = 0; index < (options.lost ?? 1); index += 1) step([]);
+      options.between?.(session);
+      if (back !== undefined) step([back], options.frameId);
+      return header(session.newest()!.bytes).motion;
+    };
+    // The legitimate cases the rule must not swallow: back after one and after three frames, and
+    // 37.5 cm away (under 40) — one motion. Without frame numbers, the arrival clock bounds it.
+    expect(motionAfter(body(21))).toBe(1);
+    expect(motionAfter(body(21), { lost: 3 })).toBe(1);
+    expect(motionAfter(body(21, 0.375))).toBe(1);
+    expect(motionAfter(body(21), { lost: 3, numbered: false })).toBe(1);
+    // And what is still a cut.
+    expect(motionAfter(body(22))).toBe(2); // a new track
+    expect(motionAfter(body(21), { lost: 4 })).toBe(2); // four frames lost: five frame numbers on
+    expect(motionAfter(body(21), { lost: 4, numbered: false })).toBe(2); // five periods on, by the arrivals
+    expect(motionAfter(body(21, 0.7))).toBe(2); // 70 cm from the held pose
+    expect(motionAfter(body(21), { lost: 0, frameId: 2 })).toBe(2); // the replay looped: the frame number went back
+    expect(motionAfter(body(21), { between: (session) => session.empty() })).toBe(2); // a stall
+    const reconnect = (session: ReturnType<typeof createHmrBodySession>): void => {
+      session.connected(false);
+      session.connected(true);
+    };
+    expect(motionAfter(body(21), { between: reconnect })).toBe(2); // a reconnect
+    expect(motionAfter(body(21), { between: (session) => session.select({ by: "track", trackId: 21 }) })).toBe(2); // another choice of person
   });
 
   it("treats a frame number that goes back as a cut (T1922b): HMR Studio's replay looped", () => {

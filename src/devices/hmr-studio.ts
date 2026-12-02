@@ -26,6 +26,7 @@ import {
   parseHmrText,
   readHmrReady,
   type HmrMeshFrame,
+  type HmrPerson,
   type HmrReady,
 } from "./hmr-studio-protocol.ts";
 
@@ -45,9 +46,18 @@ import {
  * What the session counts, and why:
  *
  *  - `motion` rises when what is shown cannot be reached by moving: the first sample, a new
- *    track id, a person found again after a frame without them (or a `depth-empty`, or a
- *    closed socket), a change of the person asked for, a change of topology. The playout never
- *    mixes across it, so a simulation never sees a fake swing.
+ *    track id, a person found again after a `depth-empty` or a closed socket, a frame number
+ *    that went back or leapt, a change of the person asked for, a change of topology. The
+ *    playout never mixes across it, so a simulation never sees a fake swing.
+ *  - T1942b: a person found again after a SHORT DROPOUT is not a discontinuity: the same track
+ *    id, back within {@link GAP_PERIODS} frame numbers of its last sample (at most three frames
+ *    lost; without frame numbers, within that many fitted periods), with no stall, close or
+ *    change of choice between, and no joint or vertex more than {@link RETURN_REACH_M} from where
+ *    the last sample had it. The playout glides across the gap and nothing rises. Measured on
+ *    two takes of HMR Studio's replay (110 s, 22 such returns): the largest move at a return was
+ *    18.8 cm; the person's own largest move over four frame numbers is 40.7 cm at the 99th
+ *    percentile; a take's loop cut moves 97.6 cm. While the person is missing the pose holds and
+ *    `tracked` reads 0, as for any loss.
  *  - `generation` rises with `motion` and on every reference capture: what a network resets a
  *    simulation or a binding on. At most once per sample. The channel reads the generation of
  *    the sample SHOWN, so it changes on the frame the picture does.
@@ -61,6 +71,16 @@ export const RING_SAMPLES = 8;
 
 /** How long after a closed socket the client dials again. */
 export const HMR_RETRY_MS = 1000;
+
+/**
+ * T1942b — how far (metres) any joint or vertex of a person found again after a short dropout
+ * may lie from its last sample for the playout to glide across. Twice the largest move measured
+ * at such a return (18.8 cm), the 99th percentile of the person's own move over four frame
+ * numbers (40.7 cm), under half a loop cut (97.6 cm). At the default delay of two periods the
+ * glide's one catch-up step is at most half of it (a return four frame numbers on is due two
+ * periods before it arrives): 20 cm, the stream's own 99.9th-percentile step in one frame (21.3 cm).
+ */
+export const RETURN_REACH_M = 0.4;
 
 export type BodySelection =
   | { readonly by: "index"; readonly index: number }
@@ -176,6 +196,11 @@ export function createHmrBodySession(options: { readonly now: () => number; read
   let generation = 0;
   let tracked = false;
   let mustSnap = true;
+  /**
+   * T1942b: the person is missing only from frames since their last sample (no stall, no
+   * close): a return may glide across. Set at the loss, cleared by a stall, a close or a sample.
+   */
+  let mayGlide = false;
   let captureWanted = true;
   let lastTrackId: number | undefined;
   let score = 0;
@@ -194,8 +219,31 @@ export function createHmrBodySession(options: { readonly now: () => number; read
   /** Bumped by every sample and every setting: part of the presentation's key. */
   let version = 0;
 
-  const lose = (): void => {
+  /** `glidable`: lost by a frame without them (T1942b); a stall or a close is not. */
+  const lose = (glidable: boolean): void => {
+    if (!glidable) mayGlide = false;
+    else if (tracked) mayGlide = true;
     tracked = false;
+  };
+
+  /**
+   * T1942b — the largest distance (m) any joint or vertex of `person` lies from the last sample
+   * kept, the pose held while they were missing.
+   */
+  const reachFromHeld = (frame: HmrMeshFrame, person: HmrPerson): number => {
+    const held = ring[ring.length - 1];
+    if (held === undefined) return Number.POSITIVE_INFINITY;
+    const count = (joints + vertices) * 3;
+    const before = new Float32Array(held.bytes.buffer, held.bytes.byteOffset + BODY_HEADER_BYTES, count);
+    const after = new Float32Array(frame.buffer, person.posedOffset, count);
+    let most = 0;
+    for (let at = 0; at < count; at += 3) {
+      const dx = (after[at] as number) - (before[at] as number);
+      const dy = (after[at + 1] as number) - (before[at + 1] as number);
+      const dz = (after[at + 2] as number) - (before[at + 2] as number);
+      most = Math.max(most, dx * dx + dy * dy + dz * dz);
+    }
+    return Math.sqrt(most);
   };
 
   /** A new vertex or joint count, or new triangles under a known count: everything per topology is rebuilt. */
@@ -261,7 +309,7 @@ export function createHmrBodySession(options: { readonly now: () => number; read
         ? frame.persons[wanted.index]
         : frame.persons.find((candidate) => candidate.trackId === wanted.trackId);
       if (person === undefined) {
-        lose();
+        lose(true);
         return;
       }
       if (faces === undefined) {
@@ -273,9 +321,19 @@ export function createHmrBodySession(options: { readonly now: () => number; read
       }
       // A frame number that went back or leapt (HMR Studio's replay looped, or it restarted) is a cut.
       const leapt = frame.frameId !== undefined && lastFrameId !== undefined && (frame.frameId <= lastFrameId || frame.frameId - lastFrameId > GAP_PERIODS);
+      // T1942b: the same person back after a short dropout, near where they were, glides across.
+      // Short: within GAP_PERIODS frame numbers (the leap above), or, from a stream that sends
+      // none, within that many fitted periods of the last sample's arrival.
+      const period = cadence.period();
+      const soon = frame.frameId !== undefined && lastFrameId !== undefined
+        ? !leapt
+        : period !== undefined && lastSampleAt !== undefined && at - lastSampleAt <= GAP_PERIODS * period;
+      const returned = !tracked && mayGlide && !mustSnap && person.trackId !== undefined && person.trackId === lastTrackId && soon &&
+        reachFromHeld(frame, person) <= RETURN_REACH_M;
       lastFrameId = frame.frameId;
-      const discontinuous = mustSnap || !tracked || person.trackId !== lastTrackId || leapt;
+      const discontinuous = mustSnap || (!tracked && !returned) || person.trackId !== lastTrackId || leapt;
       mustSnap = false;
+      mayGlide = false;
       if (discontinuous) cadence.restart();
       const stamp = cadence.stamp(at, {
         ...(frame.frameId === undefined ? {} : { frameId: frame.frameId }),
@@ -309,11 +367,11 @@ export function createHmrBodySession(options: { readonly now: () => number; read
       }
     },
     empty() {
-      lose();
+      lose(false);
     },
     connected(state) {
       open = state;
-      if (!state) lose();
+      if (!state) lose(false);
     },
     select(next) {
       if (sameSelection(selection, next)) return;
@@ -385,16 +443,36 @@ export type BodySourceKey = "slot0" | "slot1" | "selector" | "reference" | "indi
  */
 export type BodyFrameClock = (frame: object | undefined) => number;
 
-/** A live clock: `now()` read once per rendered frame (a frame with no object reads it every call). */
+/**
+ * A live clock: `now()` read the first time a frame is asked about, and that frame's time from
+ * then on (a call with no frame reads it every time). T1943b: the value graph asks first, for
+ * the channels, before the backend asks for the buffers of the same frame object; another frame
+ * asked about in between does not move it.
+ */
 export function liveFrameClock(now: () => number): BodyFrameClock {
-  let last: object | undefined;
-  let at = 0;
+  const times = new WeakMap<object, number>();
   return (frame) => {
-    if (frame === undefined || frame !== last) {
-      last = frame;
+    if (frame === undefined) return now();
+    let at = times.get(frame);
+    if (at === undefined) {
       at = now();
+      times.set(frame, at);
     }
     return at;
+  };
+}
+
+/**
+ * T1943b — a live node's channels for a frame, on the clock its buffers are answered on: the
+ * frame is presented first (once, at its one time), so `generation`, `tracked` and `playout`
+ * describe the pose that frame draws. The value graph asks before the backend renders; without
+ * this it read what the previous frame's render had chosen. Asked with no frame (a compile
+ * between frames), the channels are as the last presentation left them.
+ */
+export function bodyFrameChannels(session: HmrBodySession, clock: BodyFrameClock): (frame?: object) => BodyChannels {
+  return (frame) => {
+    if (frame !== undefined) session.present(clock(frame));
+    return session.channels();
   };
 }
 
