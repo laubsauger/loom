@@ -347,6 +347,12 @@ export interface GeometryPayload {
    * albedo or shadow matte, no ambient occlusion.
    */
   readonly castOnly?: true;
+  /**
+   * T1988b: the geometry's own Cast Shadows, off — it is in no sweep that casts: no casting
+   * light's shadow pass, no Light Depth output, no projector's occlusion. It is still lit and
+   * still receives. Absent: it casts, as far as each light's Shadow Casters and Exclude say.
+   */
+  readonly castShadows?: false;
   readonly scaleAttribute?: ScenePairRef & {
     readonly type: string;
     readonly channel?: string;
@@ -500,7 +506,8 @@ export interface MaterialPayload {
    * surface SAMPLES what was already rendered behind it (§V644: sampled light, never
    * an albedo tint — baseColor is not even a glass parameter; absorption is), bent by
    * Snell refraction, dispersed per wavelength, attenuated by Beer-Lambert, and mixed
-   * against a Fresnel-weighted reflection.
+   * against a Fresnel-weighted reflection. T1983b: each of the Render's lights adds its GGX
+   * lobe at `roughness` and this IOR's F0.
    */
   readonly glass?: {
     /** Index of refraction, 1–2.4. 1 is optically inert (the identity gate). */

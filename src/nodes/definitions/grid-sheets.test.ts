@@ -153,6 +153,10 @@ const coloured: Pick<Scene, "points" | "edges" | "last"> = {
  *
  * T1967b and B313 (2026-12-02) moved the same two, on purpose: the shadow kernel is the box centred where the fragment falls in the map, its outer ring weighted by the sub-texel fraction, and a lamp's (and a coarse sun's) bias covers a plane's own depth over the kernel's reach. Before:
  * fd6a4743319c05c1 (the Phong tube), b720bdb45f4f2a6b (the PBR grid).
+ *
+ * T1983b (2026-12-02) moved the glass grid, on purpose: glass takes the lights' specular, so its
+ * draw is the surface generator's (its light blocks and the light table's walk, which it binds,
+ * and its pyramid past the lit bindings) under the glass fragment. Before: 16a7d3a060b02efd.
  */
 const ONE_SHEET: ReadonlyArray<readonly [name: string, fingerprint: string, scene: Scene]> = [
   ["a lit grid, the default material", "93ef4dea7465605b", { ...grid({ cols: 8, rows: 6, count: 48 }) }],
@@ -174,7 +178,7 @@ const ONE_SHEET: ReadonlyArray<readonly [name: string, fingerprint: string, scen
   ],
   ["a tinted grid: its colour attribute mapped to Tint", "fe5008ac9de4e051", { ...coloured, geometry: { tint: mappedTo("color", [1, 1, 1, 1]) } }],
   ["an unlit grid", "d32e2508beefa8cb", { ...grid({ cols: 8, rows: 6, count: 48 }), material: curveNode("material_skin", "materialUnlit", {}) }],
-  ["a glass grid", "16a7d3a060b02efd", { ...grid({ cols: 8, rows: 6, count: 48 }), material: curveNode("material_skin", "materialGlass", {}) }],
+  ["a glass grid", "98f80e79c27226c9", { ...grid({ cols: 8, rows: 6, count: 48 }), material: curveNode("material_skin", "materialGlass", {}) }],
   [
     "a Material · WGSL on a wrapped tube, with the Normal output",
     "ae56159f3186a595",

@@ -276,6 +276,15 @@ export interface SceneShadingOptions {
    * byte for byte.
    */
   readonly physical?: boolean;
+  /**
+   * T1983b: the draw is GLASS (Material · Glass): the vertex stage, the light blocks, their
+   * shadows and the light table's walk are this generator's own, and the fragment is the glass
+   * fragment (`glassFragmentWgsl`) with each light's GGX lobe added (`GLASS_LIGHT_WGSL`). Reads
+   * `lightCount`, the shadow options, `lightGrid`, `sheets`, `mesh` and `instanced`; no
+   * material, map, environment, occlusion or projector option. `environment`: the glass's
+   * reflection reads the Render's environment (else its Background).
+   */
+  readonly glass?: GlassShaderOptions;
 }
 
 /**
@@ -791,8 +800,12 @@ ${occlusionBlock}        let nominal = max(params.projector${p}Meta.x, 1e-4);
  *
  * T1928b: `weight`, when given, multiplies the lobe (a light on the far side of a sheet, the
  * share a fibre lobe takes); absent, the text is the one every caller had.
+ *
+ * T1983b: `f0`, when given, is the reflectance at normal incidence in place of the metallic
+ * mix (glass: its IOR's, the one its environment reflection takes); absent, the text is the
+ * one every caller had.
  */
-export const ggxSpecularWgsl = (roughnessExpr: string, weight?: string): string => `    let halfway = normalize(toLight + viewDir);
+export const ggxSpecularWgsl = (roughnessExpr: string, weight?: string, f0?: string): string => `    let halfway = normalize(toLight + viewDir);
     let NoV = max(abs(dot(normal, viewDir)), 1.0e-4);
     let NoL = max(abs(dot(normal, toLight)), 1.0e-4);
     let NoH = abs(dot(normal, halfway));
@@ -804,10 +817,22 @@ export const ggxSpecularWgsl = (roughnessExpr: string, weight?: string): string 
     let lambdaV = NoL * sqrt((NoV * NoV * (1.0 - alpha2)) + alpha2);
     let lambdaL = NoV * sqrt((NoL * NoL * (1.0 - alpha2)) + alpha2);
     let visibility = 0.5 / max(lambdaV + lambdaL, 1.0e-5);
-    let specF0 = mix(vec3f(0.04), params.specular.rgb, params.material.x);
+    let specF0 = ${f0 ?? "mix(vec3f(0.04), params.specular.rgb, params.material.x)"};
     let fresnel = specF0 + ((vec3f(1.0) - specF0) * pow(1.0 - VoH, 5.0));
     lit += radiance${weight === undefined ? "" : ` * ${weight}`} * distribution * visibility * fresnel * NoL;
 `;
+
+/**
+ * T1983b — GLASS UNDER A LIGHT: the GGX lobe of the light block, on glass. Its roughness is
+ * the glass's own (the one its frost reads), its F0 the glass's IOR's (`f0`, which the glass
+ * fragment's environment reflection takes too), so a light and the environment are reflected
+ * by one surface. It ADDS to what the glass shows: the transmitted picture and the reflected
+ * environment, mixed by the Fresnel of the view, are the light from everywhere but the scene's
+ * lights, and a light is not in either (it is drawn nowhere). The light block it stands in
+ * gives it a light on the viewer's side of the surface only: from behind, a light reaches the
+ * eye through the glass, which screen-space transmission cannot draw (a stated limit).
+ */
+const GLASS_LIGHT_WGSL = ggxSpecularWgsl("params.glassA.y", undefined, "vec3f(f0)");
 
 /**
  * T1889b — THE HAIR MODEL (docs/strands-hair-design-2026-12-01.md, D11, D14, D15): how a
@@ -2176,6 +2201,8 @@ function buildSceneSurfaceModule(asked: SceneShadingOptions): SceneSurfaceModule
   /* T1889b: Hair lights lines. On any other draw it is lambert (the Render refuses the pairing by name). */
   const options: SceneShadingOptions = asked.model === "hair" && (asked.lines === undefined || asked.mesh !== undefined) ? { ...asked, model: "lambert" } : asked;
   const hair = options.model === "hair";
+  /* T1983b: a glass draw: the light blocks below, on the glass fragment. */
+  const glass = options.glass;
   /* T1940b: the Render's Shading (`PHYSICAL_DIFFUSE`). */
   const diffuseScale = lambertian(options.physical === true);
   /* T1928b: the surface lobes, terms of the PBR model's light, on a Surface or mesh instances.
@@ -2345,8 +2372,9 @@ ${prefiltered ? IRRADIANCE_PREFILTERED_WGSL : IRRADIANCE_WGSL}  lit += irradianc
   /* T1889b: a Lines draw has the grid's params block and a vertex stage of its own. */
   const lines = options.mesh === undefined ? options.lines : undefined;
   /* A file mesh has authored sides (B227); a line is lit on a tube normal that already faces
-     the viewer. Both are dark on the side away from a light. A grid has no wrong side. */
-  const oneSided = options.mesh !== undefined || lines !== undefined;
+     the viewer. Both are dark on the side away from a light. A grid has no wrong side.
+     T1983b: glass reflects a light from the side the camera sees (its normal faces the camera). */
+  const oneSided = options.mesh !== undefined || lines !== undefined || glass !== undefined;
   /* Only PBR derives its specular tint from metallic (the CPU does the same per object);
      Phong's specular colour is AUTHORED, so it stays the material's own. */
   const perVertex = (text: string): string => {
@@ -2452,7 +2480,9 @@ ${
 `
 }${shadowFactor(index)}    let radiance = lightColor.rgb * lightMeta.y * attenuation${shadowSlotOf(index) >= 0 ? " * shadow" : ""}${!oneSided || hair || (lobesLit && sided) ? "" : " * sign(lambert)"}${lines === undefined ? "" : " * lineLight"};
 ${
-  hair
+  glass !== undefined
+    ? GLASS_LIGHT_WGSL
+    : hair
     ? hairLightWgsl(options.hair?.lobes, shadowSlotOf(index) >= 0, options.physical === true)
     : lobesLit
     ? lobeLightWgsl()
@@ -2826,6 +2856,26 @@ ${shadowFactor(index)}    matte.${"xyz"[channel]} = 1.0 - shadow;
       : instanced === undefined
         ? meshVertexWgsl(pointColor, options.mesh, custom !== undefined, terminator)
         : meshInstancedVertexWgsl(instanced, custom !== undefined, terminator);
+  /* T1983b: GLASS — this generator's vertex stage, light blocks and table walk; the glass's
+     own optics, rows and textures; no material. */
+  if (glass !== undefined) {
+    const glassLights = `${terminator ? TERMINATOR_PATCH_WGSL : ""}${Array.from({ length: lightCount }, (_, index) => lightBlock(index)).join("")}${lightGridLoop}`;
+    return {
+      wgsl: wgsl`struct SceneParams {
+  viewProjection: mat4x4f,
+${modelFields}  eye: vec4f,
+${GLASS_PARAM_FIELDS}  grid: vec4f,              // cols, rows, wrapU, wrapV
+${lightField}${shadowFields}${lightGrid ? LIGHT_GRID_FIELDS_WGSL : ""}};
+
+@group(0) @binding(0) var<uniform> params: SceneParams;
+${pointBindings}${shadowBindings}${glassBindingsWgsl(glass)}${meshDeclarations}${lightGrid ? lightGridDeclarationsWgsl() : ""}
+${vertexStage}
+
+${glassPyramidWgsl()}
+${glassFragmentWgsl(glass, glassLights)}`,
+      placed: {},
+    };
+  }
   const top = wgsl`struct SceneParams {
   viewProjection: mat4x4f,
 ${modelFields}  eye: vec4f,
@@ -3072,8 +3122,16 @@ function buildSceneInstancesWgsl(options: {
   sphericalPoints?: boolean;
   /** T1940b: the Render's Shading is Physical (`PHYSICAL_DIFFUSE`). Absent: the text byte for byte. */
   physical?: boolean;
+  /**
+   * T1983b: GLASS primitives (Quad, Box, Octahedron): the glass draw's own vertex stage (an
+   * instance at its point at its Size, as glass instances always were drawn), this
+   * generator's light blocks and their shadows, and the glass fragment with each light's GGX
+   * lobe. Reads `lightCount` and the shadow options; no other.
+   */
+  glass?: GlassShaderOptions;
 }): EmittedWgsl {
   const diffuseScale = lambertian(options.physical === true);
+  const glass = options.glass;
   const pointColor = options.pointColor === true;
   const billboard = options.billboard === true;
   const spherical = options.sphericalPoints === true && billboard;
@@ -3201,10 +3259,14 @@ ${lightGuard.open}    var toLight: vec3f;
       let distance = max(length(offset), 1e-4);
       toLight = offset / distance;
 ${POINT_FALLOFF_WGSL}${spotLights.has(index) ? spotConeWgsl(index) : ""}    }
-    let lambert = abs(dot(normal, toLight));
-${shadowFactor(index)}    let radiance = lightColor.rgb * lightMeta.y * attenuation${shadowSlotOf(index) >= 0 ? " * shadow" : ""};
 ${
-  options.model === "pbr"
+  /* T1983b: glass reflects a light from the side the camera sees (its normal faces the camera). */
+  glass !== undefined ? "    let lambert = max(dot(normal, toLight), 0.0);\n" : "    let lambert = abs(dot(normal, toLight));\n"
+}${shadowFactor(index)}    let radiance = lightColor.rgb * lightMeta.y * attenuation${shadowSlotOf(index) >= 0 ? " * shadow" : ""}${glass !== undefined ? " * sign(lambert)" : ""};
+${
+  glass !== undefined
+    ? GLASS_LIGHT_WGSL
+    : options.model === "pbr"
     ? ggxSpecularWgsl("params.material.y") +
       /* The diffuse half, AFTER the lobe so it can read `fresnel`: energy the facets sent
          back specularly is not available to the body of the material, and a metal has no
@@ -3223,6 +3285,40 @@ ${
         : "")
 }${lightGuard.close}  }
 `;
+  /* T1983b: GLASS primitives — the glass draw's own vertex stage, these light blocks. */
+  if (glass !== undefined) {
+    return wgsl`struct SceneParams {
+  viewProjection: mat4x4f,
+  eye: vec4f,
+${GLASS_PARAM_FIELDS}  instance: vec4f,          // x = scale, y = shape (0 quad, 1 box, 2 octahedron)
+${lightField}${shadowFields}};
+
+@group(0) @binding(0) var<uniform> params: SceneParams;
+@group(0) @binding(1) var<storage, read> positions: array<vec3f>;
+${shadowBindings}${glassBindingsWgsl(glass)}struct VertexOut {
+  @builtin(position) position: vec4f,
+  @location(0) normal: vec3f,
+  @location(1) world: vec3f,
+};
+
+${INSTANCE_SHAPES_WGSL}
+
+@vertex
+fn vs(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u32) -> VertexOut {
+  let shape = u32(params.instance.y);
+  let count = shapeVertexCount(shape);
+  let v = min(vertex, count - 1u);
+  let world = shapeVertex(shape, v) * params.instance.x + positions[instance];
+  var out: VertexOut;
+  out.position = params.viewProjection * vec4f(world, 1.0);
+  out.normal = shapeNormal(shape, v);
+  out.world = world;
+  return out;
+}
+
+${glassPyramidWgsl()}
+${glassFragmentWgsl(glass, Array.from({ length: lightCount }, (_, index) => lightBlock(index)).join(""))}`;
+  }
   const needsViewDir = lightCount > 0 || environment;
   const aoLookup = ambientOcclusion
     ? `  let occlusion = textureLoad(occlusionMap, vec2i(input.position.xy), 0).r;\n`
@@ -3992,8 +4088,6 @@ fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
 export interface GlassShaderOptions {
   /** An equirect environment is wired on the render — the reflection samples it. */
   readonly environment?: boolean;
-  /** T1587b: the grid is several sheets (the surface chunk's `sheets`). Grid glass only. */
-  readonly sheets?: boolean;
 }
 
 /** Manual bilinear per level + a level mix: textureLoad trilinear, exact at lod 0. */
@@ -4037,8 +4131,13 @@ ${branches}  return mix(samplePyr${top - 1}(uv), samplePyr${top}(uv), l - ${(top
  * Identity gate (§V147): at ior = 1 `refract` returns the incident ray unchanged, so
  * the extended sample point stays ON the eye ray and projects to this very fragment —
  * a polished, non-absorbing, ior-1 pane is byte-identical to the pixels behind it.
+ *
+ * T1983b: `lights` is the generator's light blocks and its light table's walk, each adding
+ * its light's GGX lobe (`GLASS_LIGHT_WGSL`) into `lit`, which the glass adds to what it shows.
+ * They read the glass's `normal` (the face the camera sees), `viewDir`, `f0` and the
+ * fragment's place. With no light the sum is zero and the picture is the one it was.
  */
-function glassFragmentWgsl(options: GlassShaderOptions): EmittedWgsl {
+function glassFragmentWgsl(options: GlassShaderOptions, lights: string): EmittedWgsl {
   const reflectionExpr =
     options.environment === true
       ? "sampleEnvironment(reflected) * params.glassB.w"
@@ -4099,109 +4198,38 @@ fn fs(input: VertexOut) -> @location(0) vec4f {
 
   let f0 = pow((params.glassA.x - 1.0) / (params.glassA.x + 1.0), 2.0);
   let fresnel = f0 + (1.0 - f0) * pow(1.0 - facing, 5.0);
-  return vec4f(mix(transmitted, reflection, fresnel), 1.0);
+
+  /* T1983b: the scene's lights, reflected: a GGX lobe each, on top of the rest. */
+  var lit = vec3f(0.0);
+  let viewDir = view;
+${lights}  return vec4f(mix(transmitted, reflection, fresnel) + lit, 1.0);
 }`;
 }
+
+/**
+ * T1983b: where a glass draw binds its pyramid and its environment: past every binding a lit
+ * generator numbers (the shadow maps from 5, the mesh rows, the instance buffers, the light
+ * table at 150, the mirror's levels at 160), so the two sets never meet.
+ */
+const GLASS_TEXTURE_BINDING = 170;
 
 function glassBindingsWgsl(options: GlassShaderOptions): EmittedWgsl {
   const levels = Array.from(
     { length: GLASS_PYRAMID_LEVELS },
-    (_, level) => `@group(0) @binding(${2 + level}) var pyr${level}: texture_2d<f32>;\n`,
+    (_, level) => `@group(0) @binding(${GLASS_TEXTURE_BINDING + level}) var pyr${level}: texture_2d<f32>;\n`,
   ).join("");
   const env =
     options.environment === true
-      ? `@group(0) @binding(${2 + GLASS_PYRAMID_LEVELS}) var environmentMap: texture_2d<f32>;\n${ENV_SAMPLE_WGSL}`
+      ? `@group(0) @binding(${GLASS_TEXTURE_BINDING + GLASS_PYRAMID_LEVELS}) var environmentMap: texture_2d<f32>;\n${ENV_SAMPLE_WGSL}`
       : "";
   return wgsl`${levels}${env}`;
 }
 
-/** The glass draw for SURFACE geometry — the lit generator's own mesh, new optics. */
-export const glassSurfaceWgsl = generatedOnce("glassSurfaceWgsl", buildGlassSurfaceWgsl);
-function buildGlassSurfaceWgsl(options: GlassShaderOptions = {}): EmittedWgsl {
-  return wgsl`struct SceneParams {
-  viewProjection: mat4x4f,
-  model: mat4x4f,           // T1588b: the object transform
-  modelNormal: mat4x4f,     // its normal matrix (upper 3x3)
-  eye: vec4f,
-  glassA: vec4f,            // ior, roughness, thickness, dispersion
+/** T1983b: the rows a glass draw's params block carries for its optics. */
+const GLASS_PARAM_FIELDS = `  glassA: vec4f,            // ior, roughness, thickness, dispersion
   glassB: vec4f,            // absorption rgb, w = environment intensity
   fallback: vec4f,          // background rgb — the off-frame / no-env answer
-  grid: vec4f,              // cols, rows, wrapU, wrapV
-};
-
-@group(0) @binding(0) var<uniform> params: SceneParams;
-@group(0) @binding(1) var<storage, read> positions: array<vec3f>;
-${glassBindingsWgsl(options)}${surfaceMeshWgsl(false, false, options.sheets === true)}
-
-${glassPyramidWgsl()}
-${glassFragmentWgsl(options)}`;
-}
-
-/**
- * T1357b — the glass draw for an INDEXED MESH: the lit mesh generator's own vertex chunk
- * (index pull, file normals) under the same optics. The fragment already picks the
- * face the camera sees as the entry face, so a file mesh's authored side needs no
- * B227 turn here.
- */
-export const glassMeshWgsl = generatedOnce("glassMeshWgsl", buildGlassMeshWgsl);
-function buildGlassMeshWgsl(options: GlassShaderOptions = {}): EmittedWgsl {
-  const mesh = { uv: false, surface: false, emissive: false } as const;
-  return wgsl`struct SceneParams {
-  viewProjection: mat4x4f,
-  model: mat4x4f,           // T1588b: the object transform
-  modelNormal: mat4x4f,     // its normal matrix (upper 3x3)
-  eye: vec4f,
-  glassA: vec4f,            // ior, roughness, thickness, dispersion
-  glassB: vec4f,            // absorption rgb, w = environment intensity
-  fallback: vec4f,          // background rgb — the off-frame / no-env answer
-};
-
-@group(0) @binding(0) var<uniform> params: SceneParams;
-@group(0) @binding(1) var<storage, read> positions: array<vec3f>;
-${glassBindingsWgsl(options)}${meshBindingsWgsl(mesh)}${meshVertexWgsl(false, mesh)}
-
-${glassPyramidWgsl()}
-${glassFragmentWgsl(options)}`;
-}
-
-/** The glass draw for INSTANCES geometry — plain primitives (no group/billboard/beam). */
-export const glassInstancesWgsl = generatedOnce("glassInstancesWgsl", buildGlassInstancesWgsl);
-function buildGlassInstancesWgsl(options: GlassShaderOptions = {}): EmittedWgsl {
-  return wgsl`struct SceneParams {
-  viewProjection: mat4x4f,
-  eye: vec4f,
-  glassA: vec4f,            // ior, roughness, thickness, dispersion
-  glassB: vec4f,            // absorption rgb, w = environment intensity
-  fallback: vec4f,          // background rgb — the off-frame / no-env answer
-  instance: vec4f,          // x = scale, y = shape (0 quad, 1 box, 2 octahedron)
-};
-
-@group(0) @binding(0) var<uniform> params: SceneParams;
-@group(0) @binding(1) var<storage, read> positions: array<vec3f>;
-${glassBindingsWgsl(options)}struct VertexOut {
-  @builtin(position) position: vec4f,
-  @location(0) normal: vec3f,
-  @location(1) world: vec3f,
-};
-
-${INSTANCE_SHAPES_WGSL}
-
-@vertex
-fn vs(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u32) -> VertexOut {
-  let shape = u32(params.instance.y);
-  let count = shapeVertexCount(shape);
-  let v = min(vertex, count - 1u);
-  let world = shapeVertex(shape, v) * params.instance.x + positions[instance];
-  var out: VertexOut;
-  out.position = params.viewProjection * vec4f(world, 1.0);
-  out.normal = shapeNormal(shape, v);
-  out.world = world;
-  return out;
-}
-
-${glassPyramidWgsl()}
-${glassFragmentWgsl(options)}`;
-}
+`;
 
 /**
  * T1355b — every name the lit surface generator declares around a Material · WGSL's code,
