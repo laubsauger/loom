@@ -538,10 +538,12 @@ describe("T1889b slice 6: the lobes beyond the primary", () => {
     expect(open(32, ROW)[0]).toBeGreaterThan(0.05);
     expect(hard(32, ROW)[0]).toBe(0);
     /* Straight under the lamp the fragment is 2 − half a pixel from it and the screen 1.5: the
-       depth behind is their difference less the cube's bias, one texel of its 48-texel face at
-       that distance, widened by the slope term (the body-form lambert is 1.5 ÷ 2.25), and a millimetre. */
+       depth behind is their difference less the cube's bias, one texel of its face at that
+       distance, widened by the slope term (the body-form lambert is 1.5 ÷ 2.25), and a
+       millimetre. The face is a tile of the 96-texel atlas, 32 texels across and 48 down, and
+       the texel is the coarser side's (B313): a 32nd of the face. */
     const distance = 2 - HALF_PIXEL;
-    const bias = ((2 * distance) / 48) * (1 + 2 * (1 - 1.5 / 2.25)) + 1e-3;
+    const bias = ((2 * distance) / 32) * (1 + 2 * (1 - 1.5 / 2.25)) + 1e-3;
     const through = Math.exp(-4 * (distance - 1.5 - bias));
     expect(Math.abs(behind(32, ROW)[0] / open(32, ROW)[0] / through - 1)).toBeLessThan(0.04);
   }, 180_000);

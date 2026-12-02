@@ -25,15 +25,17 @@ import { nodeGpuHost, probeDawn } from "./node-gpu-host.ts";
  *
  * THE FLAT SCENE. A floor, a box and an L, every face flat: the fix must change nothing
  * there and let no light into a shadow. Each pixel whose view ray meets one face at its centre
- * and at its four corners is classed by casting nine rays toward the light, from its place and
- * from places a PCF reach and a texel to either side across the light: all nine clear is LIT,
- * all nine blocked further away than the light's bias is SHADOWED, anything else is the
- * penumbra and is not asked (nor is a lit face grazed at a lambert under 0.5). A shadowed pixel
- * is black (ambient 0), and under a sun a lit one is the unshadowed picture's bytes (a Spot's
- * lit faces acne by its own bias: see there). The L's notch is the concave case: the arm along
- * x throws its shadow across the notch floor and up the corner of the other arm's inner wall.
- * Measured besides (not a gate here): these pictures, and a point light's, are the pre-T1961b
- * engine's bytes.
+ * and at its four corners is classed by casting rays toward the light from a square of places
+ * across the light, a texel apart, out to a PCF reach and a texel either side (every tap the
+ * kernel can read, T1967b): all clear is LIT; all blocked, with the surface the light's map
+ * holds (where the ray leaves the last block toward the light) further away than the light's
+ * bias and that reach, is SHADOWED; anything else is the penumbra and is not asked (nor is a
+ * lit face grazed at a lambert under 0.5). A shadowed pixel is black (ambient 0), and a lit
+ * one is the unshadowed picture's bytes, under a Spot too since B313. The L's notch is the
+ * concave case: the arm along x throws its shadow across the notch floor and up the corner of
+ * the other arm's inner wall. Measured besides when T1961b landed (not a gate here): these
+ * pictures, and a point light's, were the pre-T1961b engine's bytes; T1967b's kernel and
+ * B313's bias have moved them since.
  */
 
 const SIZE = 256;
@@ -69,7 +71,7 @@ const red = (words: Uint16Array, x: number, y: number): number => {
   const value = half(words[(y * SIZE + x) * 4] as number);
   return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
 };
-const sameBytes = (a: Uint16Array, b: Uint16Array, x: number, y: number): boolean => [0, 1, 2, 3].every((c) => a[(y * SIZE + x) * 4 + c] === b[(y * SIZE + x) * 4 + c]);
+const sameBytes = (a: Uint16Array, b: Uint16Array, x: number, y: number, steps = 0): boolean => [0, 1, 2, 3].every((c) => Math.abs((a[(y * SIZE + x) * 4 + c] as number) - (b[(y * SIZE + x) * 4 + c] as number)) <= steps);
 
 const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const add = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
@@ -205,6 +207,12 @@ const TRAVEL: Vec3 = [-1, -1, 1.2];
 const SUN_EXTENT = 4;
 /** The spot stands off the same way, aimed at the notch. */
 const LAMP: Vec3 = [2.8, 3, -3.4];
+/**
+ * A second spot, standing off the box's other side and higher, aimed at it: the box throws a
+ * shadow a metre and more long across floor it meets at lambert 0.55 to 0.65, so the box's
+ * contact shadow is asked (the first spot meets that floor under 0.5).
+ */
+const OVER: Vec3 = [-1.25, 4.5, -2.25];
 /** A lit face is asked where its lambert is 0.5 or more: a grazing face is the slope bias's matter, not the lookup's. */
 const ASKED_LAMBERT = 0.5;
 
@@ -284,14 +292,20 @@ const sunCaster = (softness: number): Caster => ({
   bias: (_place, l) => (0.0015 + 0.012 * (1 - l) * (softness === 0 ? 1 : softness + 1)) * (3 * SUN_EXTENT - 0.01),
   softness,
 });
-/** The spot: a perspective map SIZE texels high over its cone; T1915b's bias in texels at the place, and a millimetre. */
+/**
+ * The spot: a perspective map SIZE texels high over its cone. The bias that classes a pixel
+ * SHADOWED is T1915b's, from before B313 (one texel and 2 (1 − λ)(r + 1) more at the place, and
+ * a millimetre): B313 raised the slope term to cover the kernel's reach, and a pixel the old,
+ * smaller bias kept dark (the box's contact shadow on the floor, the L's in its notch) must still
+ * be black, so no light came in under an occluder with the larger one.
+ */
 const SPOT_CONE = 100;
-const spotCaster = (softness: number): Caster => {
+const spotCaster = (softness: number, lamp: Vec3 = LAMP): Caster => {
   /* `spotShadowMatrix`: the cone fits the map with the kernel's reach (softness + 1 texels) to spare either side. */
   const tangent = Math.tan(((SPOT_CONE / 2) * Math.PI) / 180) * (SIZE / (SIZE - 2 * (softness + 1)));
-  const texel = (place: Vec3): number => (2 * Math.hypot(...sub(LAMP, place)) * tangent) / SIZE;
+  const texel = (place: Vec3): number => (2 * Math.hypot(...sub(lamp, place)) * tangent) / SIZE;
   return {
-    toward: (place) => [unit(sub(LAMP, place)), Math.hypot(...sub(LAMP, place))],
+    toward: (place) => [unit(sub(lamp, place)), Math.hypot(...sub(lamp, place))],
     texel,
     bias: (place, l) => texel(place) * (1 + 2 * (1 - l) * (softness + 1)) + 1e-3,
     softness,
@@ -300,31 +314,61 @@ const spotCaster = (softness: number): Caster => {
 
 type Class = "lit" | "shadowed" | "penumbra";
 /**
- * Nine rays toward the light, from the place and from places (softness + 2) texels to either side
- * across it. A face turned from the light is asked too (its rays are blocked at once by its own
- * block, so it is never "shadowed": it is left out with the penumbra), and so is a lit face at a
- * lambert under `ASKED_LAMBERT`.
+ * How far along a ray toward the light the surface a light's map holds stands: where the ray
+ * leaves the last block it crosses before the light (the first surface the light sees), a ray
+ * that starts inside a block included. None when no block stands between the place and the light.
+ */
+function mapSurface(from: Vec3, direction: Vec3, distance: number): number | undefined {
+  let front: number | undefined;
+  for (const [, [min, max]] of BLOCKS) {
+    let near = -Infinity;
+    let far = Infinity;
+    for (let a = 0; a < 3; a += 1) {
+      const [o, d, low, high] = [from[a] as number, direction[a] as number, min[a] as number, max[a] as number];
+      if (Math.abs(d) < 1e-12) {
+        if (o <= low || o >= high) near = Infinity;
+        continue;
+      }
+      near = Math.max(near, Math.min((low - o) / d, (high - o) / d));
+      far = Math.min(far, Math.max((low - o) / d, (high - o) / d));
+    }
+    if (near <= far && far > 0 && near < distance) front = Math.max(front ?? 0, Math.min(far, distance));
+  }
+  return front;
+}
+/**
+ * Rays toward the light from the places on the face's own plane that a square across the light
+ * projects to, a texel apart, out to (softness + 2) texels either side: every tap the kernel
+ * reads, the outer ring of the weighted box at softness + 1 (T1967b) and a texel more. A place
+ * inside a block is blocked where its ray leaves the block (a ray cannot start in a solid and be
+ * clear: beside the foot of a lit wall the kernel reads the wall, and under a box the map holds
+ * the box's top). A face turned from the light is not asked (it is black with or without a
+ * shadow), nor is one met at a lambert under `ASKED_LAMBERT`.
  */
 function classify(hit: Hit, caster: Caster): Class {
   const [toward] = caster.toward(hit.place);
   const lambert = Math.max(dot(hit.normal, toward), 0);
-  if (lambert > 0 && lambert < ASKED_LAMBERT) return "penumbra";
+  if (lambert < ASKED_LAMBERT) return "penumbra";
   const across = unit(cross(toward, Math.abs(toward[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0]));
   const along = cross(toward, across);
-  const reach = (caster.softness + 2) * caster.texel(hit.place);
+  const steps = caster.softness + 2;
+  const texel = caster.texel(hit.place);
+  const reach = steps * texel;
   const bias = caster.bias(hit.place, lambert);
   let clear = 0;
   let deep = 0;
-  for (const a of [-1, 0, 1]) {
-    for (const b of [-1, 0, 1]) {
-      const from = add(add(hit.place, scale(hit.normal, 1e-5)), add(scale(across, a * reach), scale(along, b * reach)));
+  for (let a = -steps; a <= steps; a += 1) {
+    for (let b = -steps; b <= steps; b += 1) {
+      const aside = add(scale(across, a * texel), scale(along, b * texel));
+      const from = add(add(hit.place, scale(hit.normal, 1e-5)), add(aside, scale(toward, lambert > 0 ? -dot(hit.normal, aside) / lambert : 0)));
       const [direction, distance] = caster.toward(from);
-      const blocker = hitBlocks(from, direction);
-      if (blocker === undefined || blocker.t > distance) clear += 1;
-      else if (blocker.t > bias + reach) deep += 1;
+      const front = mapSurface(from, direction, distance);
+      if (front === undefined) clear += 1;
+      else if (front > bias + reach) deep += 1;
     }
   }
-  return clear === 9 ? "lit" : deep === 9 ? "shadowed" : "penumbra";
+  const all = (2 * steps + 1) ** 2;
+  return clear === all ? "lit" : deep === all ? "shadowed" : "penumbra";
 }
 
 describe("T1961b: flat faces read their shadows where they always did, on Dawn (§V147)", () => {
@@ -339,24 +383,36 @@ describe("T1961b: flat faces read their shadows where they always did, on Dawn (
     }
   });
 
+  /**
+   * What a picture is asked: lit and shadowed in the notch, at least `floor` shadowed floor pixels
+   * round the box, and the lit bytes to `steps` steps of a half float. A Spot's lit floor is asked
+   * against the same Spot as a row of the light table (it does not cast): the two are different
+   * programs and round a product differently, by one step, at a few pixels of 40,000.
+   */
+  const SUN_ASKS = { notch: true, floor: 2_000, steps: 0 };
   /*
-   * The Spot's lit faces are not asked to be the unshadowed bytes: its slope term (T1915b, one
-   * texel and 2 (1 − λ)(r + 1) more, the kernel centred by `suv × (size − 1)`) is short of a
-   * plane's own depth over the kernel's reach, so its lit faces acne, here by up to a quarter
-   * at lambert 0.56 to 0.75. Measured: the same bytes before T1961b (a flat face's patch height
-   * is zero), so it is the bias's matter and has its own row. A shadowed pixel is still asked
-   * to stay black: no light leaks in.
+   * B313: the Spot's lit faces are the unshadowed bytes. Before, its slope term (T1915b, one
+   * texel and 2 (1 − λ)(r + 1) more) fell short of a plane's own depth over the kernel's reach,
+   * and its lit faces acned here by up to a quarter at lambert 0.56 to 0.75 (before and after
+   * T1961b alike: a flat face's patch height is zero). A shadowed pixel is still asked to stay
+   * black, by the old bias's margin (see `spotCaster`): no light leaks in.
    */
   it.each([
-    ["a hard sun", { kind: "directional", direction: [...TRAVEL], intensity: 1, shadows: true, shadowExtent: SUN_EXTENT, shadowSoftness: 0 }, sunCaster(0), true],
-    ["a soft sun (Shadow Softness 2)", { kind: "directional", direction: [...TRAVEL], intensity: 1, shadows: true, shadowExtent: SUN_EXTENT, shadowSoftness: 2 }, sunCaster(2), true],
+    ["a hard sun", { kind: "directional", direction: [...TRAVEL], intensity: 1, shadows: true, shadowExtent: SUN_EXTENT, shadowSoftness: 0 }, sunCaster(0), SUN_ASKS],
+    ["a soft sun (Shadow Softness 2)", { kind: "directional", direction: [...TRAVEL], intensity: 1, shadows: true, shadowExtent: SUN_EXTENT, shadowSoftness: 2 }, sunCaster(2), SUN_ASKS],
     [
       "a soft spot (Shadow Softness 2)",
       { kind: "spot", position: [...LAMP], direction: sub([-0.2, 0, 0.2], LAMP), cone: SPOT_CONE, coneSoftness: 0, falloff: "soft", intensity: 20, range: 20, shadows: true, shadowExtent: 12, shadowSoftness: 2 },
       spotCaster(2),
-      false,
+      { notch: true, floor: 0, steps: 1 },
     ],
-  ] as const)("%s: the box's shadow on the floor and the L's in its own notch; shadowed pixels are black and lit ones the unshadowed bytes", async (_name, light, caster, exactLit) => {
+    [
+      "a soft spot off the box's other side (Shadow Softness 2)",
+      { kind: "spot", position: [...OVER], direction: sub([2.5, 0, 1.5], OVER), cone: SPOT_CONE, coneSoftness: 0, falloff: "soft", intensity: 20, range: 20, shadows: true, shadowExtent: 12, shadowSoftness: 2 },
+      spotCaster(2, OVER),
+      { notch: false, floor: 500, steps: 1 },
+    ],
+  ] as const)("%s: the box's shadow on the floor and the L's in its own notch; shadowed pixels are black and lit ones the unshadowed bytes", async (_name, light, caster, asks) => {
     const on = await frame({ lights: [light], flat: true, camera: FLAT_CAMERA });
     const off = await frame({ lights: [{ ...light, shadows: false }], flat: true, camera: FLAT_CAMERA });
     const counts = { lit: 0, shadowed: 0, penumbra: 0 };
@@ -376,16 +432,17 @@ describe("T1961b: flat faces read their shadows where they always did, on Dawn (
         const tally = where.get(region) ?? { lit: 0, shadowed: 0 };
         tally[kind] += 1;
         where.set(region, tally);
-        if (kind === "lit" ? exactLit && !sameBytes(on, off, x, y) : red(on, x, y) !== 0) wrong.push(`${kind} ${hit.face} (${x}, ${y}): ${red(off, x, y).toFixed(4)} unshadowed, ${red(on, x, y).toFixed(4)} shadowed`);
+        if (kind === "lit" ? !sameBytes(on, off, x, y, asks.steps) : red(on, x, y) !== 0) wrong.push(`${kind} ${hit.face} (${x}, ${y}): ${red(off, x, y).toFixed(4)} unshadowed, ${red(on, x, y).toFixed(4)} shadowed`);
       }
     }
     expect(wrong.slice(0, 12)).toEqual([]);
     // What was asked, so that a scene that framed nothing cannot pass: the concave corner's floor and wall each hold lit and
-    // shadowed pixels (the sun's: about a thousand and three to five hundred; the spot's: four hundred and seventy to five
-    // hundred), and under the sun the floor round the box holds thousands of shadowed ones.
+    // shadowed pixels (the suns': eight hundred to twelve hundred and four hundred and fifty to thirteen hundred; the first
+    // spot's: three hundred and forty to nine hundred and seventy), under the suns the floor round the box holds three and a
+    // half thousand shadowed ones, and under the second spot nine hundred and fifty, the box's contact shadow among them.
     const asked = (region: string): readonly [boolean, boolean] => [(where.get(region)?.lit ?? 0) > 50, (where.get(region)?.shadowed ?? 0) > 50];
-    expect([asked("notch floor"), asked("notch wall")]).toEqual([[true, true], [true, true]]);
+    if (asks.notch) expect([asked("notch floor"), asked("notch wall")]).toEqual([[true, true], [true, true]]);
     expect(counts.lit).toBeGreaterThan(20_000);
-    if (exactLit) expect(where.get("floor")?.shadowed ?? 0).toBeGreaterThan(2_000);
+    expect(where.get("floor")?.shadowed ?? 0).toBeGreaterThanOrEqual(asks.floor);
   }, 240_000);
 });

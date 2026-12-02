@@ -690,13 +690,23 @@ describe("T1589b slice 2: a spot is a kind of row, and its cone and its aim are 
  * 290 and 188 by more than 0.01, isolated pixels on the shadowed edges of its curved panels
  * (the largest 0.60). Before: E33 95847142d98c2921, E28 4a788f33d7591270, E69
  * 501f6a1dab7bb67f, E79 809a939aa0790fcd.
+ *
+ * RE-TAKEN ON PURPOSE BY T1967b and B313 (2026-12-02), the same four: the shadow kernel is the box centred where the fragment falls in the map, its outer ring weighted by the sub-texel fraction, and a lamp's (and a coarse sun's) bias covers a plane's own depth over the kernel's reach. E13
+ * casts nothing and did not move. Each one's picture was compared (frames 0 and 120, the
+ * Output, main against this change), and the change is the fix: soft edges that were one value
+ * a texel are ramps, and the texel-sized blocks and streaks along them are gone. E28 4,399 and
+ * 5,243 pixels of 331,776 moved, 1,732 and 2,005 by more than 0.01, along its shadows' edges
+ * (the largest 0.13); E33 82.6 and 71.4 thousand of 921,600, 438 and 354 by more than 0.01 (the
+ * largest 0.033); E69 7,258 and 7,157, 962 and 963 (0.048); E79 121.0 and 82.5 thousand, 16,278
+ * and 10,128 (0.67), the streaked acne across its orange panels' shaded sides gone. Before:
+ * E33 8896a00820aa1811, E28 10e041efc30c4921, E69 08a0b6c5313e6596, E79 b9b24d1613e570f9.
  */
 const PINNED: ReadonlyArray<readonly [example: string, fingerprint: string, casting: number, table: boolean]> = [
   ["E13-Prism", "b68c3d4fe0fe86b2", 0, false],
-  ["E33-Obol", "8896a00820aa1811", 1, true],
-  ["E28-Sundial", "10e041efc30c4921", 1, true],
-  ["E69-Burnish", "08a0b6c5313e6596", 1, true],
-  ["E79-Crucible", "b9b24d1613e570f9", 2, true],
+  ["E33-Obol", "81dbdd910adbbd88", 1, true],
+  ["E28-Sundial", "150e2926913a42ea", 1, true],
+  ["E69-Burnish", "aca1d0d8c8f89b96", 1, true],
+  ["E79-Crucible", "24f2c1f2a0fd7781", 2, true],
 ];
 
 function examplePlan(name: string) {

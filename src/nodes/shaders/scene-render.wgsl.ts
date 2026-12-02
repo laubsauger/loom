@@ -1825,13 +1825,13 @@ function biasLiteral(metres: number): string {
  * kernel that landed in one of them would have put a soft edge on E28's floor and a
  * hard one on the three boxes standing in the middle of it.
  *
- * `radius` is the light's Shadow Softness in SHADOW-MAP TEXELS. r taps out to (2r+1)²
- * loads on the integer texel grid, box-averaged, so the penumbra a straight edge gets
- * is 2r+1 texels wide with 2r+1 distinct levels across it — a RAMP, not a dimming: the
+ * `radius` is the light's Shadow Softness in SHADOW-MAP TEXELS: the box filter 2r+1 texels
+ * wide, centred where the fragment falls in the map (`pcfKernelWgsl`, T1967b), so the
+ * penumbra a straight edge gets is a continuous RAMP 2r+1 texels wide, not a dimming: the
  * fully-occluded interior still reads 0 and the fully-lit side still reads 1, which is
- * exactly what a uniformly darker shadow would not do. r = 0 emits the pre-T1285 text
- * byte for byte (§V309): turning the knob down is turning the feature OFF, not
- * approximating it with one tap of a loop.
+ * exactly what a uniformly darker shadow would not do. r = 0 is the pre-T1285 hard compare,
+ * one load of the texel the fragment falls in: turning the knob down is turning the feature
+ * OFF, not approximating it with one tap of a loop.
  *
  * THE BIAS, AND WHAT PCF DID TO IT — said out loud rather than quietly retuned. T624's
  * `0.0015 + 0.012·(1−λ)` is kept EXACTLY, and at r = 0 the emitted text is that line to
@@ -1852,6 +1852,92 @@ function biasLiteral(metres: number): string {
  * explicit (V426), and beyond it the light simply shines.
  */
 /**
+ * T1967b — THE SOFT KERNEL, one text for the three kinds of map (a sun's, a spot's, a cube
+ * face's tile): the shadow term at Shadow Softness r ≥ 1 is the share of a box 2r+1 texels
+ * wide, centred EXACTLY where the fragment falls in the map, that the map holds lit.
+ *
+ * Texel j covers [j, j+1) in texel units and its centre, j + 0.5, is where the sweep
+ * rasterized it, so a place `p` in the map (in texels: uv × size, not uv × (size − 1), which
+ * put the kernel up to a texel short of the fragment at the far side of the map) is
+ * `t = p − 0.5` texel centres along. With b = ⌊t⌋ and f = t − b the box [p − r − ½, p + r + ½]
+ * covers texels b − r … b + r + 1: the first by 1 − f, the last by f, every other whole. So
+ * the taps are a (2r+2)² square, the outer ring weighted by the sub-texel fraction, the
+ * weights summing to (2r+1)². The integer-texel box this replaces held one value while the
+ * fragment stayed in a texel and stepped by 1/(2r+1)² between texels: a grid of bands on a
+ * curved receiver (the pom-pom Balloons). The weighted box is continuous in `p`.
+ *
+ * In hardware, a comparison sampler's linear filter gives these weights for a 2×2, but it
+ * reads a depth-format texture, and these maps are r32float colour (a radial distance over
+ * the range for a spot or a cube face, the Hair model's depth behind the first surface read
+ * from the stored value, T1889b), so the weights are taken here.
+ *
+ * A plateau is exact: with no weighted tap shadowed the term is 1, with none lit it is 0
+ * (the lit sum is then a sum of zeros), so a lit floor is the unshadowed picture to the
+ * byte and softness is never dimming. `compare` reads `stored`, 1 lit and 0 shadowed (or a
+ * share of light through the first surface, `binary` false). Taps clamp to [first, last]:
+ * the map's edge, or the cube face's own tile.
+ */
+function pcfKernelWgsl(slot: number, r: number, place: string, first: string, last: string, compare: string, binary: boolean): string {
+  const taps = (2 * r + 1) * (2 * r + 1);
+  const weight = (axis: "x" | "y", offset: string): string =>
+    `select(select(1.0, pcfFrac.${axis}, ${offset} == ${r + 1}), 1.0 - pcfFrac.${axis}, ${offset} == -${r})`;
+  return `        let pcfTexel = ${place} - vec2f(0.5);
+        let pcfBase = vec2i(floor(pcfTexel));
+        let pcfFrac = pcfTexel - floor(pcfTexel);
+        var pcfLit = 0.0;
+${binary ? "        var pcfDark = 0.0;\n" : ""}        for (var oy = -${r}; oy <= ${r + 1}; oy = oy + 1) {
+          let wy = ${weight("y", "oy")};
+          for (var ox = -${r}; ox <= ${r + 1}; ox = ox + 1) {
+            let w = wy * ${weight("x", "ox")};
+            let stored = textureLoad(shadowMap${slot}, clamp(pcfBase + vec2i(ox, oy), ${first}, ${last}), 0).r;
+${
+  binary
+    ? `            let tap = ${compare};
+            pcfLit = pcfLit + w * tap;
+            pcfDark = pcfDark + w * (1.0 - tap);
+`
+    : `            pcfLit = pcfLit + w * ${compare};
+`
+}          }
+        }
+        shadow = ${binary ? `select(pcfLit / ${taps}.0, 1.0, pcfDark == 0.0)` : `pcfLit / ${taps}.0`};
+`;
+}
+
+/**
+ * B313 — THE SLOPE TERM OF A BIAS: what a plane's own depth grows by across the kernel's
+ * reach, per texel of reach.
+ *
+ * A texel spans t at right angles to the ray (a lamp's: 2d ÷ its map's texels across the
+ * field at distance d; a sun's: its volume's height ÷ its texels). On a plane met at angle θ
+ * to its normal (λ = cos θ) the ray through a texel one step along the plane's slope meets the
+ * plane t·tan θ further along. The kernel's taps reach r+1 texels along each map axis (the
+ * outer ring, weighted by the sub-texel fraction, T1967b), so along a slope that runs
+ * diagonally across the map up to √2 (r+1): the plane under a tap stands up to
+ * √2 (r+1) t tan θ deeper than the fragment, and a bias short of that shades a lit plane with
+ * its own depth. A lamp's old term, 2 (1 − λ)(r+1) texels, is below tan θ at every angle (it
+ * goes as θ² where tan θ goes as θ): measured, a casting spot's lit flat faces at λ 0.56 to
+ * 0.75 and Softness 2 were up to 25% dark. A sun's, T624's 0.012 (1 − λ)(r+1) of its depth, was
+ * measured on maps fine enough; on a coarse one (a texel of a tenth of a metre) it falls short
+ * the same way.
+ *
+ * tan θ grows without bound toward grazing, and a bias without bound lets light through any
+ * occluder at a grazing receiver. So the term is held at the old one's own ceiling (its value
+ * at λ = 0: 2 texels for a lamp, 0.012 of the depth for a sun), the bias every grazing receiver
+ * already had: no receiver gets more bias than one did before, and where the ceiling does not
+ * bind (for a lamp, √2 tan θ ≤ 2, λ ≥ 0.58) the reach is covered. On a plane met at θ the bias
+ * lets light a distance (bias × sin θ) under an occluder standing on it: at most about the
+ * kernel's own half-width on that plane, (r + ½) t ÷ cos θ, at every angle. A sun keeps T624's
+ * term where it is the larger, so a map fine enough for it moves nothing.
+ *
+ * A line under the Hair model reads its BODY-FORM term as `lambert` (T1889b), which is no
+ * plane's slope: it keeps the old term, and a coat's depth behind its body is what it was.
+ */
+const PLANE_SLOPE_WGSL = "1.41421356 * sqrt(max(1.0 - lambert * lambert, 0.0)) / max(lambert, 1e-4)";
+/** B313: a lamp's slope term, in texels a texel of reach (see `PLANE_SLOPE_WGSL`'s docblock). */
+const lampSlopeWgsl = (hairLines: boolean): string => (hairLines ? "2.0 * (1.0 - lambert)" : `min(${PLANE_SLOPE_WGSL}, 2.0)`);
+
+/**
  * T1362b — the shadow term of a POINT light's slot: pick the cube face by the dominant axis
  * of light → fragment, project with that face's own matrix (the one the sweep drew it with),
  * and compare RADIAL distance ÷ range against the atlas tile, PCF taps clamped inside the
@@ -1860,17 +1946,19 @@ function biasLiteral(metres: number): string {
  *
  * The bias is measured in SHADOW-MAP TEXELS at the fragment, not in a share of the range: a
  * face texel covers 2·d ÷ tile metres at distance d, so the bias is one texel plus the slope
- * term over the kernel's reach, converted to the stored units (÷ range). A fixed share of
- * the range grows with it — at an 80 m range it was over a metre, thicker than a furnace
- * shell, and the arc shone through the wall it sits behind.
+ * term over the kernel's reach (`lampSlopeWgsl`, B313), converted to the stored units
+ * (÷ range). A fixed share of the range grows with it — at an 80 m range it was over a metre,
+ * thicker than a furnace shell, and the arc shone through the wall it sits behind. A tile is
+ * a third of the atlas across and a half of it down, so its texels are not square (on a
+ * square output a face is 2/3 as many texels across as down): the texel is the coarser side's.
  */
-function pointShadowFactorWgsl(slot: number, radius: number, extraBias = 0, absorption?: string, place = "input.world"): EmittedWgsl {
+function pointShadowFactorWgsl(slot: number, radius: number, extraBias = 0, absorption?: string, place = "input.world", hairLines = false): EmittedWgsl {
   const r = Math.max(0, Math.min(4, Math.floor(radius)));
   /* T1889b: as `shadowFactorWgsl`'s, for a cube: the stored value is radial distance over the
      light's range, so a depth behind the first surface is their difference times the range. */
   const through = absorption === undefined ? undefined : `exp(-${absorption} * max(current - bias - stored, 0.0) * params.shadow${slot}Light.w)`;
   const extra = extraBias > 0 ? ` + ${biasLiteral(extraBias)}` : "";
-  const taps = (2 * r + 1) * (2 * r + 1);
+  const compare = through ?? "select(1.0, 0.0, current - bias > stored)";
   const faceCases = [1, 2, 3, 4, 5].map((face) => `        case ${face}u: { faceMatrix = params.shadow${slot}Face${face}; }`).join("\n");
   return wgsl`    var shadow = 1.0;
     {
@@ -1894,21 +1982,21 @@ ${faceCases}
         let sc = faceMatrix * vec4f(${place}, 1.0);
         let suv = clamp(vec2f(sc.x / sc.w * 0.5 + 0.5, 0.5 - sc.y / sc.w * 0.5), vec2f(0.0), vec2f(1.0));
         let atlas = vec2f(textureDimensions(shadowMap${slot}, 0));
-        let tile = floor(atlas / vec2f(3.0, 2.0));
-        let origin = vec2i(vec2f(f32(face % 3u), f32(face / 3u)) * tile);
-        let last = origin + vec2i(tile) - vec2i(1);
-        let centre = origin + vec2i(suv * (tile - vec2f(1.0)));
-        let texelWorld = 2.0 * length(lightToFragment) / max(tile.y, 1.0);
-        let bias = (texelWorld * (1.0 + 2.0 * (1.0 - lambert) * ${r + 1}.0) + 1e-3${extra}) / max(params.shadow${slot}Light.w, 1e-4);
-        var lit = 0.0;
-        for (var oy = -${r}; oy <= ${r}; oy = oy + 1) {
-          for (var ox = -${r}; ox <= ${r}; ox = ox + 1) {
-            let stored = textureLoad(shadowMap${slot}, clamp(centre + vec2i(ox, oy), origin, last), 0).r;
-            lit = lit + ${through === undefined ? "select(1.0, 0.0, current - bias > stored)" : through};
-          }
-        }
-        shadow = lit / ${taps}.0;
-      }
+        /* T1967b: the face's tile is the atlas's own third by half, as the sweep draws it
+           (its cubeTile), whole texels or not; its taps are the texels whose centres it holds. */
+        let tile = atlas / vec2f(3.0, 2.0);
+        let corner = vec2f(f32(face % 3u), f32(face / 3u)) * tile;
+        let first = vec2i(ceil(corner - vec2f(0.5)));
+        let last = vec2i(ceil(corner + tile - vec2f(0.5))) - vec2i(1);
+        let texelWorld = 2.0 * length(lightToFragment) / max(min(tile.x, tile.y), 1.0);
+        let bias = (texelWorld * (1.0 + ${lampSlopeWgsl(hairLines)} * ${r + 1}.0) + 1e-3${extra}) / max(params.shadow${slot}Light.w, 1e-4);
+${
+  r === 0
+    ? `        let stored = textureLoad(shadowMap${slot}, clamp(vec2i(floor(corner + suv * tile)), first, last), 0).r;
+        shadow = ${compare};
+`
+    : pcfKernelWgsl(slot, r, "corner + suv * tile", "first", "last", compare, through === undefined)
+}      }
     }
 `;
 }
@@ -1922,11 +2010,11 @@ ${faceCases}
  * tangent of half the vertical field of view). Outside the map or beyond the range is
  * unshadowed: the map holds the whole cone, so the light is nothing there.
  */
-function spotShadowFactorWgsl(slot: number, radius: number, extraBias = 0, absorption?: string, place = "input.world"): EmittedWgsl {
+function spotShadowFactorWgsl(slot: number, radius: number, extraBias = 0, absorption?: string, place = "input.world", hairLines = false): EmittedWgsl {
   const r = Math.max(0, Math.min(4, Math.floor(radius)));
   const through = absorption === undefined ? undefined : `exp(-${absorption} * max(current - bias - stored, 0.0) * params.shadow${slot}Light.w)`;
   const extra = extraBias > 0 ? ` + ${biasLiteral(extraBias)}` : "";
-  const taps = (2 * r + 1) * (2 * r + 1);
+  const compare = through ?? "select(1.0, 0.0, current - bias > stored)";
   return wgsl`    var shadow = 1.0;
     {
       let lightToFragment = ${place} - params.shadow${slot}Light.xyz;
@@ -1936,19 +2024,16 @@ function spotShadowFactorWgsl(slot: number, radius: number, extraBias = 0, absor
         let suv = vec2f(sc.x / sc.w * 0.5 + 0.5, 0.5 - sc.y / sc.w * 0.5);
         let sdims = vec2f(textureDimensions(shadowMap${slot}, 0));
         let last = vec2i(sdims) - vec2i(1);
-        let centre = vec2i(suv * (sdims - vec2f(1.0)));
         let focal = length(vec3f(params.shadow${slot}Matrix[0].y, params.shadow${slot}Matrix[1].y, params.shadow${slot}Matrix[2].y));
         let texelWorld = 2.0 * length(lightToFragment) / max(focal * sdims.y, 1.0);
-        let bias = (texelWorld * (1.0 + 2.0 * (1.0 - lambert) * ${r + 1}.0) + 1e-3${extra}) / max(params.shadow${slot}Light.w, 1e-4);
-        var lit = 0.0;
-        for (var oy = -${r}; oy <= ${r}; oy = oy + 1) {
-          for (var ox = -${r}; ox <= ${r}; ox = ox + 1) {
-            let stored = textureLoad(shadowMap${slot}, clamp(centre + vec2i(ox, oy), vec2i(0), last), 0).r;
-            lit = lit + ${through === undefined ? "select(1.0, 0.0, current - bias > stored)" : through};
-          }
-        }
-        shadow = lit / ${taps}.0;
-      }
+        let bias = (texelWorld * (1.0 + ${lampSlopeWgsl(hairLines)} * ${r + 1}.0) + 1e-3${extra}) / max(params.shadow${slot}Light.w, 1e-4);
+${
+  r === 0
+    ? `        let stored = textureLoad(shadowMap${slot}, min(vec2i(suv * sdims), last), 0).r;
+        shadow = ${compare};
+`
+    : pcfKernelWgsl(slot, r, "suv * sdims", "vec2i(0)", "last", compare, through === undefined)
+}      }
     }
 `;
 }
@@ -1969,7 +2054,7 @@ const spotConeWgsl = (index: number): string => `      {
       }
 `;
 
-function shadowFactorWgsl(slot: number, radius: number, extraBias = 0, absorption?: string, place = "input.world"): EmittedWgsl {
+function shadowFactorWgsl(slot: number, radius: number, extraBias = 0, absorption?: string, place = "input.world", hairLines = false): EmittedWgsl {
   const r = Math.max(0, Math.floor(radius));
   /* T1889b: a line under the Hair model takes a tap as light that came THROUGH what the map
      saw first: `exp(-absorption × its depth behind that surface)`, the depth in world units
@@ -2006,7 +2091,13 @@ function shadowFactorWgsl(slot: number, radius: number, extraBias = 0, absorptio
            the lit half of a medallion and this removes it without visible peter-panning
            (the slope term only reaches its maximum where the light is already grazing
            and the surface is dark anyway). */
-        let bias = 0.0015 + 0.012 * (1.0 - lambert)${reach}${extra};
+${
+  hairLines
+    ? `        let bias = 0.0015 + 0.012 * (1.0 - lambert)${reach}${extra};`
+    : `        /* B313: or the plane's own depth over a texel of this map where that is the larger
+           (a coarse map), held at the ceiling T624's term reaches at grazing. */
+        let bias = 0.0015 + max(0.012 * (1.0 - lambert), min(${PLANE_SLOPE_WGSL} * 2.0 / max(length(vec3f(params.shadow${slot}Matrix[0].y, params.shadow${slot}Matrix[1].y, params.shadow${slot}Matrix[2].y)) * sdims.y, 1.0) * length(vec3f(params.shadow${slot}Matrix[0].z, params.shadow${slot}Matrix[1].z, params.shadow${slot}Matrix[2].z)), 0.012))${reach}${extra};`
+}
 `;
   const head = `    var shadow = 1.0;
     {
@@ -2016,27 +2107,18 @@ function shadowFactorWgsl(slot: number, radius: number, extraBias = 0, absorptio
         let sdims = vec2f(textureDimensions(shadowMap${slot}, 0));
 `;
   if (r === 0) {
-    return wgsl`${head}        let stored = textureLoad(shadowMap${slot}, vec2i(suv * (sdims - vec2f(1.0))), 0).r;
+    /* T1967b: the texel the fragment falls in, uv × size (the last one at uv = 1). */
+    return wgsl`${head}        let stored = textureLoad(shadowMap${slot}, min(vec2i(suv * sdims), vec2i(sdims) - vec2i(1)), 0).r;
 ${bias}        ${through === undefined ? "if (sc.z - bias > stored) { shadow = 0.0; }" : `shadow = ${through};`}
       }
     }
 `;
   }
-  const taps = (2 * r + 1) * (2 * r + 1);
   /* Clamped to the map's own edge rather than treated as out-of-volume: a receiver one
      texel inside the border would otherwise take a partly-lit average from taps that
      fell off the map, which reads as a bright fringe all the way round the volume. */
-  return wgsl`${head}        let scentre = vec2i(suv * (sdims - vec2f(1.0)));
-        let slast = vec2i(sdims) - vec2i(1);
-${bias}        var slit = 0.0;
-        for (var oy = -${r}; oy <= ${r}; oy = oy + 1) {
-          for (var ox = -${r}; ox <= ${r}; ox = ox + 1) {
-            let stored = textureLoad(shadowMap${slot}, clamp(scentre + vec2i(ox, oy), vec2i(0), slast), 0).r;
-            slit = slit + ${through === undefined ? "select(1.0, 0.0, sc.z - bias > stored)" : through};
-          }
-        }
-        shadow = slit / ${taps}.0;
-      }
+  return wgsl`${head}        let slast = vec2i(sdims) - vec2i(1);
+${bias}${pcfKernelWgsl(slot, r, "suv * sdims", "vec2i(0)", "slast", through ?? "select(1.0, 0.0, sc.z - bias > stored)", through === undefined)}      }
     }
 `;
 }
@@ -2146,10 +2228,10 @@ function buildSceneSurfaceModule(asked: SceneShadingOptions): SceneSurfaceModule
     const place = terminator ? "shadowPlace" : undefined;
     return `${terminator ? SHADOW_PLACE_WGSL : ""}${
       pointSlots.has(slot)
-        ? pointShadowFactorWgsl(slot, options.shadowSoftness?.[slot] ?? 0, options.shadowBias?.[slot] ?? 0, absorption, place)
+        ? pointShadowFactorWgsl(slot, options.shadowSoftness?.[slot] ?? 0, options.shadowBias?.[slot] ?? 0, absorption, place, hair)
         : spotSlots.has(slot)
-        ? spotShadowFactorWgsl(slot, options.shadowSoftness?.[slot] ?? 0, options.shadowBias?.[slot] ?? 0, absorption, place)
-        : shadowFactorWgsl(slot, options.shadowSoftness?.[slot] ?? 0, options.shadowBias?.[slot] ?? 0, absorption, place)
+        ? spotShadowFactorWgsl(slot, options.shadowSoftness?.[slot] ?? 0, options.shadowBias?.[slot] ?? 0, absorption, place, hair)
+        : shadowFactorWgsl(slot, options.shadowSoftness?.[slot] ?? 0, options.shadowBias?.[slot] ?? 0, absorption, place, hair)
     }`;
   };
   const environment = options.environment === true && lit(options.model);

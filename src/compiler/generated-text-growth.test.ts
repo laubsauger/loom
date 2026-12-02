@@ -1420,9 +1420,14 @@ const NOT_YET_DATA: Readonly<Record<string, Debt>> = {
      the debt, and it goes with slices 4 and 5. T1961b (2026-12-02): each casting block reads its
      shadow at the triangle's smooth patch, one line of 154 bytes moving its lookup by the patch's
      height toward that light (3,910 and 3,885 were the smaller numbers before; the larger moved
-     with them). The patch itself is once a fragment, before the lights, and grows with nothing. */
+     with them). The patch itself is once a fragment, before the lights, and grows with nothing.
+     T1967b and B313 (2026-12-02): each casting block's kernel weights its outer ring by the
+     sub-texel fraction (the loop one tap wider each way, the two weights and a lit and a dark
+     sum) and its bias covers a plane's own depth over the kernel's reach (a sun's reads its
+     map's texel off its matrix): 898 bytes a sun's block and 741 a point light's (4,064 and
+     4,039 were the smaller numbers before; the larger moved with them). */
   "render.lights/casting": lightBlocks({
-    grows: { "scene:#/fs": [4064, 4070] },
+    grows: { "scene:#/fs": [4962, 4974] },
     members: 4,
     bindings: 1,
     passes: 2,
@@ -1430,7 +1435,7 @@ const NOT_YET_DATA: Readonly<Record<string, Debt>> = {
     largest: { count: 16, code: "compiler/binding-budget" },
   }),
   "render.lights/casting point lights": lightBlocks({
-    grows: { "scene:#/fs": [4039, 4053] },
+    grows: { "scene:#/fs": [4780, 4794] },
     members: 10,
     bindings: 1,
     passes: 7,

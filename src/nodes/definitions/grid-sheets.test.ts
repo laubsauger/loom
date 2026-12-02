@@ -150,12 +150,15 @@ const coloured: Pick<Scene, "points" | "edges" | "last"> = {
  * shadow hands its tangent plane on from the vertex stage and reads the shadow on its
  * triangle's smooth patch. Before: 206b805987fd408d (the Phong tube), b3dfb353a6719635 (the
  * PBR grid).
+ *
+ * T1967b and B313 (2026-12-02) moved the same two, on purpose: the shadow kernel is the box centred where the fragment falls in the map, its outer ring weighted by the sub-texel fraction, and a lamp's (and a coarse sun's) bias covers a plane's own depth over the kernel's reach. Before:
+ * fd6a4743319c05c1 (the Phong tube), b720bdb45f4f2a6b (the PBR grid).
  */
 const ONE_SHEET: ReadonlyArray<readonly [name: string, fingerprint: string, scene: Scene]> = [
   ["a lit grid, the default material", "93ef4dea7465605b", { ...grid({ cols: 8, rows: 6, count: 48 }) }],
   [
     "a Phong tube under a casting sun, with every output and occlusion on",
-    "fd6a4743319c05c1",
+    "bc9d6d9bc5cce492",
     {
       ...tube({ cols: 12, rows: 5, count: 60 }),
       material: curveNode("material_skin", "materialPhong", {}),
@@ -166,7 +169,7 @@ const ONE_SHEET: ReadonlyArray<readonly [name: string, fingerprint: string, scen
   ],
   [
     "a PBR grid under a casting point light: the cube faces",
-    "b720bdb45f4f2a6b",
+    "3ab4be91b7478c57",
     { ...grid({ cols: 8, rows: 6, count: 48 }), material: curveNode("material_skin", "materialPbr", {}), light: { kind: "point", position: [0, 2, 2], shadows: true, shadowExtent: 8 } },
   ],
   ["a tinted grid: its colour attribute mapped to Tint", "fe5008ac9de4e051", { ...coloured, geometry: { tint: mappedTo("color", [1, 1, 1, 1]) } }],

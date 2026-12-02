@@ -116,17 +116,24 @@ const digest = (texts: ReadonlyArray<readonly [string, string]>): string =>
  * rows did not move. Before: lambert surface b6b72cb36b493ecd, phong surface e1d397a6637e39f6,
  * pbr surface 9d45139f9c166dc8, pbr surface every lobe ead059937020407f, pbr rings and a
  * projector 4d033b23434bd398.
+ *
+ * T1967b and B313 (2026-12-02) re-took the nine that read a casting light's shadow: the shadow kernel is the box centred where the fragment falls in the map, its outer ring weighted by the sub-texel fraction, and a lamp's (and a coarse sun's) bias covers a plane's own depth over the kernel's reach
+ * (a line under the Hair model keeps its old slope term, and moved for the kernel). The table
+ * rows did not move. Before: lambert surface 9960dd30cbbb7d82, phong surface 80f2300a8c3f13e7,
+ * pbr surface 3356fb5f263c7d2c, pbr surface every lobe 5f67b1a971af6847, lambert boxes
+ * bb08f4cc1bbb1553, phong boxes c5c703375585396c, pbr boxes 8a2f972c6d103d22, hair lines
+ * abaadb1bda40e8a7, pbr rings and a projector 4f3a38e67b1b2ee8.
  */
 const BEFORE_SHADING: Readonly<Record<string, string>> = {
-  "lambert surface": "9960dd30cbbb7d82",
-  "phong surface": "80f2300a8c3f13e7",
-  "pbr surface": "3356fb5f263c7d2c",
-  "pbr surface, every lobe": "5f67b1a971af6847",
-  "lambert boxes": "bb08f4cc1bbb1553",
-  "phong boxes": "c5c703375585396c",
-  "pbr boxes": "8a2f972c6d103d22",
-  "hair lines": "abaadb1bda40e8a7",
-  "pbr rings and a projector": "4f3a38e67b1b2ee8",
+  "lambert surface": "d5100c535d5debd8",
+  "phong surface": "0e3c067900d5adc9",
+  "pbr surface": "b8b76aaca72297ca",
+  "pbr surface, every lobe": "814b0a611ce3d04d",
+  "lambert boxes": "f8bda3e4abdad139",
+  "phong boxes": "f87034e540ae2c54",
+  "pbr boxes": "81c02457ac7718e4",
+  "hair lines": "591c54cec6840ddd",
+  "pbr rings and a projector": "8308ff64e6cb4af2",
   "light table rows": "dcd9fd3552567205",
 };
 
