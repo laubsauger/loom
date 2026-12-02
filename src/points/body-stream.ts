@@ -25,7 +25,8 @@ import type { PointAttributeSchema } from "./attributes.ts";
  *
  *  0 `seq`        1 for the first sample, then +1 each sample; 0 = nothing has arrived.
  *  1 `motion`     raised on a discontinuity of MOTION (a new track, a person lost and
- *                 found, a reconnect, a topology change): the playout never mixes across it.
+ *                 found, a reconnect, a topology change; T1942b: not a short dropout of the
+ *                 same track found near where it was): the playout never mixes across it.
  *  2 `generation` `motion`'s changes plus every reference capture: what a network resets on.
  *  3 `interval`   f32 seconds: the source's period as the playout fitted it (information only).
  *  4–6 `anchor`   f32 x, y, z: the person's middle (the hips' midpoint when the joints are

@@ -10,6 +10,7 @@ import { cameraPayloadMatrix, transformPoint } from "../domain/geometry/camera.t
 import { buildProjectFile } from "../domain/project/project-file.ts";
 import { testDocument, testSettings } from "../domain/project/test-support.ts";
 import type { GraphDocument } from "../domain/types/graph.ts";
+import { SHARED_UNIFORMS_WGSL } from "../runtime/backend/shared-uniforms.ts";
 import { probeDawn } from "../runtime/backend/vgpu/node-gpu-host.ts";
 import { outputNodeOf, prepareProject, renderFrames, type OutputFrame } from "./offline-render.ts";
 
@@ -28,7 +29,10 @@ import { outputNodeOf, prepareProject, renderFrames, type OutputFrame } from "./
  *    (a discontinuity is not mixed across);
  *  - two renders of a frame are the same bytes; a render that starts at frame 20 makes frame 20
  *    of a render from 0 (nothing carries from frame to frame);
- *  - with Take Loop the take plays again: frame 30 + n is frame n.
+ *  - with Take Loop the take plays again: frame 30 + n is frame n;
+ *  - T1927b: the node's channels resolve in the render's value graph, read directly
+ *    (`op('body_take').chan.generation`) and through its Info port and an Expression node (the
+ *    looks' reset patch reads them that way), and change on the frame the body does.
  */
 
 const SIZE = 64;
@@ -51,7 +55,30 @@ function takeBytes(): Uint8Array {
   return recorder.finish();
 }
 
-function projectText(file: string, loop: boolean): string {
+/**
+ * T1927b: red where the generation read directly is 2, green where the one read through the
+ * Info port and an Expression node is 2, blue where the direct one is 1. Channels the render
+ * did not resolve leave the parameters at their static 0 (and the Expression's default -1).
+ */
+const CHANNELS = `${SHARED_UNIFORMS_WGSL}
+struct Params {
+  direct: f32, // @default 0  op('body_take').chan.generation
+  wired: f32, // @default 0  op('expression_generation').chan.generation
+};
+@group(0) @binding(0) var inputSampler: sampler;
+@group(0) @binding(1) var inputTexture: texture_2d<f32>;
+@group(0) @binding(2) var<uniform> frameU: SharedFrame;
+@group(0) @binding(3) var<uniform> params: Params;
+
+@fragment
+fn fs(@location(0) uv: vec2f) -> @location(0) vec4f {
+  return vec4f(select(0.0, 1.0, params.direct == 2.0), select(0.0, 1.0, params.wired == 2.0), select(0.0, 1.0, params.direct == 1.0), 1.0);
+}`;
+
+const reads = (source: string): never =>
+  ({ mode: "expression", bindings: { expression: { kind: "expression", source }, static: { kind: "static", value: 0 } } }) as never;
+
+function projectText(file: string, loop: boolean, shown: "shot" | "fx" = "shot"): string {
   const graph: GraphDocument = graphOf(
     [
       node("body", "bodyMeshIn", { source: "take", take: file, takeLoop: loop, recenter: "off" }, { label: "body_take" }),
@@ -60,10 +87,16 @@ function projectText(file: string, loop: boolean): string {
       node("sun", "light", { kind: "directional", direction: [0, 0, -1], intensity: 1 }, { label: "light_sun" }),
       node("shot", "render", { scenes: "geometry_body", camera: "camera_front", lights: "light_sun", ambientColor: [1, 1, 1, 1], ambientIntensity: 0.12 }, { label: "render_shot" }),
       node("out", "output", {}, { label: "output_main" }),
+      // T1927b: the channels, read the two ways a network reads them.
+      node("expr", "valueExpression", { defaults: "generation = -1", expressions: "generation = generation" }, { label: "expression_generation" }),
+      node("seed", "solid", { color: [0, 0, 0, 1] }, { label: "solid_seed" }),
+      node("fx", "customWgsl", { source: CHANNELS, direct: reads("op('body_take').chan.generation"), wired: reads("op('expression_generation').chan.generation") }, { label: "fx_channels" }),
     ],
     {
       e1: { id: "e1", source: { nodeId: "body", portId: "out" }, target: { nodeId: "geo", portId: "points" } },
-      e2: { id: "e2", source: { nodeId: "shot", portId: "out" }, target: { nodeId: "out", portId: "input" } },
+      e2: { id: "e2", source: { nodeId: shown, portId: "out" }, target: { nodeId: "out", portId: "input" } },
+      e3: { id: "e3", source: { nodeId: "body", portId: "info" }, target: { nodeId: "expr", portId: "in" } },
+      e4: { id: "e4", source: { nodeId: "seed", portId: "out" }, target: { nodeId: "fx", portId: "input" } },
     },
   );
   const settings = testSettings({ outputResolution: { width: SIZE, height: SIZE }, workingFormat: "rgba8unorm" });
@@ -85,28 +118,28 @@ const litAt = (frame: OutputFrame, at: number): boolean => frame.rgba[at]! > 0;
 
 let dawnError: string | undefined;
 let dir = "";
-const projects: Record<"loop" | "once", string> = { loop: "", once: "" };
+const projects: Record<"loop" | "once" | "channels", string> = { loop: "", once: "", channels: "" };
 beforeAll(async () => {
   dawnError = (await probeDawn()).error;
   dir = mkdtempSync(join(tmpdir(), "loom-render-take-"));
   mkdirSync(join(dir, "media"));
   writeFileSync(join(dir, "media", "body.loomtake"), takeBytes());
-  for (const loop of [true, false]) {
-    const path = join(dir, `take-render-${loop ? "loop" : "once"}.loom.json`);
-    writeFileSync(path, projectText("media/body.loomtake", loop));
-    projects[loop ? "loop" : "once"] = path;
+  for (const which of ["loop", "once", "channels"] as const) {
+    const path = join(dir, `take-render-${which}.loom.json`);
+    writeFileSync(path, projectText("media/body.loomtake", which === "loop", which === "channels" ? "fx" : "shot"));
+    projects[which] = path;
   }
 }, 60_000);
 afterAll(() => {
   if (dir !== "") rmSync(dir, { recursive: true, force: true });
 });
 
-async function render(which: "loop" | "once", first: number, count: number): Promise<OutputFrame[]> {
+async function render(which: "loop" | "once" | "channels", first: number, count: number): Promise<OutputFrame[]> {
   if (dawnError !== undefined) throw new Error(`Dawn did not start: ${dawnError}`);
   const path = projects[which];
   const prepared = prepareProject(readFileSync(path, "utf8"), { path });
   const frames: OutputFrame[] = [];
-  await renderFrames({ project: prepared, outputNodeId: outputNodeOf(prepared.document, "render_shot"), fps: FPS, spp: 1, first, count, onFrame: (frame) => void frames.push(frame) });
+  await renderFrames({ project: prepared, outputNodeId: outputNodeOf(prepared.document, which === "channels" ? "fx_channels" : "render_shot"), fps: FPS, spp: 1, first, count, onFrame: (frame) => void frames.push(frame) });
   return frames;
 }
 
@@ -124,6 +157,19 @@ describe("pnpm render plays a Body Mesh In take (T1922b)", () => {
     expect(Buffer.from(alone[0]!.rgba.buffer).equals(Buffer.from(first[20]!.rgba.buffer))).toBe(true);
     // Frame 12 is a body between two samples, not a held one: it differs from frame 11.
     expect(Buffer.from(first[12]!.rgba.buffer).equals(Buffer.from(first[11]!.rgba.buffer))).toBe(false);
+  });
+
+  it("resolves the node's channels in the render's value graph, directly and through Info, changing on the frame the body does (T1927b)", async () => {
+    const channels = await render("channels", 0, 24);
+    const bodies = await render("once", 0, 24);
+    // [direct is 2, wired is 2, direct is 1], each lit or dark, exactly.
+    const read = (frame: OutputFrame): number[] => [...frame.rgba.subarray(0, 3)].map((value) => (value === 0 ? 0 : value > 65_000 ? 1 : value));
+    for (let index = 0; index < 24; index += 1) {
+      const second = index >= 20;
+      expect([index, ...read(channels[index]!)]).toEqual([index, second ? 1 : 0, second ? 1 : 0, second ? 0 : 1]);
+      // The generation changes on the frame the new person is drawn, not a frame after.
+      expect([index, litAt(bodies[index]!, RIGHT)]).toEqual([index, second]);
+    }
   });
 
   it("loops: frame 30 + n of a looped take is frame n, and without Loop the last pose holds", async () => {

@@ -40,8 +40,12 @@ export interface FakeHmrStudio {
    * waiting for the client to have taken a frame: no clock, no polling.
    */
   waitForPulls(count: number): Promise<void>;
-  /** Answers the next pull (waiting for one if none is pending) with a frame of these people, and a picture when given one (T1922b). */
-  send(persons: ReadonlyArray<FakePerson>, picture?: Uint8Array): Promise<void>;
+  /**
+   * Answers the next pull (waiting for one if none is pending) with a frame of these people, and
+   * a picture when given one (T1922b). `header` joins the frame's header: HMR Studio's
+   * `frameId` and `ts` (T1942b).
+   */
+  send(persons: ReadonlyArray<FakePerson>, picture?: Uint8Array, header?: Readonly<Record<string, unknown>>): Promise<void>;
   /** T1922b: the pulls that asked for the picture (`preview: true`). */
   picturePulls(): number;
   /** Answers the next pull with `depth-empty`. */
@@ -179,8 +183,8 @@ export async function startFakeHmrStudio(options: { readonly faces: readonly num
     async waitForPulls(count) {
       while (pullCount < count) await new Promise<void>((resolve) => waiters.push(resolve));
     },
-    async send(persons, picture) {
-      (await nextPull()).write(frameOf(0x2, encodeFakeMeshFrame(persons, {}, picture)));
+    async send(persons, picture, header = {}) {
+      (await nextPull()).write(frameOf(0x2, encodeFakeMeshFrame(persons, header, picture)));
     },
     async sendEmpty() {
       (await nextPull()).write(frameOf(0x1, Buffer.from(JSON.stringify({ type: "depth-empty" }))));

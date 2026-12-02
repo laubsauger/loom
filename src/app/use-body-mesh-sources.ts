@@ -13,19 +13,21 @@ import { bodySourceIdsFor } from "@/points/body-stream.ts";
 import { HMR_STUDIO_BRIDGE_URL } from "@devices/hmr-studio-protocol.ts";
 import {
   BODY_CHANNEL_NAMES,
+  bodyFrameChannels,
   bodySourceFeeds,
   selectionFromParameters,
   createHmrStudioClient,
   liveFrameClock,
   type BodyChannels,
   type BodyFeed,
+  type BodyFrameClock,
   type BodySelection,
   type BodySourceKey,
   type BodyTopology,
   type HmrStudioClient,
 } from "@devices/hmr-studio.ts";
 import { playoutFromParameters, type PlayoutSettings } from "@devices/body-playout.ts";
-import { bodyTakeRequests, createTakePlayer, readTake, takeFacts, takeTimeAt, type BodyTake, type BodyTakeRequest } from "@devices/body-take.ts";
+import { bodyTakeRequests, createTakePlayer, readTake, takeFacts, type BodyTake, type BodyTakeRequest } from "@devices/body-take.ts";
 import type { AppRuntime } from "./app-runtime.ts";
 import { bodyMeshSessionsFor, registerBodyMeshCommands, type BodyTakeSaved } from "./body-mesh-sessions.ts";
 
@@ -41,7 +43,9 @@ import { bodyMeshSessionsFor, registerBodyMeshCommands, type BodyTakeSaved } fro
  *    the node has not been sized for yet is held back rather than refused every frame;
  *  - T1922b: answers the two slots and the selector for each rendered frame's presentation
  *    time, read once per frame from `performance.now()` (the clock the arrivals are stamped
- *    on), so the playout shows the body Delay behind the moment the frame is drawn;
+ *    on), so the playout shows the body Delay behind the moment the frame is drawn. T1943b: the
+ *    channels read that frame's time too, and present it first: the value graph asks before the
+ *    backend renders, so a frame's `generation` is the generation of the pose it draws;
  *  - writes the stream's measured facts (Vertices, Triangles, Joints) through the bus when
  *    they differ from the node's (one "Measure body mesh" patch, Mesh File In's idiom), which
  *    is what recompiles the node at the stream's size;
@@ -136,6 +140,8 @@ export function useBodyMeshSources(
   requestsRef.current = requests;
   // Which sockets exist depends on the node and the address only: a person change is a call.
   const key = requests.map((request) => `${request.nodeId}|${request.url}`).join("\n");
+  /** T1943b: each live node's frame clock, one for its buffers and its channels. */
+  const clocks = useRef(new Map<string, BodyFrameClock>());
 
   // T1922b: the takes, keyed by node and file; the playout and timing are read per frame.
   const kept = new Set(compiled?.order ?? []);
@@ -163,7 +169,8 @@ export function useBodyMeshSources(
 
   useEffect(() => {
     if (key === "") return;
-    const opened: Array<{ nodeId: string; client: HmrStudioClient }> = [];
+    const opened: Array<{ nodeId: string; client: HmrStudioClient; clock: BodyFrameClock }> = [];
+    const clockOf = clocks.current;
     for (const request of requestsRef.current) {
       const client = createHmrStudioClient({
         url: request.url,
@@ -172,14 +179,17 @@ export function useBodyMeshSources(
         playout: request.playout,
         onChange: changed,
       });
+      const clock = liveFrameClock(() => performance.now());
       clients.set(request.nodeId, client);
-      opened.push({ nodeId: request.nodeId, client });
+      clockOf.set(request.nodeId, clock);
+      opened.push({ nodeId: request.nodeId, client, clock });
     }
     changed();
     return () => {
-      for (const { nodeId, client } of opened) {
+      for (const { nodeId, client, clock } of opened) {
         client.close();
         if (clients.get(nodeId) === client) clients.delete(nodeId);
+        if (clockOf.get(nodeId) === clock) clockOf.delete(nodeId);
       }
     };
   }, [key, clients]);
@@ -224,8 +234,9 @@ export function useBodyMeshSources(
     const unregisters: Array<() => void> = [];
     for (const request of requestsRef.current) {
       const client = clients.get(request.nodeId);
-      if (client === undefined) continue;
-      unregisters.push(...registerFeeds(request.nodeId, bodySourceFeeds(client.session, liveFrameClock(() => performance.now()))));
+      const clock = clocks.current.get(request.nodeId);
+      if (client === undefined || clock === undefined) continue;
+      unregisters.push(...registerFeeds(request.nodeId, bodySourceFeeds(client.session, clock)));
     }
     return () => {
       for (const unregister of unregisters) unregister();
@@ -323,18 +334,17 @@ export function useBodyMeshSources(
     const label = channel.slice(0, at);
     const live = requestsRef.current.find((entry) => entry.label === label);
     const held = bodyMeshSessionsFor(runtimeRef.current.bus);
-    if (live !== undefined) return held.clients.get(live.nodeId)?.session.channels()[field];
+    if (live !== undefined) {
+      // T1943b: this frame presented first, on its buffers' clock (the value graph reads before the frame renders).
+      const session = held.clients.get(live.nodeId)?.session;
+      const clock = clocks.current.get(live.nodeId);
+      return session === undefined || clock === undefined ? undefined : bodyFrameChannels(session, clock)(context.frame)[field];
+    }
     const take = takeRequestsRef.current.find((entry) => entry.label === label);
     const player = take === undefined ? undefined : held.takes.get(take.nodeId);
     if (take === undefined || player === undefined) return undefined;
     // The take at this frame's clock: the value graph reads it before the frame renders.
-    const absTime = context.frame?.absTimeSeconds;
-    if (absTime !== undefined) {
-      const time = takeTimeAt(absTime, take.timing, player.take.header.durationMs);
-      player.seek(time.lap, time.ms);
-      player.session().present(time.ms);
-    }
-    return player.channels()[field];
+    return player.channelsFor(context.frame, take.timing)[field];
   }, []);
 
   const diagnostics = useMemo((): readonly RuntimeDiagnostic[] => {

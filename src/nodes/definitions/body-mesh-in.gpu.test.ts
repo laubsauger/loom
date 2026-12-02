@@ -305,6 +305,28 @@ describe("Body Mesh In on Dawn, fed over a socket (T1891b, T1922b)", () => {
     expect(stage.client.session.channels().generation).toBe(2);
   });
 
+  it("glides across a two-frame dropout of the same person: the frames in the gap mix the held pose and the return, and generation stays (T1942b)", async () => {
+    const stage = await onStage();
+    await stage.build({ delay: 0.0625 });
+    // Rising a 16th of a metre a period; missing from the frames at 125 and 156.25; back at 187.5.
+    await stage.stream(0, [0, 1, 2, 3].map((index) => quad(0, index / 16)));
+    for (const arrival of [125, 156.25]) {
+      stage.clock.arrival = arrival;
+      await stage.deliver([]);
+    }
+    expect(stage.client.session.channels()).toMatchObject({ tracked: 0, generation: 1 });
+    stage.clock.arrival = 187.5;
+    await stage.deliver([person(quad(0, 6 / 16))]);
+    // Presented at 203.125: the body as at 140.625, half way from the held sample (93.75, lift
+    // 3/16) to the return (187.5, lift 6/16). Before T1942b it held 3/16 here and snapped later.
+    stage.frame(203.125);
+    expect((await stage.read()).position).toEqual(flat(quad(0, 4.5 / 16)));
+    expect(stage.client.session.channels()).toMatchObject({ tracked: 1, generation: 1, playout: 1 });
+    // Three quarters of the way, a quarter of the gap later.
+    stage.frame(226.5625);
+    expect((await stage.read()).position).toEqual(flat(quad(0, 5.25 / 16)));
+  });
+
   it("with Interpolate off, every frame shows the newest sample as it landed", async () => {
     const stage = await onStage();
     await stage.build({ interpolate: false });
