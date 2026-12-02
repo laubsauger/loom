@@ -3930,8 +3930,19 @@ fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
  * Downsample-with-blur, horizontal: each half-res texel reads a [1,3,3,1]/8 horizontal
  * kernel centred between its two source columns, averaging the two source rows it
  * straddles — decimation and the horizontal half of the Gaussian in one pass.
+ *
+ * B312: it is the first pass to read the picture it blurs (the frame for glass, the mirror
+ * picture for a mirror floor), so it reads a channel that is not a finite number as 0. One NaN
+ * fragment of one draw otherwise lands in every coarser level, and a mirror floor reads those
+ * levels at every pixel: one NaN patch on a hanging sheet turned the whole floor of a 128-pixel
+ * frame NaN (`scene-nonfinite.gpu.test.ts`). The test is on the exponent
+ * bits (all set: Inf or NaN), which no compiler's assumptions about NaN can fold away. A finite
+ * texel is read as it was, to the bit.
  */
 export const GLASS_DOWN_WGSL = wgsl`@group(0) @binding(0) var sourceTex: texture_2d<f32>;
+fn finiteTexel(texel: vec4f) -> vec4f {
+  return select(texel, vec4f(0.0), (bitcast<vec4u>(texel) & vec4u(0x7f800000u)) == vec4u(0x7f800000u));
+}
 @vertex
 fn vs(@builtin(vertex_index) v: u32) -> @builtin(position) vec4f {
   var corners = array<vec2f, 6>(
@@ -3948,8 +3959,8 @@ fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
   var sum = vec4f(0.0);
   for (var i = 0; i < 4; i = i + 1) {
     let x = clamp(base.x + i - 1, 0, dims.x - 1);
-    let a = textureLoad(sourceTex, vec2i(x, clamp(base.y, 0, dims.y - 1)), 0);
-    let b = textureLoad(sourceTex, vec2i(x, clamp(base.y + 1, 0, dims.y - 1)), 0);
+    let a = finiteTexel(textureLoad(sourceTex, vec2i(x, clamp(base.y, 0, dims.y - 1)), 0));
+    let b = finiteTexel(textureLoad(sourceTex, vec2i(x, clamp(base.y + 1, 0, dims.y - 1)), 0));
     sum += (a + b) * 0.5 * weights[i];
   }
   return sum / 8.0;
