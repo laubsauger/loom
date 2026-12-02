@@ -1,21 +1,25 @@
 import type { CompiledNodeDescription, NodeDefinition, PointsetAttributeRef } from "../../domain/types/node-definition.ts";
 import type { DispatchPassDescriptor } from "../../runtime/backend/plan.ts";
 import { scratchResourceId } from "../../compiler/resources.ts";
-import { MESH_SDF_HEADER_BYTES, meshSdfMinimumResolution, meshSdfWords } from "../../points/mesh-sdf.ts";
+import { MESH_SDF_HEADER_BYTES, meshSdfFillSteps, meshSdfMinimumResolution, meshSdfWords } from "../../points/mesh-sdf.ts";
 import { formatTopology, parseTopology } from "../../points/topology.ts";
 import {
   MESH_SDF_CELL_WORKGROUP,
   MESH_SDF_SPLAT_WORKGROUP,
   meshSdfClearWgsl,
+  meshSdfFillWgsl,
   meshSdfFrameWgsl,
+  meshSdfResolveWgsl,
   meshSdfSignWgsl,
   meshSdfSplatWgsl,
 } from "../shaders/mesh-sdf.wgsl.ts";
 import { missingCompileResource, readCompileInputs } from "./compile-context.ts";
-import { readNumber } from "./parameter-readers.ts";
+import { readFlag, readNumber } from "./parameter-readers.ts";
 import { POINT_STORAGE_KEY, attributeBinding, pointStorageId } from "./point-storage.ts";
 
 const WINDING_KEY = "winding";
+/** T1963b: the fill's second seed buffer; the first is the winding buffer, done with by then. */
+const SEEDS_KEY = "seeds";
 
 /** The field's one attribute, named once so the edge, the port and the kernel agree. */
 export const MESH_SDF_DISTANCE = "distance";
@@ -33,15 +37,17 @@ export const MESH_SDF_DISTANCE = "distance";
  * choice below.
  *
  * WHAT IT PUBLISHES: a pointset that is a LATTICE of Resolution³ cells (`grid:NxNxN`, a z
- * slice a sheet), one attribute `distance: f32` (metres, negative inside, clamped to ±Band),
- * and the lattice FRAME, which the GPU writes every frame because the box follows the mesh:
- * the edge names those words (`lattice`), and the buffer is a pair, so the other half keeps
- * LAST frame's field for a kernel's substeps (`sdfPrevAt`).
+ * slice a sheet), one attribute `distance: f32` (metres, negative inside, clamped to +Band
+ * outside), and the lattice FRAME, which the GPU writes every frame because the box follows
+ * the mesh: the edge names those words (`lattice`), and the buffer is a pair, so the other
+ * half keeps LAST frame's field for a kernel's substeps (`sdfPrevAt`).
  *
  * HOW: four passes (`src/nodes/shaders/mesh-sdf.wgsl.ts`): the mesh's bounds and the cube
  * round them; every cell to Band; every triangle lowers the exact distance into the cells
  * within Band of it and counts its signed crossings of the z columns; one thread a column
  * turns the running winding number into the sign. Exact at every cell centre within Band.
+ * Then, with Fill Interior (T1963b), the inside beyond the band finds its way out through
+ * the band's cells by jump flooding, a pass per jump, and a resolve writes it.
  */
 export const meshSdfNode: NodeDefinition = {
   type: "meshSdf",
@@ -49,7 +55,7 @@ export const meshSdfNode: NodeDefinition = {
   title: "Mesh SDF",
   category: "points",
   description:
-    "Builds a signed distance field of a posed triangle mesh every frame (Body Mesh In, Mesh File In with a clip, any kernel-deformed mesh), so strands, cloth and particles collide with the SKIN instead of capsule stand-ins. Wire its output to a Point Kernel's SDF input and call sdfAt(p) (metres, negative inside) and sdfGrad(p) (unit, out of the body): `let d = sdfAt(x); if (d < margin) { x += sdfGrad(x) * (margin - d); }` puts a point exactly `margin` off the surface. sdfPrevAt/sdfPrevGrad read last frame's field, so mix(sdfPrevAt(x), sdfAt(x), f) moves the surface through a substepped frame. The box is the mesh's bounds this frame, made a cube and padded; the cell is its side over Resolution. Exact at every cell centre within Band Cells of the surface, clamped to ±Band beyond it (sdfBand() is that distance in metres); trilinear between centres. The mesh must be closed for the sign to mean inside; where two parts interpenetrate (a hand pressed into the hip) a point inside both is inside.",
+    "Builds a signed distance field of a posed triangle mesh every frame (Body Mesh In, Mesh File In with a clip, any kernel-deformed mesh), so strands, cloth and particles collide with the SKIN instead of capsule stand-ins. Wire its output to a Point Kernel's SDF input and call sdfAt(p) (metres, negative inside) and sdfGrad(p) (unit, out of the body): `let d = sdfAt(x); if (d < margin) { x += sdfGrad(x) * (margin - d); }` puts a point exactly `margin` off the surface. sdfPrevAt/sdfPrevGrad read last frame's field, so mix(sdfPrevAt(x), sdfAt(x), f) moves the surface through a substepped frame. The box is the mesh's bounds this frame, made a cube and padded; the cell is its side over Resolution. Exact at every cell centre within Band Cells of the surface, clamped to +Band outside beyond it (sdfBand() is that distance in metres); inside beyond it, Fill Interior (on by default) holds the way out through the band, so a point deep inside still reads its depth and a gradient out (off, it reads −Band there); trilinear between centres. The mesh must be closed for the sign to mean inside; where two parts interpenetrate (a hand pressed into the hip) a point inside both is inside.",
   tags: ["points", "sdf", "distance", "field", "collision", "collider", "mesh", "body", "volume", "vdb"],
   inputs: [
     {
@@ -92,7 +98,15 @@ export const meshSdfNode: NodeDefinition = {
       step: 1,
       compileTime: true,
       description:
-        "How far from the surface the field is exact, in cells; beyond it the field reads ±Band and its gradient is zero. Collision needs the band to hold the deepest a point can get inside the body in one step. The build costs about (a triangle's box + 2 × Band Cells)³ distance tests per triangle.",
+        "How far from the surface the field is exact, in cells; outside beyond it the field reads +Band and its gradient is zero (inside too with Fill Interior off). The build costs about (a triangle's box + 2 × Band Cells)³ distance tests per triangle.",
+    },
+    fillInterior: {
+      type: "boolean",
+      label: "Fill Interior",
+      default: true,
+      compileTime: true,
+      description:
+        "Inside, beyond the band, the field holds the way out through the best cell of the band: never less than the true depth (exact under a flat face; within 0.12 of a cell on a sphere, measured), so a point deep inside still reads how deep it is and a gradient pointing out. Off, it reads −Band there with no gradient, as outside does. Costs one jump-flooding pass per jump over the lattice (six at Resolution 96, about 0.15 ms on an 18,000-vertex body) and one more Resolution³ buffer of 4 bytes.",
     },
   },
   compile(context): CompiledNodeDescription {
@@ -131,12 +145,35 @@ export const meshSdfNode: NodeDefinition = {
       );
     }
 
+    const fill = readFlag(parameters, "fillInterior", true) === 1;
+
     const cells = n * n * n;
     const lattice = pointStorageId(nodeId);
     const winding = scratchResourceId(nodeId, WINDING_KEY);
-    const uniforms = { vertices: upstream.capacity, triangles: topology.triangles, n, bandCells };
+    const seeds = scratchResourceId(nodeId, SEEDS_KEY);
+    const uniforms = { vertices: upstream.capacity, triangles: topology.triangles, n, bandCells, step: 0 };
     const sliceGroups = Math.ceil((n * n) / MESH_SDF_CELL_WORKGROUP);
     const latticeWrite = { binding: "lattice", resourceId: lattice, half: "write" as const };
+    /* T1963b: the fill's jumps read one seed buffer and write the other, the winding buffer
+       first (the sign pass leaves its first seeds there), so the last jump's seeds are in
+       `last` for the resolve. */
+    const steps = fill ? meshSdfFillSteps(n, bandCells) : [];
+    const last = steps.length % 2 === 0 ? winding : seeds;
+    const fillPasses: DispatchPassDescriptor[] = steps.map((step, index) => ({
+      kind: "dispatch",
+      id: `${nodeId}:sdf:fill:${step}`,
+      shader: meshSdfFillWgsl(),
+      entryPoint: "main",
+      workgroups: [sliceGroups, n, 1],
+      buffers: [
+        latticeWrite,
+        { binding: "seedsIn", resourceId: index % 2 === 0 ? winding : seeds },
+        { binding: "seedsOut", resourceId: index % 2 === 0 ? seeds : winding },
+      ],
+      uniforms: { ...uniforms, step },
+      uniformBinding: "build",
+      nodeId,
+    }));
     const passes: DispatchPassDescriptor[] = [
       {
         kind: "dispatch",
@@ -179,7 +216,7 @@ export const meshSdfNode: NodeDefinition = {
       {
         kind: "dispatch",
         id: `${nodeId}:sdf:sign`,
-        shader: meshSdfSignWgsl(),
+        shader: meshSdfSignWgsl(fill),
         entryPoint: "main",
         workgroups: [sliceGroups, 1, 1],
         buffers: [latticeWrite, { binding: "winding", resourceId: winding }],
@@ -187,6 +224,22 @@ export const meshSdfNode: NodeDefinition = {
         uniformBinding: "build",
         nodeId,
       },
+      ...fillPasses,
+      ...(fill
+        ? [
+            {
+              kind: "dispatch" as const,
+              id: `${nodeId}:sdf:resolve`,
+              shader: meshSdfResolveWgsl(),
+              entryPoint: "main",
+              workgroups: [sliceGroups, n, 1] as const,
+              buffers: [latticeWrite, { binding: "seeds", resourceId: last }],
+              uniforms,
+              uniformBinding: "build",
+              nodeId,
+            },
+          ]
+        : []),
     ];
     const distance: PointsetAttributeRef = {
       buffer: lattice,
@@ -204,6 +257,7 @@ export const meshSdfNode: NodeDefinition = {
         // it as next frame's read half, which is what `sdfPrevAt` reads.
         { kind: "bufferPair", key: POINT_STORAGE_KEY, stride: 4, capacity: meshSdfWords(n) },
         { kind: "buffer", key: WINDING_KEY, stride: 4, capacity: cells },
+        ...(fill ? [{ kind: "buffer" as const, key: SEEDS_KEY, stride: 4, capacity: cells }] : []),
       ],
       pointsets: {
         out: {

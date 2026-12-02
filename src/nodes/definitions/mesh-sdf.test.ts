@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { compileGraph } from "../../compiler/index.ts";
 import type { CompiledGraph } from "../../compiler/index.ts";
 import type { GraphDocument } from "../../domain/types/graph.ts";
-import { MESH_SDF_HEADER_BYTES, meshSdfWords } from "../../points/mesh-sdf.ts";
+import { MESH_SDF_HEADER_BYTES, meshSdfFillSteps, meshSdfWords } from "../../points/mesh-sdf.ts";
 import { createNodeRegistry } from "../registry/registry.ts";
 import { allNodeDefinitions } from "./index.ts";
 import { pointStorageId } from "./point-storage.ts";
@@ -101,7 +101,9 @@ const passOf = (plan: CompiledGraph, nodeId: string, suffix: string) =>
 
 describe("Mesh SDF: the field's edge and its build (T1955b)", () => {
   it("builds in four passes over the mesh's own buffers into this frame's half, and publishes a cube lattice with its frame", () => {
-    const plan = compile({ mesh: MESH, sdf: SDF, reader: kernelNode(reader("q.d = sdfAt(p.position);")) }, FIELD_WIRES, "reader");
+    // Fill Interior off: the build as T1955b landed it (the fill's passes are the next test's).
+    const unfilled = { ...SDF, parameters: { ...SDF.parameters, fillInterior: false } };
+    const plan = compile({ mesh: MESH, sdf: unfilled, reader: kernelNode(reader("q.d = sdfAt(p.position);")) }, FIELD_WIRES, "reader");
     expect(errorsOf(plan)).toEqual([]);
     const ids = plan.passes.filter((pass) => pass.id.startsWith("sdf#")).map((pass) => pass.id);
     expect(ids).toEqual(["sdf#sdf:sdf:frame", "sdf#sdf:sdf:clear", "sdf#sdf:sdf:splat", "sdf#sdf:sdf:sign"]);
@@ -116,6 +118,34 @@ describe("Mesh SDF: the field's edge and its build (T1955b)", () => {
     expect(pair).toMatchObject({ kind: "bufferPair", capacity: meshSdfWords(40) });
     // The producer is ordered before its reader: that, and the write half, are "this frame".
     expect(plan.order.indexOf("sdf" as never)).toBeLessThan(plan.order.indexOf("reader" as never));
+  });
+
+  it("Fill Interior (the default) adds a jump-flooding pass a jump, largest first, ping-ponging two seed buffers, then a resolve (T1963b)", () => {
+    /* Resolution 40, Band Cells 3: 32 cells across, a cell inside at most 16 from the surface,
+       so jumps 16, 8, 4, 2, 1 (16 + 8 + 4 + 2 + 1 = 31 >= 16; 8 + … + 1 = 15 is not). */
+    expect(meshSdfFillSteps(40, 3)).toEqual([16, 8, 4, 2, 1]);
+    expect(meshSdfFillSteps(96, 3)).toEqual([32, 16, 8, 4, 2, 1]);
+    const plan = compile({ mesh: MESH, sdf: SDF, reader: kernelNode(reader("q.d = sdfAt(p.position);")) }, FIELD_WIRES, "reader");
+    expect(errorsOf(plan)).toEqual([]);
+    const ids = plan.passes.filter((pass) => pass.id.startsWith("sdf#")).map((pass) => pass.id.slice("sdf#sdf:".length));
+    expect(ids).toEqual(["sdf:frame", "sdf:clear", "sdf:splat", "sdf:sign", "sdf:fill:16", "sdf:fill:8", "sdf:fill:4", "sdf:fill:2", "sdf:fill:1", "sdf:resolve"]);
+    // Each jump reads the seeds the one before wrote; the first reads the winding buffer the
+    // sign pass seeded, and the resolve reads the last jump's.
+    const seedsOf = (suffix: string) => {
+      const buffers = passOf(plan, "sdf", suffix)?.buffers ?? [];
+      return [buffers.find((b) => b.binding === "seedsIn")?.resourceId, buffers.find((b) => b.binding === "seedsOut")?.resourceId];
+    };
+    const [first, second] = seedsOf("sdf:fill:16");
+    expect(first).toContain("winding");
+    expect(seedsOf("sdf:fill:8")).toEqual([second, first]);
+    expect(seedsOf("sdf:fill:1")).toEqual([first, second]);
+    expect(passOf(plan, "sdf", "sdf:resolve")?.buffers.find((b) => b.binding === "seeds")?.resourceId).toBe(second);
+    // One more Resolution³ buffer of words than without the fill.
+    const scratch = (fill: boolean) =>
+      compile({ mesh: MESH, sdf: { ...SDF, parameters: { ...SDF.parameters, fillInterior: fill } }, reader: kernelNode(reader("q.d = sdfAt(p.position);")) }, FIELD_WIRES, "reader")
+        .resources.filter((resource) => resource.id.startsWith("scratch:sdf:") && resource.kind === "buffer")
+        .map((resource) => (resource as { capacity: number }).capacity);
+    expect(scratch(true)).toEqual([...scratch(false), 40 ** 3]);
   });
 
   it("a kernel that reads only this frame binds the field's write half once; sdfPrevAt binds the other half too", () => {

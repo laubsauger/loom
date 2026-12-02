@@ -11,7 +11,8 @@
  *
  *   0..2   origin: the centre of cell (0, 0, 0), metres
  *   3      cell: the edge of one cell, metres
- *   4      band: the distance the field is clamped to, metres (Band Cells × cell)
+ *   4      band: the distance the field is clamped to, metres (Band Cells × cell); inside
+ *          only with Fill Interior off (T1963b)
  *   5      built: 1 once a build wrote this half, 0 in a buffer nothing has written
  *   8..10  the mesh's minimum corner this frame
  *   12..14 its maximum corner
@@ -55,6 +56,24 @@ export function meshSdfWords(n: number): number {
  */
 export function meshSdfMinimumResolution(bandCells: number): number {
   return 2 * (bandCells + 1) + 1;
+}
+
+/**
+ * T1963b — the jumps of the interior fill, largest first, derived from the lattice. The mesh
+ * spans at most `n − 2 (Band Cells + 1)` cells along any axis (the cube's cell is its longest
+ * side over that), and a cell inside it lies within half of that of the surface, since a ray
+ * along an axis leaves the body inside the box both ways. So the band cell it finds its way
+ * out through is at most that many cells off along any axis, and jumps 2^k … 2, 1 reach any
+ * offset below 2^(k+1): the first jump is the smallest power of two that covers it. Six
+ * passes at 96 with Band Cells 3 (88 cells across, 44 deep, first jump 32).
+ */
+export function meshSdfFillSteps(n: number, bandCells: number): number[] {
+  const reach = Math.ceil((n - 2 * (bandCells + 1)) / 2);
+  let first = 1;
+  while (2 * first - 1 < reach) first *= 2;
+  const steps: number[] = [];
+  for (let step = first; step >= 1; step /= 2) steps.push(step);
+  return steps;
 }
 
 /**
@@ -123,7 +142,8 @@ export function meshSdfQueryWgsl(request: KernelSdfRequest, prev: boolean): stri
 }
 `;
   const now = `/* T1955b: the signed distance to the mesh on the sdf input (metres, negative inside),
-   THIS frame, trilinear between the eight cell centres round p; clamped to ±sdfBand(). */
+   THIS frame, trilinear between the eight cell centres round p; clamped to +sdfBand() outside,
+   and to -sdfBand() inside only with the Mesh SDF's Fill Interior off (T1963b). */
 fn sdfAt(p: vec3f) -> f32 { return sdfTrilinear_now(p).w; }
 /* Out of the body: the unit gradient of that interpolant, zero where the field is flat. */
 fn sdfGrad(p: vec3f) -> vec3f { return sdfUnit_(sdfTrilinear_now(p).xyz); }
@@ -132,7 +152,7 @@ fn sdfSample(p: vec3f) -> vec4f {
   let s = sdfTrilinear_now(p);
   return vec4f(sdfUnit_(s.xyz), s.w);
 }
-/* This frame's band in metres: sdfAt never reads beyond ±this. */
+/* This frame's band in metres: sdfAt never reads above +this (nor below -this without the fill). */
 fn sdfBand() -> f32 { return bitcast<f32>(sdfNow[${MESH_SDF_WORD.band}u]); }
 `;
   const previous = prev
