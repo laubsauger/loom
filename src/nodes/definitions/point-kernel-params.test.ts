@@ -448,7 +448,10 @@ const FRAME_ZERO_DIGESTS: Readonly<Record<string, string>> = {
      resolved passes of its four sphere kernels — one `pointGrid` folded onto a ball four
      times, differing only in where each stands. */
   "E69-Burnish.loom.json": "771cd3f49dab46b3",
-  "E9-Ember.loom.json": "a2450efd16233b11",
+  /* T1994b re-pinned E9 and E41, the two looms whose kernels spawn: the lifecycle's block
+     scans (`scanBlocks`, `spawnScanBlocks`) are one workgroup of 256 now, not one thread, so
+     their text moved. The bytes they write did not (`point-lifecycle.gpu.test.ts`). */
+  "E9-Ember.loom.json": "bb639d592353e867",
   // T915 (static aim: value1 0.5 → 1) and T918 (the wall kernel) both changed E13's
   // resolved kernel state deliberately, then T920 rebuilt the optics kernel as a
   // marched BEAM (SDF bevel boundary, 9x61x3 slots) and T915b handed the aim to the
@@ -479,7 +482,7 @@ const FRAME_ZERO_DIGESTS: Readonly<Record<string, string>> = {
   "E36-Facade.loom.json": "019eaf2401006054",
   "E37-Sirocco.loom.json": "2087d8858acc22c2",
   "E38-Sigil.loom.json": "e492f427a3823580",
-  "E41-Cinder.loom.json": "aaf02cf8945776b3",
+  "E41-Cinder.loom.json": "f061d2aeeabfcb77",
   "E42-Current.loom.json": "86e6d8f32668e072",
   "E45-Pulse.loom.json": "b28aa4050cc9445e",
   /*

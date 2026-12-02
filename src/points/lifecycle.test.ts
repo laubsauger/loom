@@ -32,7 +32,7 @@ function layoutOf(attributes: ReadonlyArray<PointAttributeSchema>, capacity: num
 }
 
 describe("compaction module structure (T119, §V74)", () => {
-  it("emits scanLocal, the serial block scan, and ONE scatter for the whole schema", () => {
+  it("emits scanLocal, the block scan, and ONE scatter for the whole schema", () => {
     const module = generateCompactionModule(SCHEMA, 100_000, layoutOf(SCHEMA, 100_000));
     expect(module.ok).toBe(true);
     if (!module.ok) return;
