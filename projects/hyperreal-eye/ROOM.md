@@ -74,19 +74,37 @@ an eye stream, delete the leftover relay on the studio node
 
 ## Watch mode (SPEC.md T1944b)
 
-`slider_watch` at 1: an eye is shut until a person stands inside its own view cone. Then it rips
-open (lids past their rest opening, small pupil, no blink, gaze locked), calms down over about
-1.4 s and stays nervous: it keeps darting off the person and back. When the person leaves, it
-shuts. At 0 the room mode above is unchanged.
+`slider_watch` at 1: an eye is shut until a person stands inside its own view cone, then it rips
+open and stays frightened of that person. When the person leaves, it shuts. At 0 the room mode
+above is unchanged (rendered picture identical).
+
+What the eye does, and where each number comes from:
+
+| When (after the person is seen) | What | Source |
+|---|---|---|
+| 0 to 0.1 s | Lids fly open past their rest opening. | Art direction: the jump scare. |
+| 0 | Pupil is wide: the eye was shut, so it is dark adapted. | Physiology. |
+| 0.17 s | Gaze snaps to the person. Before that the eye looks where it rested. | Saccade latency to a sudden target is about 0.2 s. |
+| 0.2 to 1 s | Pupil closes down. | Light reflex: starts 180 to 230 ms late, smallest after 1 to 1.5 s. |
+| 0 to about 1 s | Frozen stare on the person, no blink. | Threat first holds the gaze on its source (longer fixations on a threat cue). |
+| 1 to 2 s | Searching starts and stays for as long as the person is there. | Later, anxious viewing: more and shorter fixations. |
+| 1 to 2.8 s | Pupil opens again and stays a little wide. | Arousal dilation is slow, several hundred ms and more. |
+| while seen | Lids stay a little wider than rest. | Fear expression. |
+
+The searching gaze: fixations of 0.2 to 0.5 s. Half stay on the face (1 to 2 degrees apart), three
+in ten search close around it (2 to 4 degrees), two in ten are a glance away to the side (8 to 15
+degrees) that comes straight back. Every jump lasts 23 ms plus 2.7 ms per degree (Collewijn 1988),
+so a glance away takes about 55 ms.
 
 - The bridge sends a second gaze per surface for the nearest person inside the cone:
   `/eye/<surface>/sx`, `/sy`, `/seen`. `--cone 38` is the half angle in degrees, `--reach 5` the
   distance in metres.
-- `lag_roomseen` eases `seen` fast, `lag_roomcalm` slowly. The gap between the two is the startle,
-  so the length of the reaction is `lag_roomcalm`'s lag and the opening speed is `lag_roomseen`'s.
-- The dart size and rhythm are in `dartTarget` and `nervousDart`, in both `wgsl_hero` and `wgsl_lashcurves`.
+- `lag_roomseen` eases `seen` fast, `lag_roomcalm` slowly. The gap between the two is the startle.
+  The shaders read the time since the person appeared back from `lag_roomcalm` and assume its lag
+  is 1.4 s: change the lag and the `1.4` in `setWatch` together (both `wgsl_hero` and `wgsl_lashcurves`).
+- The gaze numbers are in `dartTarget` and `nervousDart`, the pupil in `watchPupil` (hero only).
 - Works with the sheet on or off. With the sheet off the single eye uses the wall's channels.
-- Never run live yet: timings, cone and reach are first guesses.
+- Never run live yet. Test clip of 2026-12-02 was driven by expressions, not by tracking.
 - Sound for the reactions is a to-do: SPEC.md T1945b.
 
 ## Things to know
