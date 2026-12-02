@@ -112,6 +112,15 @@ $B --background --factory-startup --python tools/blender/pom-pom-mirror/pin.py -
    --sides 6 --rings 2 --height 1.5 --out public/media/pom-pom-mirror/suit-pin.glb
 ```
 
+Where the pins stand (`suit-pin-rows.glb`, object `pin_rows`, 42,030 pins): in rows along the streamlines
+of the pins' whorl flow on each piece at rest (evenly spaced streamlines, rows 14 mm apart, a pin every
+9.5 mm along a row), each pin's POSITION its seat (shell triangle, two barycentric weights), not a place:
+
+```bash
+$B --background --factory-startup --python tools/blender/pom-pom-mirror/suit_pins.py -- \
+   --spacing 0.014 --along 0.0095 --out public/media/pom-pom-mirror/suit-pin-rows.glb
+```
+
 The earlier one-skin inflated suit (`suit-inflated.glb`) is still built by the same script with
 `--profile suit --cell 0.012 --smooth 20 --smooth-final 10 --voxel 0.02 --cleft 0.05`.
 
