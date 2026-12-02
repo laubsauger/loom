@@ -11,8 +11,8 @@ are in git history before that date. State as of 2026-12-01. "First version" mea
 | Look | Where | State |
 |---|---|---|
 | Long Pom-Pom (default) | preset `Long_PomPom` | The owner: "a good direction". Open: lighting, strand realism (curves, soft coverage, deeper shading), scene too bright |
-| Combed Fur | preset `Combed_Fur` (values below) | First version. Not yet reviewed by the owner on the current solver |
-| Velvet Pile | preset `Velvet_Pile` (values below) | First version: an even pile, but flat. Needs a grazing sheen (Hair model lobes, T1889b slice 6) |
+| Combed Fur | preset `Combed_Fur` (values below) | Reworked 2026-12-02: lies down the body along the comb (lift 0.12, droop 0.2, hold 200 over half the strand, bend 60), 8 cm, short at hands and feet (no cuffs or mitts), tight locks (clump 0.65), dark roots, highlight across the strands (Hair roughness 0.32, Specular 0.4). Settles about 0.3 s after the hard stop; 15.9 ms. Open: a little fuzz on the forearms and hands, white glints on single strands at the stop |
+| Velvet Pile | preset `Velvet_Pile` (values below) | Reworked 2026-12-02: its own 5 mm nap of 600,000 thin fibres, one per Sprinkle point (no guides, no bunching), leaning a little toward the nap and against the skin's motion, over a PBR skin with the Sheen lobe: an even fine nap, a mid saturated blue face-on, a bright soft rim (lit-side edge 1.6x the interior, was 0.97), a fine fuzz outline; 13.6 ms (was 18.1). Open: a fine light grain face-on at 1:1; the fur sliders do nothing under Velvet |
 | Leaves | preset `Leaves` | Rebuilt 2026-12-01 (slim bending blades on simulated chains), then loosened after the owner ("flowy, thin, move quite a bit"): spring hinge and blade, speed-squared drag, weight turning each leaf at its hinge, one slow travelling wind with correlated flutter, thinner blades (30 % grass-narrow), leg tiers every 13 cm; rest motion about 7 times the first rebuild's. Knobs on `kernel_leaves`: `gust` (rest motion), `damping` (swing decay), `carry` and `drag` (how hard a turn wraps the coat). Open: a quick turn wraps the coat flat for about half a second; leaf-leaf collision; leaves controls not on the panel yet |
 | Scales | preset `Scales` | Rebuilt 2026-12-01 as paillettes after the owner ("very stiff ... should feel like paillettes"): 2,784 thin oval plates in half-offset rows, each a damped pendulum about one hanging point, lying on the row below at rest, flipping on a hard stop; 70 % lacquer, 30 % angle-shifting foil, darker back; +0.5 ms. Open: fringe-like under a raised arm, dark backs showing under the thighs in a crouch, all-or-nothing flashes under point lamps. Since T1960b the plates swing clear of the skin (plates inside with the hinge outside 11 to 3 a frame), still flipping on a stop; the look builds the shared skin field (+0.6 ms) |
 | Crumble to Dust | preset `Dust` | The owner: "the closest to what I want". In rework: layered fall, a body with substance, real shadows, a playable cue |
@@ -28,33 +28,55 @@ are in git history before that date. State as of 2026-12-01. "First version" mea
 
 ## Fur parameter sets
 
-The presets in `presets_looks` hold these values (Velvet's strand width scaled with the coat's base since).
-`pnpm render` cannot recall a preset yet; select a look by the `on` state a preset writes.
-All three use 7,000 guides and 125,000 hairs of 8 points.
+The presets in `presets_looks` hold these values (fur pass of 2026-12-02: Combed and Velvet reworked,
+Long Pom-Pom unchanged). `pnpm render` cannot recall a preset yet; select a look by the `on` state a
+preset writes. Long Pom-Pom and Combed use 7,000 guides and 125,000 hairs of 8 points; Velvet does not
+use the coat at all (below). Since this pass `presets_looks` also stores `material_fur.roughness`,
+`material_fur.specular`, `kernel_roots.forearms`, `kernel_roots.hands` and `kernel_roots.feet` for each
+fur look (Long Pom-Pom and Velvet keep the file's 0.42, 0.222817, 0.35, 1, 0.8). Frame time at 1080p
+headless (median of three alternating rounds): Long Pom-Pom 15.8 ms, Combed 15.9 ms (was 16.0),
+Velvet 13.6 ms (was 18.1).
 
-**Combed Fur**
-
-```
-kernel_guides.length=0.11;kernel_guides.lift=0.3;kernel_guides.openLift=0.5;kernel_guides.droop=0.7;
-kernel_guides.hold=140;kernel_guides.bend=40;
-kernel_hairs.colorful=0;kernel_hairs.tipColor=[0.5,0.51,0.55];kernel_hairs.rootColor=[0.2,0.2,0.22];
-kernel_hairs.clump=0.45;kernel_hairs.frizz=0.004;kernel_hairs.under=0.4;kernel_hairs.underDark=0.85;
-material_skin.color=[0.3,0.3,0.33,1];
-material_wall.base=[0.03,0.03,0.035];material_wall.disc=[0.45,0.45,0.47];material_wall.band=[0.75,0.7,0.5]
-```
-
-**Velvet Pile**
+**Combed Fur** (colourway Ember): a sleek coat that lies down the body along the comb, short at the
+hands and feet, tight locks, dark roots, and a narrower, stronger highlight that runs across the
+strands (shoulders, chest, shoulder blades).
 
 ```
-kernel_guides.length=0.045;kernel_guides.lift=0.6;kernel_guides.openLift=0.8;kernel_guides.droop=0.3;
-kernel_guides.hold=300;kernel_guides.holdReach=1;kernel_guides.bend=120;
-kernel_hairs.colorful=0;kernel_hairs.tipColor=[0.22,0.19,0.78];kernel_hairs.rootColor=[0.1,0.08,0.45];
-kernel_hairs.clump=0;kernel_hairs.frizz=0.004;kernel_hairs.under=0;kernel_hairs.radius=2.6;
-kernel_hairs.strays=1;kernel_hairs.lengthVary=0.25;
-material_skin.color=[0.13,0.11,0.5,1];
-geometry_coat.scale={"mode":"map","bindings":{"static":{"kind":"static","value":0.0018},"map":{"kind":"map","attribute":"width"}}};
-material_wall.base=[0.45,0.06,0.14];material_wall.disc=[0.6,0.1,0.2];material_wall.band=[0.3,0.04,0.1]
+kernel_guides.length=0.08;kernel_guides.lift=0.12;kernel_guides.openLift=0.35;kernel_guides.droop=0.2;
+kernel_guides.hold=200;kernel_guides.holdReach=0.5;kernel_guides.bend=60;
+kernel_hairs.colorful=0;kernel_hairs.tipColor=[0.32,0.33,0.36];kernel_hairs.rootColor=[0.05,0.05,0.055];
+kernel_hairs.clump=0.65;kernel_hairs.frizz=0.0015;kernel_hairs.under=0.4;kernel_hairs.underDark=0.6;
+kernel_hairs.radius=2.2;kernel_hairs.strays=0.04;kernel_hairs.lengthVary=0.25;
+kernel_roots.forearms=0.1;kernel_roots.hands=0.45;kernel_roots.feet=0.5;
+material_fur.roughness=0.32;material_fur.specular=0.4;
+material_skin.color=[0.1,0.1,0.11,1]
 ```
+
+(`hold` and `bend` are stored as `200 *` and `60 * op('slider_fur_stiffness').chan.stiffness`; the
+length as `slider_fur_length.value=0.08`.)
+
+**Velvet Pile** (colourway Brass): its own nap, not the coat. The preset switches `geometry_coat` and
+`geometry_body` off and `geometry_velvet` and `geometry_nap` on (103 passes). Under it, the body is
+`geometry_velvet` with `material_velvet` (Material · PBR with Sheen: bright where the surface turns away,
+nothing head-on). Over it, `sprinkle_nap` (600,000 points, by area, seed 31) → `kernel_naproots` (rides
+the posed body; the nap direction is the comb carried by each triangle; the skin's speed smoothed over
+Settle) → `kernel_nap` (one straight fibre of 2 points per root: off the skin along the normal, leaning
+toward the nap by Tilt, apart by Wander, against the smoothed speed by Drag; no solver) →
+`topology_nap` → `geometry_nap` (thin Lines, Coverage) under `material_nap` (Material · Hair). One
+fibre per Sprinkle point, so nothing bunches; the nap does not cast (the four casting lights exclude
+`geometry_nap`). These values live on the velvet nodes, which only this look draws:
+
+```
+material_velvet: color=[0.16,0.14,0.9,1];roughness=0.85;sheenLobe=true;sheenLobeColor=[0.7,0.7,1,1];sheenLobeRoughness=0.35
+kernel_nap: length=0.005;vary=0.4;tilt=0.35;wander=0.2;drag=0.1;maxLean=0.9;rootColor=[0.15,0.14,0.7];tipColor=[0.5,0.47,1.0];shade=0.15
+kernel_naproots: outward=0.2;settle=0.12
+material_nap: lobes=full;roughness=0.45;specular=0.05;scatter=1;wrap=0.35;rootShade=0.7;shadeExtent=1;secondary=0.2;backlit=0.5
+geometry_nap: scale=0.00035 (map width);subdivisions=1;thinLines=coverage;minPixelWidth=1;tipWidth=0.5;taperFrom=0.3
+```
+
+The fur sliders on the panel (length, stiffness, damping, gravity) do nothing under Velvet now.
+`kernel_guides`, `kernel_hairs`, `material_skin` and `geometry_coat` keep their old Velvet values in the
+preset; they are not drawn.
 
 What each of these had to learn the hard way is in [TARGET.md](TARGET.md) and in
 `docs/pom-pom-critique-and-research-2026-12-01.md`.
