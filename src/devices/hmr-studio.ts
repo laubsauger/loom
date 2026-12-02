@@ -58,6 +58,16 @@ import {
  *    18.8 cm; the person's own largest move over four frame numbers is 40.7 cm at the 99th
  *    percentile; a take's loop cut moves 97.6 cm. While the person is missing the pose holds and
  *    `tracked` reads 0, as for any loss.
+ *  - T1949b: Person By Index FOLLOWS the track it shows. HMR Studio orders a frame's persons by
+ *    the detector's score, and a fragment of the person (a box over their upper or lower half)
+ *    can score above the whole person for one to three frames; ByteTrack also flips one body
+ *    between two ids every frame or two. So the index picks a track only while nobody is
+ *    followed; then that track is shown wherever it stands in the frame, until it has been gone
+ *    longer than the dropout bound above. While it is missing, another id within
+ *    {@link RETURN_REACH_M} of the held pose at every joint and vertex is the same body under a
+ *    new id: followed on as one motion. A free pick takes only a track seen in
+ *    {@link PROBATION_FRAMES} frames of its run, except in the session's first frame. Measured
+ *    on two takes of HMR Studio's replay: `docs/body-playout-and-takes-2026-12-01.md` §2.
  *  - `generation` rises with `motion` and on every reference capture: what a network resets a
  *    simulation or a binding on. At most once per sample. The channel reads the generation of
  *    the sample SHOWN, so it changes on the frame the picture does.
@@ -81,6 +91,15 @@ export const HMR_RETRY_MS = 1000;
  * periods before it arrives): 20 cm, the stream's own 99.9th-percentile step in one frame (21.3 cm).
  */
 export const RETURN_REACH_M = 0.4;
+
+/**
+ * T1949b — the frames a track must be seen in (its run: no gap longer than the dropout bound)
+ * before Person By Index takes it into a free slot. On two takes of HMR Studio's replay (115 s,
+ * 3,448 frames) every detection of a fragment of the person (a box over their upper or lower
+ * half) lived one to three frames; four keeps all of them out, for a new person shown three frames (100 ms
+ * at 30 Hz) after they are first seen.
+ */
+export const PROBATION_FRAMES = 4;
 
 export type BodySelection =
   | { readonly by: "index"; readonly index: number }
@@ -210,6 +229,13 @@ export function createHmrBodySession(options: { readonly now: () => number; read
   let lastSampleAt: number | undefined;
   /** HMR Studio's frame number of the last frame that carried the chosen person. */
   let lastFrameId: number | undefined;
+  /**
+   * T1949b — every track in view and its run: the frame it was last seen in (the session's count
+   * of frames, which a replay's loop does not send back) and how many frames of the run saw it.
+   * A track missing from more frames than the dropout bound leaves the book; back, it starts a
+   * new run. The track last shown stays: it proved itself by being shown.
+   */
+  const runs = new Map<number, { last: number; seen: number }>();
   let problem: string | undefined;
   const cadence = createCadence();
   const slots = createGpuSlots();
@@ -244,6 +270,42 @@ export function createHmrBodySession(options: { readonly now: () => number; read
       most = Math.max(most, dx * dx + dy * dy + dz * dz);
     }
     return Math.sqrt(most);
+  };
+
+  /**
+   * T1949b — counts the frame's tracks into their runs. In the session's first frame they count
+   * as established: they were there before the session looked, for as long as nobody knows.
+   */
+  const countRuns = (frame: HmrMeshFrame): void => {
+    for (const [trackId, run] of runs) if (trackId !== lastTrackId && frames - run.last > GAP_PERIODS) runs.delete(trackId);
+    for (const person of frame.persons) {
+      if (person.trackId === undefined) continue;
+      const run = runs.get(person.trackId);
+      if (run === undefined) runs.set(person.trackId, { last: frames, seen: frames === 1 ? PROBATION_FRAMES : 1 });
+      else if (run.last !== frames) runs.set(person.trackId, { last: frames, seen: run.seen + 1 });
+    }
+  };
+
+  /** A person Person By Index may take into a free slot: seen in enough frames, or carrying no track id to count. */
+  const established = (person: HmrPerson): boolean =>
+    person.trackId === undefined || (runs.get(person.trackId)?.seen ?? 0) >= PROBATION_FRAMES;
+
+  /**
+   * T1949b — while the followed track is missing: the person nearest the held pose, when every
+   * joint and vertex of them lies within {@link RETURN_REACH_M} of it (the same body, a new id).
+   */
+  const sameBody = (frame: HmrMeshFrame): HmrPerson | undefined => {
+    let nearest: HmrPerson | undefined;
+    let reach = RETURN_REACH_M;
+    for (const person of frame.persons) {
+      if (person.vertices !== vertices || person.joints !== joints) continue;
+      const distance = reachFromHeld(frame, person);
+      if (distance <= reach) {
+        nearest = person;
+        reach = distance;
+      }
+    }
+    return nearest;
   };
 
   /** A new vertex or joint count, or new triangles under a known count: everything per topology is rebuilt. */
@@ -304,10 +366,36 @@ export function createHmrBodySession(options: { readonly now: () => number; read
         problem = `The stream sends ${frame.coordinates} coordinates; Loom asked for ${HMR_STUDIO_COORDINATES}.`;
         return;
       }
+      countRuns(frame);
+      // A frame number that went back or leapt (HMR Studio's replay looped, or it restarted) is a cut.
+      const leapt = frame.frameId !== undefined && lastFrameId !== undefined && (frame.frameId <= lastFrameId || frame.frameId - lastFrameId > GAP_PERIODS);
+      // T1942b: the same person back after a short dropout, near where they were, glides across.
+      // Short: within GAP_PERIODS frame numbers (the leap above), or, from a stream that sends
+      // none, within that many fitted periods of the last sample's arrival.
+      const period = cadence.period();
+      const recent = period !== undefined && lastSampleAt !== undefined && at - lastSampleAt <= GAP_PERIODS * period;
+      const soon = frame.frameId !== undefined && lastFrameId !== undefined ? !leapt : recent;
+      // T1949b: Person By Index follows the track it shows until that track has been gone
+      // longer than the same bound, counted in frame numbers while they advance (a replay's
+      // loop sends them back: then by the arrival clock).
+      const following = selection.by === "index" && !mustSnap && ring.length > 0 && lastTrackId !== undefined &&
+        (frame.frameId !== undefined && lastFrameId !== undefined && frame.frameId > lastFrameId ? frame.frameId - lastFrameId <= GAP_PERIODS : recent);
       const wanted = selection;
-      const person = wanted.by === "index"
-        ? frame.persons[wanted.index]
-        : frame.persons.find((candidate) => candidate.trackId === wanted.trackId);
+      let person: HmrPerson | undefined;
+      /** T1949b: another id at the held pose while the followed one is missing: the same body. */
+      let renamed = false;
+      if (wanted.by === "track") {
+        person = frame.persons.find((candidate) => candidate.trackId === wanted.trackId);
+      } else if (following) {
+        person = frame.persons.find((candidate) => candidate.trackId === lastTrackId);
+        // Only across frames without them: a stall or a close in between is a cut.
+        if (person === undefined && (tracked || mayGlide) && soon) {
+          person = sameBody(frame);
+          renamed = person !== undefined;
+        }
+      } else {
+        person = frame.persons.filter(established)[wanted.index];
+      }
       if (person === undefined) {
         lose(true);
         return;
@@ -319,19 +407,10 @@ export function createHmrBodySession(options: { readonly now: () => number; read
       if (person.vertices !== vertices || person.joints !== joints || adjacency === undefined) {
         if (!retopologize(person.vertices, person.joints)) return;
       }
-      // A frame number that went back or leapt (HMR Studio's replay looped, or it restarted) is a cut.
-      const leapt = frame.frameId !== undefined && lastFrameId !== undefined && (frame.frameId <= lastFrameId || frame.frameId - lastFrameId > GAP_PERIODS);
-      // T1942b: the same person back after a short dropout, near where they were, glides across.
-      // Short: within GAP_PERIODS frame numbers (the leap above), or, from a stream that sends
-      // none, within that many fitted periods of the last sample's arrival.
-      const period = cadence.period();
-      const soon = frame.frameId !== undefined && lastFrameId !== undefined
-        ? !leapt
-        : period !== undefined && lastSampleAt !== undefined && at - lastSampleAt <= GAP_PERIODS * period;
       const returned = !tracked && mayGlide && !mustSnap && person.trackId !== undefined && person.trackId === lastTrackId && soon &&
         reachFromHeld(frame, person) <= RETURN_REACH_M;
       lastFrameId = frame.frameId;
-      const discontinuous = mustSnap || (!tracked && !returned) || person.trackId !== lastTrackId || leapt;
+      const discontinuous = mustSnap || leapt || (!tracked && !returned && !renamed) || (person.trackId !== lastTrackId && !renamed);
       mustSnap = false;
       mayGlide = false;
       if (discontinuous) cadence.restart();
@@ -342,6 +421,8 @@ export function createHmrBodySession(options: { readonly now: () => number; read
       lastSampleAt = at;
       tracked = true;
       lastTrackId = person.trackId;
+      // T1949b: a track shown (by a free pick, by its id or as the same body renamed) is established.
+      if (person.trackId !== undefined) runs.set(person.trackId, { last: frames, seen: Math.max(runs.get(person.trackId)?.seen ?? 0, PROBATION_FRAMES) });
       score = person.score;
       problem = undefined;
       if (discontinuous) {

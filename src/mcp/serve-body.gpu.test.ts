@@ -80,8 +80,10 @@ beforeAll(() => {
   dir = mkdtempSync(join(tmpdir(), "loom-helper-body-"));
   takePath = join(dir, "body.loomtake");
   const recorder = createTakeRecorder({ startedAt: 0, source: "test", ready: { faces: new Uint32Array(FACES), family: "test", coordinates: "studio-y-up" } });
+  // Track 1 on the left, then track 2 on the right in its stead from sample 4, taken at sample 8
+  // when track 1 has been gone longer than four periods (T1949b): drawn from frame 20.
   for (let index = 0; index < 16; index += 1) {
-    const left = index < 8;
+    const left = index < 4;
     const person: FakePerson = { trackId: left ? 1 : 2, joints: [[0, 0, 0]], vertices: square(left ? -1.5 : 1.5, index / 16) };
     const bytes = encodeFakeMeshFrame([person]);
     recorder.add({ kind: "frame", at: index * 62.5, frame: parseHmrMeshFrame(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer) });

@@ -291,15 +291,15 @@ describe("Body Mesh In on Dawn, fed over a socket (T1891b, T1922b)", () => {
     const stage = await onStage();
     await stage.build({ delay: 0.0625 });
     await stage.stream(0, [quad(0, 0), quad(0, 0.5)]);
-    // Another person lands at 62.5.
-    stage.clock.arrival = 62.5;
-    await stage.deliver([person(quad(3, 0), 2)]);
-    // At 109.375 the time shown is 46.875: between the first person's last sample and the
+    // Another person in the first one's stead from 62.5, taken at 187.5, when the first has been
+    // gone longer than four periods (T1949b).
+    await stage.stream(62.5, Array.from({ length: 5 }, () => quad(3, 0)), 2);
+    // At 234.375 the time shown is 171.875: between the first person's last sample and the
     // second person's first. Held, not mixed.
-    stage.frame(109.375);
+    stage.frame(234.375);
     expect((await stage.read()).position).toEqual(flat(quad(0, 0.5)));
     expect(stage.client.session.channels().generation).toBe(1);
-    stage.frame(125);
+    stage.frame(250);
     expect((await stage.read()).position).toEqual(flat(quad(3, 0)));
     // The generation channel changes on the frame the picture does.
     expect(stage.client.session.channels().generation).toBe(2);
@@ -404,8 +404,9 @@ describe("Body Mesh In on Dawn, fed over a socket (T1891b, T1922b)", () => {
     const liveJoints: number[][][] = [];
     for (let index = 0; index < 20; index += 1) {
       stage.clock.arrival = index * PERIOD + late[index % late.length]!;
-      // A new track half way: a discontinuity the take must carry.
-      await stage.deliver([person(quad(index < 12 ? 0 : 3, index / 32), index < 12 ? 1 : 2, shifted(JOINTS, [0, index / 32, 0]) as unknown as Vec3[])]);
+      // Another person in track 1's stead from sample 10, taken at sample 14 when track 1 has
+      // been gone longer than four periods (T1949b): a discontinuity the take must carry.
+      await stage.deliver([person(quad(index < 10 ? 0 : 3, index / 32), index < 10 ? 1 : 2, shifted(JOINTS, [0, index / 32, 0]) as unknown as Vec3[])]);
       if (index < 2) continue;
       // Presented half a period after each arrival is due: (2i + 1) / 64 s, exact in ms and in s.
       const at = (2 * index + 1) * (PERIOD / 2);
