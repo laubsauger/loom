@@ -140,18 +140,23 @@ describe("T1889b: lines thinner than a texel cast their share of a texel", () =>
 
   it("the lines that cast are the ones their own numbers name, and each darkens its pixel by exactly its taps", async () => {
     const bare = (await row({ strips: LINES, light: DOWN, withoutLines: true }, 32))[20] as number;
-    /* A line's texel is one column of the receiver's 3 × 3 taps: a third of them. */
+    /* The receiver's kernel is a box three texels wide centred where the pixel falls in the map
+       (T1967b): pixel p falls at 2p + 1 texels, the boundary between texels 2p and 2p + 1, so its
+       box [2p − ½, 2p + 2½] holds the line's texel whole, a third of the box. Pixel p − 1's box,
+       [2p − 2½, 2p + ½], holds half of it, a sixth; pixel p + 1's none. */
     const third = (await row({ strips: LINES, light: { ...DOWN, intensity: 2 / 3 }, withoutLines: true }, 32))[20] as number;
-    expect(bare).toBeGreaterThan(third + 20);
+    const sixth = (await row({ strips: LINES, light: { ...DOWN, intensity: 5 / 6 }, withoutLines: true }, 32))[20] as number;
+    expect(bare).toBeGreaterThan(sixth + 10);
+    expect(sixth).toBeGreaterThan(third + 10);
     for (const shadowDensity of [2, 1]) {
       const wall = await row(thin(shadowDensity), 32);
       /* A quarter of a texel wide: a quarter of the lines cast at 1, half at 2. */
       const cast = PIXELS.map((_, line) => lineCasts(line, 0.25, shadowDensity));
       PIXELS.forEach((p, line) => {
-        const expected = cast[line] === true ? third : bare;
-        expect([shadowDensity, line, Math.abs((wall[p] as number) - expected) <= 1]).toEqual([shadowDensity, line, true]);
-        /* The pixels either side have no tap on the line's texel. */
-        expect([shadowDensity, line, wall[p - 1], wall[p + 1]]).toEqual([shadowDensity, line, bare, bare]);
+        const [own, left] = cast[line] === true ? [third, sixth] : [bare, bare];
+        expect([shadowDensity, line, Math.abs((wall[p] as number) - own) <= 1, Math.abs((wall[p - 1] as number) - left) <= 1]).toEqual([shadowDensity, line, true, true]);
+        /* The pixel to the right has no tap on the line's texel, and the one beyond the left none. */
+        expect([shadowDensity, line, wall[p - 2], wall[p + 1]]).toEqual([shadowDensity, line, bare, bare]);
       });
       if (shadowDensity === 2) {
         expect(cast.filter(Boolean).length).toBeGreaterThanOrEqual(3);

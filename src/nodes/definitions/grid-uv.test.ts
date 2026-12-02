@@ -249,11 +249,17 @@ describe("§T1618b: Map Extend picks how a map is read past its edge, and Hold i
  * largest 0.018, a self-shadowed line along a convex fold of the scanned surface, lifted).
  * Before: E34 dee0f7d6d39729ca. E75 moves with it, from 49d87ab64c4e524e to f8725542244097d5,
  * and stays off its pin for the reason above; E76 does not move.
+ *
+ * RE-TAKEN ON PURPOSE BY T1967b and B313 (2026-12-02), E34, not for a map: the shadow kernel is the box centred where the fragment falls in the map, its outer ring weighted by the sub-texel fraction, and a lamp's (and a coarse sun's) bias covers a plane's own depth over the kernel's reach.
+ * Its picture, frames 0 and 120 of the Output against main: 39,632 and 34,383 pixels of 921,600
+ * moved, 4,543 and 2,538 by more than 0.01 (the largest 0.106), on the soft edges of the
+ * shadows across its scanned surface. Before: E34 68ff16d40f345613. E75 moves with it, from
+ * f8725542244097d5 to 2474556a04d544d9, and stays off its pin; E76 does not move.
  */
 const MAPPED: ReadonlyArray<readonly [example: string, fingerprint: string]> = [
   ["E20-Gooeyball", "1fbe0a8bf6618eb3"],
   ["E25-Stage", "b2e9a24ada61256c"],
-  ["E34-Lidar", "68ff16d40f345613"],
+  ["E34-Lidar", "0bbf69672d881159"],
   ["E75-Resonance", "e01198d733cec059"],
   ["E76-Verdant-Lotus", "b88c8f5482d239b8"],
 ];

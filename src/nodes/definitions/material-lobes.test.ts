@@ -73,8 +73,12 @@ function programs(graph: GraphDocument): string {
  * the triangle's smooth patch (three rows of the tangent plane from the vertex stage, the lookup
  * moved in the light's block). Before: pbrCard 9d45139f9c166dc8, wgslCard e899280c4d7eae92,
  * pbrRings 8aa385e395904451, wgslRings d260c01161fe47c4.
+ *
+ * T1967b and B313 (2026-12-02) re-took all four: the shadow kernel is the box centred where the fragment falls in the map, its outer ring weighted by the sub-texel fraction, and a lamp's (and a coarse sun's) bias covers a plane's own depth over the kernel's reach. Before: pbrCard
+ * 3356fb5f263c7d2c, wgslCard b1335f5e344a184d, pbrRings 74df83e32ba0b9ca, wgslRings
+ * be43826de8c79c57.
  */
-const BEFORE_THE_LOBES = { pbrCard: "3356fb5f263c7d2c", wgslCard: "b1335f5e344a184d", pbrRings: "74df83e32ba0b9ca", wgslRings: "be43826de8c79c57" };
+const BEFORE_THE_LOBES = { pbrCard: "b8b76aaca72297ca", wgslCard: "aefb8146d4884e9f", pbrRings: "d935a6a67f4e6799", wgslRings: "99ce690905cd4a8c" };
 
 const PBR = { type: "materialPbr", parameters: { color: [0.6, 0.3, 0.2, 1], roughness: 0.4 } };
 const WGSL = { type: "materialWgsl", parameters: { model: "pbr", source: LEAF_LIKE } };

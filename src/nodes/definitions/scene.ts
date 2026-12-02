@@ -4909,7 +4909,8 @@ export const renderNode: NodeDefinition = {
       for (const { layer, target } of gbufferTargets) {
         if (layer === "shadow") {
           /* T1414b: the matte runs the lit draw's own shadow test — the lights and their
-             maps bound, nothing else (no environment, AO or projectors). */
+             maps bound, nothing else (no environment, AO, projectors or mirror: B314, a
+             layer's text declares no mirror rows, and the device refused the frame). */
           layerDraws.get(layer)?.push({
             ...litPass,
             id: `${nodeId}:gbuffer:shadow:${index}`,
@@ -4917,15 +4918,16 @@ export const renderNode: NodeDefinition = {
               ...surfaceMaterialOptions,
               lightCount: blockLights.length,
               gbuffer: "shadow",
-              ...(blockShadows.length === 0 ? {} : { shadows: blockShadows, shadowSoftness, ...blockSlotKinds }),
+              /* The light's Shadow Bias too: without it the matte kept a shadow the picture had lost. */
+              ...(blockShadows.length === 0 ? {} : { shadows: blockShadows, shadowSoftness, shadowBias, ...blockSlotKinds }),
             }),
             target,
             textures: [...mapTextures, ...shadowTextures()],
-            uniforms: Object.fromEntries(Object.entries(litPass.uniforms ?? {}).filter(([key]) => !/^(environment|projector)/.test(key))),
+            uniforms: Object.fromEntries(Object.entries(litPass.uniforms ?? {}).filter(([key]) => !/^(environment|projector|mirror)/.test(key))),
           });
           continue;
         }
-        const lighting = /^(light\d|shadow\d|environment|projector)/;
+        const lighting = /^(light\d|shadow\d|environment|projector|mirror)/;
         layerDraws.get(layer)?.push({
           ...litPass,
           id: layer === "normal" ? `${nodeId}:gbuffer:${index}` : `${nodeId}:gbuffer:${layer}:${index}`,

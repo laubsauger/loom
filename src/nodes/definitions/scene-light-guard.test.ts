@@ -352,26 +352,41 @@ describe("B260: no lit fragment function chains more sources than the threshold"
  * 919ec18941e4d41b, pbr grid many projectors b3fd71a4695289c6, pbr mesh instances
  * 17dac438da6a102a, phong Material WGSL on a mesh 2d6c6b1825c09ebc, phong grid
  * c2608dcc7fcfca2d.
+ *
+ * T1967b and B313 (2026-12-02) made it for all eighteen: every set holds texts with casting
+ * lights, and the shadow kernel is the box centred where the fragment falls in the map, its
+ * outer ring weighted by the sub-texel fraction, and a lamp's (and a coarse sun's) bias covers
+ * a plane's own depth over the kernel's reach. Before: every feature (instances)
+ * 15dae2785a96cba9, lambert boxes (instances) b9f749509e1212f3, pbr beams (instances)
+ * dedf0a34a1924685, pbr billboards, spherical (instances) 464b1308dc31f71e, pbr boxes
+ * (instances) 8f1a800f9c626a17, pbr boxes, many projectors (instances) b6e61e8d775c0998, phong
+ * boxes (instances) a6e35e45230851ad, every feature (surface) 9797603671c4e012, every feature,
+ * instanced (surface) 4ee5d58614f82c43, lambert grid (surface) 05db857ddc149133, pbr Material
+ * WGSL (surface) d56de2ba4886ccff, pbr file mesh with surface rows (surface) aa66b9df85e40e6b,
+ * pbr grid (surface) baf3be1cde0f46c2, pbr grid, additive (surface) 46728ecfad2c42af, pbr
+ * grid, many projectors (surface) 8d851a4bce18461d, pbr mesh instances (surface)
+ * a31eae0c9786fdf1, phong Material WGSL on a mesh (surface) c00c17a142de339f, phong grid
+ * (surface) 597f4ad60cac9025.
  */
 const TEXT_AT_AND_BELOW_THE_THRESHOLD: Readonly<Record<string, string>> = {
-  "instances: every feature": "15dae2785a96cba9", // VNB11
-  "instances: lambert boxes": "b9f749509e1212f3",
-  "instances: pbr beams": "dedf0a34a1924685",
-  "instances: pbr billboards, spherical": "464b1308dc31f71e",
-  "instances: pbr boxes": "8f1a800f9c626a17",
-  "instances: pbr boxes, many projectors": "b6e61e8d775c0998", // VNB11
-  "instances: phong boxes": "a6e35e45230851ad",
-  "surface: every feature": "9797603671c4e012", // VNB11, T1961b
-  "surface: every feature, instanced": "4ee5d58614f82c43", // VNB11, T1961b
-  "surface: lambert grid": "05db857ddc149133", // §B255, T1961b
-  "surface: pbr Material WGSL": "d56de2ba4886ccff", // §B255, T1961b
-  "surface: pbr file mesh with surface rows": "aa66b9df85e40e6b", // T1961b
-  "surface: pbr grid": "baf3be1cde0f46c2", // §B255, T1961b
-  "surface: pbr grid, additive": "46728ecfad2c42af", // §B255, T1961b
-  "surface: pbr grid, many projectors": "8d851a4bce18461d", // §B255, VNB11, T1961b
-  "surface: pbr mesh instances": "a31eae0c9786fdf1", // T1961b
-  "surface: phong Material WGSL on a mesh": "c00c17a142de339f", // T1961b
-  "surface: phong grid": "597f4ad60cac9025", // §B255, T1961b
+  "instances: every feature": "0a2452df9f320a11", // VNB11, T1967b
+  "instances: lambert boxes": "03903930417c5c01", // T1967b
+  "instances: pbr beams": "831d2ff6f09be149", // T1967b
+  "instances: pbr billboards, spherical": "2215c8101ed245ef", // T1967b
+  "instances: pbr boxes": "51f3a2178b9aa1c3", // T1967b
+  "instances: pbr boxes, many projectors": "4ed97fd0c42a7e32", // VNB11, T1967b
+  "instances: phong boxes": "4b09c61be7ec190f", // T1967b
+  "surface: every feature": "0a30e1c7e99402f8", // VNB11, T1961b, T1967b
+  "surface: every feature, instanced": "8ae2e917d13005f8", // VNB11, T1961b, T1967b
+  "surface: lambert grid": "035b35aef8c4c9b2", // §B255, T1961b, T1967b
+  "surface: pbr Material WGSL": "a18366222e52dde5", // §B255, T1961b, T1967b
+  "surface: pbr file mesh with surface rows": "882b3be7e1385d85", // T1961b, T1967b
+  "surface: pbr grid": "2e5a89883555674b", // §B255, T1961b, T1967b
+  "surface: pbr grid, additive": "79659077b53a119c", // §B255, T1961b, T1967b
+  "surface: pbr grid, many projectors": "11c9cfda12cd6e15", // §B255, VNB11, T1961b, T1967b
+  "surface: pbr mesh instances": "533bd896e271481b", // T1961b, T1967b
+  "surface: phong Material WGSL on a mesh": "0a1b8f7b777bb996", // T1961b, T1967b
+  "surface: phong grid": "70a49dd5c4517a98", // §B255, T1961b, T1967b
 };
 
 describe("B260: with no light table, at and below the threshold the lit text is main's, byte for byte", () => {

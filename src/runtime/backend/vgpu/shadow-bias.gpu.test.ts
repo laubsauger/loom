@@ -69,13 +69,13 @@ const node = (id: string, type: string, parameters: Record<string, unknown>, lab
   label,
 });
 
-function graph(light: Record<string, unknown>): GraphDocument {
+function graph(light: Record<string, unknown>, shot: Record<string, unknown> = {}): GraphDocument {
   const nodes = [
     node("mesh", "meshFileIn", { vertices: FACTS.vertices, triangles: FACTS.triangles, parts: FACTS.parts }, "mesh1"),
     node("geo", "geometry", { mode: "surface" }, "geo1"),
     node("cam", "camera", { eye: EYE, lookAt: LOOK }, "cam1"),
     node("key", "light", { shadowSoftness: 0, ...light }, "key1"),
-    node("shot", "render", { scenes: "geo1", camera: "cam1", lights: "key1", ambientColor: [1, 1, 1, 1], ambientIntensity: 0.12 }, "shot1"),
+    node("shot", "render", { scenes: "geo1", camera: "cam1", lights: "key1", ambientColor: [1, 1, 1, 1], ambientIntensity: 0.12, ...shot }, "shot1"),
     node("out", "output", {}, "out1"),
   ];
   return {
@@ -89,14 +89,15 @@ function graph(light: Record<string, unknown>): GraphDocument {
   } as never;
 }
 
-async function render(light: Record<string, unknown>): Promise<Uint8Array> {
+async function render(light: Record<string, unknown>, port = "out"): Promise<Uint8Array> {
   const result = await renderHeadless({
     host: nodeGpuHost(),
-    graph: graph(light),
+    graph: graph(light, port === "shadow" ? { shadowOutput: true } : {}),
     settings: SETTINGS,
     frames: 2,
     outputNodeId: "shot",
-    outputPortId: "out",
+    outputPortId: port,
+    ...(port === "out" ? {} : { sinks: [{ nodeId: "shot", portId: port }] }),
     meshes: { mesh: GLB },
   });
   expect(result.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
@@ -143,5 +144,19 @@ describe("a light's Shadow Bias is in metres on Dawn (T1438b, §V147)", () => {
     const probe = await probeDawn();
     if (!probe.available) throw new Error(`Dawn unavailable: ${probe.error}`);
     await bracket({ kind: "directional", direction: [0, -1, 0], intensity: 1, shadowExtent: 6 });
+  });
+
+  /* The Render's Shadow output runs the lit draw's own shadow test (T1414b), so it reads the
+     same Shadow Bias: whole under the plate at 0.3 m, nothing at 0.7 m, as the picture is dark
+     and then lit there. It took no Shadow Bias at all, and showed the shadow the picture had lost. */
+  it.each([
+    ["a point light", { kind: "point", position: [0, 3, 0.6], intensity: 10, shadowExtent: 12 }],
+    ["a directional light", { kind: "directional", direction: [0, -1, 0], intensity: 1, shadowExtent: 6 }],
+  ] as const)("%s: the Shadow output takes the bracket as the picture does", async (_name, light) => {
+    const probe = await probeDawn();
+    if (!probe.available) throw new Error(`Dawn unavailable: ${probe.error}`);
+    const at = texelOf(UNDER);
+    expect((await render({ ...light, shadows: true, shadowBias: INSIDE }, "shadow"))[at]).toBe(255);
+    expect((await render({ ...light, shadows: true, shadowBias: PAST }, "shadow"))[at]).toBe(0);
   });
 });

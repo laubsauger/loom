@@ -1239,5 +1239,12 @@ describe("a mesh instance sized per axis, in its own frame (T1929b, §V147)", ()
   }, 180_000);
 });
 
-/** The T1929b stage above as main drew it before T1929b. */
-const PICTURE_WITHOUT_PER_AXIS = { f32: "150bbd1fb9ff1417", value: "bb2fe5d9d2f98c77" };
+/**
+ * The T1929b stage above as main drew it before T1929b. RE-TAKEN ON PURPOSE BY T1967b and B313
+ * (2026-12-02): the sun casts at its default Shadow Softness 2, whose kernel is now the box
+ * centred where the fragment falls in the map (a continuous penumbra, not one value a texel),
+ * and whose bias covers a plane's own depth over the kernel's reach on this coarse map. The two
+ * digests are this engine's, taken with no change to the per-axis code. Before: f32
+ * 150bbd1fb9ff1417, value bb2fe5d9d2f98c77.
+ */
+const PICTURE_WITHOUT_PER_AXIS = { f32: "685b4d90f63800b7", value: "105eef949b54f401" };

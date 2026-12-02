@@ -58,11 +58,15 @@ const full = (scene: TextureScene): GraphDocument => textureScene({ lights: "lig
  * draw and the shadow matte read the shadow on the triangle's smooth patch, so their vertex
  * stage hands on three rows of the tangent plane and the light's block moves its lookup. They
  * were `587b29c3e464c2b3`, `fb6ba5abec0c52ca`, `3e046c5b19915366`.
+ *
+ * RE-TAKEN BY T1967b and B313 (2026-12-02), all three, for no texture: the shadow kernel is the box centred where the fragment falls in the map, its outer ring weighted by the sub-texel fraction, and a lamp's (and a coarse sun's) bias covers a plane's own depth over the kernel's reach, in
+ * the lit draw and the shadow matte alike. They were `22991e2114cf3e9e`, `296c1bbb3b16af67`,
+ * `4d6261d53b7c858b`.
  */
 const UNTEXTURED: ReadonlyArray<readonly [shape: TextureScene["shape"], fingerprint: string]> = [
-  ["quad", "22991e2114cf3e9e"],
-  ["mesh", "296c1bbb3b16af67"],
-  ["instances", "4d6261d53b7c858b"],
+  ["quad", "6f47ba66bb8313bf"],
+  ["mesh", "ff349540a6be8f07"],
+  ["instances", "92c2c88a651a59eb"],
 ];
 
 describe("T1658b: a Material · WGSL that names no texture is the program it was", () => {
