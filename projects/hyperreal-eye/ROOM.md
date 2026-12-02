@@ -89,7 +89,7 @@ What the eye does, and where each number comes from:
 | 0 to about 1 s | Frozen stare on the person, no blink. | Threat first holds the gaze on its source (longer fixations on a threat cue). |
 | 1 to 2 s | Searching starts and stays for as long as the person is there. | Later, anxious viewing: more and shorter fixations. |
 | 1 to 2.8 s | Pupil opens again and stays a little wide. | Arousal dilation is slow, several hundred ms and more. |
-| while seen | Lids stay a little wider than rest. | Fear expression. |
+| while seen | Lids stay wider than rest. | Fear expression widens the eyes (Susskind 2008). |
 
 The searching gaze: fixations of 0.2 to 0.5 s. Half stay on the face (1 to 2 degrees apart), three
 in ten search close around it (2 to 4 degrees), two in ten are a glance away to the side (8 to 15
@@ -98,14 +98,27 @@ so a glance away takes about 55 ms.
 
 - The bridge sends a second gaze per surface for the nearest person inside the cone:
   `/eye/<surface>/sx`, `/sy`, `/seen`. `--cone 38` is the half angle in degrees, `--reach 5` the
-  distance in metres.
+  distance in metres. Once seen, a person stays seen until 6 degrees and half a metre further out,
+  so standing at the edge of the cone does not make the eye flap.
 - `lag_roomseen` eases `seen` fast, `lag_roomcalm` slowly. The gap between the two is the startle.
-  The shaders read the time since the person appeared back from `lag_roomcalm` and assume its lag
-  is 1.4 s: change the lag and the `1.4` in `setWatch` together (both `wgsl_hero` and `wgsl_lashcurves`).
+  The shaders read the time since the person appeared back from `lag_roomcalm` (Lag eases
+  exponentially with its lag as time constant, checked in the node's code) and use its lag of 1.4 s: change the lag and the `1.4` in `setWatch` together (both `wgsl_hero` and `wgsl_lashcurves`).
 - The gaze numbers are in `dartTarget` and `nervousDart`, the pupil in `watchPupil` (hero only).
 - Works with the sheet on or off. With the sheet off the single eye uses the wall's channels.
 - Never run live yet. Test clip of 2026-12-02 was driven by expressions, not by tracking.
 - Sound for the reactions is a to-do: SPEC.md T1945b.
+
+## Base behaviour and arousal (all modes)
+
+Since 2026-12-02 the eye's own movement uses human numbers in every mode, and emotion sits on top:
+
+- A gaze jump lasts 23 ms plus 2.7 ms per degree (before: 112 ms plus 7.5 ms per degree, a glide).
+  It lands 2 to 8 percent short and a small second jump corrects it about 0.13 s later.
+- A microsaccade is a third of a degree in 25 ms, about once a second.
+- `slider_arousal`, calm (0) to frightened (1): wider lids, a wider pupil (never more than half the
+  iris) and the searching gaze of watch mode on top of whatever the eye is doing. Watch mode sets
+  its own arousal and ignores the slider.
+- Blink timing is unchanged: no solid numbers were found for blinking under threat.
 
 ## Things to know
 

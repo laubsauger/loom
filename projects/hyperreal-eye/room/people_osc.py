@@ -113,7 +113,10 @@ while True:
             found = (dist, forward, right, p.get("heightM", 1.7))
             if best is None or dist < best[0]:
                 best = found
-            inside = dist <= a.reach and abs(math.degrees(math.atan2(right, forward))) <= a.cone
+            # A person at the edge of the cone must not open and shut the eye over and over:
+            # once seen, they stay seen until 6 degrees and half a metre further out.
+            slack = 1 if started - state.get(s["id"] + "seen", {}).get("seen", 0) <= a.hold else 0
+            inside = dist <= a.reach + 0.5 * slack and abs(math.degrees(math.atan2(right, forward))) <= a.cone + 6 * slack
             if inside and (seen is None or dist < seen[0]):
                 seen = found
         base = "/eye/" + s["id"]
