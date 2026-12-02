@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { decodeGlb, GlbDecodeError } from "./glb.ts";
+import { decodeGlb, GlbDecodeError, MESH_NO_MATERIAL } from "./glb.ts";
 import { cubePrimitive, encodeFixtureGlb } from "./glb.fixture.ts";
 
 /**
@@ -97,6 +97,22 @@ describe("decodeGlb (T1353b)", () => {
       expect(vec(mesh.surface, index, 4).map((x) => Number(x.toFixed(5)))).toEqual([0.75, 0.25, 0.9, 0]);
       expect(vec(mesh.emissive, index, 3).map((x) => Number(x.toFixed(4)))).toEqual([20, 10, 2]);
     }
+  });
+
+  it("B311: a primitive with NO material leaves roughness and metallic to the Geometry (−1); one beside it with a material keeps its own", () => {
+    /* glTF would draw the bare cube in its default material, roughness 1 and metallic 1: a rough
+       metal no Loom author asked for. The row says "not set", per vertex, so one file can hold both. */
+    const glb = encodeFixtureGlb({
+      materials: [{ name: "satin", metallic: 0.25, roughness: 0.75 }],
+      nodes: [{ name: "bare", mesh: [cubePrimitive()] }, { name: "dressed", translation: [2, 0, 0], mesh: [cubePrimitive(0)] }],
+    });
+    const mesh = decodeGlb(glb);
+    for (const index of [0, 23]) {
+      expect(vec(mesh.surface, index, 4)).toEqual([MESH_NO_MATERIAL, MESH_NO_MATERIAL, 0, 0]);
+      expect(vec(mesh.colors, index, 4)).toEqual([1, 1, 1, 1]);
+    }
+    for (const index of [24, 47]) expect(vec(mesh.surface, index, 4)).toEqual([0.75, 0.25, 0, 0]);
+    expect(MESH_NO_MATERIAL).toBeLessThan(0);
   });
 
   it("marks every vertex under a loom_part node with its part, and publishes the pivot and turn", () => {

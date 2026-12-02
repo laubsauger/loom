@@ -39,7 +39,8 @@ import { endOf, placed, placedAroundCut } from "../../runtime/backend/wgsl-sourc
  * THE CONTRACT the author writes against (the generator emits these; see
  * `sceneSurfaceWgsl`'s `custom` option):
  *   SurfaceIn  world, normal, uv, tint (vertex colour), attr (a mesh's surface row —
- *              roughness, metallic, heat, part), emissive (a mesh's own), eye, albedo,
+ *              roughness, metallic, heat, part, as stored: −1 roughness and metallic where
+ *              the file gave no material, B311), emissive (a mesh's own), eye, albedo,
  *              roughness, metallic (the base values, before this function), absTime;
  *              local, localNormal (T1588b: the vertex and its normal in the shape's OWN
  *              frame, before the Geometry's Transform and before an instance's own —

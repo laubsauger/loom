@@ -367,6 +367,12 @@ describe("B260: no lit fragment function chains more sources than the threshold"
  * grid, many projectors (surface) 8d851a4bce18461d, pbr mesh instances (surface)
  * a31eae0c9786fdf1, phong Material WGSL on a mesh (surface) c00c17a142de339f, phong grid
  * (surface) 597f4ad60cac9025.
+ *
+ * B311 (2026-12-02) made it for the five that draw a file mesh's surface rows: a roughness or
+ * metallic below 0 (a file object with no material) reads the material's. Before: every feature
+ * (surface) 0a30e1c7e99402f8, every feature, instanced (surface) 8ae2e917d13005f8, pbr file
+ * mesh with surface rows (surface) 882b3be7e1385d85, pbr mesh instances (surface)
+ * 533bd896e271481b, phong Material WGSL on a mesh (surface) 0a1b8f7b777bb996.
  */
 const TEXT_AT_AND_BELOW_THE_THRESHOLD: Readonly<Record<string, string>> = {
   "instances: every feature": "0a2452df9f320a11", // VNB11, T1967b
@@ -376,16 +382,16 @@ const TEXT_AT_AND_BELOW_THE_THRESHOLD: Readonly<Record<string, string>> = {
   "instances: pbr boxes": "51f3a2178b9aa1c3", // T1967b
   "instances: pbr boxes, many projectors": "4ed97fd0c42a7e32", // VNB11, T1967b
   "instances: phong boxes": "4b09c61be7ec190f", // T1967b
-  "surface: every feature": "0a30e1c7e99402f8", // VNB11, T1961b, T1967b
-  "surface: every feature, instanced": "8ae2e917d13005f8", // VNB11, T1961b, T1967b
+  "surface: every feature": "8454066b40bdb7da", // VNB11, T1961b, T1967b, B311
+  "surface: every feature, instanced": "9c39911db19397d5", // VNB11, T1961b, T1967b, B311
   "surface: lambert grid": "035b35aef8c4c9b2", // §B255, T1961b, T1967b
   "surface: pbr Material WGSL": "a18366222e52dde5", // §B255, T1961b, T1967b
-  "surface: pbr file mesh with surface rows": "882b3be7e1385d85", // T1961b, T1967b
+  "surface: pbr file mesh with surface rows": "2f88306c73bbe9b8", // T1961b, T1967b, B311
   "surface: pbr grid": "2e5a89883555674b", // §B255, T1961b, T1967b
   "surface: pbr grid, additive": "79659077b53a119c", // §B255, T1961b, T1967b
   "surface: pbr grid, many projectors": "11c9cfda12cd6e15", // §B255, VNB11, T1961b, T1967b
-  "surface: pbr mesh instances": "533bd896e271481b", // T1961b, T1967b
-  "surface: phong Material WGSL on a mesh": "0a1b8f7b777bb996", // T1961b, T1967b
+  "surface: pbr mesh instances": "fd99bd32041e2525", // T1961b, T1967b, B311
+  "surface: phong Material WGSL on a mesh": "4cddda2f6e79b3cf", // T1961b, T1967b, B311
   "surface: phong grid": "70a49dd5c4517a98", // §B255, T1961b, T1967b
 };
 

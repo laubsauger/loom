@@ -2354,7 +2354,10 @@ ${prefiltered ? IRRADIANCE_PREFILTERED_WGSL : IRRADIANCE_WGSL}  lit += irradianc
     const metallic = text.replaceAll("params.material.x", "surfaceMetallic");
     return options.model === "pbr" ? metallic.replaceAll("params.specular.rgb", "surfaceSpecular") : metallic;
   };
-  const roughnessBase = meshSurface ? "clamp(input.surface.x, 0.04, 1.0)" : "params.material.y";
+  /* B311: a row below 0 is a vertex whose primitive the file gave no material
+     (`MESH_NO_MATERIAL`): there the Geometry's material decides, as it does on a grid. */
+  const roughnessBase = meshSurface ? "select(params.material.y, clamp(input.surface.x, 0.04, 1.0), input.surface.x >= 0.0)" : "params.material.y";
+  const meshMetallic = "select(params.material.x, clamp(input.surface.y, 0.0, 1.0), input.surface.y >= 0.0)";
   const roughnessExpr = roughnessMap
     ? `clamp(${roughnessBase} * ${mapLoad("roughnessMap")}.r, 0.04, 1.0)`
     : roughnessBase;
@@ -2694,7 +2697,7 @@ ${stockAlbedo}${unlitModel ? "" : `  let roughness = ${roughnessExpr};\n  _ = ro
   surfaceIn.eye = params.eye.xyz;
   surfaceIn.albedo = ${albedoExpr};
   surfaceIn.roughness = ${roughnessExpr};
-  surfaceIn.metallic = ${meshSurface ? "clamp(input.surface.y, 0.0, 1.0)" : "params.material.x"};
+  surfaceIn.metallic = ${meshSurface ? meshMetallic : "params.material.x"};
   surfaceIn.absTime = ${CUSTOM_SURFACE_FRAME_BINDING}.absTime;
   surfaceIn.footprint = length(fwidth(input.world));
   surfaceIn.curvature = length(fwidth(geometryNormal)) / max(surfaceIn.footprint, 1e-5);
@@ -2731,7 +2734,7 @@ ${unlitModel ? "" : `  let roughness = clamp(shaded.roughness, 0.04, 1.0);
         }`,
   );
   const surfaceLocals = meshSurface && custom === undefined && options.model !== "unlit"
-    ? `  let surfaceMetallic = clamp(input.surface.y, 0.0, 1.0);
+    ? `  let surfaceMetallic = ${meshMetallic};
   let surfaceSpecular = mix(vec3f(1.0), albedo.rgb, surfaceMetallic);
   _ = surfaceSpecular;
 `
@@ -2757,7 +2760,7 @@ ${shadowFactor(index)}    matte.${"xyz"[channel]} = 1.0 - shadow;
   )
   .join("")}  return vec4f(matte, 1.0);`;
   const gbufferMetallic =
-    options.model === "unlit" ? "0.0" : custom !== undefined ? "surfaceMetallic" : meshSurface ? "clamp(input.surface.y, 0.0, 1.0)" : "params.material.x";
+    options.model === "unlit" ? "0.0" : custom !== undefined ? "surfaceMetallic" : meshSurface ? meshMetallic : "params.material.x";
   const gbufferWrite =
     options.gbuffer === "normal"
       ? `  return vec4f(normal * 0.5 + vec3f(0.5), ${options.model === "unlit" ? "1.0" : "max(roughness, 0.04)"});`

@@ -62,11 +62,14 @@ const full = (scene: TextureScene): GraphDocument => textureScene({ lights: "lig
  * RE-TAKEN BY T1967b and B313 (2026-12-02), all three, for no texture: the shadow kernel is the box centred where the fragment falls in the map, its outer ring weighted by the sub-texel fraction, and a lamp's (and a coarse sun's) bias covers a plane's own depth over the kernel's reach, in
  * the lit draw and the shadow matte alike. They were `22991e2114cf3e9e`, `296c1bbb3b16af67`,
  * `4d6261d53b7c858b`.
+ *
+ * RE-TAKEN BY B311 (2026-12-02), mesh and instances: a roughness or metallic below 0 (a file
+ * object with no material) reads the material's. They were `ff349540a6be8f07`, `92c2c88a651a59eb`.
  */
 const UNTEXTURED: ReadonlyArray<readonly [shape: TextureScene["shape"], fingerprint: string]> = [
   ["quad", "6f47ba66bb8313bf"],
-  ["mesh", "ff349540a6be8f07"],
-  ["instances", "92c2c88a651a59eb"],
+  ["mesh", "bacd7d801ea36f53"],
+  ["instances", "74496d221c27b897"],
 ];
 
 describe("T1658b: a Material · WGSL that names no texture is the program it was", () => {
