@@ -5,7 +5,7 @@ dots and streaks of the pin-art moiré come from those rows.
 
     B=/Applications/Blender.app/Contents/MacOS/Blender
     $B --background --factory-startup --python tools/blender/pom-pom-mirror/suit_pins.py -- \
-       --shell public/media/pom-pom-mirror/suit-pieces.glb --spacing 0.014 --along 0.0095 \
+       --shell public/media/pom-pom-mirror/suit-pieces.glb --spacing 0.011 --along 0.009 \
        --out public/media/pom-pom-mirror/suit-pin-rows.glb
 
 Baked once on the shell file in the groom frame (its rest place), piece by piece, so it rides the
@@ -15,8 +15,9 @@ rest place with the rest normal. Evenly spaced streamlines (Jobard and Lefer 199
 surface: a line is traced both ways from a seed in steps of --step (midpoint rule, each step put back
 on the surface), and stops where it comes nearer than half a Spacing to another line, where the flow
 dies (a whorl's centre) or after --max-length; new seeds stand a Spacing to either side of every line;
-what no line reaches (a whorl's centre, a pocket, where rows fan apart) gets single pins at least
---fill Spacings from the rest.
+a new line starts wherever the nearest line is --seed Spacings away or more (where two rows fan apart);
+what no line reaches (a whorl's centre, a pocket) gets single pins at least --fill Spacings from the rest,
+tried finer than the shell's edges. It prints each piece's widest bare place, in pin spacings.
 Pins stand along each line every --along.
 
 The file holds one object `pin_rows`, one point per pin as a POSITION that is not a place: x the shell
@@ -34,6 +35,7 @@ import sys
 import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
+from mathutils.kdtree import KDTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from glbread import Glb  # noqa: E402
@@ -197,7 +199,7 @@ def piece_pins(surface, vertex_order, args):
 
     def start(x):
         nonlocal line_id
-        if lines.near(x[0], 0.9 * sep):
+        if lines.near(x[0], args.seed * sep):
             return
         line = trace(surface, x, lines, args)
         length = sum(np.linalg.norm(line[i + 1][0] - line[i][0]) for i in range(len(line) - 1))
@@ -216,7 +218,7 @@ def piece_pins(surface, vertex_order, args):
                     pins.add(p[0], 0)
                     out.append((p[1], p[2], p[3]))
                 next_pin += args.along
-            if i % max(1, int(sep / args.step)) == 0:
+            if i % max(1, int(args.seed_every * sep / args.step)) == 0:
                 f = flow(line[i][0], line[i][4])
                 across = np.cross(line[i][4], f / max(np.linalg.norm(f), 1e-9))
                 for s in (1.0, -1.0):
@@ -232,7 +234,7 @@ def piece_pins(surface, vertex_order, args):
         found = False
         for v in order:
             x = surface.p[v]
-            if not lines.near(x, sep):
+            if not lines.near(x, args.seed * sep):
                 before = line_id
                 start(surface.project(x))
                 if line_id != before:
@@ -240,9 +242,13 @@ def piece_pins(surface, vertex_order, args):
                     break
         if not found:
             break
-    # The gaps (whorl centres, where lines die or fan apart): single pins Fill x Spacing from every other.
-    for v in order:
-        x = surface.project(surface.p[v])
+    # The gaps (whorl centres, where lines die or fan apart): single pins Fill x Spacing from every other,
+    # tried at the shell's vertices, edge middles and triangle middles (finer than its edges), top down.
+    t = surface.t
+    tries = np.concatenate([surface.p, (surface.p[t[:, 0]] + surface.p[t[:, 1]]) / 2, (surface.p[t[:, 1]] + surface.p[t[:, 2]]) / 2,
+                            (surface.p[t[:, 2]] + surface.p[t[:, 0]]) / 2, surface.p[t].mean(1)])
+    for v in np.argsort(-tries[:, 1], kind="stable"):
+        x = surface.project(tries[v])
         if not pins.near(x[0], args.fill * args.spacing):
             pins.add(x[0], 0)
             out.append((x[1], x[2], x[3]))
@@ -291,6 +297,9 @@ def main():
     ap.add_argument("--min-length", type=float, default=0.03)
     ap.add_argument("--max-length", type=float, default=1.5)
     ap.add_argument("--fill", type=float, default=0.75)
+    ap.add_argument("--seed", type=float, default=0.9)
+    ap.add_argument("--seed-every", type=float, default=0.5)
+    ap.add_argument("--measure", default="", help="report the coverage of this rows file instead of writing one")
     args = ap.parse_args(argv)
     glb = Glb(args.shell)
     prim = glb.json["meshes"][0]["primitives"][0]
@@ -299,15 +308,36 @@ def main():
     uv = glb.accessor(prim["attributes"]["TEXCOORD_0"]).astype(np.float64)
     triangles = glb.accessor(prim["indices"]).reshape(-1, 3).astype(np.int64)
     starts = [0] + [i for i in range(1, len(uv)) if uv[i, 0] != uv[i - 1, 0]] + [len(uv)]
+    measured = []
+    if args.measure:
+        rows = Glb(args.measure)
+        measured = [tuple(p) for p in rows.accessor(rows.json["meshes"][0]["primitives"][0]["attributes"]["POSITION"]).astype(np.float64) if p[0] >= 0]
     seeds, report = [], []
     for a, b in zip(starts[:-1], starts[1:]):
         mine = np.flatnonzero((triangles[:, 0] >= a) & (triangles[:, 0] < b))
         surface = Surface(positions[a:b], normals[a:b], triangles[mine] - a)
         # Seed and sweep in a fixed order: the piece's vertices from its top down.
         order = np.argsort(-positions[a:b, 1], kind="stable")
-        pins = piece_pins(surface, order, args)
+        if args.measure:
+            # The pins of an existing rows file on this piece, to measure its coverage.
+            pins = [(int(t) - mine[0], w1, w2) for t, w1, w2 in measured if mine[0] <= t <= mine[-1]]
+        else:
+            pins = piece_pins(surface, order, args)
         seeds += [(float(mine[t]), w1, w2) for t, w1, w2 in pins]
-        report.append(len(pins))
+        # Coverage: the widest bare place on the piece, as the distance from a point of the shell (its
+        # vertices and triangle middles) to the nearest pin, doubled, in pin spacings (Along).
+        tri = surface.t
+        at = np.array([surface.p[tri[t, 0]] * (1 - w1 - w2) + surface.p[tri[t, 1]] * w1 + surface.p[tri[t, 2]] * w2 for t, w1, w2 in pins])
+        tree = KDTree(len(at))
+        for i, q in enumerate(at):
+            tree.insert(q, i)
+        tree.balance()
+        probes = np.concatenate([surface.p, surface.p[tri].mean(1)])
+        gap = np.array([tree.find(q)[2] for q in probes]) * 2.0 / args.along
+        report.append({"pins": len(pins), "gap_max": round(float(gap.max()), 2), "gap_p99": round(float(np.percentile(gap, 99)), 2)})
+    if args.measure:
+        print("COVERAGE " + json.dumps({"file": args.measure, "per_piece": report}))
+        return
     while len(seeds) % 3:
         seeds.append((-1.0, 0.0, 0.0))
     write_glb(args.out, "pin_rows", np.array(seeds))
