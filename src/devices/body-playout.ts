@@ -25,6 +25,12 @@ import { BODY_SELECTOR_BYTES } from "../points/body-stream.ts";
  *    newest is HELD. The mode says which.
  *  - a discontinuity (a new person, one lost and found, a reconnect, a new topology) is never
  *    crossed: the old pose holds until T reaches the new sample, which then shows whole.
+ *  - T1995b: a sample that arrives while the playout HOLDS (the person was missing, or the
+ *    stream fell more than half a period behind the delay) is never shown by a jump: the session
+ *    keeps the held pose as a bridge sample at the arrival's display time, and the lock's phase
+ *    moves so the new sample is due a delay (or the glide its distance needs) after it arrived.
+ *    A lasting rise in latency is re-locked on its first late sample; jitter that the delay
+ *    rides out never holds, so it never moves the phase.
  *
  * The pose is then a function of the presentation time alone: no frame carries a glide into
  * the next, so frames that see two samples, or none, cannot beat against the source's clock.
@@ -100,10 +106,6 @@ export interface BodyPlayout {
 }
 
 /**
- * The de-jitter of one stream: a sample's stamp from its arrival. `restart` begins a new run
- * (a discontinuity); a gap restarts it on its own.
- */
-/**
  * What the source says about a sample, when it says it: HMR Studio's frame number and its own
  * clock's time for the frame (ms; its clock is not the page's, so only differences are used).
  */
@@ -112,13 +114,32 @@ export interface SourceTiming {
   readonly sourceMs?: number;
 }
 
+/** What the session knows about a sample that the cadence cannot (T1995b). */
+export interface StampOptions {
+  /**
+   * The earliest stamp the sample may take: the lock's phase moves there, so the samples after
+   * it follow on from it. The session sets it when the sample arrived while the playout held
+   * (`hmr-studio.ts`): the display time at the arrival plus the glide to the sample.
+   */
+  readonly notBefore?: number;
+  /**
+   * The session carries the motion across the frames before this sample (a person back after a
+   * loss longer than {@link GAP_PERIODS}): they are counted, not a reason to start again.
+   */
+  readonly across?: boolean;
+}
+
+/**
+ * The de-jitter of one stream: a sample's stamp from its arrival. `restart` begins a new run
+ * (a discontinuity); a gap restarts it on its own.
+ */
 export interface Cadence {
   /**
    * The stamp of a sample that arrived at `arrival`. With the source's frame number, frames a
    * slow pull skipped are counted exactly; with its clock, the period is fitted to that clock
    * rather than to the arrivals.
    */
-  stamp(arrival: number, source?: SourceTiming): number;
+  stamp(arrival: number, source?: SourceTiming, options?: StampOptions): number;
   restart(): void;
   /** The fitted period (ms), or undefined before two arrivals of one run. */
   period(): number | undefined;
@@ -179,7 +200,7 @@ export function createCadence(): Cadence {
   };
 
   return {
-    stamp(arrival, source) {
+    stamp(arrival, source, options) {
       let period = runPeriod();
       const count = arrivals.length;
       const interval = count === 0 ? 0 : arrival - (arrivals[count - 1] as number);
@@ -188,9 +209,11 @@ export function createCadence(): Cadence {
       lastFrameId = frameId;
       // A frame number that went back or leapt starts again from this arrival. Without frame
       // numbers, so does a stall; with them, a late arrival of the next frame is only late (a
-      // page that was busy), and its stamp stays on the cadence.
-      const leapt = counted !== undefined && (counted < 1 || counted > GAP_PERIODS);
-      const stalled = counted === undefined && period !== undefined && interval > GAP_PERIODS * period;
+      // page that was busy), and its stamp stays on the cadence. T1995b: a gap the session
+      // carries the motion across is counted instead.
+      const across = options?.across === true;
+      const leapt = counted !== undefined && (counted < 1 || (!across && counted > GAP_PERIODS));
+      const stalled = !across && counted === undefined && period !== undefined && interval > GAP_PERIODS * period;
       if (count > 0 && (leapt || stalled)) restart();
       period = runPeriod();
       const time = source?.sourceMs;
@@ -230,6 +253,9 @@ export function createCadence(): Cadence {
       slope = fitSlope();
       const measured = runPeriod();
       if (measured !== undefined && arrivals.length >= 2) knownPeriod = measured;
+      // T1995b: the session's floor moves the phase itself (the run's stamp below), so the next
+      // samples are predicted from it and the lock does not pull them back into the display's past.
+      if (options?.notBefore !== undefined) stamp = Math.max(stamp, options.notBefore);
       // Never before the stamp ahead of it: the playout walks the samples in stamp order.
       if (lastStamp !== undefined) stamp = Math.max(stamp, lastStamp + 0.25 * (measured ?? 0));
       runStamp = stamp;

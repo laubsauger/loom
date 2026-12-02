@@ -575,7 +575,13 @@ export function createTakePlayer(take: BodyTake, options: { readonly selection?:
         const before = session.newest()?.frameId;
         session.frame(take.frame(next), event.at);
         const after = session.newest()?.frameId;
-        if (after !== undefined && after !== before) sampleEvents.set(after, next);
+        if (after !== undefined && after !== before) {
+          // T1995b: a bridge the session kept before the sample holds the pose held on screen:
+          // the picture of the sample held.
+          const held = before === undefined ? undefined : sampleEvents.get(before);
+          for (let bridge = (before ?? 0) + 1; bridge < after && held !== undefined; bridge += 1) sampleEvents.set(bridge, held);
+          sampleEvents.set(after, next);
+        }
       }
       else if (event.kind === TAKE_EMPTY) session.empty();
       else if (event.kind === TAKE_OPEN) session.connected(true);

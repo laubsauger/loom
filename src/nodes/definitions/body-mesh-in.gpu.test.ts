@@ -315,16 +315,52 @@ describe("Body Mesh In on Dawn, fed over a socket (T1891b, T1922b)", () => {
       await stage.deliver([]);
     }
     expect(stage.client.session.channels()).toMatchObject({ tracked: 0, generation: 1 });
+    // While they are missing the screen holds the last two samples extrapolated half a period:
+    // lift 3.5/16.
+    stage.frame(180);
+    expect((await stage.read()).position).toEqual(flat(quad(0, 3.5 / 16)));
     stage.clock.arrival = 187.5;
     await stage.deliver([person(quad(0, 6 / 16))]);
-    // Presented at 203.125: the body as at 140.625, half way from the held sample (93.75, lift
-    // 3/16) to the return (187.5, lift 6/16). Before T1942b it held 3/16 here and snapped later.
+    // T1995b: the glide starts from that held pose, kept as a bridge at the time shown when the
+    // return arrived (125), and reaches the return (187.5, lift 6/16) a delay after it came. The
+    // frame presented at the arrival shows what the frame before it showed: nothing jumps.
+    stage.frame(187.5);
+    expect((await stage.read()).position).toEqual(flat(quad(0, 3.5 / 16)));
+    // Presented at 203.125: the body as at 140.625, a quarter of the way. Before T1942b it held
+    // 3/16 here and snapped later; before T1995b it jumped from 3.5/16 to 4/16 at the arrival.
     stage.frame(203.125);
-    expect((await stage.read()).position).toEqual(flat(quad(0, 4.5 / 16)));
+    expect((await stage.read()).position).toEqual(flat(quad(0, 4.125 / 16)));
     expect(stage.client.session.channels()).toMatchObject({ tracked: 1, generation: 1, playout: 1 });
-    // Three quarters of the way, a quarter of the gap later.
+    // Five eighths of the way, a quarter of the gap later.
     stage.frame(226.5625);
-    expect((await stage.read()).position).toEqual(flat(quad(0, 5.25 / 16)));
+    expect((await stage.read()).position).toEqual(flat(quad(0, 5.0625 / 16)));
+  });
+
+  it("glides the same person back after seven lost frames half a metre on, at 3 m/s from the pose held on screen, and generation stays (T1995b)", async () => {
+    const stage = await onStage();
+    await stage.build({ delay: 0.0625 });
+    // Rising a 32nd of a metre a period (1 m/s); nobody in the frames at 125 to 312.5 (seven, as
+    // HMR Studio lost the person on its replay at 13.2 s); back at 343.75 at lift 18.5/32: 48 cm
+    // from the held sample, past T1942b's 40 cm and four periods (75 cm allowed in eight).
+    await stage.stream(0, [0, 1, 2, 3].map((index) => quad(0, index / 32)));
+    for (let frame = 4; frame <= 10; frame += 1) {
+      stage.clock.arrival = frame * PERIOD;
+      await stage.deliver([]);
+    }
+    // Held on screen: the last two samples extrapolated half a period, lift 3.5/32.
+    stage.frame(330);
+    expect((await stage.read()).position).toEqual(flat(quad(0, 3.5 / 32)));
+    stage.clock.arrival = 11 * PERIOD;
+    await stage.deliver([person(quad(0, 18.5 / 32))]);
+    expect(stage.client.session.channels()).toMatchObject({ tracked: 1, generation: 1 });
+    // From the arrival the body glides the 15/32 m (47 cm) from the held pose at 3 m/s: 156.25 ms.
+    // Every frame an eighth of that later moves an eighth of the way, and generation never rises.
+    for (let eighth = 0; eighth <= 8; eighth += 1) {
+      stage.frame(11 * PERIOD + (eighth * 156.25) / 8);
+      expect((await stage.read()).position, `${eighth}/8 of the glide`).toEqual(flat(quad(0, (3.5 + (eighth * 15) / 8) / 32)));
+      // Between the bridge and the return (the last eighth reaches it, the newest: extrapolating).
+      expect(stage.client.session.channels()).toMatchObject({ generation: 1, playout: eighth < 8 ? 1 : 2 });
+    }
   });
 
   it("with Interpolate off, every frame shows the newest sample as it landed", async () => {
