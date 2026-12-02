@@ -11,6 +11,8 @@ import { meshRingLayout } from "./mesh-ring.ts";
 import { regionAccessorWgsl, regionStoreWgsl } from "./packing.ts";
 import { SDF_NOW_REFERENCE, SDF_PREV_REFERENCE, meshSdfQueryWgsl } from "./mesh-sdf.ts";
 import type { KernelSdfRequest } from "./mesh-sdf.ts";
+import { NBR_REFERENCE, neighbourQueryWgsl } from "./neighbours.ts";
+import type { KernelNeighbourRequest } from "./neighbours.ts";
 import type { EmittedWgsl } from "../runtime/backend/wgsl.ts";
 import { generatedOnce, wgsl } from "../runtime/backend/wgsl.ts";
 import type { WgslPosition } from "../runtime/backend/wgsl-source-map.ts";
@@ -135,9 +137,10 @@ export interface PointBufferBinding {
    * "indices" = the triangle list of the lookup input's mesh (T1582b); "ring" = the one-ring
    * table of the mesh the kernel runs over and "ringIndices" = that mesh's triangle list
    * (T1930b, `KernelModuleRequest.mesh`); "sdf" / "sdfPrev" = this frame's and last frame's
-   * half of a Mesh SDF's field (T1955b).
+   * half of a Mesh SDF's field (T1955b); "neighbours" = the neighbour grid the kernel's own
+   * build passes write over its points before its first run of the frame (T1946b).
    */
-  readonly role: "storage" | "live" | "indices" | "ring" | "ringIndices" | "sdf" | "sdfPrev";
+  readonly role: "storage" | "live" | "indices" | "ring" | "ringIndices" | "sdf" | "sdfPrev" | "neighbours";
   /** The group key the emitting node supplied. Absent on "live". */
   readonly group?: string;
 }
@@ -241,6 +244,15 @@ export interface KernelModuleRequest {
    * kernel never reads binds nothing (§V309).
    */
   readonly sdf?: KernelSdfRequest;
+  /**
+   * T1946b: the node builds a NEIGHBOUR GRID over this kernel's own points when the kernel
+   * calls `nbrQuery`/`nbrNext`/`nbrCount`/`nbrCellSize` (the plain Point Kernel offers it;
+   * the advanced one, which offers no `pointAt`, does not). Called, the module binds the
+   * grid as `nbrGrid` and writes the helpers (`src/points/neighbours.ts`) and says so in
+   * `usesNeighbours`, which is what makes the node emit the build passes. Uncalled, nothing
+   * is bound and the text is the text it was (§V309).
+   */
+  readonly neighbours?: KernelNeighbourRequest;
 }
 
 /**
@@ -357,6 +369,12 @@ export interface KernelModule {
    * with no value reads zero in silence (§V288).
    */
   readonly usesParams: ReadonlyArray<{ readonly name: string; readonly wgsl: string }>;
+  /**
+   * T1946b: the module calls the neighbour grid's helpers and binds it as `nbrGrid`. The
+   * emitting node MUST build the grid (its passes before this one) and bind it exactly when
+   * this is true.
+   */
+  readonly usesNeighbours: boolean;
   /**
    * T587: advisories the emitting node turns into `info` diagnostics. NOT refusals — a
    * module carrying notices is a module that compiled. Today there is one: the kernel
@@ -1196,6 +1214,25 @@ function buildGenerateKernelModule(request: KernelModuleRequest): KernelModuleRe
     );
   }
 
+  /* T1946b: the neighbour grid indexes the kernel's OWN points and hands back their slots,
+     which a kernel reads with pointAt: the lifecycle kernel offers neither (its slots move in
+     compaction and its flags word cannot be read for another slot, T1070), so it is refused
+     by name there, as pointAt is. A node that offers the grid passes `neighbours`; one that
+     does not is refused the same way. */
+  const usesNeighbours = NBR_REFERENCE.test(kernelCode) || NBR_REFERENCE.test(groupCode);
+  if (usesNeighbours && lifecycle !== undefined) {
+    errors.push(
+      "kernel calls nbrQuery(...)/nbrNext(...), which the advanced (lifecycle) kernel does not offer — the " +
+        "neighbour grid hands back slots of this kernel's own points to read with pointAt, which it does not " +
+        "offer either (T1070, T1946b). Find neighbours in a plain Point Kernel.",
+    );
+  } else if (usesNeighbours && request.neighbours === undefined) {
+    errors.push(
+      "kernel calls nbrQuery(...)/nbrNext(...), but this node builds no neighbour grid (T1946b). " +
+        "Call them in a Point Kernel, which builds one over its own points.",
+    );
+  }
+
   /* T1583b: the step members on a LIFECYCLE kernel are refused BY NAME (§V288). That node
      does not step — its kernel, scan, scatter, spawn and hook passes would have to repeat
      as a unit, and births would multiply against the per-parent cap — so the members could
@@ -1333,6 +1370,13 @@ function buildGenerateKernelModule(request: KernelModuleRequest): KernelModuleRe
       nextBinding += 1;
     }
   }
+  /* T1946b: the neighbour grid, after the field and before the live count, so a kernel that
+     calls none of its helpers keeps every binding number it had. */
+  const neighbourRead = usesNeighbours && lifecycle === undefined ? request.neighbours : undefined;
+  if (neighbourRead !== undefined) {
+    bindings.push({ variable: "nbrGrid", binding: nextBinding, access: "read", role: "neighbours" });
+    nextBinding += 1;
+  }
   if (lifecycle !== undefined) {
     bindings.push({
       variable: "liveCount",
@@ -1360,7 +1404,8 @@ function buildGenerateKernelModule(request: KernelModuleRequest): KernelModuleRe
           `${producers === 1 ? "buffer" : "buffers"}${lifecycle === undefined ? "" : " plus the live count"}` +
           `${lookupTriangles === undefined ? "" : " plus the lookup's triangle list"}` +
           `${readsRing(ringRead) ? ` plus the mesh's one-ring${ringRead.triangle ? " and its triangle list" : ""}` : ""}` +
-          `${sdfRead === undefined ? "" : usesSdfPrev ? " plus both halves of the sdf field" : " plus the sdf field"} — ` +
+          `${sdfRead === undefined ? "" : usesSdfPrev ? " plus both halves of the sdf field" : " plus the sdf field"}` +
+          `${neighbourRead === undefined ? "" : " plus the neighbour grid"} — ` +
           `and the WebGPU baseline maxStorageBuffersPerShaderStage is ${MAX_KERNEL_STORAGE_BINDINGS} (§V588). ` +
           `Attribute COUNT is no longer the limit (T1076); this many buffers means the attributes ` +
           `arrive from ${producers} different upstream producers by reference${lookupFields.length === 0 ? "" : ", the lookup input's included"}. Collapse the chain — ` +
@@ -1662,7 +1707,7 @@ ${dimStruct}${lookupText.struct}struct PointCtx {
 
 ${RNG_WGSL}
 
-${fieldDeclarations}${sdfDeclarations}${neighborDeclaration}${lookupText.functions}${ringWgsl(request.mesh, ringRead)}`;
+${fieldDeclarations}${sdfDeclarations}${neighborDeclaration}${lookupText.functions}${ringWgsl(request.mesh, ringRead)}${neighbourRead === undefined ? "" : neighbourQueryWgsl(neighbourRead)}`;
   const text = wgsl`${head}${kernel}
 ${groupFunction}
 @compute @workgroup_size(${workgroupSize})
@@ -1690,6 +1735,7 @@ ${stores}
     usesFirstRun,
     usesSteps,
     usesParams: paramFields,
+    usesNeighbours: neighbourRead !== undefined,
     /* T587: the GROUP predicate is scanned with the kernel because it compiles against the
        same `PointCtx` — a predicate gating on `ctx.time` wraps exactly as loudly. */
     notices: noticesOf(wrappingClockNotice("kernel", kernel, groupSource)),
@@ -1802,6 +1848,14 @@ function buildGenerateSpawnHookModule(request: SpawnHookRequest): KernelModuleRe
       "spawn hook calls sdfAt(...) or another sdf helper, but the sdf input reaches the kernel only (T1955b) — " +
         "read the field in the kernel that decides the birth and stash what the child needs in an attribute; " +
         "the child arrives as its parent's copy.",
+    );
+  }
+  /* T1946b: the neighbour grid is the kernel's, for pointAt's reason above: it hands back slots
+     of a population the hook sees mid-update. */
+  if (NBR_REFERENCE.test(hookCode)) {
+    errors.push(
+      "spawn hook calls nbrQuery(...)/nbrNext(...), but the neighbour grid is a plain Point Kernel's, over its " +
+        "own points (T1946b) — find neighbours in the kernel and stash what the child needs in an attribute.",
     );
   }
   /* T1582b: the lookup input DOES reach the hook, unlike the two reads refused above, and
@@ -2004,6 +2058,7 @@ ${shaped.map((attribute) => `  pointStore_${attribute.name}(index, q.${attribute
     usesFirstRun: false,
     usesSteps: false,
     usesParams: hookParamFields,
+    usesNeighbours: false,
     /* T587: the hook is the surface where this matters MOST — "born with a phase off the
        clock" is the natural thing to write there, and on the wrapping one every generation
        born after a lap repeats the phases of the generation born before it. */
@@ -2013,6 +2068,15 @@ ${shaped.map((attribute) => `  pointStore_${attribute.name}(index, q.${attribute
       ...(hookParamsDeclaration === "" ? {} : { params: endOf(hookTop) }),
     },
   };
+}
+
+/**
+ * T1946b: does this kernel text (or its group predicate) call the neighbour grid's helpers?
+ * Comments stripped, as the module's own detection does, so the node's parameters appear for
+ * exactly the kernels whose module builds a grid.
+ */
+export function kernelCallsNeighbours(...sources: ReadonlyArray<string>): boolean {
+  return sources.some((source) => NBR_REFERENCE.test(stripWgslComments(source)));
 }
 
 /** Components a default value needs, re-exported so node manifests can validate cheaply. */

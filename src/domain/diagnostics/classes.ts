@@ -471,6 +471,7 @@ export const DIAGNOSTIC_CLASSES: Readonly<Record<string, DiagnosticClassRow>> = 
   "node.points.kernel": { class: "elsewhereHost", splits: { task: "T1641b", holds: ["never", "notYet", "elsewhereHost"] } },
   "node.points.lifecycle": { class: "build" },
   "node.points.module": { class: "never" },
+  "node.points.neighbours": { class: "never" },
   "node.points.params": { class: "never" },
   "node.points.range": { class: "elsewhereHost", splits: { task: "T1641b", holds: ["notYet", "never", "elsewhereHost"] } },
   "node.points.resample": { class: "notYet", splits: { task: "T1641b", holds: ["notYet", "never"] } },

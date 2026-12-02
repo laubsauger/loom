@@ -17,6 +17,7 @@ import {
   POINT_KERNEL_VALUE_SLOTS,
   generateKernelModule,
   KERNEL_PARAM_PREFIX,
+  kernelCallsNeighbours,
   kernelReadsValueSlot,
   pointKernelValueKey,
   type KernelLookupRequest,
@@ -32,6 +33,7 @@ import {
 } from "./point-storage.ts";
 import { kernelDimOf, parseTopology } from "../../points/topology.ts";
 import type { KernelSdfRequest } from "../../points/mesh-sdf.ts";
+import { NEIGHBOUR_PARAMETERS, kernelNeighbourGrid, neighbourParametersFor, neighbourRequestOf } from "./point-neighbours.ts";
 import { drawArgsWgsl } from "../../points/lifecycle.ts";
 import { DEFAULT_POINT_KERNEL, SPRITE_RENDER_WGSL, TEXTURE_TO_ATTRIBUTE_WGSL, pointRayWgsl, spriteRenderWgsl } from "../shaders/points.wgsl.ts";
 import { DATA_TEXTURE, RGBA_TEXTURE } from "./common-ports.ts";
@@ -640,7 +642,7 @@ export const pointKernelNode: NodeDefinition = {
   title: "Point Kernel",
   category: "points",
   description:
-    "Runs a per-point WGSL kernel over a GPU point set every frame. The POP-style custom operator. It can read a second point set of any size by slot (the Lookup input, lookupAt), and over a mesh on Points In each vertex's one-ring (ringAt, ringTriangle). For a lot in 0..n-1 from a hash, `// @use lot` and hashLot(h, n): never divide a hash's high half (h >> 16u) by a constant, which Apple GPUs get wrong.",
+    "Runs a per-point WGSL kernel over a GPU point set every frame. The POP-style custom operator. It can read a second point set of any size by slot (the Lookup input, lookupAt), over a mesh on Points In each vertex's one-ring (ringAt, ringTriangle), and its own points near a place through a neighbour grid it builds each frame (nbrQuery, nbrNext). For a lot in 0..n-1 from a hash, `// @use lot` and hashLot(h, n): never divide a hash's high half (h >> 16u) by a constant, which Apple GPUs get wrong.",
   tags: ["points", "particles", "compute", "simulation"],
   inputs: [
     {
@@ -753,7 +755,7 @@ export const pointKernelNode: NodeDefinition = {
       default: DEFAULT_POINT_KERNEL,
       compileTime: true,
       description:
-        "fn process(p: Point, ctx: PointCtx) -> Point. Clocks first: ctx.absTime (f32 seconds) and ctx.absFrame (u32 — a texture shader's frameU.absFrame is f32) keep counting across a timeline loop, so reach for these for anything that should simply keep going. ctx.time and ctx.frameIndex are timeline readings and reset to the in point at every lap — take them only when where you are IN the piece is the point (a sweep, a scrubbed envelope), and write \"timeline-anchored\" in a comment when you do. ctx also carries index, count and delta — plus pointer (vec4f: x, y, buttons) and dim (cols, rows, i, j — the grid off the incoming edge, T472) for a kernel that names them, and substep, substeps, iteration and iterations (u32: which run of this frame it is, when Substeps or Iterations is above 1; delta is already divided by substeps). YOUR OWN KNOBS (T900): the kernel this node ships with ALREADY declares a `struct Params`, with a `// @default <literal>` and a describing comment per field (T1210) — keep the block and add to it. Every field becomes a named, typed, drivable control on this node, read as ctx.params.<name> — a uniform write, never a rebuild. A kernel with no such block has no knobs at all. A field that PICKS one of N (a scene, a mode) is a choice, not an amount: declare it `i32` or `u32`, or write `@choice` after the `@default` of an `f32` (`kind: f32, // @default 0 @choice  Which scene.`). A preset morph or a timed cue then cuts it at its start instead of fading through every value in between. That replaces ctx.value1..value4, which still work for kernels that already read them. pointRand(pointId, salt) is available, and fieldAt(position) samples the field input when one is wired (T477). A SECOND POINT SET (T1582b): with the Lookup input wired, declare `struct Lookup { position: vec3f }` (members are that point set's attributes, by name and type) and call lookupAt(slot) for this frame's point in that slot — a slot past the end reads the last point; pointAt(slot) is this kernel's OWN points from the previous run. ctx.lookup.count, and .cols/.rows or .triangles with lookupTriangle(t) -> vec3u where that point set has a grid, strips or a mesh. A MESH'S ONE-RING (T1930b): with a mesh on Points In, ringCount(v) and ringAt(v, k) are the vertices sharing an edge with vertex v, as slots of this kernel's own points (pointAt(ringAt(v, k)).position is a neighbour), and ringTriangleCount(v) and ringTriangle(v, k) -> vec3u the triangles round it, each as (v, then its other two corners in the triangle's winding); both in fan order, so on a closed surface fan triangle k is (v, ringAt(v, k), ringAt(v, (k + 1) % ringCount(v))) and the sum of cross(b - p, c - p) round the fan is the outward area-weighted normal. A boundary vertex has one neighbour more than triangles. Edges, bending and pressure of a shell need no search. A DISTANCE TO A MESH (T1955b): with a Mesh SDF on the SDF input, sdfAt(p) is the signed distance in metres to the posed mesh this frame (negative inside) and sdfGrad(p) the unit direction out of it, and sdfSample(p) both from one read as vec4f(sdfGrad(p), sdfAt(p)), so `let s = sdfSample(x); if (s.w < margin) { x += s.xyz * (margin - s.w); }` holds a point margin off the skin; sdfPrevAt/sdfPrevGrad/sdfPrevSample read last frame's field (mix by the substep's fraction for a surface moving through the frame), sdfBand() the distance beyond which it is clamped outside (inside only with the Mesh SDF's Fill Interior off). SHARED CODE (T1581b): a line `// @use quat` pulls in unit-quaternion helpers for a per-instance orient — quatAxisAngle(axis, angle), quatMul(a, b) (b first, then a), quatRotate(q, v), quatFromFrame(x, y, z), quatLookAt(forward, up), quatFromTo(a, b), quatSlerp(a, b, t); right-handed, (x, y, z, w). A module that does not exist is refused by name.",
+        "fn process(p: Point, ctx: PointCtx) -> Point. Clocks first: ctx.absTime (f32 seconds) and ctx.absFrame (u32 — a texture shader's frameU.absFrame is f32) keep counting across a timeline loop, so reach for these for anything that should simply keep going. ctx.time and ctx.frameIndex are timeline readings and reset to the in point at every lap — take them only when where you are IN the piece is the point (a sweep, a scrubbed envelope), and write \"timeline-anchored\" in a comment when you do. ctx also carries index, count and delta — plus pointer (vec4f: x, y, buttons) and dim (cols, rows, i, j — the grid off the incoming edge, T472) for a kernel that names them, and substep, substeps, iteration and iterations (u32: which run of this frame it is, when Substeps or Iterations is above 1; delta is already divided by substeps). YOUR OWN KNOBS (T900): the kernel this node ships with ALREADY declares a `struct Params`, with a `// @default <literal>` and a describing comment per field (T1210) — keep the block and add to it. Every field becomes a named, typed, drivable control on this node, read as ctx.params.<name> — a uniform write, never a rebuild. A kernel with no such block has no knobs at all. A field that PICKS one of N (a scene, a mode) is a choice, not an amount: declare it `i32` or `u32`, or write `@choice` after the `@default` of an `f32` (`kind: f32, // @default 0 @choice  Which scene.`). A preset morph or a timed cue then cuts it at its start instead of fading through every value in between. That replaces ctx.value1..value4, which still work for kernels that already read them. pointRand(pointId, salt) is available, and fieldAt(position) samples the field input when one is wired (T477). A SECOND POINT SET (T1582b): with the Lookup input wired, declare `struct Lookup { position: vec3f }` (members are that point set's attributes, by name and type) and call lookupAt(slot) for this frame's point in that slot — a slot past the end reads the last point; pointAt(slot) is this kernel's OWN points from the previous run. ctx.lookup.count, and .cols/.rows or .triangles with lookupTriangle(t) -> vec3u where that point set has a grid, strips or a mesh. A MESH'S ONE-RING (T1930b): with a mesh on Points In, ringCount(v) and ringAt(v, k) are the vertices sharing an edge with vertex v, as slots of this kernel's own points (pointAt(ringAt(v, k)).position is a neighbour), and ringTriangleCount(v) and ringTriangle(v, k) -> vec3u the triangles round it, each as (v, then its other two corners in the triangle's winding); both in fan order, so on a closed surface fan triangle k is (v, ringAt(v, k), ringAt(v, (k + 1) % ringCount(v))) and the sum of cross(b - p, c - p) round the fan is the outward area-weighted normal. A boundary vertex has one neighbour more than triangles. Edges, bending and pressure of a shell need no search. A DISTANCE TO A MESH (T1955b): with a Mesh SDF on the SDF input, sdfAt(p) is the signed distance in metres to the posed mesh this frame (negative inside) and sdfGrad(p) the unit direction out of it, and sdfSample(p) both from one read as vec4f(sdfGrad(p), sdfAt(p)), so `let s = sdfSample(x); if (s.w < margin) { x += s.xyz * (margin - s.w); }` holds a point margin off the skin; sdfPrevAt/sdfPrevGrad/sdfPrevSample read last frame's field (mix by the substep's fraction for a surface moving through the frame), sdfBand() the distance beyond which it is clamped outside (inside only with the Mesh SDF's Fill Interior off). ITS OWN NEIGHBOURS (T1946b): `var it = nbrQuery(p.position, r); while (nbrNext(&it)) { let o = pointAt(it.slot); … }` walks every one of this kernel's points whose cell lies in the box round p ± r, each once, and the kernel tests the distance itself (so a radius may differ per pair); without it, finding neighbours is a loop over every point. The node builds the grid at the start of each frame from where the points were then (pointAt's half), so on later substeps a point that has moved since is found from its old cell: add the farthest a point moves in a frame to r, or take a neighbour list on run 0 and keep it. Neighbour Cell (metres; about the largest r is quickest), Neighbour Grid (buckets a side; cells repeat beyond it, which costs time, never a neighbour) and Neighbour Mask (an f32 or u32 attribute that reads 0 for a point to leave out) appear on a kernel that calls them; nbrCount() is how many points are in the grid, nbrCellSize() the cell. SHARED CODE (T1581b): a line `// @use quat` pulls in unit-quaternion helpers for a per-instance orient — quatAxisAngle(axis, angle), quatMul(a, b) (b first, then a), quatRotate(q, v), quatFromFrame(x, y, z), quatLookAt(forward, up), quatFromTo(a, b), quatSlerp(a, b, t); right-handed, (x, y, z, w). A module that does not exist is refused by name.",
     },
     group: {
       type: "code",
@@ -787,8 +789,10 @@ export const pointKernelNode: NodeDefinition = {
     // they were read out of, so nothing worth turning is below a screenful of WGSL.
     return codeParametersLast({
       ...own,
-      ...kernelParamSchema(kernelParamsFor(stored).fields, new Set(Object.keys(own))),
+      ...kernelParamSchema(kernelParamsFor(stored).fields, new Set([...Object.keys(own), ...Object.keys(NEIGHBOUR_PARAMETERS)])),
       ...legacyValueParametersFor(["kernel", "group"], stored),
+      // T1946b: the neighbour grid's three, on a kernel that calls its helpers (or stored one).
+      ...neighbourParametersFor(stored),
     });
   },
   parameterKeysNote: REFLECTED_PARAMETER_KEYS_NOTE,
@@ -886,9 +890,14 @@ export const pointKernelNode: NodeDefinition = {
     const collisions = kernelParamCollisions(
       nodeId,
       params.fields,
-      new Set(Object.keys(structuralParameters(pointKernelNode.parameters))),
+      new Set([...Object.keys(structuralParameters(pointKernelNode.parameters)), ...Object.keys(NEIGHBOUR_PARAMETERS)]),
     );
     if (collisions.length > 0) return { passes: [], diagnostics: collisions };
+    /* T1946b: the neighbour grid's size, refused by name only where the kernel asks for one. */
+    const neighbourRequest = neighbourRequestOf(nodeId, parameters);
+    if ("refusal" in neighbourRequest && kernelCallsNeighbours(kernelSource, typeof parameters["group"] === "string" ? parameters["group"] : "")) {
+      return neighbourRequest.refusal;
+    }
     const names = attributes.map((attribute) => attribute.name);
     const groupSource = typeof parameters["group"] === "string" ? parameters["group"] : "";
     /* T472 (B85): `ctx.dim` comes off the EDGE, never off a parameter of this node. The
@@ -944,6 +953,7 @@ export const pointKernelNode: NodeDefinition = {
       ...(fieldTexture === undefined ? {} : { field: true }),
       ...(params.fields.length === 0 ? {} : { params }),
       ...(sdf === undefined ? {} : { sdf: sdf.request }),
+      ...("refusal" in neighbourRequest ? {} : { neighbours: neighbourRequest }),
     });
     if (!module.ok) {
       return {
@@ -957,6 +967,14 @@ export const pointKernelNode: NodeDefinition = {
       };
     }
     const ringWiring = meshRing?.wiring(module.buffers);
+    /* T1946b: the kernel calls the neighbour grid's helpers, so the node builds the grid over
+       its own points, where pointAt reads them, in passes that run once a frame before the
+       kernel's first run (they step nothing, so kernel steps leave them where they stand). */
+    const grid =
+      module.usesNeighbours && !("refusal" in neighbourRequest)
+        ? kernelNeighbourGrid({ nodeId, capacity, attributes, plan, parameters, request: neighbourRequest })
+        : undefined;
+    if (grid !== undefined && "refusal" in grid) return grid.refusal;
 
     /* T1719b: the kernel's uniform block from its resolved values, over the module compiled
        above. The pass is filled through it and a values-only frame asks it again (`values`
@@ -1008,7 +1026,7 @@ export const pointKernelNode: NodeDefinition = {
          buffer also makes this pass one of its consumers, so the §V22 swap lands after it
          (T297). Writes stay on this node's own pair, whose swap makes this frame's writes
          next frame's reads. */
-      buffers: kernelBufferBindings(module.buffers, plan, undefined, lookup?.indexBuffer, ringWiring?.bindings, sdf?.binding),
+      buffers: kernelBufferBindings(module.buffers, plan, undefined, lookup?.indexBuffer, ringWiring?.bindings, sdf?.binding, grid?.resourceId),
       uniforms: uniformsAt(parameters),
       // T477: exactly when the module declared the texture (§V288's mirror hazard —
       // vgpu binds by name, and a declared texture with no binding fails loudly).
@@ -1021,8 +1039,13 @@ export const pointKernelNode: NodeDefinition = {
     };
 
     return {
-      passes: [pass],
-      values: (next) => ({ passes: [{ uniforms: uniformsAt(readValueInputs(next).parameters) }] }),
+      // T1946b: the neighbour grid's build first, when the kernel reads one.
+      passes: [...(grid?.passes ?? []), pass],
+      values: (next) => {
+        const values = readValueInputs(next).parameters;
+        const build = grid === undefined ? [] : grid.passes.map(() => ({ uniforms: grid.uniformsAt(values) }));
+        return { passes: [...build, { uniforms: uniformsAt(values) }] };
+      },
       // T587: the module compiled, and had something to say about the clock it reads.
       // Carried on a SUCCESSFUL compile on purpose — this is advice, not a refusal, and a
       // kernel that means to read the wrapping clock keeps running while it is shown.
@@ -1031,7 +1054,7 @@ export const pointKernelNode: NodeDefinition = {
         : { diagnostics: pointKernelNoticeDiagnostics(nodeId, module.notices) }),
       // T1076: ONE pair for the whole schema; the layout that produced `pairs` below is
       // the same one that sized it, so a key and an id can no longer disagree (§V349).
-      scratch: [storage.scratch, ...(ringWiring?.scratch ?? [])],
+      scratch: [storage.scratch, ...(ringWiring?.scratch ?? []), ...(grid?.scratch ?? [])],
       // T296: the resolved edge payload. The kernel WRITES every declared attribute,
       // so every pair in the map is its own (§V197's "if you write it, you own it").
       pointsets: {
