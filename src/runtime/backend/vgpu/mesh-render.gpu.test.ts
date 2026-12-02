@@ -48,6 +48,8 @@ interface SceneOptions {
   readonly kernel?: string;
   /** T1416b: the node's Select. The node is still SIZED for the whole file (stale facts). */
   readonly select?: string;
+  /** B311: a material node the Geometry wears (by name); absent, the default material. */
+  readonly material?: { readonly type: string; readonly parameters: Record<string, unknown> };
 }
 
 function meshGraph(options: SceneOptions): GraphDocument {
@@ -55,7 +57,8 @@ function meshGraph(options: SceneOptions): GraphDocument {
   if (facts === undefined) throw new Error("fixture mesh is empty");
   const nodes = [
     node("mesh", "meshFileIn", { vertices: facts.vertices, triangles: facts.triangles, parts: facts.parts, ...(options.select === undefined ? {} : { select: options.select }) }, "mesh1"),
-    node("geo", "geometry", { mode: "surface" }, "geo1"),
+    node("geo", "geometry", { mode: "surface", ...(options.material === undefined ? {} : { material: "material_shot" }) }, "geo1"),
+    ...(options.material === undefined ? [] : [node("mat", options.material.type, options.material.parameters, "material_shot")]),
     node("cam", "camera", { eye: [...options.eye], lookAt: [...(options.lookAt ?? [0, 0, 0])] }, "cam1"),
     node(
       "sun",
@@ -248,6 +251,38 @@ describe("Mesh File In end to end on Dawn (T1353b, §V147)", () => {
     expect(rgb(moved, leftTexel)).toEqual(litFace);
     expect(rgb(moved, ladleTexel)).toEqual([0, 0, 0]);
   });
+
+  it("B311: a file object with NO material wears the Geometry's material — matte under a matte Material · PBR, not glTF's rough metal", async () => {
+    const probe = await probeDawn();
+    if (!probe.available) throw new Error(`Dawn unavailable: ${probe.error}`);
+    // One quad in z = 0 facing the camera, as a set exported without materials (pom-pom's set.glb, B310).
+    const quad = (material?: number) => ({
+      positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0],
+      normals: [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1],
+      indices: [0, 1, 2, 0, 2, 3],
+      ...(material === undefined ? {} : { material }),
+    });
+    const bare = encodeFixtureGlb({ nodes: [{ mesh: [quad()] }] });
+    // The same quad with the surface written into the file: a white matte dielectric, and glTF's default material.
+    const matte = encodeFixtureGlb({ materials: [{ name: "matte", baseColor: [1, 1, 1, 1], metallic: 0, roughness: 1 }], nodes: [{ mesh: [quad(0)] }] });
+    const metal = encodeFixtureGlb({ materials: [{ name: "metal", baseColor: [1, 1, 1, 1], metallic: 1, roughness: 1 }], nodes: [{ mesh: [quad(0)] }] });
+    const eye: Vec3 = [0, 0, 3];
+    const wearing = (glb: Uint8Array, metallic: number) =>
+      render({ glb, eye, light: { direction: [0.3, -0.2, -1] }, material: { type: "materialPbr", parameters: { color: [1, 1, 1, 1], metallic, roughness: 1 } } });
+    const same = (a: Uint8Array, b: Uint8Array): boolean => Buffer.from(a).equals(Buffer.from(b));
+    const centre = texelOf(eye, [0, 0, 0], [0, 0, 0]);
+
+    const fileMatte = await wearing(matte, 0);
+    const fileMetal = await wearing(metal, 0);
+    // Not vacuous: the two surfaces are different pixels where the quad is.
+    expect(rgb(fileMatte, centre)).not.toEqual(rgb(fileMetal, centre));
+    // The bare quad under a matte material IS the matte quad, to the byte. It was the metal one.
+    expect(same(await wearing(bare, 0), fileMatte)).toBe(true);
+    // The Geometry's material decides it: under Metallic 1 the bare quad is the metal one.
+    expect(same(await wearing(bare, 1), fileMetal)).toBe(true);
+    // A file object WITH a material keeps its own, whatever the Geometry's says (unchanged).
+    expect(same(await wearing(matte, 1), fileMatte)).toBe(true);
+  }, 30_000);
 
   it("T1416b: a Select that drops a sub-mesh re-measures — the node sized for the whole file draws the kept box only", async () => {
     const probe = await probeDawn();

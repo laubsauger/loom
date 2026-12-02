@@ -134,7 +134,10 @@ export interface DecodedMesh {
   readonly uvs: Float32Array;
   /** Linear rgba per vertex: baseColorFactor × COLOR_0. */
   readonly colors: Float32Array;
-  /** Per vertex: roughness, metallic, heat (`extras.loom_heat`), part index. */
+  /**
+   * Per vertex: roughness, metallic, heat (`extras.loom_heat`), part index. Roughness and
+   * metallic are `MESH_NO_MATERIAL` where the primitive has no material (B311).
+   */
   readonly surface: Float32Array;
   /** Linear rgb radiance per vertex: emissiveFactor × emissiveStrength. */
   readonly emissive: Float32Array;
@@ -208,6 +211,13 @@ export function lampGroups(lamps: string): string[] {
 export class GlbDecodeError extends Error {
   override readonly name = "GlbDecodeError";
 }
+
+/**
+ * B311: the roughness and metallic of a vertex whose primitive has NO material: out of the
+ * 0..1 range on purpose. A Render reads a negative value as "the Geometry's material decides"
+ * and takes that material's Roughness and Metallic (overrides included) there.
+ */
+export const MESH_NO_MATERIAL = -1;
 
 const GLB_MAGIC = 0x46546c67; // "glTF"
 const CHUNK_JSON = 0x4e4f534a;
@@ -1019,8 +1029,13 @@ export function decodeGlb(input: ArrayBuffer | Uint8Array, options: DecodeOption
     const material = primitive.material === undefined ? undefined : materials[primitive.material];
     const pbr = material?.pbrMetallicRoughness;
     const base = pbr?.baseColorFactor ?? [1, 1, 1, 1];
-    const roughness = pbr?.roughnessFactor ?? 1;
-    const metallic = pbr?.metallicFactor ?? 1;
+    /* B311: a primitive WITH a material keeps glTF's defaults for a factor it leaves out (1, 1:
+       the file authored that material). One with NO material says nothing about its surface,
+       and glTF's default material (rough metal) is a stand-in a Loom file does not need: the
+       Geometry wears a material, so roughness and metallic are left to it (`MESH_NO_MATERIAL`).
+       Colour already defers (white × the material's base colour) and emissive adds nothing. */
+    const roughness = material === undefined ? MESH_NO_MATERIAL : (pbr?.roughnessFactor ?? 1);
+    const metallic = material === undefined ? MESH_NO_MATERIAL : (pbr?.metallicFactor ?? 1);
     const strength = material?.extensions?.KHR_materials_emissive_strength?.emissiveStrength ?? 1;
     const emit = material?.emissiveFactor ?? [0, 0, 0];
     const heatRaw = material?.extras?.["loom_heat"];

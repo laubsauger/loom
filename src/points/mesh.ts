@@ -20,7 +20,7 @@ export const MESH_ATTRIBUTES: ReadonlyArray<PointAttributeSchema> = [
   { name: "normal", type: "vec3f", qualifier: "direction", default: [0, 1, 0] },
   { name: "uv", type: "vec2f", default: [0, 0] },
   { name: "color", type: "vec4f", semantic: "color", qualifier: "color", default: [1, 1, 1, 1] },
-  /** roughness, metallic, heat (`loom_heat`), part index (0 = static). */
+  /** roughness, metallic, heat (`loom_heat`), part index (0 = static). Roughness and metallic are −1 (`MESH_NO_MATERIAL`) where the file's primitive has no material (B311). */
   { name: "surface", type: "vec4f", default: [1, 0, 0, 0] },
   /** Linear rgb radiance, unlit and additive. */
   { name: "emissive", type: "vec3f", qualifier: "color", default: [0, 0, 0] },

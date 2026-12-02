@@ -476,14 +476,17 @@ describe("Size per axis on mesh instances (T1929b)", () => {
  * unmapped 2fe5dcc6801612f3, f32 67ad7f9bab9b0796, channel bc16bad23471ac29, turned
  * c9d11428e6b524d0, cuts cf4ef34d87be0a79. T1967b and B313 (2026-12-02) moved all five again:
  * the shadow kernel is the box centred where the fragment falls in the map, its outer ring weighted by the sub-texel fraction, and a lamp's (and a coarse sun's) bias covers a plane's own depth over the kernel's reach. Before: unmapped 70c2a6ae9591c259, f32 42b467d48f1b883e, channel
- * 8132ce7041df5024, turned c0406c6f149c10ea, cuts e9ef942c1e520e7d.
+ * 8132ce7041df5024, turned c0406c6f149c10ea, cuts e9ef942c1e520e7d. B311 (2026-12-02) moved
+ * all five again: a mesh's roughness and metallic below 0 (a file object with no material)
+ * read the material's. Before: unmapped bd7ecaeda59b15d4, f32 50e94e415c557723, channel
+ * 4f7572c123ae8fb7, turned 1c63d9023d4627c0, cuts d052db727fcdf890.
  */
 const TEXT_WITHOUT_PER_AXIS = {
-  unmapped: "bd7ecaeda59b15d4",
-  f32: "50e94e415c557723",
-  channel: "4f7572c123ae8fb7",
-  turned: "1c63d9023d4627c0",
-  cuts: "d052db727fcdf890",
+  unmapped: "d35b06d36b04a036",
+  f32: "4bd3a41e40f420c6",
+  channel: "93fd48964d3e8786",
+  turned: "8ac3e80cebb0bf03",
+  cuts: "b796cf64bc0d97a8",
 };
 
 describe("the frame a Mesh File In decodes in (T1581b)", () => {

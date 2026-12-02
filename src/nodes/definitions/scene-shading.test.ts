@@ -123,6 +123,10 @@ const digest = (texts: ReadonlyArray<readonly [string, string]>): string =>
  * pbr surface 3356fb5f263c7d2c, pbr surface every lobe 5f67b1a971af6847, lambert boxes
  * bb08f4cc1bbb1553, phong boxes c5c703375585396c, pbr boxes 8a2f972c6d103d22, hair lines
  * abaadb1bda40e8a7, pbr rings and a projector 4f3a38e67b1b2ee8.
+ *
+ * B311 (2026-12-02) re-took the one that draws a file mesh's surface rows: a roughness or
+ * metallic below 0 (a file object with no material) reads the material's. Before: pbr rings and
+ * a projector 8308ff64e6cb4af2.
  */
 const BEFORE_SHADING: Readonly<Record<string, string>> = {
   "lambert surface": "d5100c535d5debd8",
@@ -133,7 +137,7 @@ const BEFORE_SHADING: Readonly<Record<string, string>> = {
   "phong boxes": "f87034e540ae2c54",
   "pbr boxes": "81c02457ac7718e4",
   "hair lines": "591c54cec6840ddd",
-  "pbr rings and a projector": "8308ff64e6cb4af2",
+  "pbr rings and a projector": "4b758bcb8a197347",
   "light table rows": "dcd9fd3552567205",
 };
 
