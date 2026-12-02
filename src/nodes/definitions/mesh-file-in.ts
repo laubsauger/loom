@@ -81,7 +81,7 @@ export const meshFileInNode: NodeDefinition = {
   title: "Mesh File In",
   category: "points",
   description:
-    "Loads a glTF binary (.glb) as a pointset: one point per vertex with position, normal, uv, color, surface (roughness, metallic, heat, part) and emissive, in world space, with the triangles riding the edge as mesh topology. Wire it to a Geometry in Surface mode to draw it, to its Shape Mesh input to instance it, or through a Point Kernel first to move its parts — objects exported with a loom_part property carry their part's index in surface.w. Select keeps only matching object, part or material names (globs), which is how a scene bigger than one buffer splits across several of these. A skinned file also carries joints (four joint indices) and weights per vertex, with the joint table (index:name<parent@head) in Joints, for a Point Kernel to pose; an unskinned object parented to a bone (sunglasses on the head) is bound wholly to that joint, so it rides the pose. Vertices, Triangles, Parts and Joints are measured from the file by the loader. Draws nothing until a file is loaded.",
+    "Loads a glTF binary (.glb) as a pointset: one point per vertex with position, normal, uv, color, surface (roughness, metallic, heat, part) and emissive, in world space, with the triangles riding the edge as mesh topology. Wire it to a Geometry in Surface mode to draw it, to its Shape Mesh input to instance it, or through a Point Kernel first to move its parts — objects exported with a loom_part property carry their part's index in surface.w. Select keeps only matching object, part or material names (globs), which is how a scene bigger than one buffer splits across several of these. A skinned file also carries joints (four joint indices) and weights per vertex, with the joint table (index:name<parent@head) in Joints, for a Point Kernel to pose; an unskinned object parented to a bone (sunglasses on the head) is bound wholly to that joint, so it rides the pose. Vertices, Triangles, Parts and Joints are measured from the file by the loader. Each vertex's one-ring (its neighbours and triangles in fan order) rides the triangles to whatever reads it: a Point Kernel downstream (ringAt) or a Geometry with Normals: From Triangles; nothing is built until something reads it. Draws nothing until a file is loaded.",
   tags: ["mesh", "gltf", "glb", "file", "import", "blender", "geometry", "points", "skin", "skeleton", "rig"],
   inputs: [],
   outputs: [
@@ -311,7 +311,8 @@ export const meshFileInNode: NodeDefinition = {
         out: {
           pairs: { ...pairs, ...clip.pairs, ...lit.pairs },
           capacity: vertices,
-          topology: formatTopology({ kind: "mesh", triangles, indexBuffer }),
+          /* T1930b: the claim names the one-ring's feed; a reader of the ring allocates its own copy. */
+          topology: formatTopology({ kind: "mesh", triangles, indexBuffer, ring: sources.ring }),
           ...(bounds === undefined ? {} : { bounds }),
         },
       },

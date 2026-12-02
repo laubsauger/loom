@@ -41,13 +41,15 @@ describe("mesh file source bindings", () => {
       const mesh = Object.values(runtime.flattened.current().graph.nodes).find(each => each.type === "meshFileIn");
       if (mesh === undefined) throw new Error("Component must flatten to its mesh");
       const hook = renderHook(() => useMeshSources(runtime, backend, runtime.flattened.current().graph));
-      await waitFor(() => expect(registerMediaSource).toHaveBeenCalledTimes(2));
-      expect(registerMediaSource.mock.calls.map(call => call[0])).toEqual(Object.values(meshSourceIdsFor(mesh.id)).slice(0, 2));
+      // T1930b: points, indices, and the one-ring a reader of it is fed from.
+      await waitFor(() => expect(registerMediaSource).toHaveBeenCalledTimes(3));
+      const ids = meshSourceIdsFor(mesh.id);
+      expect(registerMediaSource.mock.calls.map(call => call[0])).toEqual([ids.points, ids.indices, ids.ring]);
       expect(hook.result.current.diagnostics).toEqual([]);
       expect(runtime.bus.store.getRevision()).toBe(revisionBefore);
       expect(JSON.stringify(runtime.components.get(definition.componentId, 1))).toBe(definitionBefore);
       hook.unmount();
-      expect(unregister).toHaveBeenCalledTimes(2);
+      expect(unregister).toHaveBeenCalledTimes(3);
     } finally { runtime.dispose(); }
   });
 
@@ -115,7 +117,7 @@ describe("mesh file source bindings", () => {
           const parameters = flat.nodes[meshId]?.parameters;
           expect(parameters).toMatchObject(prepared[index]!.facts);
           const ids = meshSourceIdsFor(meshId);
-          for (const [sourceId, bytes] of [[ids.points, prepared[index]!.points], [ids.indices, prepared[index]!.indices]] as const) {
+          for (const [sourceId, bytes] of [[ids.points, prepared[index]!.points], [ids.indices, prepared[index]!.indices], [ids.ring, prepared[index]!.ring()]] as const) {
             const call = registerMediaSource.mock.calls.findLast(each => each[0] === sourceId);
             expect(call?.[1].currentFrame()?.bytes).toEqual(bytes);
           }
@@ -139,7 +141,7 @@ describe("mesh file source bindings", () => {
       expect(stateOf()).toEqual(measured);
       const beforeRemount = registerMediaSource.mock.calls.length;
       hook = mountLoader();
-      await waitFor(() => expect(registerMediaSource).toHaveBeenCalledTimes(beforeRemount + 4));
+      await waitFor(() => expect(registerMediaSource).toHaveBeenCalledTimes(beforeRemount + 6));
       expect(fetchFile).toHaveBeenCalledTimes(4);
       const firstFacts = runtime.flattened.current().graph.nodes[`${instances[0]}/${nested ? "inner/" : ""}mesh`]!.parameters;
       await act(async () => {
@@ -166,7 +168,7 @@ describe("mesh file source bindings", () => {
       const beforeReopen = registerMediaSource.mock.calls.length;
       try {
         const reloaded = renderHook(() => useMeshSources(reopened, backend, reopened.flattened.current().graph));
-        await waitFor(() => expect(registerMediaSource.mock.calls.length).toBe(beforeReopen + 4));
+        await waitFor(() => expect(registerMediaSource.mock.calls.length).toBe(beforeReopen + 6));
         expect(reloaded.result.current.diagnostics).toEqual([]);
         expect(reopened.flattened.current().graph.nodes[secondMeshId]!.parameters).toMatchObject(movedMesh.facts);
         reloaded.unmount();
@@ -199,14 +201,14 @@ describe("mesh file source bindings", () => {
         parameters: { ...graph.nodes[id]!.parameters, file: slot ? slotFromValue(url) : url },
       } } };
       const hook = renderHook(() => useMeshSources(runtime, backend, view));
-      await waitFor(() => expect(registerMediaSource).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(registerMediaSource).toHaveBeenCalledTimes(3));
       expect(fetchFile).toHaveBeenCalledWith(url);
       const ids = meshSourceIdsFor(id);
-      expect(registerMediaSource.mock.calls.map(call => call[0])).toEqual([ids.points, ids.indices]);
+      expect(registerMediaSource.mock.calls.map(call => call[0])).toEqual([ids.points, ids.indices, ids.ring]);
       expect(hook.result.current.diagnostics).toEqual([]);
       expect(runtime.bus.store.getGraph().nodes[id]!.parameters.file).toBe(reference);
       hook.unmount();
-      expect(unregister).toHaveBeenCalledTimes(2);
+      expect(unregister).toHaveBeenCalledTimes(3);
     } finally { runtime.dispose(); }
   });
 
@@ -245,10 +247,10 @@ describe("mesh file source bindings", () => {
     const second = await open(after);
     try {
       const hook = renderHook((props: { runtime: typeof first.runtime; graph: typeof first.graph }) => useMeshSources(props.runtime, backend, props.graph), { initialProps: first });
-      await waitFor(() => expect(registerMediaSource).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(registerMediaSource).toHaveBeenCalledTimes(3));
       served = after; // the export is rebuilt on disk
       hook.rerender(second); // and the next project opened is sized for it
-      await waitFor(() => expect(registerMediaSource).toHaveBeenCalledTimes(4));
+      await waitFor(() => expect(registerMediaSource).toHaveBeenCalledTimes(6));
       expect(fetchFile).toHaveBeenCalledTimes(2);
       expect(second.runtime.bus.store.getGraph().nodes[second.id]!.parameters["vertices"]).toBe(factsOf(after).vertices);
       hook.unmount();
@@ -282,7 +284,7 @@ describe("mesh file source bindings", () => {
       const id = added.output.createdIds["$mesh"]!;
       expect(runtime.bus.store.getGraph().nodes[id]!.parameters["bounds"]).not.toBe(prepared.facts.bounds);
       const hook = renderHook(() => useMeshSources(runtime, backend, runtime.flattened.current().graph));
-      await waitFor(() => expect(registerMediaSource).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(registerMediaSource).toHaveBeenCalledTimes(3));
       await waitFor(() => expect(runtime.bus.store.getGraph().nodes[id]!.parameters["bounds"]).toBe("3,0,0,0.8661"));
       expect(hook.result.current.diagnostics).toEqual([]);
       hook.unmount();

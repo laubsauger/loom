@@ -694,7 +694,7 @@ export function createHeadlessEngine(options: HeadlessEngineOptions, events: Eng
           return result.status !== "applied" ? result.diagnostics : [];
         },
         register: (sourceId, bytes) => {
-          meshUnregisters.push(live.registerMediaSource(sourceId, { currentFrame: () => ({ frameId: 1, bytes }) }));
+          meshUnregisters.push(live.registerMediaSource(sourceId, { currentFrame: () => ({ frameId: 1, bytes: typeof bytes === "function" ? bytes() : bytes }) }));
         },
         cancelled: () => disposed || session !== target,
       });

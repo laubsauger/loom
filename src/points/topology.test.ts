@@ -30,6 +30,27 @@ describe("point topology grammar (T302)", () => {
     expect(parseTopology("mesh:whatever")).toBeNull();
   });
 
+  /**
+   * T1930b: a mesh claim names its one-ring's SOURCE beside its index buffer. Both are ids a
+   * producer mints from a node id, which may hold any character, so the claim must read back
+   * the same two ids whatever they hold — the reason the ring is escaped and the index buffer
+   * is not (a claim without a ring keeps the bytes it always had).
+   */
+  it("carries a mesh's one-ring source beside its index buffer, whatever either id holds", () => {
+    expect(formatTopology({ kind: "mesh", triangles: 12, indexBuffer: "scratch:m:meshIndices" })).toBe("mesh:12@scratch:m:meshIndices");
+    for (const [ring, indexBuffer] of [
+      ["mesh:m:ring", "scratch:m:meshIndices"],
+      ["mesh:a@b/c+ring@d:ring", "scratch:a@b/c+ring@d:meshIndices"],
+      ["%41%", "+ring@x"],
+    ] as const) {
+      const claim = formatTopology({ kind: "mesh", triangles: 7, indexBuffer, ring });
+      expect(parseTopology(claim), claim).toEqual({ kind: "mesh", triangles: 7, indexBuffer, ring });
+    }
+    // An index buffer that merely LOOKS like a ring part is an index buffer, ring-less.
+    expect(parseTopology("mesh:3@+ring@x")).toEqual({ kind: "mesh", triangles: 3, indexBuffer: "+ring@x" });
+    expect(parseTopology("mesh:3+ring@%E0%A4%A@x")).toBeNull();
+  });
+
   it("counts cells per axis: a wrapped axis gains its seam cell", () => {
     const open = parseTopology("grid:48x24");
     const tube = parseTopology("grid:48x24:wrapU");

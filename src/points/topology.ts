@@ -43,6 +43,14 @@ export interface MeshTopology {
   readonly kind: "mesh";
   readonly triangles: number;
   readonly indexBuffer: string;
+  /**
+   * T1930b — the SOURCE id (a feed key, §V135) of the mesh's one-ring table
+   * (`points/mesh-ring.ts`), when its producer publishes one. A source, not a buffer: a reader
+   * (a kernel's `ringAt`, a Geometry's Normals: From Triangles) declares its own buffer fed from
+   * it, so a mesh nobody rings costs no GPU memory. The table is sized by the edge's capacity
+   * and `triangles`, so the claim carries nothing else.
+   */
+  readonly ring?: string;
 }
 
 /**
@@ -68,7 +76,9 @@ export interface StripsTopology {
 export type PointTopology = GridTopology | PointsTopology | MeshTopology | StripsTopology;
 
 const GRID = /^grid:(\d+)x(\d+)(?:x(\d+))?(?::(wrapU|wrapV|wrapUV))?$/;
-const MESH = /^mesh:(\d+)@(.+)$/;
+/* T1930b: `mesh:{T}@{indexBuffer}`, or with a ring `mesh:{T}+ring@{ring}@{indexBuffer}` where
+   the ring's source id is URI-encoded, so it holds no `@` and the index buffer keeps its bytes. */
+const MESH = /^mesh:(\d+)(?:\+ring@([^@]+))?@(.+)$/;
 const STRIPS = /^strips:(\d+)x(\d+)(?::(closed))?$/;
 
 export function parseTopology(value: string | undefined): PointTopology | null {
@@ -77,7 +87,13 @@ export function parseTopology(value: string | undefined): PointTopology | null {
   if (mesh !== null) {
     const triangles = Number(mesh[1]);
     if (!Number.isInteger(triangles) || triangles < 1) return null;
-    return { kind: "mesh", triangles, indexBuffer: mesh[2] as string };
+    let ring: string | undefined;
+    try {
+      ring = mesh[2] === undefined ? undefined : decodeURIComponent(mesh[2]);
+    } catch {
+      return null; // a malformed escape: a claim nobody wrote through `formatTopology`
+    }
+    return { kind: "mesh", triangles, indexBuffer: mesh[3] as string, ...(ring === undefined ? {} : { ring }) };
   }
   const strips = STRIPS.exec(value);
   if (strips !== null) {
@@ -106,7 +122,9 @@ export function parseTopology(value: string | undefined): PointTopology | null {
 
 export function formatTopology(topology: PointTopology): string {
   if (topology.kind === "points") return "points";
-  if (topology.kind === "mesh") return `mesh:${topology.triangles}@${topology.indexBuffer}`;
+  if (topology.kind === "mesh") {
+    return `mesh:${topology.triangles}${topology.ring === undefined ? "" : `+ring@${encodeURIComponent(topology.ring)}`}@${topology.indexBuffer}`;
+  }
   if (topology.kind === "strips") return `strips:${topology.cols}x${topology.rows}${topology.closed ? ":closed" : ""}`;
   const wrap = topology.wrapU && topology.wrapV ? ":wrapUV" : topology.wrapU ? ":wrapU" : topology.wrapV ? ":wrapV" : "";
   return `grid:${topology.cols}x${topology.rows}${gridSheets(topology) > 1 ? `x${gridSheets(topology)}` : ""}${wrap}`;
