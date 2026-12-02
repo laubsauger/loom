@@ -86,8 +86,8 @@ What the eye does, and where each number comes from:
 | 0 | Pupil is wide: the eye was shut, so it is dark adapted. | Physiology. |
 | 0.17 s | Gaze snaps to the person. Before that the eye looks where it rested. | Saccade latency to a sudden target is about 0.2 s. |
 | 0.2 to 1 s | Pupil closes down. | Light reflex: starts 180 to 230 ms late, smallest after 1 to 1.5 s. |
-| 0 to about 1 s | Frozen stare on the person, no blink. | Threat first holds the gaze on its source (longer fixations on a threat cue). |
-| 1 to 2 s | Searching starts and stays for as long as the person is there. | Later, anxious viewing: more and shorter fixations. |
+| 0 to about 0.6 s | Frozen stare on the person, no blink. | Threat first holds the gaze on its source (longer fixations on a threat cue). |
+| 0.6 to 1.4 s | Searching starts and stays for as long as the person is there. | Later, anxious viewing: more and shorter fixations. |
 | 1 to 2.8 s | Pupil opens again and stays a little wide. | Arousal dilation is slow, several hundred ms and more. |
 | while seen | Lids stay wider than rest. | Fear expression widens the eyes (Susskind 2008). |
 
@@ -115,10 +115,13 @@ Since 2026-12-02 the eye's own movement uses human numbers in every mode, and em
 - A gaze jump lasts 23 ms plus 2.7 ms per degree (before: 112 ms plus 7.5 ms per degree, a glide).
   It lands 2 to 8 percent short and a small second jump corrects it about 0.13 s later.
 - A microsaccade is a third of a degree in 25 ms, about once a second.
-- `slider_arousal`, calm (0) to frightened (1): wider lids, a wider pupil (never more than half the
-  iris) and the searching gaze of watch mode on top of whatever the eye is doing. Watch mode sets
-  its own arousal and ignores the slider.
-- Blink timing is unchanged: no solid numbers were found for blinking under threat.
+- `slider_arousal`, calm (0) to frightened (1), on top of whatever the eye is doing: wider lids, a
+  wider pupil (never more than half the iris), the searching gaze of watch mode, fixations up to
+  twice as fast (`expression_gazetempo` feeds `speed_fixation`), and up to six in ten blinks skipped.
+  These are the changes measured at film jump scares: shorter fixations, more of them, larger
+  jumps, a larger pupil, suppressed blinking (Seppala et al. 2025).
+- Music adds to arousal: `expression_eyeresponse` publishes `arousalAdd` from harmonic tension and hits.
+- Watch mode sets its own arousal for lids, pupil, gaze and blinks; its fixation tempo is its own.
 
 ## Things to know
 
