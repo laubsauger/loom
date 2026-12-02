@@ -11,10 +11,13 @@ import { buildMeshRing, meshRingWords } from "./mesh-ring.ts";
  *  - `slot0`, `slot1`: two samples of the chosen person, the pair a frame mixes (T1922b: the
  *    playout buffer, `devices/body-playout.ts`). Each a header of {@link BODY_HEADER_WORDS}
  *    u32 words, then the joints (J × 3 f32) and the vertices (V × 3 f32), tightly packed, in
- *    the order the wire carries them, so the client copies them in one move. A sample is
- *    uploaded once, into the slot the pair does not need.
+ *    the order the wire carries them, so the client copies them in one move; then (T1996b) each
+ *    joint's and each vertex's velocity in m/s, in the same order (`devices/body-smoothing.ts`).
+ *    A sample is uploaded once, into the slot the pair does not need.
  *  - `selector`: {@link BODY_SELECTOR_BYTES} bytes, every frame: the slot shown as `from`, the
- *    slot shown as `to`, the f32 weight between them, and 1 once anything has been chosen.
+ *    slot shown as `to`, the f32 weight between them, 1 once anything has been chosen, and
+ *    (T1996b) an f32 that is 1 while the pose moves between two samples and 0 while one is
+ *    held (the velocity a held pose shows is zero).
  *  - `reference`: the captured reference sample, same layout as a slot. Its `seq` is the
  *    capture count.
  *  - `indices`: the triangles, u32 × 3 per triangle, once per topology.
@@ -34,6 +37,8 @@ import { buildMeshRing, meshRingWords } from "./mesh-ring.ts";
  *  4–6 `anchor`   f32 x, y, z: the person's middle (the hips' midpoint when the joints are
  *                 named), what Recenter puts on the stage point.
  *  7 `vertices`, 8 `joints`: the counts the sample was packed for.
+ *  9–11 `anchorVelocity` f32 x, y, z (T1996b): the anchor's velocity, m/s, what Follow takes away
+ *                 from the velocities as it takes the anchor from the positions.
  */
 
 export const BODY_HEADER_WORDS = 16;
@@ -47,10 +52,11 @@ export const BODY_HEADER = {
   anchor: 4,
   vertices: 7,
   joints: 8,
+  anchorVelocity: 9,
 } as const;
 
-/** The selector: from slot, to slot, f32 weight, a word that is 1 once a pair is chosen. */
-export const BODY_SELECTOR_BYTES = 16;
+/** The selector: from slot, to slot, f32 weight, a word that is 1 once a pair is chosen, f32 moving (T1996b), three spare. */
+export const BODY_SELECTOR_BYTES = 32;
 
 /** The registry keys a Body Mesh In's six buffers are fed from. */
 export function bodySourceIdsFor(nodeId: string): {
@@ -71,9 +77,9 @@ export function bodySourceIdsFor(nodeId: string): {
   };
 }
 
-/** Words in one slot (or the reference) buffer: the header, then J and V vec3s. */
+/** Words in one slot (or the reference) buffer: the header, then J and V vec3 positions, then (T1996b) J and V vec3 velocities. */
 export function bodySampleWords(vertices: number, joints: number): number {
-  return BODY_HEADER_WORDS + 3 * joints + 3 * vertices;
+  return BODY_HEADER_WORDS + 6 * joints + 6 * vertices;
 }
 
 /** Words in the adjacency table, which is the mesh's one-ring table (T1930b): 2V + 1 + 9T. */
@@ -87,12 +93,15 @@ export const BODY_POINT_ATTRIBUTES: ReadonlyArray<PointAttributeSchema> = [
   { name: "normal", type: "vec3f", qualifier: "direction", default: [0, 1, 0] },
   { name: "rest", type: "vec3f", default: [0, 0, 0] },
   { name: "restNormal", type: "vec3f", qualifier: "direction", default: [0, 1, 0] },
+  // T1996b: metres per second, the smoothed stream's (devices/body-smoothing.ts); 0 while a pose is held.
+  { name: "velocity", type: "vec3f", qualifier: "direction", default: [0, 0, 0] },
 ];
 
 /** What `joints` publishes per joint. */
 export const BODY_JOINT_ATTRIBUTES: ReadonlyArray<PointAttributeSchema> = [
   { name: "position", type: "vec3f", semantic: "position", default: [0, 0, 0] },
   { name: "rest", type: "vec3f", default: [0, 0, 0] },
+  { name: "velocity", type: "vec3f", qualifier: "direction", default: [0, 0, 0] },
 ];
 
 export interface BodySampleHeader {
@@ -104,6 +113,8 @@ export interface BodySampleHeader {
   readonly anchor: readonly [number, number, number];
   readonly vertices: number;
   readonly joints: number;
+  /** T1996b: m/s. */
+  readonly anchorVelocity: readonly [number, number, number];
 }
 
 /** Writes a header into the first {@link BODY_HEADER_BYTES} of `bytes`, little-endian. */
@@ -119,6 +130,7 @@ export function writeBodyHeader(bytes: Uint8Array, header: BodySampleHeader): vo
   view.setFloat32((BODY_HEADER.anchor + 2) * 4, header.anchor[2], true);
   view.setUint32(BODY_HEADER.vertices * 4, header.vertices, true);
   view.setUint32(BODY_HEADER.joints * 4, header.joints, true);
+  for (let axis = 0; axis < 3; axis += 1) view.setFloat32((BODY_HEADER.anchorVelocity + axis) * 4, header.anchorVelocity[axis] as number, true);
 }
 
 /**

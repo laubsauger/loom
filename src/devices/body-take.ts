@@ -1,6 +1,7 @@
 import { storedStaticValue } from "../domain/parameters/slots.ts";
 import type { StoredParameter } from "../domain/types/parameters.ts";
 import { playoutFromParameters, type PlayoutSettings } from "./body-playout.ts";
+import { sameSmoothing } from "./body-smoothing.ts";
 import {
   createHmrBodySession,
   selectionFromParameters,
@@ -455,7 +456,9 @@ export function bodyTakeRequests(nodes: Readonly<Record<string, { readonly id: s
     const read = (key: string): unknown => storedStaticValue(node.parameters[key] as StoredParameter | undefined);
     if (read("source") !== "take") continue;
     const file = read("take");
-    const parameters = Object.fromEntries(["person", "personIndex", "trackId", "interpolate", "delay", "takeSpeed", "takeOffset", "takeLoop"].map((key) => [key, read(key)]));
+    const parameters = Object.fromEntries(
+      ["person", "personIndex", "trackId", "interpolate", "delay", "smoothing", "minCutoff", "beta", "dCutoff", "takeSpeed", "takeOffset", "takeLoop"].map((key) => [key, read(key)]),
+    );
     requests.push({
       nodeId: node.id,
       label: node.label ?? node.id,
@@ -625,8 +628,12 @@ export function createTakePlayer(take: BodyTake, options: { readonly selection?:
       session.select(next);
     },
     configure(next) {
+      // T1996b: the filter's state is the samples before; a frame stays a function of its time
+      // only if a change of Smoothing replays the take from its start under the new settings.
+      const refilter = !sameSmoothing(playout?.smoothing, next.smoothing);
       playout = next;
-      session.configure(next);
+      if (refilter) restart();
+      else session.configure(next);
     },
     feeds(timing) {
       let shownFor: object | undefined;

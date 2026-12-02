@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import { BODY_HEADER_WORDS, bodyAdjacency } from "../points/body-stream.ts";
+import { DEFAULT_SMOOTHING } from "./body-smoothing.ts";
 import { createHmrBodySession, createHmrStudioClient, type HmrStudioClient } from "./hmr-studio.ts";
 import { encodeFakeMeshFrame, startFakeHmrStudio, type FakeHmrStudio, type FakePerson } from "./hmr-studio.fixture.ts";
 import { MHR70_JOINT_NAMES, formatHmrJointTable, parseHmrMeshFrame, HmrProtocolError } from "./hmr-studio-protocol.ts";
@@ -64,8 +65,16 @@ const header = (bytes: Uint8Array) => {
   return { seq: word(0), motion: word(1), generation: word(2), interval: float(3), anchor: [float(4), float(5), float(6)], vertices: word(7), joints: word(8) };
 };
 
-const payload = (bytes: Uint8Array): number[] =>
-  Array.from(new Float32Array(bytes.buffer.slice(bytes.byteOffset + BODY_HEADER_WORDS * 4, bytes.byteOffset + bytes.byteLength)));
+/** The positions: the first half of what follows the header (T1996b: each point's velocity is the second). */
+const payload = (bytes: Uint8Array): number[] => {
+  const start = bytes.byteOffset + BODY_HEADER_WORDS * 4;
+  return Array.from(new Float32Array(bytes.buffer.slice(start, start + (bytes.byteLength - BODY_HEADER_WORDS * 4) / 2)));
+};
+/** The velocities (m/s), in the positions' order. */
+const velocities = (bytes: Uint8Array): number[] => {
+  const start = bytes.byteOffset + BODY_HEADER_WORDS * 4 + (bytes.byteLength - BODY_HEADER_WORDS * 4) / 2;
+  return Array.from(new Float32Array(bytes.buffer.slice(start, bytes.byteOffset + bytes.byteLength)));
+};
 
 describe("HMR Studio client (T1891b)", () => {
   it("asks for the model, pulls one frame at a time, and packs the chosen person exactly as sent", async () => {
@@ -227,6 +236,31 @@ describe("HMR Studio client (T1891b)", () => {
     expect(header(session.newest()!.bytes)).toMatchObject({ motion: 1, generation: 1 });
     session.frame(frame(2), 100);
     expect(header(session.newest()!.bytes)).toMatchObject({ motion: 2, generation: 2 });
+  });
+
+  it("with Smoothing, smooths each sample on its stamp and carries its velocity, and never across a cut (T1996b)", () => {
+    const session = createHmrBodySession({ now: () => 0, playout: { interpolate: true, delayMs: 0, smoothing: DEFAULT_SMOOTHING } });
+    session.ready({ faces: new Uint32Array(QUAD_FACES), family: "test", coordinates: "studio-y-up" });
+    const frame = (frameId: number, lift: number) => {
+      const bytes = encodeFakeMeshFrame([{ trackId: 1, joints: JOINTS, vertices: quad(lift) }], { frameId, ts: frameId / 32 });
+      return parseHmrMeshFrame(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+    };
+    const lift = (): number => payload(session.newest()!.bytes)[9 + 1]!;
+    const rise = (): number => velocities(session.newest()!.bytes)[9 + 1]!;
+    // Standing at lift 0, then 4 mm of jitter up and down: the newest sample is shown under half of it.
+    for (let index = 0; index < 8; index += 1) session.frame(frame(40 + index, index < 4 ? 0 : (index % 2) * 0.004), index * 31.25);
+    expect(Math.abs(lift())).toBeLessThan(0.002);
+    expect(Math.abs(rise())).toBeLessThan(0.02);
+    // The replay loops 3 m higher: a cut. The new motion shows where it is, at rest, not glided
+    // or smoothed from the old one.
+    session.frame(frame(2, 3), 8 * 31.25);
+    expect(header(session.newest()!.bytes)).toMatchObject({ motion: 2 });
+    expect(lift()).toBe(3);
+    expect(rise()).toBe(0);
+    // And a fast move after it is followed closely: rising 2 m/s for half a second.
+    for (let index = 1; index <= 16; index += 1) session.frame(frame(2 + index, 3 + index / 16), (8 + index) * 31.25);
+    expect(4 - lift()).toBeLessThan(0.02);
+    expect(rise()).toBeCloseTo(2, 1);
   });
 
   it("chooses the person by index or by track id, and a change of choice snaps", async () => {

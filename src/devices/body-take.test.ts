@@ -17,6 +17,7 @@ import {
 } from "./body-take.ts";
 import { BODY_HEADER_BYTES } from "../points/body-stream.ts";
 import { PLAYOUT_HOLD, createCadence } from "./body-playout.ts";
+import { DEFAULT_SMOOTHING } from "./body-smoothing.ts";
 import { RETURN_SPEED_MPS, createHmrBodySession, createHmrStudioClient, type HmrStudioClient } from "./hmr-studio.ts";
 import { encodeFakeMeshFrame, startFakeHmrStudio, type FakeHmrStudio, type FakePerson } from "./hmr-studio.fixture.ts";
 import { parseHmrMeshFrame, type HmrReady } from "./hmr-studio-protocol.ts";
@@ -171,7 +172,7 @@ describe("a take of HMR Studio's stream (T1922b)", () => {
 
   it("reads a node's Source, take and timing, and only for Source Take", () => {
     const requests = bodyTakeRequests({
-      a: { id: "a", type: "bodyMeshIn", label: "body_a", parameters: { source: "take", take: "media/x.loomtake", takeSpeed: 2, takeLoop: false, person: "track", trackId: 4, delay: 0.05 } },
+      a: { id: "a", type: "bodyMeshIn", label: "body_a", parameters: { source: "take", take: "media/x.loomtake", takeSpeed: 2, takeLoop: false, person: "track", trackId: 4, delay: 0.05, beta: 4 } },
       b: { id: "b", type: "bodyMeshIn", parameters: { source: "live" } },
     });
     expect(requests).toEqual([
@@ -180,7 +181,8 @@ describe("a take of HMR Studio's stream (T1922b)", () => {
         label: "body_a",
         file: "media/x.loomtake",
         selection: { by: "track", trackId: 4 },
-        playout: { interpolate: true, delayMs: 50 },
+        // T1996b: Smoothing on by default, with the node's own Beta.
+        playout: { interpolate: true, delayMs: 50, smoothing: { on: true, minCutoff: 1, beta: 4, dCutoff: 2 } },
         timing: { speed: 2, offsetSeconds: 0, loop: false },
       },
     ]);
@@ -263,6 +265,34 @@ describe("a take played back (T1922b)", () => {
     expect(back.id).toBeGreaterThan(forward.id);
     const duration = take.header.durationMs / 1000;
     expect(at(duration + 0.140625).weight).toBe(forward.weight);
+  });
+
+  it("with Smoothing, a frame is the same however it was reached, and a change of Smoothing replays the take from its start (T1996b)", () => {
+    const { take } = recorded();
+    const smooth = { interpolate: true, delayMs: 62.5, smoothing: DEFAULT_SMOOTHING };
+    /** The two samples a frame at `seconds` mixes, whole (pose and velocity), and the weight. */
+    const shown = (feeds: ReturnType<ReturnType<typeof createTakePlayer>["feeds"]>, seconds: number) => {
+      const frame = { absTimeSeconds: seconds };
+      const view = new DataView(feeds.selector(frame)!.bytes.buffer);
+      const slots = [feeds.slot0(frame), feeds.slot1(frame)];
+      const whole = (bytes: Uint8Array): number[] => Array.from(bytes.slice(4));
+      return { from: whole(slots[view.getUint32(0, true)]!.bytes), to: whole(slots[view.getUint32(4, true)]!.bytes), weight: view.getFloat32(8, true) };
+    };
+    const timing = () => ({ speed: 1, offsetSeconds: 0, loop: true });
+    // The filter's state is every sample before: forward, after a step back and on the next lap alike.
+    const player = createTakePlayer(take, { playout: smooth });
+    const feeds = player.feeds(timing);
+    const forward = shown(feeds, 0.203125);
+    shown(feeds, 0.3);
+    expect(shown(feeds, 0.203125)).toEqual(forward);
+    expect(shown(feeds, take.header.durationMs / 1000 + 0.203125)).toEqual(forward);
+    // A player that started without Smoothing and is switched to it shows what one that always had it shows.
+    const switched = createTakePlayer(take, { playout: { interpolate: true, delayMs: 62.5 } });
+    const switchedFeeds = switched.feeds(timing);
+    const unsmoothed = shown(switchedFeeds, 0.203125);
+    expect(unsmoothed.to).not.toEqual(forward.to);
+    switched.configure(smooth);
+    expect(shown(switchedFeeds, 0.203125)).toEqual(forward);
   });
 
   it("shows the camera picture of the sample the playout is nearer, so picture N and body N are one instant", () => {
