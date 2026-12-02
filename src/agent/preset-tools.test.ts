@@ -456,3 +456,23 @@ describe("§T1557b — list_presets on a bank whose Morph is op('k1').chan.value
     ]);
   });
 });
+
+/**
+ * T1959b — a mode bank scoped to a look bank, as an agent meets it: the recall's own sentence
+ * says the mode is held and remembered, and list_presets names the scope and what it holds
+ * off, so an agent does not report "switched on" for a branch nobody can see.
+ */
+describe("T1959b — a mode bank's Scope through the agent tools", () => {
+  it("recall_preset says the mode is held; list_presets names the scope and the nodes it holds off", async () => {
+    const modes = presetBankNode("modes", "modes", "solid1.@on", [{ name: "lit", values: {}, on: { solid1: true } }], { scope: "looks" });
+    const { surface, store } = session({ nodes: [modes] });
+    const recalled = await surface.callTool("recall_preset", { nodeId: "modes", name: "lit" });
+    expect(recalled.status, said(recalled).join("; ")).toBe("ok");
+    expect(recalled.diagnostics.map((each) => each.code)).toEqual(["preset.scope.held"]);
+    // `looks` switches nothing on, so the mode's node is held OFF, and the mode is remembered.
+    expect(store.view.getGraph().nodes["solid"]?.ui?.bypassed).toBe(true);
+    const { banks } = await banksOf(surface);
+    expect(banks.find((bank) => bank.nodeId === "modes")).toMatchObject({ scope: "looks", held: ["solid1"], current: "lit" });
+    expect(banks.find((bank) => bank.nodeId === "looks")).toMatchObject({ scope: null, held: [] });
+  });
+});

@@ -1,5 +1,5 @@
 import type { StoredParameter } from "../types/parameters.ts";
-import { isParameterSlot } from "../parameters/slots.ts";
+import { isParameterSlot, storedStaticValue } from "../parameters/slots.ts";
 
 /**
  * T1496b (§T1398b S1) — THE PRESET BANK'S DATA: what a `presets` node holds in its
@@ -204,6 +204,19 @@ export interface PresetTarget {
  * parameter key, so it cannot be mistaken for one (a Toggle's own parameter is `on`).
  */
 export const PRESET_ON_TARGET_KEY = "@on";
+
+/**
+ * T1959b — THE BANK PARAMETER THAT NAMES THE BANK THIS ONE IS A MODE OF: `presets_cables`
+ * scoped to `presets_looks`. A node name, so the rename clause for banks (`names.ts`) moves
+ * it; what a scope DOES to a recall is `bank-scope.ts`.
+ */
+export const PRESET_SCOPE_KEY = "scope";
+
+/** A bank's Scope as written (its static value, trimmed); empty when it has none. */
+export function presetScopeName(parameters: Readonly<Record<string, StoredParameter>>): string {
+  const scope = storedStaticValue(parameters[PRESET_SCOPE_KEY]);
+  return typeof scope === "string" ? scope.trim() : "";
+}
 
 /**
  * `targets` as a list: node names or `node.key`, separated by spaces or commas like

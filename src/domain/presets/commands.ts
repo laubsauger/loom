@@ -67,6 +67,7 @@ import { enteredThrough } from "../components/addressing.ts";
 import { readComponentInstance } from "../components/instance.ts";
 import { presetHolds } from "../../nodes/definitions/controls.ts";
 import { CUE_BACK_COMMAND, CUE_GO_COMMAND } from "./cue-list.ts";
+import { bankScopes, composeScopedSwitches, scopeCeiling } from "./bank-scope.ts";
 
 /**
  * T1496b (§T1398b S1) — `preset.store` and `preset.recall`: a bank's Store captures its
@@ -148,6 +149,13 @@ import { CUE_BACK_COMMAND, CUE_GO_COMMAND } from "./cue-list.ts";
  * costs nothing (T1032). A bank whose presets each hold the whole `on` row of a set of
  * sources is therefore the exclusive choice among them: one patch, so no frame reads two
  * of them on, or none.
+ *
+ * ## A mode inside a look (T1959b, `bank-scope.ts`)
+ *
+ * A bank with a Scope is a mode of the looks its scope bank switches: its `on` row is ANDed
+ * with what its scope's current preset switches on, so recalled while another look is shown
+ * it switches nothing on (and is remembered as `current`), and a look's recall lays its
+ * modes' current rows in the same patch. Composed here, into the same bypass flags.
  *
  * ## The seam the cue list uses
  *
@@ -626,6 +634,11 @@ export interface PresetRecallPlan {
    * it (`presetRecallEnd`). Layer switches are not in it: they are `setNodeUi` operations.
    */
   readonly after: Readonly<Record<string, Readonly<Record<string, StoredParameter>>>>;
+  /**
+   * T1959b: the scoped banks whose switches this recall composed with their scope's, by
+   * name — against the scopes' presets as the DOCUMENT holds them (`bank-scope.ts`).
+   */
+  readonly scoped: readonly string[];
 }
 
 /**
@@ -645,14 +658,14 @@ export function presetRecallEnd(
   bank: GraphNode | BankView,
   preset: Preset,
   components?: BankCatalogue,
-): Pick<PresetRecallPlan, "after" | "skipped" | "diagnostics" | "refused"> & {
+): Pick<PresetRecallPlan, "after" | "skipped" | "diagnostics" | "refused" | "scoped"> & {
   readonly layers: ReadonlyArray<{ readonly nodeId: NodeId; readonly bypassed: boolean }>;
 } {
   const plan = planPresetRecall(graph, registry, bank, preset, components === undefined ? {} : { catalogue: { components } });
   const layers = plan.operations.flatMap((operation) =>
     operation.op === "setNodeUi" && typeof operation.ui["bypassed"] === "boolean" ? [{ nodeId: operation.nodeId, bypassed: operation.ui["bypassed"] }] : [],
   );
-  return { after: plan.after, skipped: plan.skipped, diagnostics: plan.diagnostics, refused: plan.refused, layers };
+  return { after: plan.after, skipped: plan.skipped, diagnostics: plan.diagnostics, refused: plan.refused, scoped: plan.scoped, layers };
 }
 
 export interface PresetRecallPlanOptions {
@@ -833,7 +846,7 @@ export function planPresetRecall(
   const { catalogue } = options;
   const expansion = expandRecalls(graph, { bank: bankNode, view, preset, depth: 0 }, skip, catalogue);
   if (!expansion.ok) {
-    return { operations: [], applied: [], skipped, diagnostics: [...diagnostics, expansion.diagnostic], morph: null, refused: true, after: {} };
+    return { operations: [], applied: [], skipped, diagnostics: [...diagnostics, expansion.diagnostic], morph: null, refused: true, after: {}, scoped: [] };
   }
 
   /*
@@ -844,6 +857,9 @@ export function planPresetRecall(
    */
   const values = new Map<string, Map<string, Laid<StoredParameter>>>();
   const layers = new Map<string, Laid<boolean>>();
+  // T1959b: a scoped bank's switches are composed with its scope's below, never laid as they stand.
+  const { scopes, broken } = bankScopes(graph);
+  const scoped = (step: RecallStep): boolean => step.view.kind === "node" && scopes.has(step.bank.id);
   for (const step of expansion.steps) {
     for (const [nodeName, record] of Object.entries(step.preset.values)) {
       // An instance bank IS its own target (T1505b): the skip is for a Presets node only.
@@ -862,7 +878,51 @@ export function planPresetRecall(
         laid.set(key, { value: stored, from: step });
       }
     }
+    if (scoped(step)) continue;
     for (const [nodeName, on] of Object.entries(step.preset.on ?? {})) layers.set(nodeName, { value: on, from: step });
+  }
+
+  /*
+   * T1959b — A MODE INSIDE A LOOK (`bank-scope.ts`). Every scoped bank this recall reaches —
+   * recalled itself, or its look's bank recalled — lays its row ANDed with its scope's: what
+   * the look this recall leaves on screen switches on is the ceiling. A mode recalled while
+   * another look is shown therefore switches nothing on, and its bank still takes the preset
+   * as `current` (it wrote its switches, below), so the look comes up in it later. A look's
+   * recall lays each of its modes' CURRENT rows, with a step of its own that is not on the
+   * expansion, so it moves no bank's `current`.
+   */
+  const recalledByBank = new Map<NodeId, RecallStep>();
+  for (const step of expansion.steps) if (step.view.kind === "node") recalledByBank.set(step.bank.id, step);
+  const composed = composeScopedSwitches(
+    graph,
+    scopes,
+    new Map([...recalledByBank].map(([bankId, step]) => [bankId, step.preset])),
+    new Map([...layers].map(([nodeName, laid]) => [nodeName, laid.value])),
+  );
+  for (const [nodeName, { value, bank }] of composed.on) {
+    const holder = graph.nodes[bank] as GraphNode;
+    const entry = composed.banks.get(bank);
+    const from = recalledByBank.get(bank) ?? (entry === undefined ? undefined : { bank: holder, view: asView(holder), preset: entry.preset, depth: 1 });
+    if (from !== undefined) layers.set(nodeName, { value, from });
+  }
+  for (const [bankId, step] of [...recalledByBank].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+    const unfollowed = broken.get(bankId);
+    if (unfollowed !== undefined) diagnostics.push(unfollowed);
+    const entry = composed.banks.get(bankId);
+    if (entry === undefined || entry.held.length === 0) continue;
+    const scopeName = bankName(graph.nodes[entry.scope] as GraphNode);
+    const one = entry.held.length === 1;
+    const [it, them] = one ? ["it", "it"] : ["they", "them"];
+    diagnostics.push(
+      diagnostic(
+        "info",
+        "preset.scope.held",
+        `${said(step)} switches ${entry.held.map((name) => `"${name}"`).join(", ")} on, and its scope "${scopeName}" is on ${
+          entry.shows === null ? "no preset" : `"${entry.shows}"`
+        }, which does not switch ${them} on: ${it} ${one ? "stays" : "stay"} off. Bank "${bankName(step.bank)}" keeps "${step.preset.name}" as its current preset, so ${it} ${one ? "comes" : "come"} on with a look of "${scopeName}" that shows ${them}.`,
+        step.bank.id,
+      ),
+    );
   }
   /** The presets something was actually written from. */
   const wrote = new Set<RecallStep>();
@@ -1084,7 +1144,10 @@ export function planPresetRecall(
       operations.push({ op: "setParameters", nodeId: bankId, parameters: elsewhere.get(bankId) ?? {} });
     }
   }
-  return { operations, applied, skipped, diagnostics, morph, refused: false, after };
+  const scopedNames = [...composed.banks]
+    .filter(([, entry]) => Object.keys(entry.preset.on ?? {}).length > 0)
+    .map(([bankId]) => bankName(graph.nodes[bankId] as GraphNode));
+  return { operations, applied, skipped, diagnostics, morph, refused: false, after, scoped: scopedNames };
 }
 
 /**
@@ -1180,6 +1243,47 @@ function captureFor(context: CommandContext, view: BankView, targets: readonly P
 }
 
 /**
+ * T1959b — STORE ON A SCOPED BANK (`bank-scope.ts`). A node its scope holds off shows the
+ * LOOK's switch, not this bank's (off whatever the mode is), so its on/off is not captured:
+ * a Tethered stored while Leaves is shown would otherwise hold both cables off. The preset
+ * being overwritten keeps what it held for such a node, and the Store says which and why.
+ */
+function scopedCapture(graph: GraphDocument, view: BankView, capture: PresetCapture, existing: Preset | undefined): PresetCapture {
+  if (view.kind !== "node") return capture;
+  const ceiling = scopeCeiling(graph, view.holder.id);
+  if (ceiling === null) return capture;
+  const held = Object.keys(capture.on).filter((nodeName) => ceiling.on[nodeName] !== true).sort();
+  if (held.length === 0) return capture;
+  const kept = held.flatMap((nodeName) => {
+    const was = existing?.on?.[nodeName];
+    return was === undefined ? [] : [[nodeName, was] as const];
+  });
+  const on = Object.fromEntries([...kept, ...Object.entries(capture.on).filter(([nodeName]) => !held.includes(nodeName))]);
+  const scopeName = bankName(ceiling.scope);
+  const listed = held.map((nodeName) => `"${nodeName}"`).join(", ");
+  return {
+    ...capture,
+    on,
+    captured: capture.captured - held.length,
+    missing: [...capture.missing, ...held.map((nodeName) => `${nodeName}.${PRESET_ON_TARGET_KEY}`)],
+    diagnostics: [
+      ...capture.diagnostics,
+      diagnostic(
+        "warning",
+        "preset.scope.store",
+        `Bank "${bankName(view.holder)}" is scoped to "${scopeName}", which is on ${ceiling.shows === null ? "no preset" : `"${ceiling.shows}"`} and holds ${listed} off, so ${
+          held.length === 1 ? "its switch shows" : "their switches show"
+        } the look, not this bank: ${held.length === 1 ? "its" : "their"} on/off was not captured${
+          kept.length === 0 ? "" : `, and "${existing?.name ?? ""}" keeps what it held for ${kept.map(([nodeName]) => `"${nodeName}"`).join(", ")}`
+        }.`,
+        view.holder.id,
+        `Recall a preset of "${scopeName}" that switches ${held.length === 1 ? "it" : "them"} on, then Store.`,
+      ),
+    ],
+  };
+}
+
+/**
  * T1505b §1.2 Q5 (owner's ruling) — Store and Delete on an instance bank WRITE THE
  * COMPONENT: the page bank's `presets` in the definition, through the catalogue, exactly as
  * publishing a parameter does (`commitDefinition`, `components/commands.ts`). Every
@@ -1244,7 +1348,8 @@ export function registerPresetCommands(bus: LoomBus): void {
           diagnostic("error", "preset.store.noTargets", `Bank "${bankName(node)}" declares no targets.`, node.id, "Name nodes (or node.key) in its Targets field."),
         ]);
       }
-      const capture = captureFor(context, view, targets);
+      const index = bank.presets.findIndex((preset) => preset.name === name);
+      const capture = scopedCapture(context.graph, view, captureFor(context, view, targets), bank.presets[index]);
       if (capture.captured === 0) {
         return storeRefusal(
           revision,
@@ -1255,7 +1360,6 @@ export function registerPresetCommands(bus: LoomBus): void {
           capture.missing,
         );
       }
-      const index = bank.presets.findIndex((preset) => preset.name === name);
       // T1771b: the switches the targets asked for (`name.@on`). None asked: a row written by hand stays.
       const switches = Object.keys(capture.on).length === 0 ? {} : { on: capture.on };
       const presets =

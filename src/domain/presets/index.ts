@@ -14,8 +14,13 @@ export {
   nextPresetName,
   parsePresetBank,
   parsePresetTargets,
+  PRESET_SCOPE_KEY,
+  presetScopeName,
   serializePresetBank,
 } from "./bank.ts";
+/** T1959b: a mode bank scoped to its look's bank. */
+export { bankScopeState, bankScopes, composeScopedSwitches, scopeCeiling } from "./bank-scope.ts";
+export type { BankScopeState, BankScopes, ScopeComposition, ScopedBankSwitch } from "./bank-scope.ts";
 export type { MorphCurve, MorphSpec, Preset, PresetBank, PresetBankParse, PresetTarget, PresetValues } from "./bank.ts";
 export {
   EMPTY_MORPH_RECORDS_JSON,
