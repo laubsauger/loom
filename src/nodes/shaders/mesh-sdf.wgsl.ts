@@ -1,6 +1,7 @@
 import { wgsl } from "../../runtime/backend/wgsl.ts";
 import type { EmittedWgsl } from "../../runtime/backend/wgsl.ts";
 import { MESH_SDF_HEADER_WORDS, MESH_SDF_WORD } from "../../points/mesh-sdf.ts";
+import { BUILD_KEY_UNIFORM } from "../../runtime/backend/plan.ts";
 
 /**
  * T1955b — the four passes that build a Mesh SDF's field every frame. The layout they write
@@ -32,7 +33,9 @@ const HEADER = MESH_SDF_HEADER_WORDS;
 /**
  * The uniform block every pass declares: the counts and the two parameters. Structural
  * numbers, but carried as uniforms so the four shaders are one text per pass for every mesh.
- * `step` is the jump of a fill pass (T1963b), 0 in the others.
+ * `step` is the jump of a fill pass (T1963b), 0 in the others. `buildKey` is read by no
+ * shader: it is the number whose change rebuilds a field built once (T1966b, the backend reads
+ * it off the block, `BUILD_KEY_UNIFORM`).
  */
 const BUILD_STRUCT = `struct SdfBuild {
   vertices: u32,
@@ -40,6 +43,7 @@ const BUILD_STRUCT = `struct SdfBuild {
   n: u32,
   bandCells: u32,
   step: u32,
+  ${BUILD_KEY_UNIFORM}: f32,
 };`;
 
 /**

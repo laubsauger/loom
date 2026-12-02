@@ -4,6 +4,8 @@ import { compileGraph } from "../../compiler/index.ts";
 import type { CompiledGraph } from "../../compiler/index.ts";
 import type { GraphDocument } from "../../domain/types/graph.ts";
 import { MESH_SDF_HEADER_BYTES, meshSdfFillSteps, meshSdfWords } from "../../points/mesh-sdf.ts";
+import { BUILD_KEY_UNIFORM, passStructureKey, readPass } from "../../runtime/backend/plan.ts";
+import type { PassDescriptor } from "../../runtime/backend/plan.ts";
 import { createNodeRegistry } from "../registry/registry.ts";
 import { allNodeDefinitions } from "./index.ts";
 import { pointStorageId } from "./point-storage.ts";
@@ -146,6 +148,30 @@ describe("Mesh SDF: the field's edge and its build (T1955b)", () => {
         .resources.filter((resource) => resource.id.startsWith("scratch:sdf:") && resource.kind === "buffer")
         .map((resource) => (resource as { capacity: number }).capacity);
     expect(scratch(true)).toEqual([...scratch(false), 40 ** 3]);
+  });
+
+  it("Build Once marks every pass a build, keeps the field in one plain buffer, and carries Generation as the build key (T1966b)", () => {
+    /* The backend runs a build pass only when it must (the first frame, a fresh, cleared or
+       uploaded binding, a new build key); a pair would swap under a field built once, so the
+       field is one buffer, read in place by sdfAt and sdfPrevAt alike. */
+    const once = (generation: unknown) => ({ ...SDF, parameters: { ...SDF.parameters, build: "once", generation } });
+    const plan = compile({ mesh: MESH, sdf: once(4), reader: kernelNode(reader("q.d = sdfPrevAt(p.position);")) }, FIELD_WIRES, "reader");
+    expect(errorsOf(plan)).toEqual([]);
+    const field = plan.passes.filter((pass) => pass.id.startsWith("sdf#")) as unknown as ReadonlyArray<{ build?: boolean; uniforms: Record<string, unknown> }>;
+    expect(field.length).toBe(10);
+    expect(field.every((pass) => pass.build === true && pass.uniforms[BUILD_KEY_UNIFORM] === 4)).toBe(true);
+    const storage = plan.resources.find((resource) => resource.id === pointStorageId("sdf"));
+    expect(storage).toMatchObject({ kind: "buffer", capacity: meshSdfWords(40) });
+    // The plan reader keeps the mark (the backend reads the plan through it), and it is structure.
+    const frame = plan.passes.find((pass) => pass.id === "sdf#sdf:sdf:frame") as PassDescriptor;
+    expect(readPass(frame)).toMatchObject({ build: true });
+    expect(passStructureKey(frame)).not.toBe(passStructureKey({ ...frame, build: false } as PassDescriptor));
+    // Both of the kernel's bindings name the one buffer.
+    expect(passOf(plan, "reader", "kernel")?.buffers.filter((buffer) => buffer.resourceId === pointStorageId("sdf")).map((buffer) => buffer.binding)).toEqual(["sdfNow", "sdfPrev"]);
+    // Every Frame (the default) marks nothing and keeps the pair.
+    const everyFrame = compile({ mesh: MESH, sdf: SDF, reader: kernelNode(reader("q.d = sdfAt(p.position);")) }, FIELD_WIRES, "reader");
+    expect(everyFrame.passes.some((pass) => (pass as { build?: boolean }).build === true)).toBe(false);
+    expect(everyFrame.resources.find((resource) => resource.id === pointStorageId("sdf"))?.kind).toBe("bufferPair");
   });
 
   it("a kernel that reads only this frame binds the field's write half once; sdfPrevAt binds the other half too", () => {

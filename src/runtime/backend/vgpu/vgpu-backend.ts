@@ -48,6 +48,7 @@ import type { BufferRegionValues, BufferWritePassDescriptor } from "../plan.ts";
 import { createFrameGuard } from "../frame-guard.ts";
 import { createPacedGate } from "../frame-pacing.ts";
 import {
+  BUILD_KEY_UNIFORM,
   MAX_KERNEL_STEPS,
   MAX_TIMED_SPANS_PER_FRAME,
   bytesPerPixelFor,
@@ -246,6 +247,13 @@ interface Program {
   everyFrame: boolean;
   /** T510: an unscoped buffers clear happened; the next render's dispatches read firstRun = 1u. */
   pendingBufferClear: boolean;
+  /**
+   * T1966b: the build passes (`DispatchPassDescriptor.build`) that have run under this
+   * program, each with the `buildKey` it last ran with. Absent: it has not run yet.
+   */
+  readonly builtKeys: Map<string, UniformValues[string] | undefined>;
+  /** T1966b: the build passes this render encodes, decided once per render (`decideBuilds`). */
+  readonly buildsDue: Set<string>;
   /** Something changed since the last encoded frame: uniforms, a compile, a reset. */
   dirty: boolean;
 }
@@ -1762,6 +1770,8 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
           continue;
         }
         if (pass.kind === "dispatch") {
+          // T1966b: a build that stands is not encoded again until something asks for it.
+          if (pass.build === true && !active.buildsDue.has(pass.id)) continue;
           // Reserve only an input its CPU consumer can use. The decision is made while
           // encoding, rather than again after a model may have finished asynchronously.
           const demand = passGates.get(pass.id);
@@ -2227,6 +2237,40 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
             `Buffer upload for source "${cursor.sourceId}" failed: ${describeError(error)}`,
           ),
         );
+      }
+    }
+  }
+
+  /**
+   * T1966b — WHICH BUILDS RUN THIS RENDER (`DispatchPassDescriptor.build`). A node's build
+   * passes are one build, so the reasons are pooled per node: not run under this program,
+   * a bound buffer fresh (allocated or cleared since the last submit, T510's `firstRun`) or
+   * uploaded from its media source this frame, or its `buildKey` moved. Decided before any
+   * pass is encoded, so the encoder and `builtKeys` cannot disagree.
+   */
+  function decideBuilds(active: Program, uploaded: ReadonlySet<string>): void {
+    // A frame skipped as idle never gets here, and decides nothing: its builds wait for the next.
+    active.buildsDue.clear();
+    const builds = new Map<string, DispatchPassDescriptor[]>();
+    for (const pass of active.passes) {
+      if (pass.kind !== "dispatch" || pass.build !== true) continue;
+      const owner = pass.nodeId ?? pass.id;
+      const group = builds.get(owner);
+      if (group === undefined) builds.set(owner, [pass]);
+      else group.push(pass);
+    }
+    for (const group of builds.values()) {
+      const due = group.some((pass) => {
+        if (!active.builtKeys.has(pass.id) || active.pendingBufferClear) return true;
+        if (active.builtKeys.get(pass.id) !== active.liveUniforms.get(pass.id)?.[BUILD_KEY_UNIFORM]) return true;
+        return (pass.buffers ?? []).some(
+          (binding) => active.resources.freshStorage.has(binding.resourceId) || uploaded.has(binding.resourceId),
+        );
+      });
+      if (!due) continue;
+      for (const pass of group) {
+        active.buildsDue.add(pass.id);
+        active.builtKeys.set(pass.id, active.liveUniforms.get(pass.id)?.[BUILD_KEY_UNIFORM]);
       }
     }
   }
@@ -2989,6 +3033,8 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
         everyFrame: planRequiresEveryFrame(read.passes, read.resources),
         dirty: true, // a fresh program must draw its first frame
         pendingBufferClear: false,
+        builtKeys: new Map(),
+        buildsDue: new Set(),
       };
       // Reused uniform blocks still hold pre-recompile values; the plan's values are
       // authoritative (they come from the domain graph), so sync every block.
@@ -3176,6 +3222,7 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
         return;
       }
       active.dirty = false;
+      decideBuilds(active, mediaDirty);
       active.preparations?.beginRender();
 
       const open = currentFrame;

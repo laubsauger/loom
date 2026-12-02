@@ -1,5 +1,6 @@
 import type { CompiledNodeDescription, NodeDefinition, PointsetAttributeRef } from "../../domain/types/node-definition.ts";
 import type { DispatchPassDescriptor } from "../../runtime/backend/plan.ts";
+import { BUILD_KEY_UNIFORM } from "../../runtime/backend/plan.ts";
 import { scratchResourceId } from "../../compiler/resources.ts";
 import { MESH_SDF_HEADER_BYTES, meshSdfFillSteps, meshSdfMinimumResolution, meshSdfWords } from "../../points/mesh-sdf.ts";
 import { formatTopology, parseTopology } from "../../points/topology.ts";
@@ -13,7 +14,7 @@ import {
   meshSdfSignWgsl,
   meshSdfSplatWgsl,
 } from "../shaders/mesh-sdf.wgsl.ts";
-import { missingCompileResource, readCompileInputs } from "./compile-context.ts";
+import { missingCompileResource, readCompileInputs, readValueInputs } from "./compile-context.ts";
 import { readFlag, readNumber } from "./parameter-readers.ts";
 import { POINT_STORAGE_KEY, attributeBinding, pointStorageId } from "./point-storage.ts";
 
@@ -48,6 +49,9 @@ export const MESH_SDF_DISTANCE = "distance";
  * turns the running winding number into the sign. Exact at every cell centre within Band.
  * Then, with Fill Interior (T1963b), the inside beyond the band finds its way out through
  * the band's cells by jump flooding, a pass per jump, and a resolve writes it.
+ *
+ * BUILD ONCE (T1966b): every pass is a build (`DispatchPassDescriptor.build`), which the
+ * backend encodes only on a frame that must rebuild; the field is one plain buffer.
  */
 export const meshSdfNode: NodeDefinition = {
   type: "meshSdf",
@@ -55,7 +59,7 @@ export const meshSdfNode: NodeDefinition = {
   title: "Mesh SDF",
   category: "points",
   description:
-    "Builds a signed distance field of a posed triangle mesh every frame (Body Mesh In, Mesh File In with a clip, any kernel-deformed mesh), so strands, cloth and particles collide with the SKIN instead of capsule stand-ins. Wire its output to a Point Kernel's SDF input and call sdfAt(p) (metres, negative inside) and sdfGrad(p) (unit, out of the body): `let d = sdfAt(x); if (d < margin) { x += sdfGrad(x) * (margin - d); }` puts a point exactly `margin` off the surface. sdfPrevAt/sdfPrevGrad read last frame's field, so mix(sdfPrevAt(x), sdfAt(x), f) moves the surface through a substepped frame. The box is the mesh's bounds this frame, made a cube and padded; the cell is its side over Resolution. Exact at every cell centre within Band Cells of the surface, clamped to +Band outside beyond it (sdfBand() is that distance in metres); inside beyond it, Fill Interior (on by default) holds the way out through the band, so a point deep inside still reads its depth and a gradient out (off, it reads −Band there); trilinear between centres. The mesh must be closed for the sign to mean inside; where two parts interpenetrate (a hand pressed into the hip) a point inside both is inside.",
+    "Builds a signed distance field of a posed triangle mesh every frame (Body Mesh In, Mesh File In with a clip, any kernel-deformed mesh), so strands, cloth and particles collide with the SKIN instead of capsule stand-ins. Wire its output to a Point Kernel's SDF input and call sdfAt(p) (metres, negative inside) and sdfGrad(p) (unit, out of the body): `let d = sdfAt(x); if (d < margin) { x += sdfGrad(x) * (margin - d); }` puts a point exactly `margin` off the surface. sdfPrevAt/sdfPrevGrad read last frame's field, so mix(sdfPrevAt(x), sdfAt(x), f) moves the surface through a substepped frame. The box is the mesh's bounds this frame, made a cube and padded; the cell is its side over Resolution. Exact at every cell centre within Band Cells of the surface, clamped to +Band outside beyond it (sdfBand() is that distance in metres); inside beyond it, Fill Interior (on by default) holds the way out through the band, so a point deep inside still reads its depth and a gradient out (off, it reads −Band there); trilinear between centres. Build Once, for a mesh that holds still (a rest or canon pose), builds it on the first frame and then costs no pass until Generation changes or the mesh's own buffers are fed again. The mesh must be closed for the sign to mean inside; where two parts interpenetrate (a hand pressed into the hip) a point inside both is inside.",
   tags: ["points", "sdf", "distance", "field", "collision", "collider", "mesh", "body", "volume", "vdb"],
   inputs: [
     {
@@ -108,6 +112,27 @@ export const meshSdfNode: NodeDefinition = {
       description:
         "Inside, beyond the band, the field holds the way out through the best cell of the band: never less than the true depth (exact under a flat face; within 0.12 of a cell on a sphere, measured), so a point deep inside still reads how deep it is and a gradient pointing out. Off, it reads −Band there with no gradient, as outside does. Costs one jump-flooding pass per jump over the lattice (six at Resolution 96, about 0.15 ms on an 18,000-vertex body) and one more Resolution³ buffer of 4 bytes.",
     },
+    build: {
+      type: "enum",
+      label: "Build",
+      default: "frame",
+      options: [
+        { value: "frame", label: "Every Frame" },
+        { value: "once", label: "Once" },
+      ],
+      compileTime: true,
+      description:
+        "Every Frame follows a posed mesh. Once builds the field on the first frame and then costs no pass at all until it is asked to rebuild: when Generation changes, when the mesh's own buffers arrive or change from their file or stream (a Mesh File In wired straight in: its file loading, a new topology), after a seek or a recompile. For a mesh that holds still (a canon or rest pose), e.g. for a seats kernel to reject roots in creases. With Once, sdfPrevAt reads the same field as sdfAt.",
+    },
+    generation: {
+      type: "number",
+      label: "Generation",
+      default: 0,
+      step: 1,
+      description:
+        "Build Once: a change of this number rebuilds the field on that frame. Bind it to the mesh source's generation (op('source_body').chan.generation) to rebuild on a new person or a new reference capture, or to anything else that should rebuild it.",
+      inactiveWhen: (values) => (values["build"] === "once" ? null : "Build is Every Frame: the field is rebuilt every frame."),
+    },
   },
   compile(context): CompiledNodeDescription {
     const { nodeId, inputs, parameters } = readCompileInputs(context);
@@ -146,14 +171,21 @@ export const meshSdfNode: NodeDefinition = {
     }
 
     const fill = readFlag(parameters, "fillInterior", true) === 1;
+    /* T1966b: Build Once. The passes are BUILDS (`DispatchPassDescriptor.build`): the backend
+       encodes them on the first frame and again only when something asks, and the field is
+       one plain buffer, since a pair's swap would alternate the halves under a field built
+       once. Last frame's field is then this one, so sdfPrevAt reads the same words. */
+    const once = parameters["build"] === "once";
+    const buildKeyAt = (values: typeof parameters): number => (once ? readNumber(values, "generation", 0) : 0);
 
     const cells = n * n * n;
     const lattice = pointStorageId(nodeId);
     const winding = scratchResourceId(nodeId, WINDING_KEY);
     const seeds = scratchResourceId(nodeId, SEEDS_KEY);
-    const uniforms = { vertices: upstream.capacity, triangles: topology.triangles, n, bandCells, step: 0 };
+    const uniforms = { vertices: upstream.capacity, triangles: topology.triangles, n, bandCells, step: 0, [BUILD_KEY_UNIFORM]: buildKeyAt(parameters) };
     const sliceGroups = Math.ceil((n * n) / MESH_SDF_CELL_WORKGROUP);
-    const latticeWrite = { binding: "lattice", resourceId: lattice, half: "write" as const };
+    const half = once ? ("read" as const) : ("write" as const);
+    const latticeWrite = once ? { binding: "lattice", resourceId: lattice } : { binding: "lattice", resourceId: lattice, half };
     /* T1963b: the fill's jumps read one seed buffer and write the other, the winding buffer
        first (the sign pass leaves its first seeds there), so the last jump's seeds are in
        `last` for the resolve. */
@@ -174,7 +206,7 @@ export const meshSdfNode: NodeDefinition = {
       uniformBinding: "build",
       nodeId,
     }));
-    const passes: DispatchPassDescriptor[] = [
+    const built: DispatchPassDescriptor[] = [
       {
         kind: "dispatch",
         id: `${nodeId}:sdf:frame`,
@@ -241,21 +273,29 @@ export const meshSdfNode: NodeDefinition = {
           ]
         : []),
     ];
+    const passes = once ? built.map((pass) => ({ ...pass, build: true })) : built;
     const distance: PointsetAttributeRef = {
       buffer: lattice,
-      half: "write",
+      half,
       offset: MESH_SDF_HEADER_BYTES,
       bytes: cells * 4,
       type: "f32",
     };
     return {
       passes,
-      // Every uniform is structural, so a values-only frame hands back the same numbers.
-      values: () => ({ passes: passes.map((pass) => ({ uniforms: pass.uniforms ?? {} })) }),
+      // Every uniform but the build key is structural, so a values-only frame hands back the
+      // same numbers and this frame's Generation (Build Once).
+      values: (next) => {
+        const buildKey = buildKeyAt(readValueInputs(next).parameters);
+        return { passes: passes.map((pass) => ({ uniforms: { ...pass.uniforms, [BUILD_KEY_UNIFORM]: buildKey } })) };
+      },
       scratch: [
-        // A PAIR: this frame's field in the write half; the swap after the last reader leaves
-        // it as next frame's read half, which is what `sdfPrevAt` reads.
-        { kind: "bufferPair", key: POINT_STORAGE_KEY, stride: 4, capacity: meshSdfWords(n) },
+        // Every Frame: a PAIR, this frame's field in the write half; the swap after the last
+        // reader leaves it as next frame's read half, which is what `sdfPrevAt` reads. Build
+        // Once: one buffer, built once.
+        once
+          ? { kind: "buffer", key: POINT_STORAGE_KEY, stride: 4, capacity: meshSdfWords(n) }
+          : { kind: "bufferPair", key: POINT_STORAGE_KEY, stride: 4, capacity: meshSdfWords(n) },
         { kind: "buffer", key: WINDING_KEY, stride: 4, capacity: cells },
         ...(fill ? [{ kind: "buffer" as const, key: SEEDS_KEY, stride: 4, capacity: cells }] : []),
       ],
@@ -264,7 +304,7 @@ export const meshSdfNode: NodeDefinition = {
           pairs: { [MESH_SDF_DISTANCE]: distance },
           capacity: cells,
           topology: formatTopology({ kind: "grid", cols: n, rows: n, sheets: n, wrapU: false, wrapV: false }),
-          lattice: { buffer: lattice, half: "write", offset: 0 },
+          lattice: { buffer: lattice, half, offset: 0 },
         },
       },
     };

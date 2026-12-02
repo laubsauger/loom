@@ -78,6 +78,21 @@ side is Unity's; the dense grid is Notch's and Unity's. What is left out, and wh
    slowest axis of the lattice) makes neighbouring threads read neighbouring words.
 5. **Fill** (Fill Interior, on by default, §T1963b; one thread a cell, one pass a jump): see below.
 
+**Watertight crossings.** A column through a shared edge must be counted by exactly one of the two triangles
+(by both, or neither, where the edge is a silhouette and the two crossings cancel). Each edge's function is
+evaluated from its two vertices in INDEX order, so the two triangles that share it compute the same number and
+flip its sign exactly; a point exactly on an edge goes to the triangle for which the edge is a top or left edge
+(the rasterisation rule). This is exact for any column through an edge; a column through a VERTEX is exact as
+long as the device does not fuse the edge function's two products differently for its two ends (an FMA
+contraction can do that), which needs a column centre that coincides with a vertex exactly. The test meshes
+keep their vertices off the column centres by construction; for a scanned body it is a measure-zero event that
+would flip one column of one frame.
+
+**Determinism.** §V74 bars atomics from the lifecycle path because their ORDER is nondeterministic. The two used
+here cannot see order: a minimum of exact values and a sum of ±1 integers are the same whatever order the
+threads arrive in, so the field is bit-identical from run to run and between devices that agree on f32
+arithmetic. The Dawn test asserts two builds of the same mesh are equal word for word.
+
 ### The interior beyond the band (§T1963b)
 
 Without it a point deeper inside than Band read −Band and a zero gradient, so it got no push: the pom-pom
@@ -110,20 +125,39 @@ about half those cells, but only by up to 0.13 cells, far inside the √3 the bo
 gradient within 6° of the radius, and a push by −gradient × distance lands within 0.04 cells (0.8 mm) of the
 sphere.
 
-**Watertight crossings.** A column through a shared edge must be counted by exactly one of the two triangles
-(by both, or neither, where the edge is a silhouette and the two crossings cancel). Each edge's function is
-evaluated from its two vertices in INDEX order, so the two triangles that share it compute the same number and
-flip its sign exactly; a point exactly on an edge goes to the triangle for which the edge is a top or left edge
-(the rasterisation rule). This is exact for any column through an edge; a column through a VERTEX is exact as
-long as the device does not fuse the edge function's two products differently for its two ends (an FMA
-contraction can do that), which needs a column centre that coincides with a vertex exactly. The test meshes
-keep their vertices off the column centres by construction; for a scanned body it is a measure-zero event that
-would flip one column of one frame.
+### Build Once (§T1966b)
 
-**Determinism.** §V74 bars atomics from the lifecycle path because their ORDER is nondeterministic. The two used
-here cannot see order: a minimum of exact values and a sum of ±1 integers are the same whatever order the
-threads arrive in, so the field is bit-identical from run to run and between devices that agree on f32
-arithmetic. The Dawn test asserts two builds of the same mesh are equal word for word.
+A seats kernel wants the field of the REST pose (a canon body), to reject roots in creases instead of
+hand-placed regions; rebuilding a field that never changes every frame would cost the whole build. **Build:
+Once** builds it on the first frame and then encodes none of its passes, until something asks.
+
+How Loom decides "something asks", by what its other once-run pieces already do:
+
+- **A first run.** T510's `firstRun` (a kernel seeds itself when its storage was allocated or cleared since
+  the last submitted frame) is the precedent: a build is due when a buffer it binds is fresh or cleared (a
+  device rebuild, a seek), and when it has not run under the installed program (the first frame, any
+  structural recompile, which may have changed what feeds it).
+- **The input's own change, where the backend sees it.** A Mesh File In or Body Mesh In feeds its buffers
+  from a media source with a frame id (T1353b); a build whose passes bind a buffer written from its source
+  this frame rebuilds. So a mesh file that loads after the first frame, a new topology, or a fed pose is
+  picked up without being asked. The splat binds the mesh's triangles, which are always fed, so this holds
+  for a kernel-deformed mesh too whenever its triangles are re-fed.
+- **A generation number.** Body Mesh In's `generation` channel rises on every discontinuity ("Reset a
+  simulation or a binding when it changes"), and the show's kernels compare a `generation` parameter bound to
+  it. The node's **Generation** parameter is the same idiom: a change rebuilds. Bound to
+  `op('source_body').chan.generation`, a new person or a new reference capture rebuilds; typed by hand, it is
+  the manual rebuild.
+
+A Rebuild PULSE is not built: a pulse fires a bus command (§V125), and a per-node command that reaches the
+backend (a scoped buffer reset; today `runtime.resetFeedback` with node ids resets textures only) is its own
+row. Generation covers the manual case.
+
+The mechanism is general: a dispatch pass can say `build: true` (`plan.ts`); the backend groups a node's
+build passes, decides once per render whether that build is due (`decideBuilds`), and the encoder skips the
+rest. The field is then one plain buffer, not a pair (a swap would alternate the halves under a field built
+once), so `sdfPrevAt` reads the same field as `sdfAt`. Asserted on Dawn by the passes encoded per render
+(none after the first frame, all of them on the rebuilding frame) and by what a kernel reads while the mesh
+moves under a field that stands.
 
 ### Why not the alternatives
 
@@ -297,5 +331,6 @@ one that steps, and ran the 24-substep solver once a frame. A node steps its OWN
   normal can be read (`sdfAt` against `sdfPrevAt`); the skin's slide along itself, which friction against a
   turning limb wants, is not in the field.
 - **Sparse bricks** above about 160³, and a non-cubic box.
+- **A Rebuild pulse** for Build Once (above): needs a scoped buffer reset reachable from a bus command.
 - **A `volume` port kind**, if a second volume producer appears (a fluid, a fog density).
 - **Several bodies.** One node per body, one input per kernel: two dancers need two inputs or a merged mesh.

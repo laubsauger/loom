@@ -294,6 +294,10 @@ interface Scene {
    * it landed, clamped to −Band deep inside, which is that setting's behaviour.
    */
   readonly fillInterior?: boolean;
+  /** T1966b: the field's Build ("frame" by default). */
+  readonly build?: "frame" | "once";
+  /** T1966b: from this frame on, the mesh file's source hands over another mesh of the same counts. */
+  readonly remesh?: { readonly at: number; readonly mesh: FixturePrimitive };
 }
 
 interface Rig {
@@ -302,6 +306,14 @@ interface Rig {
   read(nodeId: string, attribute: string): Promise<Float32Array>;
   /** The lattice the field node wrote this frame (its pair's read half after the swap). */
   lattice(): Promise<{ origin: Vec3; cell: number; band: number; built: number; cells: Float32Array; words: Uint32Array }>;
+  /** T1966b: the field node's passes the last render encoded, by their id after `sdf#sdf:`. */
+  encodedField(): string[];
+  /** T1966b: the field node's passes in the plan, the same way. */
+  readonly fieldPasses: string[];
+  /** T1966b: Generation's value pushed the way the per-frame values reach a pass (`updateUniforms`). */
+  setGeneration(value: number): void;
+  /** T1966b: a seek's boundary: every buffer cleared. */
+  clearBuffers(): void;
 }
 
 async function withScene<T>(scene: Scene, body: (rig: Rig) => Promise<T>): Promise<T> {
@@ -310,9 +322,16 @@ async function withScene<T>(scene: Scene, body: (rig: Rig) => Promise<T>): Promi
   const glb = encodeFixtureGlb({ nodes: [{ name: "body", mesh: [scene.mesh] }] });
   const prepared = prepareMesh(glb, "");
   if (prepared === null) throw new Error("the fixture must decode to a mesh");
+  const later = scene.remesh === undefined ? undefined : prepareMesh(encodeFixtureGlb({ nodes: [{ name: "body", mesh: [scene.remesh.mesh] }] }), "");
+  if (later === null) throw new Error("the second fixture must decode to a mesh");
   const nodes: Record<string, unknown> = {
     mesh: node("mesh", "meshFileIn", { file: "media/body.glb", ...prepared.facts }),
-    sdf: node("sdf", "meshSdf", { resolution: scene.resolution, bandCells: scene.bandCells, fillInterior: scene.fillInterior ?? false }),
+    sdf: node("sdf", "meshSdf", {
+      resolution: scene.resolution,
+      bandCells: scene.bandCells,
+      fillInterior: scene.fillInterior ?? false,
+      ...(scene.build === undefined ? {} : { build: scene.build }),
+    }),
     out: node("out", "output", {}),
   };
   const edges: Record<string, unknown> = {};
@@ -360,11 +379,27 @@ async function withScene<T>(scene: Scene, body: (rig: Rig) => Promise<T>): Promi
       if (diagnostic.severity === "error") reported.push(diagnostic);
     });
     const sources = meshSourceIdsFor("mesh");
-    backend.registerMediaSource(sources.points, { currentFrame: () => ({ frameId: 1, bytes: prepared.points }) });
+    const remeshed = (frame: { frameIndex: number }): boolean => scene.remesh !== undefined && frame.frameIndex >= scene.remesh.at;
+    backend.registerMediaSource(sources.points, {
+      currentFrame: (frame: { frameIndex: number }) => (remeshed(frame) && later !== undefined ? { frameId: 2, bytes: later.points } : { frameId: 1, bytes: prepared.points }),
+    } as never);
     backend.registerMediaSource(sources.indices, { currentFrame: () => ({ frameId: 1, bytes: prepared.indices }) });
     const compiled = await backend.compile(plan);
     const nodeOf = (nodeId: string): { type: string; parameters: Record<string, unknown> } => nodes[nodeId] as never;
+    // T1966b: which of the field's passes each render encoded, read off the CPU encode spans.
+    const field = "sdf#sdf:";
+    let encoded: string[] = [];
+    backend.onCpuTimings((spans) => {
+      encoded = Object.keys(spans).filter((name) => name.startsWith(field)).map((name) => name.slice(field.length));
+    });
+    const fieldPasses = plan.passes.filter((pass) => pass.id.startsWith(field)).map((pass) => pass.id.slice(field.length));
     const result = await body({
+      encodedField: () => encoded,
+      fieldPasses,
+      setGeneration: (value) => {
+        for (const pass of plan.passes) if (pass.id.startsWith(field)) backend.updateUniforms({ passId: pass.id, values: { buildKey: value } });
+      },
+      clearBuffers: () => backend.resetTemporalHistory(undefined, { buffers: true, silent: true }),
       render: (frameIndex) =>
         backend.render(compiled, {
           frame: { timeSeconds: frameIndex * FRAME_DELTA, deltaSeconds: FRAME_DELTA, frameIndex, mode: "offline", randomSeed: 7 },
@@ -910,6 +945,107 @@ fn process(p: Point, ctx: PointCtx) -> Point {
       const cells = new Float32Array(first.buffer).subarray(MESH_SDF_HEADER_WORDS);
       const band = new Float32Array(first.buffer)[MESH_SDF_WORD.band] as number;
       expect(Array.from(cells).some((value) => value < -band)).toBe(true);
+    });
+  });
+});
+
+/**
+ * T1966b — BUILD ONCE: a field of a mesh that holds still (a canon or rest pose), built on the
+ * first frame and then costing no pass at all, until it is told to rebuild.
+ *
+ * WHY: a seats kernel reads the rest-pose field to reject roots in creases; rebuilding it every
+ * frame would cost the whole build (about 0.6 ms on the body) for a field that never changes.
+ * And a field that is NOT rebuilt when it should be is a silent wrong collider, so each trigger
+ * is asserted by what the kernel reads, not by the pass count alone: the mesh moves under a
+ * field that stands, and the field follows only when told.
+ */
+describe("Mesh SDF: Build Once (T1966b)", () => {
+  // The box slides +x by 1/32 a frame; a probe near its +x face reads which pose the field holds
+  // (outside it by 0.05 at rest, inside by 0.044 after three frames: within the band throughout,
+  // and the eight centres round it nearest that face).
+  const mover = `// timeline-anchored: the frame number is the pose under test.
+fn process(p: Point, ctx: PointCtx) -> Point {
+  var q = p;
+  q.position = p.position + vec3f(f32(ctx.frameIndex) / 32.0, 0.0, 0.0);
+  return q;
+}`;
+  const probe: Vec3 = [0.55, 0.1, -0.05];
+  const near = (offset: number): number => boxSdf(f32(probe), [offset, 0, 0], 0.5);
+
+  it("builds on the first frame, then encodes none of its passes and reads the same field while the mesh moves; a new Generation rebuilds on that frame", async () => {
+    await withScene({ ...BOX_SCENE, build: "once", mover, readers: [readerKernel([probe])] }, async (rig) => {
+      expect(rig.fieldPasses).toEqual(["sdf:frame", "sdf:clear", "sdf:splat", "sdf:sign"]);
+      const d = async (): Promise<number> => (await rig.read("reader", "d"))[0] as number;
+      rig.render(0);
+      expect(rig.encodedField()).toEqual(rig.fieldPasses);
+      expect(Math.abs((await d()) - near(0))).toBeLessThanOrEqual(F32_SLACK);
+      const built = (await rig.lattice()).words;
+      for (const frame of [1, 2]) {
+        rig.render(frame);
+        // Not one of the field's passes, and the field the reader sees is the first frame's,
+        // though the mesh under it has moved a cell a frame.
+        expect(rig.encodedField()).toEqual([]);
+        expect(Math.abs((await d()) - near(0))).toBeLessThanOrEqual(F32_SLACK);
+        expect(Math.abs(near(frame / 32) - near(0))).toBeGreaterThan(BOX_CELL / 2);
+        expect(Array.from((await rig.lattice()).words)).toEqual(Array.from(built));
+        // Last frame's field is this one.
+        expect((await rig.read("reader", "dPrev"))[0]).toBe(await d());
+      }
+      rig.setGeneration(1);
+      rig.render(3);
+      expect(rig.encodedField()).toEqual(rig.fieldPasses);
+      expect(Math.abs((await d()) - near(3 / 32))).toBeLessThanOrEqual(F32_SLACK);
+      rig.render(4);
+      expect(rig.encodedField()).toEqual([]);
+      expect(Math.abs((await d()) - near(3 / 32))).toBeLessThanOrEqual(F32_SLACK);
+      // A seek back to frame 3: every buffer cleared, the field's with them, and built again, not
+      // read as zeros. (A clear also re-feeds the file's buffers, T1353b, and the splat binds the
+      // file's triangles, so the upload rule rebuilds it too; the clear's own rule is the second
+      // line, which no mesh can reach alone.)
+      rig.clearBuffers();
+      rig.render(3);
+      expect(rig.encodedField()).toEqual(rig.fieldPasses);
+      expect(Math.abs((await d()) - near(3 / 32))).toBeLessThanOrEqual(F32_SLACK);
+    });
+  });
+
+  it("rebuilds on the frame the mesh's own buffer is written from its file, and after a seek's clear; Fill Interior's passes build with it", async () => {
+    // From frame 2 the file's source hands over the box moved 1/32 along x (same counts).
+    await withScene(
+      { ...BOX_SCENE, build: "once", fillInterior: true, remesh: { at: 2, mesh: boxPrimitive([1 / 32, 0, 0], 0.5) }, readers: [readerKernel([probe, [0, 0, 0]])] },
+      async (rig) => {
+        expect(rig.fieldPasses).toEqual(["sdf:frame", "sdf:clear", "sdf:splat", "sdf:sign", "sdf:fill:16", "sdf:fill:8", "sdf:fill:4", "sdf:fill:2", "sdf:fill:1", "sdf:resolve"]);
+        const d = async (i = 0): Promise<number> => (await rig.read("reader", "d"))[i] as number;
+        rig.render(0);
+        expect(rig.encodedField()).toEqual(rig.fieldPasses);
+        expect(Math.abs((await d()) - near(0))).toBeLessThanOrEqual(F32_SLACK);
+        // The centre, beyond the band, filled with the rest: its eight cells each lie 31/64 from
+        // their nearest face (the centre itself is on the ridge between all six).
+        expect(Math.abs((await d(1)) + 31 / 64)).toBeLessThanOrEqual(F32_SLACK);
+        rig.render(1);
+        expect(rig.encodedField()).toEqual([]);
+        rig.render(2);
+        expect(rig.encodedField()).toEqual(rig.fieldPasses);
+        expect(Math.abs((await d()) - near(1 / 32))).toBeLessThanOrEqual(F32_SLACK);
+        rig.render(3);
+        expect(rig.encodedField()).toEqual([]);
+        // A seek zeroes every buffer, the field's with them: it is built again, not read as zeros.
+        rig.clearBuffers();
+        rig.render(4);
+        expect(rig.encodedField()).toEqual(rig.fieldPasses);
+        expect(Math.abs((await d()) - near(1 / 32))).toBeLessThanOrEqual(F32_SLACK);
+        expect((await rig.lattice()).built).toBe(1);
+      },
+    );
+  });
+
+  it("Every Frame, the default, still encodes the whole build every frame", async () => {
+    await withScene({ ...BOX_SCENE, mover, readers: [readerKernel([probe])] }, async (rig) => {
+      for (const frame of [0, 1, 2]) {
+        rig.render(frame);
+        expect(rig.encodedField()).toEqual(rig.fieldPasses);
+        expect(Math.abs(((await rig.read("reader", "d"))[0] as number) - near(frame / 32))).toBeLessThanOrEqual(F32_SLACK);
+      }
     });
   });
 });
