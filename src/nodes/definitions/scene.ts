@@ -878,6 +878,25 @@ const GEOMETRY_PARAMETERS: ParameterSchema = {
     description:
       "T1414b: this object casts shadows (and blocks projectors) but the camera never sees it — no colour, depth, normal, albedo or shadow matte, no ambient occlusion. A stand-in that throws the shadow of something not in the shot, or the performer's shadow on a wall he is composited in front of. Surface and Instances bodies of a lit, opaque material only: nothing else casts.",
   },
+  /*
+   * T1988b — THE GEOMETRY'S OWN SWITCH OUT OF EVERY SWEEP THAT CASTS: what putting it in
+   * every Light's Shadow Exclude does, said once on the geometry. Structural, as the lists
+   * are: off, the sweeps have no draw for it at all.
+   */
+  castShadows: {
+    type: "boolean",
+    label: "Cast Shadows",
+    default: true,
+    compileTime: true,
+    description:
+      "T1988b: off, this object casts no shadow from any light, in every Render that draws it: no casting light's shadow pass draws it (a point light's six times), nor the Light Depth output or a projector's occlusion. It is still lit, still receives every shadow, and still stands in the camera's Depth and ambient occlusion. Composes with each Light's Shadow Casters and Shadow Exclude: a geometry casts for a light when both say it does. The switch for a body whose shadow nobody sees and every light pays for (fine pins, a fur coat's nap). Changing it rebuilds the Render.",
+    inactiveWhen: (values) =>
+      values["mode"] === "points" || values["mode"] === "beam"
+        ? "A points or beam geometry casts no shadow."
+        : values["blend"] === "additive"
+          ? "An additive geometry is light and casts no shadow."
+          : null,
+  },
   materialOverrides: {
     type: "string",
     label: "Material Overrides",
@@ -1638,7 +1657,9 @@ export const geometryNode: NodeDefinition = {
               ? "glass casts no shadow"
               : material.model === "unlit"
                 ? "an unlit material exchanges no light, so it casts no shadow"
-                : undefined;
+                : parameters["castShadows"] === false
+                  ? "its own Cast Shadows is off" /* T1988b */
+                  : undefined;
       if (why !== undefined) {
         return {
           passes: [],
@@ -2209,6 +2230,8 @@ export const geometryNode: NodeDefinition = {
       ...(parameters["blend"] === "additive" ? { blend: "additive" as const } : {}),
       ...(parameters["inDepthOutput"] === true ? { ownDepth: true as const } : {}),
       ...(parameters["shadowOnly"] === true ? { castOnly: true as const } : {}),
+      /* T1988b: on (the default) adds nothing, so every payload is the one it was. */
+      ...(parameters["castShadows"] === false ? { castShadows: false as const } : {}),
       ...(endpointPair === undefined ? {} : { endpoint: endpointPair }),
       /* T1581b: a mesh instance's tint, size, turn and group are already in its records
          (the resolve pass above), so none of them rides the payload for a draw to read twice. */
@@ -3994,20 +4017,28 @@ export const renderNode: NodeDefinition = {
      * Casters (empty = all) less its Shadow Exclude, matched against what THIS Render
      * draws. The lists are the author's knowledge that a geometry never casts for that
      * light (a floor, a tunnel wall); nothing measured could find it out.
+     *
+     * T1988b: and a geometry whose own Cast Shadows is off casts for no light (`castsAny`).
      */
+    const castsAny = geometries.map(({ payload }) => payload.castShadows !== false);
+    const switchedOff = castsAny.includes(false);
     const castersBySlot = casting.map(({ light, index }) => {
       const only = light.shadowCasters === undefined ? undefined : new Set(light.shadowCasters);
       const never = new Set(light.shadowExclude ?? []);
-      const cast = geometries.map(({ source }) => (only === undefined || only.has(source)) && !never.has(source));
+      const cast = geometries.map(({ source }, geometryIndex) => castsAny[geometryIndex] === true && (only === undefined || only.has(source)) && !never.has(source));
       if (!cast.includes(true)) {
         // The map is still cleared and still sampled by every lit fragment: a cost with no
         // shadow to show for it, which is worth saying once (§V369's sibling).
         diagnostics.push({
           severity: "warning",
           code: "node.scene.shadowCasters",
-          message: `Node "${nodeId}": light "${lightSources[index] ?? "?"}" casts no shadow here — its Shadow Casters and Shadow Exclude leave none of this Render's geometries.`,
+          message: switchedOff
+            ? `Node "${nodeId}": light "${lightSources[index] ?? "?"}" casts no shadow here — its Shadow Casters and Shadow Exclude, and the geometries' own Cast Shadows, leave none of this Render's geometries.`
+            : `Node "${nodeId}": light "${lightSources[index] ?? "?"}" casts no shadow here — its Shadow Casters and Shadow Exclude leave none of this Render's geometries.`,
           nodeId,
-          suggestion: "Name a geometry this Render draws in the light's Shadow Casters, shorten its Shadow Exclude, or turn Cast Shadows off.",
+          suggestion: switchedOff
+            ? "Name a geometry this Render draws in the light's Shadow Casters, shorten its Shadow Exclude, turn a geometry's Cast Shadows back on, or turn the light's Cast Shadows off."
+            : "Name a geometry this Render draws in the light's Shadow Casters, shorten its Shadow Exclude, or turn Cast Shadows off.",
         });
       }
       return cast;
@@ -4249,6 +4280,8 @@ export const renderNode: NodeDefinition = {
       emitDepthSweep({
         prefix: `projector:${index}`,
         target: projectorDepthTargetOf(index),
+        /* T1988b: a geometry whose own Cast Shadows is off blocks no projector either. */
+        casters: castsAny,
         matrix: projectorMatrices[index],
         linearDepth: false,
         perspective: true,

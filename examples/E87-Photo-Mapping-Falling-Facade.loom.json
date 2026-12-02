@@ -355,6 +355,7 @@
         "label": "geometry_photo_points1",
         "parameters": {
           "blend": "opaque",
+          "castShadows": true,
           "density": 1,
           "endpoint": "",
           "group": "",

@@ -122,6 +122,88 @@ describe("T1598b: a light's Shadow Casters and Shadow Exclude choose its sweep's
   });
 });
 
+/** Every draw of every sweep that casts (a light's, the Light Depth output's, a projector's), as [sweep, role]. */
+const castingDraws = (passes: ReadonlyArray<{ readonly kind: string; readonly id: string }>): Array<[string, string]> =>
+  passes.flatMap((pass): Array<[string, string]> => {
+    const match = /:((?:shadow|lightDepth|projector)(?::\d+)?)(?::face\d)?:(\d+)$/.exec(pass.id);
+    return pass.kind !== "draw" || match === null ? [] : [[match[1] ?? "", CASTER_ROLES_IN_ORDER[Number(match[2])] ?? "?"]];
+  });
+const CASTER_ROLES_IN_ORDER = ["floor", "box", "lid", "far"] as const;
+/** The roles a sweep draws, once each, in draw order. */
+const drawnBy = (draws: ReadonlyArray<[string, string]>, sweep: string): string[] => [...new Set(draws.filter(([at]) => at === sweep).map(([, role]) => role))];
+
+describe("T1988b: a geometry's own Cast Shadows takes it out of every sweep that casts", () => {
+  /*
+   * Why it matters: one Geometry whose shadow nobody sees (the pom-pom suit's 44,000 pins) was
+   * drawn by every casting light, a point light six times, and the only way out was to edit
+   * every light's Shadow Exclude: a list on each light that has to name it, kept in step by hand.
+   */
+  it("off: the geometry is in no draw of any light's sweep, and every other caster is where it was", () => {
+    const draws = sweepDraws(compiled({ geometry: { box: { castShadows: false } } }).passes);
+    expect(casters(draws, TOP)).toEqual(["floor", "lid", "far"]);
+    expect(casters(draws, SIDE)).toEqual(["floor", "lid", "far"]);
+    expect(emitted(draws, TOP, "box") + emitted(draws, SIDE, "box")).toBe(0);
+    // Twelve draws fewer: the box's six faces under each of the two point lights.
+    expect(draws).toHaveLength(2 * 6 * 4 - 12);
+  });
+
+  it("is what naming the geometry in EVERY light's Shadow Exclude does, to the pass", () => {
+    const switched = compiled({ geometry: { box: { castShadows: false } } });
+    const listed = compiled({ top: { shadowExclude: "geometry_box" }, side: { shadowExclude: "geometry_box" } });
+    const ids = (plan: ReturnType<typeof compiled>) => plan.passes.map((pass) => [pass.id, pass.kind === "draw" ? pass.skip === true : null]);
+    expect(ids(switched)).toEqual(ids(listed));
+  });
+
+  it("composes with a light's lists: a geometry casts for a light only when both say it does", () => {
+    const draws = sweepDraws(compiled({ geometry: { box: { castShadows: false } }, top: { shadowCasters: "geometry_box geometry_lid" }, side: { shadowExclude: "geometry_lid" } }).passes);
+    // The top light names the box and the lid; the box's own switch takes it out of that.
+    expect(casters(draws, TOP)).toEqual(["lid"]);
+    // The side light leaves the lid out; the box's switch takes the box out too.
+    expect(casters(draws, SIDE)).toEqual(["floor", "far"]);
+  });
+
+  it("leaves the Light Depth output and a projector's occlusion too: every sweep that asks what stands in a light's way", () => {
+    const graph = castersScene({ geometry: { box: { castShadows: false } }, render: { lightDepthOutput: true, projectors: "projector_beam" } }) as unknown as {
+      nodes: Record<string, unknown>;
+    };
+    graph.nodes["projector_beam"] = { id: "projector_beam", type: "projector", definitionVersion: 1, position: { x: 0, y: 0 }, label: "projector_beam", parameters: { eye: [0, 6, 0.01], lookAt: [0, 0, 0], occlusion: true } };
+    const plan = compileGraph({ graph: graph as never, settings: SETTINGS, registry, capabilities: CAPABILITIES, sinks: [{ nodeId: "render_shot", portId: "lightDepth", kind: "preview" }] });
+    expect(plan.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    const draws = castingDraws(plan.passes);
+    expect(drawnBy(draws, "lightDepth")).toEqual(["floor", "lid", "far"]);
+    expect(drawnBy(draws, "projector:0")).toEqual(["floor", "lid", "far"]);
+    // The guard did not swallow the case it must not: with the switch on, the box is in both.
+    const on = castersScene({ render: { lightDepthOutput: true, projectors: "projector_beam" } }) as unknown as { nodes: Record<string, unknown> };
+    on.nodes["projector_beam"] = graph.nodes["projector_beam"];
+    const drawn = castingDraws(compileGraph({ graph: on as never, settings: SETTINGS, registry, capabilities: CAPABILITIES, sinks: [{ nodeId: "render_shot", portId: "lightDepth", kind: "preview" }] }).passes);
+    expect(drawnBy(drawn, "lightDepth")).toEqual(["floor", "box", "lid", "far"]);
+    expect(drawnBy(drawn, "projector:0")).toEqual(["floor", "box", "lid", "far"]);
+  });
+
+  it("on, the default, is the plan with no switch at all, byte for byte", () => {
+    const every = Object.fromEntries(CASTER_ROLES_IN_ORDER.map((role) => [role, { castShadows: true }]));
+    expect(JSON.stringify(compiled({ geometry: every }).passes)).toBe(JSON.stringify(compiled().passes));
+  });
+
+  it("says so when the switches leave a light nothing to cast, naming the switch", () => {
+    const all = Object.fromEntries(CASTER_ROLES_IN_ORDER.map((role) => [role, { castShadows: false }]));
+    const warned = compiled({ geometry: all, side: null }).diagnostics.filter((d) => d.code === "node.scene.shadowCasters");
+    expect(warned.map((d) => d.message)).toEqual([
+      'Node "render_shot": light "light_top" casts no shadow here — its Shadow Casters and Shadow Exclude, and the geometries\' own Cast Shadows, leave none of this Render\'s geometries.',
+    ]);
+  });
+
+  it("refuses Shadow Only with Cast Shadows off by name: such a body would be drawn by nothing", () => {
+    const errors = compile(castersScene({ geometry: { box: { shadowOnly: true, castShadows: false } } })).diagnostics.filter((d) => d.severity === "error");
+    expect(errors.map((d) => [d.code, d.message])).toContainEqual([
+      "node.scene.shadowOnly",
+      'Node "geometry_box": Shadow Only keeps only an object\'s shadow, and its own Cast Shadows is off — it would draw nothing.',
+    ]);
+    // Shadow Only alone is still a caster.
+    expect(compile(castersScene({ geometry: { box: { shadowOnly: true } } })).diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  });
+});
+
 describe("T1598b: a caster a point light cannot reach this frame is skipped, face by face", () => {
   it("each geometry is encoded only in the faces its bound touches, and the far cube in none", () => {
     const draws = sweepDraws(compiled().passes);

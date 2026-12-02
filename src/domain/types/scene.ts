@@ -347,6 +347,12 @@ export interface GeometryPayload {
    * albedo or shadow matte, no ambient occlusion.
    */
   readonly castOnly?: true;
+  /**
+   * T1988b: the geometry's own Cast Shadows, off — it is in no sweep that casts: no casting
+   * light's shadow pass, no Light Depth output, no projector's occlusion. It is still lit and
+   * still receives. Absent: it casts, as far as each light's Shadow Casters and Exclude say.
+   */
+  readonly castShadows?: false;
   readonly scaleAttribute?: ScenePairRef & {
     readonly type: string;
     readonly channel?: string;
