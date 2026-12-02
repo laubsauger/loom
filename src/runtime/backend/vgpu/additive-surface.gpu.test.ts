@@ -91,6 +91,7 @@ function graph(withShell: boolean): GraphDocument {
       "shot",
       "render",
       {
+        shading: "loom",
         // The shell FIRST: list order would draw it before the wall that sits behind it.
         scenes: withShell ? "shell1 wall1" : "wall1",
         camera: "cam1",
@@ -248,6 +249,7 @@ function moteGraph(mote: Mote | null, render: Record<string, unknown> = {}): Gra
       "shot",
       "render",
       {
+        shading: "loom",
         // The wall FIRST, so an opaque mote in front of it is drawn over it.
         scenes: mote === null ? "geometry_wall" : "geometry_wall geometry_mote",
         camera: "camera_shot",

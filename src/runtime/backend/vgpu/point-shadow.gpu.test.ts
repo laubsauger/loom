@@ -79,7 +79,7 @@ function graph(shadows: boolean, screen = false): GraphDocument {
     node("geo", "geometry", { mode: "surface" }, "geo1"),
     node("cam", "camera", screen ? { eye: SCREEN_EYE, lookAt: SHADED_WALL } : { eye: EYE, lookAt: [0, 0, 0] }, "cam1"),
     node("bulb", "light", { kind: "point", position: screen ? SCREEN_LAMP : LIGHT, intensity: INTENSITY, shadows, shadowExtent: screen ? 200 : 10, shadowSoftness: 0 }, "bulb1"),
-    node("shot", "render", { scenes: "geo1", camera: "cam1", lights: "bulb1", ambientColor: [1, 1, 1, 1], ambientIntensity: 0.12 }, "shot1"),
+    node("shot", "render", { shading: "loom", scenes: "geo1", camera: "cam1", lights: "bulb1", ambientColor: [1, 1, 1, 1], ambientIntensity: 0.12 }, "shot1"),
     node("out", "output", {}, "out1"),
   ];
   return {

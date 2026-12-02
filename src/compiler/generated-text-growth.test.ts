@@ -1360,11 +1360,14 @@ const lightBlocks = (more: Partial<Debt>): Debt => ({
 });
 
 const NOT_YET_DATA: Readonly<Record<string, Debt>> = {
+  /* T1940b: each light and projector row below rose by 14 bytes an item, the 1/π Physical (the
+     Render's default shading) puts on a block's diffuse line (" * 0.318309886"). Loom's text is the
+     one these rows measured before; the debt per item is the same block. */
   /* R1 of the audit, the surface generator's block for a Light that does not cast (1,885 bytes
      for the second light), is PAID: T1623b slice 3 made it a row, and `render.lights` is in
      LEDGER, flat. What is left of R1 is the two casting rows below. */
-  /* R2: the instances generator's own copy of the block. 1,823 bytes for the second light; the sixteenth wears its guard (36) and a longer index. */
-  "render.lights/primitive instances": lightBlocks({ grows: { "scene:#/fs": [1823, 1862] }, members: 3, build: (count) => scene({ lights: count, geometry: () => ({ mode: "instances" }) }) }),
+  /* R2: the instances generator's own copy of the block. 1,837 bytes for the second light (T1940b: 14 of them the 1/π of Physical, the default shading, on its diffuse line); the sixteenth wears its guard (36) and a longer index. */
+  "render.lights/primitive instances": lightBlocks({ grows: { "scene:#/fs": [1837, 1876] }, members: 3, build: (count) => scene({ lights: count, geometry: () => ({ mode: "instances" }) }) }),
   /* R4: a casting light's lookup sits inside its block, with a shadow map and a sweep of its own.
      T1623b slice 3: beside the light table's walk every block wears its guard from the first
      (36 bytes), so the second light adds what the sixteenth did less its longer index: the
@@ -1372,7 +1375,7 @@ const NOT_YET_DATA: Readonly<Record<string, Debt>> = {
      not move. The guard is what keeps the chain from forming (§B260); the text per light is
      the debt, and it goes with slices 4 and 5. */
   "render.lights/casting": lightBlocks({
-    grows: { "scene:#/fs": [3896, 3902] },
+    grows: { "scene:#/fs": [3910, 3916] },
     members: 4,
     bindings: 1,
     passes: 2,
@@ -1380,7 +1383,7 @@ const NOT_YET_DATA: Readonly<Record<string, Debt>> = {
     largest: { count: 16, code: "compiler/binding-budget" },
   }),
   "render.lights/casting point lights": lightBlocks({
-    grows: { "scene:#/fs": [3871, 3885] },
+    grows: { "scene:#/fs": [3885, 3899] },
     members: 10,
     bindings: 1,
     passes: 7,
@@ -1391,7 +1394,7 @@ const NOT_YET_DATA: Readonly<Record<string, Debt>> = {
     law: "chain",
     task: "T1623b",
     why: "R3: one block of text per Projector, appended to the lights' and adding into the same `lit`. Its addition sits under two tests of the fragment's own place, which §B260 measured as keeping it out of the cliff; it is still text per item.",
-    grows: { "scene:#/fs": [971, 977] },
+    grows: { "scene:#/fs": [985, 991] },
     members: 4,
     carries: ["lit"],
     largest: "unbounded",
@@ -1401,7 +1404,7 @@ const NOT_YET_DATA: Readonly<Record<string, Debt>> = {
     law: "chain",
     task: "T1623b",
     why: "R3 with its textures: two bindings and a depth sweep each, so sixteen sampled textures a stage bound it.",
-    grows: { "scene:#/fs": 1359 }, // VNB11: the occlusion compare is one shared function, each projector a call,
+    grows: { "scene:#/fs": 1373 }, // VNB11: the occlusion compare is one shared function, each projector a call,
     members: 4,
     bindings: 2,
     passes: 2,
@@ -1701,12 +1704,12 @@ describe("§V1029: the positive control, before anything is trusted green (§V96
      T1623b slice 3 made them rows. The instances generator still unrolls one a Light. */
   const instancesUnder: Build = (count) => scene({ lights: count, geometry: () => ({ mode: "instances" }) });
 
-  it("classes a Render of primitive instances as a chain through `lit`, at 1,823 bytes for the second light", () => {
+  it("classes a Render of primitive instances as a chain through `lit`, at 1,837 bytes for the second light", () => {
     const found = find(instancesUnder, FIVE);
     expect(found.refused).toEqual([]);
     expect(found.observed.law).toBe("chain");
     expect(found.observed.carries).toEqual(["lit"]);
-    expect(found.observed.grows).toEqual({ "scene:#/fs": [1823, 1862] });
+    expect(found.observed.grows).toEqual({ "scene:#/fs": [1837, 1876] });
     expect(found.observed.members).toBe(3);
   });
 
@@ -1820,8 +1823,8 @@ describe("§V1029: the gate fails when the ledger lies", () => {
   });
 
   it("a chain's length that is not the one measured", () => {
-    const problems = audit(only("render.lights"), {}, { "render.lights": { ...lights, grows: { "scene:#/fs": [1823, 1863] } } }).problems.join("\n");
-    expect(problems).toContain('render.lights measures { law: "chain", members: 3, grows: { "scene:#/fs": [1823, 1862] }, carries: ["lit"] }');
+    const problems = audit(only("render.lights"), {}, { "render.lights": { ...lights, grows: { "scene:#/fs": [1837, 1877] } } }).problems.join("\n");
+    expect(problems).toContain('render.lights measures { law: "chain", members: 3, grows: { "scene:#/fs": [1837, 1876] }, carries: ["lit"] }');
   });
 
   it("a chain written down as flat", () => {

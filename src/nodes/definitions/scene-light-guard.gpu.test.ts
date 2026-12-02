@@ -122,6 +122,7 @@ function graph(): GraphDocument {
           ),
         ),
         node("render_shot", "render", {
+          shading: "loom",
           scenes: "geometry_floor geometry_box",
           camera: "camera_down",
           lights: names.join(" "),

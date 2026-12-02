@@ -63,7 +63,7 @@ function graph(lamp: Record<string, unknown>): GraphDocument {
     node("geo", "geometry", { mode: "surface" }, "geo1"),
     node("cam", "camera", { eye: EYE, lookAt: [0, 0, 0] }, "cam1"),
     node("bulb", "light", { kind: "point", position: LIGHT, intensity: INTENSITY, ...lamp }, "bulb1"),
-    node("shot", "render", { scenes: "geo1", camera: "cam1", lights: "bulb1", ambientColor: [1, 1, 1, 1], ambientIntensity: AMBIENT }, "shot1"),
+    node("shot", "render", { shading: "loom", scenes: "geo1", camera: "cam1", lights: "bulb1", ambientColor: [1, 1, 1, 1], ambientIntensity: AMBIENT }, "shot1"),
     node("out", "output", {}, "out1"),
   ];
   return {

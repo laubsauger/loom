@@ -116,6 +116,7 @@ describe("the beam lands exactly (T704, §V147, §V644)", () => {
             "shot",
             "render",
             {
+              shading: "loom",
               scenes: "geo1",
               camera: "cam1",
               lights: "",
@@ -297,6 +298,7 @@ describe("a parapet occludes (T704, §V147)", () => {
             "shot",
             "render",
             {
+              shading: "loom",
               scenes: "ground1 box1",
               camera: "cam1",
               lights: "",

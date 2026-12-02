@@ -1,6 +1,7 @@
 import { cubePrimitive, encodeFixtureGlb } from "../../domain/mesh/glb.fixture.ts";
 import type { GraphDocument, ProjectSettings } from "../../domain/types/graph.ts";
 import { prepareMesh } from "../../points/mesh.ts";
+import { renderNode } from "./scene.ts";
 
 /**
  * T1658b — the scenes the texture inputs of a Material · WGSL are held on, shared by the
@@ -165,7 +166,8 @@ export function textureScene(scene: TextureScene): GraphDocument {
     node("camera_lens", "camera", { eye: [0, 0, 5], lookAt: [0, 0, 0], ortho: true, orthoHeight: 2, near: 0.1, far: 100, ...scene.camera }),
     node("light_sun", "light", { kind: "directional", direction: [0, -1, -1], shadows: true, shadowExtent: 4 }),
     ...Array.from({ length: scene.casting ?? 0 }, (_, index) => node(`light_cast_${index}`, "light", { kind: "directional", direction: [index - 6, -4, -1], shadows: true, shadowExtent: 4 })),
-    node(SHOT, "render", { scenes: "geometry_skin", camera: "camera_lens", lights: scene.lights ?? "", background: [0, 0, 0, 1], ...scene.render }),
+    /* T1940b: the Render at its own version: a version-1 Render is said by the compile. */
+    { ...node(SHOT, "render", { scenes: "geometry_skin", camera: "camera_lens", lights: scene.lights ?? "", background: [0, 0, 0, 1], ...scene.render }), definitionVersion: renderNode.version },
     node("output_main", "output", {}),
   ];
   const edges = [...producerEdges, ...shapeEdges, edge(SHOT, "output_main", "input")];

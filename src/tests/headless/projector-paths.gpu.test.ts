@@ -95,6 +95,7 @@ async function stage(): Promise<{ graph: GraphDocument; shot: string; components
     { op: "connect", source: { nodeId: "$grid", portId: "out" }, target: { nodeId: "$geo", portId: "points" } },
     { op: "addNode", ref: "$cam", type: "camera", position: { x: 200, y: 450 }, label: "camera_stage", parameters: { eye: [0, 0, 3], lookAt: [0, 0, 0] } },
     { op: "addNode", ref: "$shot", type: "render", position: { x: 400, y: 300 }, label: "render_stage", parameters: {
+      shading: "loom",
       scenes: "geometry_stage", camera: "camera_stage", lights: "",
       projectors: BEAMS.map((spec) => `${spec.name}/projector_beam`).join(" "),
       ambientColor: [1, 1, 1, 1], ambientIntensity: 0.12,

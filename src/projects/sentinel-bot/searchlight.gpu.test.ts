@@ -255,7 +255,7 @@ fn process(p: Point, ctx: PointCtx) -> Point {
         node("material_wall", "materialPbr", [0, 0], { color: [1, 1, 1, 1], roughness: 1, metallic: 0 }, { label: "material_wall" }),
         node("geometry_wall", "geometry", [0, 0], { mode: "surface", material: "material_wall" }, { label: "geometry_wall" }),
         node("camera_wall", "camera", [0, 0], { eye: add(body, forward, options.cameraAt), lookAt: wall, fov: 60, near: 0.1, far: 200 }, { label: "camera_wall" }),
-        node("render_shot", "render", [0, 0], { scenes: "geometry_wall", camera: "camera_wall", lights: lit.join(" "), ambientColor: [1, 1, 1, 1], ambientIntensity: options.half === true ? 1 : 0, background: [0, 0, 0, 1] }, { label: "render_shot" }),
+        node("render_shot", "render", [0, 0], { shading: "loom", scenes: "geometry_wall", camera: "camera_wall", lights: lit.join(" "), ambientColor: [1, 1, 1, 1], ambientIntensity: options.half === true ? 1 : 0, background: [0, 0, 0, 1] }, { label: "render_shot" }),
         node("output_frame", "output", [0, 0], {}, { label: "output_frame" }),
       ],
       [

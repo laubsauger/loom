@@ -38,7 +38,7 @@ function cardScene(material: { readonly type: string; readonly parameters: Recor
     curveNode("camera_shot", "camera", { eye: [0, 0, 4], lookAt: [0, 0, 0], ortho: true, orthoHeight: 4, near: 0.1, far: 10 }),
     curveNode("light_key", "light", { kind: "directional", direction: [0.3, -0.2, -1], intensity: 1, shadows: true, shadowExtent: 3 }),
     curveNode("light_fill", "light", { kind: "point", position: [1, 1, 2], intensity: 2 }),
-    curveNode("render_shot", "render", { scenes: "geometry_card", camera: "camera_shot", lights: "light_key light_fill", background: [0, 0, 0, 1] }),
+    curveNode("render_shot", "render", { shading: "loom", scenes: "geometry_card", camera: "camera_shot", lights: "light_key light_fill", background: [0, 0, 0, 1] }),
     curveNode("output_probe", "output"),
   ];
   return curveGraph(nodes, [
@@ -50,7 +50,7 @@ function cardScene(material: { readonly type: string; readonly parameters: Recor
 
 /** The shadow-mesh rings as mesh instances, wearing the material. */
 function ringScene(material: { readonly type: string; readonly parameters: Record<string, unknown> }): GraphDocument {
-  const graph = shadowMeshScene({ geometry: { material: "material_rings" } }) as unknown as { nodes: Record<string, GraphNode> } & GraphDocument;
+  const graph = shadowMeshScene({ geometry: { material: "material_rings" }, render: { shading: "loom" } }) as unknown as { nodes: Record<string, GraphNode> } & GraphDocument;
   return { ...graph, nodes: { ...graph.nodes, material_rings: curveNode("material_rings", material.type, material.parameters) } } as GraphDocument;
 }
 

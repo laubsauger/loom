@@ -69,7 +69,9 @@ const DOWN: Lamp = { kind: "spot", position: [0, 3, 0], direction: [0, -1, 0], c
 /** From the left and above, aimed at the middle of the floor: its axis is not a world axis. */
 const RAKING: Lamp = { kind: "spot", position: [-3, 3, 0], direction: [2, -2, 0], cone: 50, coneSoftness: 0.25, intensity: 20 };
 
-const node = (id: string, type: string, parameters: Record<string, unknown>, label: string) => ({ id, type, definitionVersion: 1, position: { x: 0, y: 0 }, parameters, label });
+/* T1940b: each node at its definition's own version, so the plan says nothing of an old one. */
+const VERSIONS = new Map(allNodeDefinitions.map((definition) => [definition.type, definition.version]));
+const node = (id: string, type: string, parameters: Record<string, unknown>, label: string) => ({ id, type, definitionVersion: VERSIONS.get(type) ?? 1, position: { x: 0, y: 0 }, parameters, label });
 
 function graph(lamp: Lamp, more: Record<string, unknown> = {}): GraphDocument {
   const nodes = [
@@ -77,7 +79,7 @@ function graph(lamp: Lamp, more: Record<string, unknown> = {}): GraphDocument {
     node("geo", "geometry", { mode: "surface" }, "geo1"),
     node("cam", "camera", { eye: EYE, lookAt: [0, 0, 0] }, "cam1"),
     node("bulb", "light", { ...lamp, shadows: true, shadowExtent: 10, shadowSoftness: 0, ...more }, "bulb1"),
-    node("shot", "render", { scenes: "geo1", camera: "cam1", lights: "bulb1", ambientColor: [1, 1, 1, 1], ambientIntensity: 0.12 }, "shot1"),
+    node("shot", "render", { shading: "loom", scenes: "geo1", camera: "cam1", lights: "bulb1", ambientColor: [1, 1, 1, 1], ambientIntensity: 0.12 }, "shot1"),
     node("out", "output", {}, "out1"),
   ];
   return {
@@ -314,7 +316,7 @@ describe("T1915b: Lines cast into a casting Spot's one map", () => {
         curveNode("geometry_line", "geometry", { mode: "lines", material: "material_line", scale: 0.25, tipWidth: 1 }),
         curveNode("camera_shot", "camera", { eye: [0, 0, 4], lookAt: [0, 0, 0], ortho: true, orthoHeight: 8, near: 0.1, far: 10 }),
         curveNode("light_key", "light", { kind: "spot", position: [0, 0, 2], direction: [0, 0, -1], cone: 100, coneSoftness: 0, intensity: 8, color: [1, 1, 1, 1], shadows: true, shadowExtent: 12, shadowSoftness: 0, ...light }),
-        curveNode("render_shot", "render", { scenes: line ? "geometry_wall, geometry_line" : "geometry_wall", camera: "camera_shot", lights: "light_key", background: [0, 0, 0, 1], ambientIntensity: 0 }),
+        curveNode("render_shot", "render", { shading: "loom", scenes: line ? "geometry_wall, geometry_line" : "geometry_wall", camera: "camera_shot", lights: "light_key", background: [0, 0, 0, 1], ambientIntensity: 0 }),
         curveNode("output_probe", "output"),
       ],
       [
@@ -375,7 +377,7 @@ describe("T1915b: primitive instances take a casting Spot's cone", () => {
         curveNode("geometry_boxes", "geometry", { mode: "instances", shape: "box", material: "material_boxes", scale: 0.5 }),
         curveNode("camera_shot", "camera", { eye: [0, 0, 4], lookAt: [0, 0, 0], ortho: true, orthoHeight: 8, near: 0.1, far: 10 }),
         curveNode("light_key", "light", { kind, position: [0, 0, 2], direction: [0, 0, -1], cone: 40, coneSoftness: 0, intensity: 8, color: [1, 1, 1, 1], shadows: true, shadowExtent: 12, shadowSoftness: 0 }),
-        curveNode("render_shot", "render", { scenes: "geometry_boxes", camera: "camera_shot", lights: "light_key", background: [0, 0, 0, 1], ambientIntensity: 0 }),
+        curveNode("render_shot", "render", { shading: "loom", scenes: "geometry_boxes", camera: "camera_shot", lights: "light_key", background: [0, 0, 0, 1], ambientIntensity: 0 }),
         curveNode("output_probe", "output"),
       ],
       [curveEdge(["kernel_boxes", "out"], ["geometry_boxes", "points"]), curveEdge(["render_shot", "out"], ["output_probe", "input"])],

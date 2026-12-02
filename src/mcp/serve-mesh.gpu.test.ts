@@ -158,7 +158,7 @@ async function openHelper() {
         { op: "addNode", ref: "$geo", type: "geometry", position: { x: 300, y: 0 }, label: "geometry_body", parameters: { mode: "surface" } },
         { op: "addNode", ref: "$cam", type: "camera", position: { x: 300, y: 200 }, label: "camera_front", parameters: { eye: [...EYE], lookAt: [0, 0, 0] } },
         { op: "addNode", ref: "$sun", type: "light", position: { x: 300, y: 400 }, label: "light_sun", parameters: { kind: "directional", direction: [0, 0, -1], intensity: 1 } },
-        { op: "addNode", ref: "$shot", type: "render", position: { x: 600, y: 0 }, label: "render_shot", parameters: { scenes: "geometry_body", camera: "camera_front", lights: "light_sun", ambientColor: [1, 1, 1, 1], ambientIntensity: 0.12 } },
+        { op: "addNode", ref: "$shot", type: "render", position: { x: 600, y: 0 }, label: "render_shot", parameters: { shading: "loom", scenes: "geometry_body", camera: "camera_front", lights: "light_sun", ambientColor: [1, 1, 1, 1], ambientIntensity: 0.12 } },
         { op: "addNode", ref: "$out", type: "output", position: { x: 900, y: 0 }, label: "output_main" },
         { op: "connect", source: { nodeId: "$mesh", portId: "out" }, target: { nodeId: "$geo", portId: "points" } },
         { op: "connect", source: { nodeId: "$shot", portId: "out" }, target: { nodeId: "$out", portId: "input" } },

@@ -1,4 +1,4 @@
-import type { CompiledNodeDescription, NodeCompileContext, NodeDefinition, NodeValueFunction, PassFrameValues, ScratchRequest } from "../../domain/types/node-definition.ts";
+import type { CompiledNodeDescription, MigrationResult, NodeCompileContext, NodeDefinition, NodeValueFunction, PassFrameValues, ScratchRequest } from "../../domain/types/node-definition.ts";
 import type { ParameterSchema, StoredParameter } from "../../domain/types/parameters.ts";
 import { isParameterSlot, storedStaticValue } from "../../domain/parameters/slots.ts";
 import { instanceShapeIndex, parseInstanceShape } from "./render-instances.ts";
@@ -2260,11 +2260,12 @@ function customSurfaceSourceMap(
  */
 export const renderNode: NodeDefinition = {
   type: "render",
-  version: 1,
+  // 2 (T1940b): Shading. `migrate` gives a Render saved before it the Loom shading it rendered with.
+  version: 2,
   title: "Render",
   category: "render",
   description:
-    "Renders named geometries through a named camera under named lights, into a depth-tested texture. scenes and lights take space-separated name lists — list order is draw and light order. Any number of lights; count changes recompile, movement animates.",
+    "Renders named geometries through a named camera under named lights, into a depth-tested texture. scenes and lights take space-separated name lists — list order is draw and light order. Any number of lights; count changes recompile, movement animates. Shading: Physical (a new Render) pairs a light's matte and glossy terms as Blender, Unreal and glTF do; Loom is how every Render made before that choice shades, and such a document keeps it.",
   tags: ["3d", "scene", "render", "camera", "light"],
   inputs: [
     { id: "scenes", label: "Scenes", optional: true, variadic: true, type: { kind: "scene" } },
@@ -2385,6 +2386,24 @@ export const renderNode: NodeDefinition = {
     camera: { type: "string", label: "Camera", default: "", description: "Name of a camera node." },
     lights: { type: "string", label: "Lights", default: "", description: "Space-separated light names, in order." },
     projectors: { type: "string", label: "Projectors", default: "", description: "Space-separated projector names, in order. Each throws its cookie into the scene as an additive light." },
+    /*
+     * T1940b — WHERE A DIRECT LIGHT'S DIFFUSE STANDS AGAINST ITS HIGHLIGHTS
+     * (`PHYSICAL_DIFFUSE` in scene-render.wgsl.ts). A new Render is Physical; a document saved
+     * before the choice existed opens as Loom (`migrate`, version 1 → 2), so nothing that
+     * rendered before renders differently.
+     */
+    shading: {
+      type: "enum",
+      label: "Shading",
+      default: "physical",
+      compileTime: true,
+      options: [
+        { value: "physical", label: "Physical" },
+        { value: "loom", label: "Loom" },
+      ],
+      description:
+        "How a light lights a matte surface against a glossy one. Physical: a matte surface of albedo A under a light of intensity E returns A × E × N·L ÷ π, as Blender, Unreal and glTF have it, so a PBR highlight, sheen and fibre sit on the diffuse as they do there. The ÷ π is on every matte term a Light or a Projector lights (the diffuse of every model, Wrap, Transmission, the Hair model's scatter; a Phong highlight takes it with its diffuse); the Ambient and the Environment are unchanged. Loom: the shading of every document made before this choice; the matte terms carry no ÷ π, so a PBR highlight is 1/π (about a third) of what other renderers pair with the same diffuse. From Loom to Physical the matte terms go π times darker: multiply the Brightness and Intensity of the projectors and lights this Render lists by π, and their presets with them, to keep the matte surfaces as they were; the highlights then come out π times stronger against them, which is the change. A light that lights only metal (no matte term) and a strength tuned by eye (a Hair material's Specular) may want their old value. An expression that reads a light's Intensity reads the new number.",
+    },
     ambientColor: { type: "color", label: "Ambient", default: [1, 1, 1, 1], space: "display" },
     ambientIntensity: { type: "number", label: "Ambient Intensity", default: 0.12, min: 0, max: 1, range: "bounded" },
     background: { type: "color", label: "Background", default: [0, 0, 0, 1], space: "display" },
@@ -2630,6 +2649,17 @@ export const renderNode: NodeDefinition = {
       description: "Copies the mirror picture into the Mirror output port: one more full-target pass. Off, the port allocates nothing.",
       inactiveWhen: mirrorOff,
     },
+  },
+  /**
+   * §V10, T1940b: a version-1 Render was shaded the Loom way, and Shading's default is now
+   * Physical. The migration writes the shading it rendered with into it (`shading: "loom"`),
+   * so a saved project opens looking exactly as it did. A version-1 file that already names a
+   * shading (an agent wrote one ahead of its version) keeps its own.
+   */
+  migrate(oldVersion, data): MigrationResult {
+    const parameters = (typeof data === "object" && data !== null ? { ...(data as Record<string, unknown>) } : {}) as Record<string, unknown>;
+    if (oldVersion < 2 && parameters["shading"] === undefined) parameters["shading"] = "loom";
+    return { parameters };
   },
   resolutionPolicy: { kind: "project" },
   formatPolicy: { kind: "project" },
@@ -2902,6 +2932,8 @@ export const renderNode: NodeDefinition = {
 
     const ambient = readColor(parameters, "ambientColor", [1, 1, 1, 1]);
     const ambientIntensity = readNumber(parameters, "ambientIntensity", 0.12);
+    /* T1940b: Shading, structural (a text of its own, `PHYSICAL_DIFFUSE`). Loom adds no key, so its texts are the ones it had. */
+    const physicalOption = parameters["shading"] === "loom" ? {} : { physical: true as const };
 
     const diagnostics: NonNullable<CompiledNodeDescription["diagnostics"]> = [];
     const background = readColor(parameters, "background", [0, 0, 0, 1]);
@@ -4508,6 +4540,7 @@ export const renderNode: NodeDefinition = {
             /* T723: the turn, and the generator rotates the NORMALS with it. */
             ...(payload.orientAttribute === undefined ? {} : { pointOrient: true }),
             ...mirrorPassOption,
+            ...physicalOption,
           })),
           target: view.target,
           topology: "triangle-list",
@@ -4695,6 +4728,7 @@ export const renderNode: NodeDefinition = {
           ...customOption,
           ...mirrorPassOption,
           ...(reads ? { mirror: true } : {}),
+          ...physicalOption,
         }),
         ...(material.custom === undefined ? {} : { sharedBinding: CUSTOM_SURFACE_FRAME_BINDING }),
         target: view.target,

@@ -8,6 +8,9 @@ import { nodeGpuHost, probeDawn } from "../../runtime/backend/vgpu/node-gpu-host
 import { sceneInstancesWgsl, shadowInstancesWgsl } from "../shaders/scene-render.wgsl.ts";
 import type { GraphDocument } from "../../domain/types/graph.ts";
 
+/* T1940b: the Render at its own version, so the plan says nothing of an old one. */
+const RENDER_VERSION = allNodeDefinitions.find((definition) => definition.type === "render")?.version ?? 1;
+
 /**
  * T723 — PER-INSTANCE ORIENTATION, gated in §B132's pair shape and pinned to the DOMAIN.
  *
@@ -139,8 +142,9 @@ function graphFor(options: { readonly orient: boolean; readonly centred?: boolea
         label: "eye1",
       },
       shot: {
-        id: "shot", type: "render", definitionVersion: 1, position: { x: 0, y: 0 },
+        id: "shot", type: "render", definitionVersion: RENDER_VERSION, position: { x: 0, y: 0 },
         parameters: {
+          shading: "loom",
           scenes: "tile1", camera: "eye1", lights: options.lit === true ? "key1" : "",
           /* No ambient in the lit case: an ambient floor is added to N·L and would blunt
              exactly the ratio being measured. */
@@ -421,8 +425,9 @@ describe("T723 — a mapped orientation reaches the depth sweep (T721's argument
           parameters: { eye: [0, 0.55, 3.6], lookAt: [0, -0.25, 0], fov: 42, near: 0.1, far: 30, ortho: false },
         },
         shot: {
-          id: "shot", type: "render", definitionVersion: 1, position: { x: 0, y: 0 }, label: "shot1",
+          id: "shot", type: "render", definitionVersion: RENDER_VERSION, position: { x: 0, y: 0 }, label: "shot1",
           parameters: {
+            shading: "loom",
             scenes: "floor1 tile1", camera: "eye1", lights: "key1",
             ambientColor: [1, 1, 1, 1], ambientIntensity: 0.05, background: [0, 0, 0, 1],
           },

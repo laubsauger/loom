@@ -118,6 +118,7 @@ export function shadowMeshScene(options: ShadowMeshScene = {}): GraphDocument {
     ...lights.map((parameters, index) => node(`light_c${index}`, "light", parameters)),
     ...(options.projector === undefined ? [] : [node("solid_cookie", "solid", { color: [1, 1, 1, 1] }), node("projector_throw", "projector", options.projector)]),
     node("render_shot", "render", {
+      shading: "loom",
       scenes: "geometry_wall geometry_rings",
       camera: "camera_shot",
       lights: lights.map((_, index) => `light_c${index}`).join(" "),

@@ -106,6 +106,8 @@ interface Stage {
   readonly eye?: Vec3;
   /** A white Solid as the Render's environment. */
   readonly environment?: boolean;
+  /** T1940b: the Render's Shading. The pixels below were written for Loom's, the default here. */
+  readonly shading?: "loom" | "physical";
 }
 
 /** The front of a unit sphere about the origin: 33 columns round z (wrapped), 17 rows from the pole at +z to 100 degrees. */
@@ -144,6 +146,7 @@ function stage(options: Stage): GraphDocument {
     curveNode("camera_shot", "camera", { eye: [...eye], lookAt: [0, 0, 0], ortho: true, orthoHeight: HEIGHT, near: 0.1, far: 100 }),
     ...options.lights.map((parameters, index) => curveNode(`light_l${index}`, "light", { kind: "directional", color: [1, 1, 1, 1], ...parameters })),
     curveNode("render_shot", "render", {
+      shading: options.shading ?? "loom",
       scenes: options.occluder === true ? "geometry_body, geometry_screen" : "geometry_body",
       camera: "camera_shot",
       lights: options.lights.map((_, index) => `light_l${index}`).join(", "),
@@ -243,10 +246,16 @@ describe("T1928b: energy, under a uniform white environment (the white furnace)"
      of the sphere is the base's, the bound, to a half float. */
   const card = (parameters: Record<string, unknown>) => ({ type: "materialPbr", parameters: { color: [1, 1, 1, 1], metallic: 0, roughness: 0.6, ...parameters } });
 
-  it("a white base under a white sheen never exceeds the base's white furnace bound", async () => {
-    const base = await shoot(stage({ body: "sphere", eye: [0, 0, 50], material: card({}), lights: [], environment: true }));
+  /* T1940b: in both shadings. The furnace is the environment's, which Physical leaves as it was
+     (it was physical already): the bound and the sheen under it are the same pixels in each. */
+  it.each(["loom", "physical"] as const)("%s: a white base under a white sheen never exceeds the base's white furnace bound", async (shading) => {
+    const base = await shoot(stage({ body: "sphere", eye: [0, 0, 50], material: card({}), lights: [], environment: true, shading }));
+    if (shading === "physical") {
+      const loom = await shoot(stage({ body: "sphere", eye: [0, 0, 50], material: card({}), lights: [], environment: true }));
+      expect(Buffer.from(base.bytes).equals(Buffer.from(loom.bytes))).toBe(true);
+    }
     for (const roughness of [0.125, 0.5, 1]) {
-      const shot = await shoot(stage({ body: "sphere", eye: [0, 0, 50], material: card({ sheenLobe: true, sheenLobeRoughness: roughness }), lights: [], environment: true }));
+      const shot = await shoot(stage({ body: "sphere", eye: [0, 0, 50], material: card({ sheenLobe: true, sheenLobeRoughness: roughness }), lights: [], environment: true, shading }));
       const over: string[] = [];
       let inside = 0;
       for (let row = 0; row < SIZE; row += 1) {
@@ -370,10 +379,17 @@ describe("T1935b: light through a thin sheet from behind, through that light's o
     },
   };
 
-  for (const [name, material] of [["Material · PBR", pbr], ["Material · WGSL", wgsl]] as const) {
+  /* T1940b: transmission is a Lambertian BTDF (KHR's color / π), so Physical gives it its 1/π. */
+  for (const [name, material, shading] of [
+    ["Material · PBR", pbr, "loom"],
+    ["Material · WGSL", wgsl, "loom"],
+    ["Material · PBR, Physical", pbr, "physical"],
+    ["Material · WGSL, Physical", wgsl, "physical"],
+  ] as const) {
     it(`${name}: lit through where the lamp is behind it, dark where the shadow map holds another body`, async () => {
-      const open = await shoot(stage({ body: "card", material, lights: [behind] }));
-      const shaded = await shoot(stage({ body: "card", material, lights: [behind], occluder: true }));
+      const open = await shoot(stage({ body: "card", material, lights: [behind], shading }));
+      const shaded = await shoot(stage({ body: "card", material, lights: [behind], occluder: true, shading }));
+      const transmitted = expected.map((value) => (shading === "physical" ? value / Math.PI : value));
       let checked = 0;
       for (let row = 6; row < SIZE - 6; row += 5) {
         for (let column = 6; column < SIZE - 6; column += 5) {
@@ -381,9 +397,9 @@ describe("T1935b: light through a thin sheet from behind, through that light's o
           /* Clear of the occluder's edge by more than a shadow texel each way. */
           if (Math.abs(x) < 0.1) continue;
           const through = open.linear(column, row);
-          expect([column, row, through.map((value, index) => near(value, expected[index] as number))]).toEqual([column, row, [true, true, true]]);
+          expect([column, row, through.map((value, index) => near(value, transmitted[index] as number))]).toEqual([column, row, [true, true, true]]);
           const cut = shaded.linear(column, row);
-          const reference = x < 0 ? [0, 0, 0] : expected;
+          const reference = x < 0 ? [0, 0, 0] : transmitted;
           expect([column, row, x < 0, cut.map((value, index) => near(value, reference[index] as number))]).toEqual([column, row, x < 0, [true, true, true]]);
           checked += 1;
         }

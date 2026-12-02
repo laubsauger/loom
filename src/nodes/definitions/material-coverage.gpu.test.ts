@@ -92,6 +92,7 @@ function stage(options: Stage) {
     curveNode("camera_shot", "camera", { eye: [0, 0, 4], lookAt: [0, 0, 0], ortho: true, orthoHeight: 8, near: 0.1, far: 10 }),
     ...(options.light === null ? [] : [curveNode("light_key", "light", { kind: "directional", direction: [0, 0, -1], intensity: 1, color: [1, 1, 1, 1], shadows: true, shadowExtent: 4, shadowSoftness: 0, ...options.light })]),
     curveNode("render_shot", "render", {
+      shading: "loom",
       scenes: card === undefined ? "geometry_wall" : "geometry_wall, geometry_card",
       camera: "camera_shot",
       lights: options.light === null ? "" : "light_key",
