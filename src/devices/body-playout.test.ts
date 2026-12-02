@@ -133,7 +133,7 @@ describe("the two GPU slots (T1922b)", () => {
     const slots = createGpuSlots();
     const [a, b, c, d] = [sample(1, 0), sample(2, 1), sample(3, 2), sample(4, 3)];
     const choose = (from: PlayoutSample, to: PlayoutSample, weight: number) =>
-      slots.assign({ from, to, weight, mode: PLAYOUT_INTERPOLATE, delayMs: 0, marginMs: 0 });
+      slots.assign({ from, to, weight, mode: PLAYOUT_INTERPOLATE, delayMs: 0, marginMs: 0, moving: true });
     const ids = () => [slots.slot(0)?.frameId, slots.slot(1)?.frameId];
     const selector = () => {
       const view = new DataView(slots.selector()!.bytes.buffer);

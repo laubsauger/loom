@@ -1,4 +1,5 @@
 import { BODY_SELECTOR_BYTES } from "../points/body-stream.ts";
+import { smoothingFromParameters, type SmoothingSettings } from "./body-smoothing.ts";
 
 /**
  * T1922b — THE PLAYOUT BUFFER for a live body: which recent sample, or which two and how far
@@ -73,16 +74,23 @@ export interface PlayoutSettings {
   readonly interpolate: boolean;
   /** The delay D in ms; 0 is automatic ({@link AUTO_DELAY_PERIODS} periods). */
   readonly delayMs: number;
+  /**
+   * T1996b: the speed-adaptive filter each sample passes through before it is played out
+   * (`body-smoothing.ts`). Absent, the samples pass as they came: a session built without
+   * settings. A Body Mesh In's Smoothing is on unless it is switched off ({@link playoutFromParameters}).
+   */
+  readonly smoothing?: SmoothingSettings;
 }
 
 export const DEFAULT_PLAYOUT: PlayoutSettings = { interpolate: true, delayMs: 0 };
 
-/** A Body Mesh In's Interpolate and Delay (seconds) as the playout reads them. */
+/** A Body Mesh In's Interpolate and Delay (seconds), and its Smoothing (T1996b), as the playout reads them. */
 export function playoutFromParameters(parameters: Readonly<Record<string, unknown>>): PlayoutSettings {
   const delay = parameters["delay"];
   return {
     interpolate: parameters["interpolate"] !== false,
     delayMs: typeof delay === "number" && Number.isFinite(delay) ? Math.max(0, delay) * 1000 : 0,
+    smoothing: smoothingFromParameters(parameters),
   };
 }
 
@@ -103,6 +111,12 @@ export interface BodyPlayout {
   readonly delayMs: number;
   /** The newest sample's stamp less the time shown: how much later a sample may still come. Negative in underflow. */
   readonly marginMs: number;
+  /**
+   * T1996b: the body moves on screen, so its velocity is shown: between two samples, extrapolating,
+   * or (Interpolate off) a newest sample whose successor is not yet overdue. False while a pose is
+   * held: the stream stopped, the person left, or a discontinuity waits to be due.
+   */
+  readonly moving: boolean;
 }
 
 /**
@@ -288,8 +302,9 @@ export function choosePlayout(
   if (newest === undefined) return undefined;
   const delayMs = playoutDelay(settings, periodMs);
   const at = now - delayMs;
-  const hold = (sample: PlayoutSample, mode: PlayoutMode): BodyPlayout => ({ from: sample, to: sample, weight: 0, mode, delayMs, marginMs: newest.stamp - at });
-  if (!settings.interpolate) return hold(newest, PLAYOUT_HOLD);
+  const hold = (sample: PlayoutSample, mode: PlayoutMode, moving = false): BodyPlayout => ({ from: sample, to: sample, weight: 0, mode, delayMs, marginMs: newest.stamp - at, moving });
+  // Interpolate off shows the newest as it lands: the body moves while the next is not overdue.
+  if (!settings.interpolate) return hold(newest, PLAYOUT_HOLD, periodMs !== undefined && now - newest.stamp <= (1 + EXTRAPOLATE_PERIODS) * periodMs);
   let index = -1;
   for (let candidate = samples.length - 1; candidate >= 0; candidate -= 1) {
     if ((samples[candidate] as PlayoutSample).stamp <= at) {
@@ -308,7 +323,7 @@ export function choosePlayout(
     const span = current.stamp - previous.stamp;
     const limit = current.stamp + EXTRAPOLATE_PERIODS * periodMs;
     const weight = (Math.min(at, limit) - previous.stamp) / span;
-    return { from: previous, to: current, weight, mode: at <= limit ? PLAYOUT_EXTRAPOLATE : PLAYOUT_HOLD, delayMs, marginMs: newest.stamp - at };
+    return { from: previous, to: current, weight, mode: at <= limit ? PLAYOUT_EXTRAPOLATE : PLAYOUT_HOLD, delayMs, marginMs: newest.stamp - at, moving: at <= limit };
   }
   // A discontinuity is never crossed: this pose holds until the next one is due.
   if (next.motion !== current.motion) return hold(current, PLAYOUT_INTERPOLATE);
@@ -319,6 +334,7 @@ export function choosePlayout(
     mode: PLAYOUT_INTERPOLATE,
     delayMs,
     marginMs: newest.stamp - at,
+    moving: true,
   };
 }
 
@@ -331,7 +347,8 @@ export interface PlayoutFeed {
 /**
  * The two GPU slots a pose pass mixes, and the selector that says which is which and how far
  * between. A sample is uploaded once, into the slot the pair does not need, when the pair first
- * needs it; the selector (16 bytes) changes every frame.
+ * needs it; the selector ({@link BODY_SELECTOR_BYTES}) changes every frame. T1996b: its fifth
+ * word is the playout's `moving`: a held pose's velocity is zero.
  */
 export interface GpuSlots {
   assign(playout: BodyPlayout): void;
@@ -364,11 +381,13 @@ export function createGpuSlots(): GpuSlots {
       const to = place(playout.to, playout.from);
       const words = [from, to];
       const weight = Math.fround(playout.weight);
-      if (assigned && view.getUint32(0, true) === words[0] && view.getUint32(4, true) === words[1] && view.getFloat32(8, true) === weight) return;
+      const moving = playout.moving ? 1 : 0;
+      if (assigned && view.getUint32(0, true) === words[0] && view.getUint32(4, true) === words[1] && view.getFloat32(8, true) === weight && view.getFloat32(16, true) === moving) return;
       view.setUint32(0, from, true);
       view.setUint32(4, to, true);
       view.setFloat32(8, weight, true);
       view.setUint32(12, 1, true);
+      view.setFloat32(16, moving, true);
       selectorVersion += 1;
       assigned = true;
     },

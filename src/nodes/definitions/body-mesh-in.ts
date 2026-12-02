@@ -14,6 +14,7 @@ import {
 // The address default and the bridge's name are constants of the protocol module, which
 // holds no socket and no clock (§V11 stays untroubled).
 import { HMR_STUDIO_BRIDGE_URL } from "../../devices/hmr-studio-protocol.ts";
+import { DEFAULT_SMOOTHING } from "../../devices/body-smoothing.ts";
 import { BODY_NORMALS_WGSL, BODY_POSE_WGSL } from "../shaders/body-mesh.wgsl.ts";
 import { VALUE_PORT } from "./common-ports.ts";
 import { readCompileInputs } from "./compile-context.ts";
@@ -84,7 +85,7 @@ export const bodyMeshInNode: NodeDefinition = {
   title: "Body Mesh In",
   category: "input",
   description:
-    `A live posed body from HMR Studio's bridge (${HMR_STUDIO_BRIDGE_URL}): one point per vertex of the person's mesh with position and normal as posed now, rest and restNormal of a captured reference pose, and the triangles riding the edge as mesh topology — the shape Mesh File In publishes for a playing clip, so a Sprinkle, a Geometry (Surface or Lines) and a kernel's lookup take it as they are. Each vertex's one-ring (its neighbours and triangles in fan order) rides with the triangles, for a Point Kernel's ringAt and a Geometry's Normals: From Triangles. Joints is a second pointset: the 70 MHR joints in order (their names are in Joints, index:name), position and rest, for a kernel to read a joint by index (lookupAt). HMR Studio sends about 30 samples a second, never in step with the picture, so the node PLAYS THE STREAM OUT like a jitter buffer: each sample is stamped where the source's steady cadence puts it (a late arrival does not move it), and a frame shows the body as it was Delay before its presentation time, mixed between the two samples that bracket that moment. The motion is as smooth as the picture's own frame rate, at any project rate, for a fixed latency of Delay (two periods, about 67 ms, by default). A late sample is extrapolated for half a period, then the newest is held; the playout channel says which. Interpolate off shows each sample as it lands. A new person, a lost and found one, a reconnect or a new topology is never mixed across: the new pose shows whole. The same person (the same tracking id) missing for nine frames or fewer and found no farther from where they were than 3 m/s could carry them (at least 40 cm) is one motion: generation does not rise, and the body glides from the pose held on screen to the return, no faster than 3 m/s. A sample that comes while the pose is held because the stream fell behind is glided to the same way, and the playout's timing re-locks to the later arrivals at once. Person By Index follows the person it shows wherever they stand in the frame, so a second detection that scores above them does not take their place; it picks again only when they have been gone more than three frames, and then only among people seen in four frames. Nobody tracked: the last pose is held and the tracked channel reads 0. The reference is captured from the first good sample, again on Capture Reference, and after a topology change. Recenter places the body: Reference puts the hips of the reference capture on Stage Point at floor height and keeps the motion relative to it, Follow does that every sample, Off keeps HMR Studio's frame; Turn turns it about the vertical. Channels on Info and as op('<name>').chan.<channel>: connected, persons, tracked, trackId, score, ageMs, frames, generation, intervalMs, delayMs, playout. Vertices, Triangles and Joints are measured from the stream. SOURCE: Live connects while the node is part of the picture (in the app; the headless helper and pnpm render have no socket, and Live draws nothing there). Take plays a recording of the stream (a .loomtake: Record on this node, or pnpm body:record <file> --seconds S from a terminal) at the frame clock, absTime × Take Speed + Take Offset, looped with Take Loop, every sample at the moment it arrived and through the same playout, so a take shows what the live body showed, in the app, in pnpm render, in the headless helper and in a test, and a frame of it is the same picture however it was reached. The channels follow the take as they followed the stream; generation keeps rising at each loop.`,
+    `A live posed body from HMR Studio's bridge (${HMR_STUDIO_BRIDGE_URL}): one point per vertex of the person's mesh with position and normal as posed now, rest and restNormal of a captured reference pose, and the triangles riding the edge as mesh topology — the shape Mesh File In publishes for a playing clip, so a Sprinkle, a Geometry (Surface or Lines) and a kernel's lookup take it as they are. Each vertex's one-ring (its neighbours and triangles in fan order) rides with the triangles, for a Point Kernel's ringAt and a Geometry's Normals: From Triangles. Joints is a second pointset: the 70 MHR joints in order (their names are in Joints, index:name), position and rest, for a kernel to read a joint by index (lookupAt). HMR Studio sends about 30 samples a second, never in step with the picture, so the node PLAYS THE STREAM OUT like a jitter buffer: each sample is stamped where the source's steady cadence puts it (a late arrival does not move it), and a frame shows the body as it was Delay before its presentation time, mixed between the two samples that bracket that moment. The motion is as smooth as the picture's own frame rate, at any project rate, for a fixed latency of Delay (two periods, about 67 ms, by default). A late sample is extrapolated for half a period, then the newest is held; the playout channel says which. Interpolate off shows each sample as it lands. SMOOTHING (on by default) passes every joint and vertex through a speed-adaptive low-pass, the One Euro filter, on the samples' steady stamps before they are played out: HMR Studio's estimation jitter is taken out while the person holds still or moves slowly, and a fast move is hardly delayed (Min Cutoff, Beta, Speed Cutoff). Every point also carries its VELOCITY in metres per second, the smoothed stream's, mixed between the two samples as the pose is and zero while a pose is held: a kernel reads it for air, drag or a throw instead of differencing positions from frame to frame, which turns what jitter is left into flicker. A new person, a lost and found one, a reconnect or a new topology is never mixed across: the new pose shows whole. The same person (the same tracking id) missing for nine frames or fewer and found no farther from where they were than 3 m/s could carry them (at least 40 cm) is one motion: generation does not rise, and the body glides from the pose held on screen to the return, no faster than 3 m/s. A sample that comes while the pose is held because the stream fell behind is glided to the same way, and the playout's timing re-locks to the later arrivals at once. Person By Index follows the person it shows wherever they stand in the frame, so a second detection that scores above them does not take their place; it picks again only when they have been gone more than three frames, and then only among people seen in four frames. Nobody tracked: the last pose is held and the tracked channel reads 0. The reference is captured from the first good sample, again on Capture Reference, and after a topology change. Recenter places the body: Reference puts the hips of the reference capture on Stage Point at floor height and keeps the motion relative to it, Follow does that every sample, Off keeps HMR Studio's frame; Turn turns it about the vertical. Channels on Info and as op('<name>').chan.<channel>: connected, persons, tracked, trackId, score, ageMs, frames, generation, intervalMs, delayMs, playout. Vertices, Triangles and Joints are measured from the stream. SOURCE: Live connects while the node is part of the picture (in the app; the headless helper and pnpm render have no socket, and Live draws nothing there). Take plays a recording of the stream (a .loomtake: Record on this node, or pnpm body:record <file> --seconds S from a terminal) at the frame clock, absTime × Take Speed + Take Offset, looped with Take Loop, every sample at the moment it arrived and through the same playout, so a take shows what the live body showed, in the app, in pnpm render, in the headless helper and in a test, and a frame of it is the same picture however it was reached. The channels follow the take as they followed the stream; generation keeps rising at each loop.`,
   tags: ["body", "mesh", "live", "hmr", "pose", "skeleton", "joints", "tracking", "points", "person", "mocap"],
   inputs: [],
   outputs: [
@@ -92,13 +93,13 @@ export const bodyMeshInNode: NodeDefinition = {
       id: "out",
       label: "Out",
       type: { kind: "pointset", requires: [{ name: "position", type: "vec3f" }, { name: "normal", type: "vec3f" }] },
-      description: "One point per vertex: position, normal (posed, this frame), rest, restNormal (the reference capture); the triangles ride the edge.",
+      description: "One point per vertex: position, normal (posed, this frame), rest, restNormal (the reference capture), velocity (m/s, of the smoothed stream; zero while a pose is held); the triangles ride the edge.",
     },
     {
       id: "joints",
       label: "Joints",
       type: { kind: "pointset", requires: [{ name: "position", type: "vec3f" }] },
-      description: "One point per joint in MHR order (names in Joints): position (posed, gliding with the mesh) and rest (the reference capture).",
+      description: "One point per joint in MHR order (names in Joints): position (posed, gliding with the mesh), rest (the reference capture) and velocity (m/s).",
     },
     {
       id: "info",
@@ -263,6 +264,44 @@ export const bodyMeshInNode: NodeDefinition = {
       description: "How far behind each frame's presentation time the body is shown, in seconds. 0 (the default) is two periods of the measured cadence (delayMs reports it, about 0.067 s at 30 Hz): one to mix between, one of room for a sample that comes late. Lower is more immediate and extrapolates or holds more often (the playout channel); higher rides out a burstier stream.",
       inactiveWhen: (values) => (values["interpolate"] === false ? "Interpolate is off: each frame shows the newest sample." : null),
     },
+    // T1996b: the One Euro filter (devices/body-smoothing.ts) each sample passes through.
+    smoothing: {
+      type: "boolean",
+      label: "Smoothing",
+      default: true,
+      group: "Smoothing",
+      description:
+        "On: every joint and vertex passes through a speed-adaptive low-pass (the One Euro filter) before it is played out: steady while the person holds still, hardly delayed while they move fast (about 13 ms behind a point moving faster than 1 m/s with the defaults). It takes out HMR Studio's estimation jitter, which a look that reads the body's velocity (air, drag, a throw) turns into flicker. Off: the samples as they came.",
+    },
+    minCutoff: {
+      type: "number",
+      label: "Min Cutoff",
+      default: DEFAULT_SMOOTHING.minCutoff,
+      min: 0.01,
+      unit: "hz",
+      group: "Smoothing",
+      description: "The cutoff of a point at rest. Lower holds a still body steadier and lags a slow move more.",
+      inactiveWhen: (values) => (values["smoothing"] === false ? "Smoothing is off." : null),
+    },
+    beta: {
+      type: "number",
+      label: "Beta",
+      default: DEFAULT_SMOOTHING.beta,
+      min: 0,
+      group: "Smoothing",
+      description: "How much the cutoff rises with a point's speed, in Hz per metre a second. Higher lags a fast move less and lets more jitter through it.",
+      inactiveWhen: (values) => (values["smoothing"] === false ? "Smoothing is off." : null),
+    },
+    dCutoff: {
+      type: "number",
+      label: "Speed Cutoff",
+      default: DEFAULT_SMOOTHING.dCutoff,
+      min: 0.01,
+      unit: "hz",
+      group: "Smoothing",
+      description: "The cutoff of the speed estimate the cutoff follows. Higher follows the start of a move sooner and reads jitter as speed more.",
+      inactiveWhen: (values) => (values["smoothing"] === false ? "Smoothing is off." : null),
+    },
     vertices: { type: "number", label: "Vertices", default: 0, min: 0, step: 1, range: "floor", group: "Stream", compileTime: true, inactiveWhen: () => MEASURED },
     triangles: { type: "number", label: "Triangles", default: 0, min: 0, step: 1, range: "floor", group: "Stream", compileTime: true, inactiveWhen: () => MEASURED },
     joints: {
@@ -318,6 +357,8 @@ export const bodyMeshInNode: NodeDefinition = {
       positionAt: vec4At(points, "position"),
       restAt: vec4At(points, "rest"),
       jointRestAt: vec4At(jointLayout, "rest"),
+      velocityAt: vec4At(points, "velocity"),
+      jointVelocityAt: vec4At(jointLayout, "velocity"),
     };
     const passes: DispatchPassDescriptor[] = [
       {

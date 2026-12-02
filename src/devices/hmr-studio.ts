@@ -18,6 +18,7 @@ import {
   type PlayoutSample,
   type PlayoutSettings,
 } from "./body-playout.ts";
+import { createBodySmoother, sameSmoothing } from "./body-smoothing.ts";
 import {
   HMR_STUDIO_COORDINATES,
   HmrProtocolError,
@@ -276,6 +277,8 @@ export function createHmrBodySession(options: { readonly now: () => number; read
   let problem: string | undefined;
   const cadence = createCadence();
   const slots = createGpuSlots();
+  /** T1996b: the speed-adaptive filter every sample passes through, on its stamp, before the playout mixes it. */
+  const smoother = createBodySmoother();
   /** The last presentation and what it was asked for, so one frame's sources agree. */
   let shown: BodyPlayout | undefined;
   let shownKey: string | undefined;
@@ -371,8 +374,11 @@ export function createHmrBodySession(options: { readonly now: () => number; read
       }
       most = Math.max(most, squared);
     }
+    // T1996b: a held pose stands still, and the filter goes on from it.
+    new Float32Array(bytes.buffer, bytes.byteOffset + BODY_HEADER_BYTES + count * 4, count).fill(0);
+    smoother.hold(pose, shownAt);
     const { motion: heldMotion, generation: heldGeneration } = shown.to;
-    writeBodyHeader(bytes, { seq, motion: heldMotion, generation: heldGeneration, interval: (cadence.period() ?? 0) / 1000, anchor: anchorOf(pose), vertices, joints });
+    writeBodyHeader(bytes, { seq, motion: heldMotion, generation: heldGeneration, interval: (cadence.period() ?? 0) / 1000, anchor: anchorOf(pose), anchorVelocity: [0, 0, 0], vertices, joints });
     ring = [...ring.filter((sample) => sample.bytes !== bytes), { seq, motion: heldMotion, generation: heldGeneration, arrival: shownAt, stamp: shownAt, bytes }].slice(-RING_SAMPLES);
     return Math.sqrt(most);
   };
@@ -402,6 +408,7 @@ export function createHmrBodySession(options: { readonly now: () => number; read
     referenceBytes = undefined;
     captureWanted = true;
     mustSnap = true;
+    smoother.reset();
     return true;
   };
 
@@ -537,7 +544,14 @@ export function createHmrBodySession(options: { readonly now: () => number; read
       const posedBytes = (joints * 3 + vertices * 3) * 4;
       bytes.set(new Uint8Array(frame.buffer, person.posedOffset, posedBytes), BODY_HEADER_BYTES);
       const posed = new Float32Array(bytes.buffer, bytes.byteOffset + BODY_HEADER_BYTES, joints * 3 + vertices * 3);
-      writeBodyHeader(bytes, { seq, motion, generation, interval: (cadence.period() ?? 0) / 1000, anchor: anchorOf(posed), vertices, joints });
+      // T1996b: smoothed on its stamp (the cadence's time, not the arrival's), its velocity beside it.
+      // A discontinuity starts the filter again: the new motion passes through, at rest.
+      const velocity = new Float32Array(bytes.buffer, bytes.byteOffset + BODY_HEADER_BYTES + posedBytes, joints * 3 + vertices * 3);
+      if (discontinuous) smoother.reset();
+      smoother.next(posed, velocity, stamp, settings.smoothing);
+      writeBodyHeader(bytes, {
+        seq, motion, generation, interval: (cadence.period() ?? 0) / 1000, anchor: anchorOf(posed), anchorVelocity: anchorOf(velocity), vertices, joints,
+      });
       ring = [...ring.filter((sample) => sample.bytes !== bytes), { seq, motion, generation, arrival: at, stamp, bytes }].slice(-RING_SAMPLES);
       version += 1;
       if (capturing) {
@@ -560,7 +574,7 @@ export function createHmrBodySession(options: { readonly now: () => number; read
       mustSnap = true;
     },
     configure(next) {
-      if (next.interpolate === settings.interpolate && next.delayMs === settings.delayMs) return;
+      if (next.interpolate === settings.interpolate && next.delayMs === settings.delayMs && sameSmoothing(next.smoothing, settings.smoothing)) return;
       settings = next;
       version += 1;
     },

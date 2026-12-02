@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { scratchResourceId } from "../../compiler/resources.ts";
 import type { PlayoutSettings } from "../../devices/body-playout.ts";
+import { DEFAULT_SMOOTHING, smoothingFromParameters } from "../../devices/body-smoothing.ts";
 import { createTakePlayer, createTakeRecorder, readTake, type BodyTake } from "../../devices/body-take.ts";
 import { bodySourceFeeds, createHmrStudioClient, type BodySourceKey, type HmrStudioClient } from "../../devices/hmr-studio.ts";
 import { startFakeHmrStudio, type FakeHmrStudio, type FakePerson } from "../../devices/hmr-studio.fixture.ts";
@@ -46,6 +47,9 @@ interface Read {
   readonly restNormal: number[][];
   readonly jointPosition: number[][];
   readonly jointRest: number[][];
+  /** T1996b: m/s. */
+  readonly velocity: number[][];
+  readonly jointVelocity: number[][];
   /** Sprinkle's binding: triangle number and its three vertex slots, per point. */
   readonly prim: number[][];
   readonly sprinkled: number[][];
@@ -124,9 +128,14 @@ async function onStage(): Promise<Stage> {
       const refused = plan.diagnostics.filter((entry) => entry.severity === "error").map((entry) => entry.message);
       if (refused.length > 0) throw new Error(`the graph did not compile: ${refused.join(" | ")}`);
       compiled = await backend.compile(plan);
-      // The node's Interpolate and Delay reach the session as the app hands them over.
+      // The node's Interpolate and Delay reach the session as the app hands them over; its
+      // Smoothing (T1996b) only where a test asks for it, so the exact cases stay exact.
       const delay = parameters["delay"];
-      client.session.configure({ interpolate: parameters["interpolate"] !== false, delayMs: typeof delay === "number" ? delay * 1000 : 0 });
+      client.session.configure({
+        interpolate: parameters["interpolate"] !== false,
+        delayMs: typeof delay === "number" ? delay * 1000 : 0,
+        ...(parameters["smoothing"] === undefined ? {} : { smoothing: smoothingFromParameters(parameters) }),
+      });
     },
     feedTake(node, take, playout) {
       const player = createTakePlayer(take, { playout });
@@ -173,6 +182,8 @@ async function onStage(): Promise<Stage> {
         restNormal: region(points, BODY_POINT_ATTRIBUTES, 4, "restNormal"),
         jointPosition: region(joints, BODY_JOINT_ATTRIBUTES, 3, "position"),
         jointRest: region(joints, BODY_JOINT_ATTRIBUTES, 3, "rest"),
+        velocity: region(points, BODY_POINT_ATTRIBUTES, 4, "velocity"),
+        jointVelocity: region(joints, BODY_JOINT_ATTRIBUTES, 3, "velocity"),
         prim: rows(pointRegionSlice(sprinkle, schema, SPRINKLE_COUNT, "prim").words as unknown as Float32Array, SPRINKLE_COUNT, 4),
         sprinkled: rows(pointRegionSlice(sprinkle, schema, SPRINKLE_COUNT, "position").floats, SPRINKLE_COUNT, 3),
       };
@@ -363,12 +374,94 @@ describe("Body Mesh In on Dawn, fed over a socket (T1891b, T1922b)", () => {
     }
   });
 
+  it("publishes each point's velocity, mixed between the two samples as the pose is, and zero while a pose is held (T1996b)", async () => {
+    const stage = await onStage();
+    await stage.build({ delay: 0.0625 });
+    // Lifted half a metre a period (1/32 s): 16 m/s, from the second sample on (the first is at rest).
+    await stage.stream(0, RISING);
+    const up = (speed: number): number[][] => Array(4).fill([0, speed, 0]);
+    stage.frame(140.625);
+    let read = await stage.read();
+    expect(read.velocity).toEqual(up(16));
+    // The joints did not move.
+    expect(read.jointVelocity).toEqual(Array(3).fill([0, 0, 0]));
+    // Half way from the first sample (at rest) to the second (16 m/s): 8.
+    stage.frame(78.125);
+    expect((await stage.read()).velocity).toEqual(up(8));
+    // Extrapolating past the newest: it moves on at the newest's velocity.
+    stage.frame(156.25 + 7.8125);
+    expect((await stage.read()).velocity).toEqual(up(16));
+    // Held (a period late, extrapolated as far as it goes): the body stands still, and says so.
+    stage.frame(156.25 + 31.25);
+    read = await stage.read();
+    expect(read.position).toEqual(flat(quad(0, 1.75)));
+    expect(read.velocity).toEqual(up(0));
+    expect(stage.client.session.channels().playout).toBe(3);
+  });
+
+  it("takes the anchor's velocity away where Follow takes the anchor away, and turns the velocity with Turn (T1996b)", async () => {
+    const stage = await onStage();
+    // Walking along +x a metre a period: 32 m/s.
+    await stage.build({ recenter: "follow", stagePoint: [0, 0, 0], delay: 0.0625 });
+    await stage.stream(0, [quad(0, 0), quad(1, 0), quad(2, 0), quad(3, 0)]);
+    stage.frame(140.625);
+    // On the mark the body stands still: so does its velocity.
+    expect((await stage.read()).velocity).toEqual(Array(4).fill([0, 0, 0]));
+    await stage.build({ recenter: "reference", stagePoint: [0, 0, 0], delay: 0.0625 });
+    stage.frame(140.625);
+    expect((await stage.read()).velocity).toEqual(Array(4).fill([32, 0, 0]));
+    // Turn 90 about the vertical: +X goes to −Z, the velocity with it.
+    await stage.build({ recenter: "reference", stagePoint: [0, 0, 0], turn: 90, delay: 0.0625 });
+    stage.frame(140.625);
+    for (const vertex of (await stage.read()).velocity) [0, 0, -32].forEach((value, axis) => expect(vertex[axis]).toBeCloseTo(value, 4));
+  });
+
+  it("with Smoothing, a body holding still under HMR Studio's jitter barely trembles, and its velocity stays near zero (T1996b)", async () => {
+    // The body stands still; each sample is off by up to 4 mm, the sign as a hash deals it.
+    const jitter = (index: number): number => (((index * 2654435761) >>> 0) % 9 - 4) / 1024;
+    const measure = async (smoothing: boolean): Promise<{ step: number; speed: number }> => {
+      const stage = await onStage();
+      await stage.build({ delay: 0.0625, smoothing });
+      const steps: number[] = [];
+      const speeds: number[] = [];
+      let last: number | undefined;
+      for (let index = 0; index < 48; index += 1) {
+        stage.clock.arrival = index * PERIOD;
+        await stage.deliver([person(quad(0, jitter(index)))]);
+        if (index < 24) continue;
+        stage.frame(index * PERIOD + PERIOD / 2);
+        const read = await stage.read();
+        const lift = read.position[0]![1]!;
+        if (last !== undefined) steps.push(lift - last);
+        last = lift;
+        speeds.push(read.velocity[0]![1]!);
+      }
+      const rms = (values: number[]): number => Math.sqrt(values.reduce((sum, value) => sum + value * value, 0) / values.length);
+      return { step: rms(steps), speed: rms(speeds) };
+    };
+    const raw = await measure(false);
+    const smoothed = await measure(true);
+    // Raw: millimetres from frame to frame, centimetres a second of false velocity.
+    expect(raw.step).toBeGreaterThan(0.0015);
+    expect(raw.speed).toBeGreaterThan(0.04);
+    expect(smoothed.step).toBeLessThan(raw.step / 4);
+    expect(smoothed.speed).toBeLessThan(raw.speed / 10);
+  });
+
   it("with Interpolate off, every frame shows the newest sample as it landed", async () => {
     const stage = await onStage();
     await stage.build({ interpolate: false });
     await stage.stream(0, RISING);
     stage.frame(94);
-    expect((await stage.read()).position).toEqual(flat(quad(0, 1.5)));
+    let read = await stage.read();
+    expect(read.position).toEqual(flat(quad(0, 1.5)));
+    // T1996b: a staircase, not a stall: the body moves at the newest sample's velocity (16 m/s up)
+    // while the next sample is not overdue, and stands still once it is.
+    expect(read.velocity).toEqual(Array(4).fill([0, 16, 0]));
+    stage.frame(94 + 2 * PERIOD);
+    read = await stage.read();
+    expect(read.position).toEqual(flat(quad(0, 1.5)));
+    expect(read.velocity).toEqual(Array(4).fill([0, 0, 0]));
   });
 
   it("holds the last pose, never zeros, when the person leaves, and says so", async () => {
@@ -430,7 +523,9 @@ describe("Body Mesh In on Dawn, fed over a socket (T1891b, T1922b)", () => {
 
   it("a take recorded from the live stream replays, at the frame clock, exactly the positions the live body showed for the same arrivals", async () => {
     const stage = await onStage();
-    await stage.build({ delay: 0.0625 });
+    // T1996b: with Smoothing on, as a node has it: the filter's state is the samples before, and
+    // the take replays them from its start, so the smoothed pose and velocity are the live ones.
+    await stage.build({ delay: 0.0625, smoothing: true });
     // Recorded from the client as it receives, from the take's zero at 0 ms on its clock.
     const recorder = createTakeRecorder({ startedAt: 0, source: stage.fake.url, ready: stage.client.model()! });
     stage.client.listen((event) => recorder.add(event));
@@ -438,6 +533,7 @@ describe("Body Mesh In on Dawn, fed over a socket (T1891b, T1922b)", () => {
     const presented: number[] = [];
     const live: number[][][] = [];
     const liveJoints: number[][][] = [];
+    const liveVelocity: number[][][] = [];
     for (let index = 0; index < 20; index += 1) {
       stage.clock.arrival = index * PERIOD + late[index % late.length]!;
       // Another person in track 1's stead from sample 10, taken at sample 14 when track 1 has
@@ -451,21 +547,25 @@ describe("Body Mesh In on Dawn, fed over a socket (T1891b, T1922b)", () => {
       const read = await stage.read();
       live.push(read.position);
       liveJoints.push(read.jointPosition);
+      liveVelocity.push(read.velocity);
     }
     const take = readTake(recorder.finish());
     expect(take.header.frames).toBe(20);
 
     // Replayed into another node, nothing from the socket: the frame's absolute clock is the take's.
     await stage.build({ delay: 0.0625, source: "take" }, "body_replay");
-    stage.feedTake("body_replay", take, { interpolate: true, delayMs: 62.5 });
+    stage.feedTake("body_replay", take, { interpolate: true, delayMs: 62.5, smoothing: DEFAULT_SMOOTHING });
     for (const [index, at] of presented.entries()) {
       stage.frame(-1, at / 1000);
       const read = await stage.read("body_replay");
       expect(read.position).toEqual(live[index]);
       expect(read.jointPosition).toEqual(liveJoints[index]);
+      expect(read.velocity).toEqual(liveVelocity[index]);
     }
-    // And it moved: the positions were not one held pose.
+    // And it moved: the positions were not one held pose, and they were smoothed (a sample lifts
+    // a 32nd; the filter leaves the pose short of it).
     expect(new Set(live.map((pose) => pose[0]![1])).size).toBeGreaterThan(10);
+    expect(live.some((pose, index) => pose[0]![1]! * 32 !== Math.round(pose[0]![1]! * 32) && index > 0)).toBe(true);
   });
 
   it("with nothing fed, publishes nothing: the outputs stay zero", async () => {

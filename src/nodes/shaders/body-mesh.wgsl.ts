@@ -15,6 +15,12 @@ import { BODY_HEADER_WORDS } from "../../points/body-stream.ts";
  * for the frame's presentation time, and arrives in the selector: the slot shown as `from`,
  * the slot shown as `to`, the weight. The pose is `mix(from, to, weight)`, placed. Nothing
  * carries from one frame to the next: a frame is a function of its selector and its slots.
+ *
+ * T1996b: each slot also carries every point's velocity (m/s, `devices/body-smoothing.ts`),
+ * after the positions. The velocity shown is the two samples' mixed (the weight held to 0..1:
+ * an extrapolated pose moves at the newest sample's velocity), turned as the pose is turned,
+ * less the anchor's where the anchor is taken from every sample (Follow, or Reference before a
+ * reference is captured), and zero while the selector says the pose is held.
  */
 
 /** The block the pose pass reads; fields by name (the backend fills by name). */
@@ -30,6 +36,8 @@ const POSE_PARAMS = `struct PoseParams {
   positionAt: u32,
   restAt: u32,
   jointRestAt: u32,
+  velocityAt: u32,
+  jointVelocityAt: u32,
 };`;
 
 export const BODY_POSE_WGSL = wgsl`${POSE_PARAMS}
@@ -59,6 +67,16 @@ fn slotVec(which: u32, slot: u32) -> vec3f {
 
 fn slotAnchor(which: u32) -> vec3f {
   return vec3f(slotWord(which, 4u), slotWord(which, 5u), slotWord(which, 6u));
+}
+
+// T1996b: the velocities follow the J + V positions; header words 9..11 the anchor's.
+fn slotVelocity(which: u32, slot: u32) -> vec3f {
+  let at = HEADER + (params.joints + params.vertices + slot) * 3u;
+  return vec3f(slotWord(which, at), slotWord(which, at + 1u), slotWord(which, at + 2u));
+}
+
+fn slotAnchorVelocity(which: u32) -> vec3f {
+  return vec3f(slotWord(which, 9u), slotWord(which, 10u), slotWord(which, 11u));
 }
 
 fn referenceVec(slot: u32) -> vec3f {
@@ -104,13 +122,23 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   if (referenced) {
     rest = place(referenceVec(slot), referenceAnchor());
   }
+  let moving = bitcast<f32>(selector[4]);
+  let along = clamp(weight, 0.0, 1.0);
+  var v = mix(slotVelocity(fromSlot, slot), slotVelocity(toSlot, slot), along);
+  if (params.recenter == 2u || (params.recenter == 1u && !referenced)) {
+    let drift = mix(slotAnchorVelocity(fromSlot), slotAnchorVelocity(toSlot), along);
+    v = vec3f(v.x - drift.x, v.y, v.z - drift.z);
+  }
+  let velocity = vec3f(params.turnCos * v.x + params.turnSin * v.z, v.y, params.turnCos * v.z - params.turnSin * v.x) * moving;
 
   if (slot < params.joints) {
     joints[slot] = vec4f(posed, 0.0);
     joints[params.jointRestAt + slot] = vec4f(rest, 0.0);
+    joints[params.jointVelocityAt + slot] = vec4f(velocity, 0.0);
   } else {
     points[params.positionAt + slot - params.joints] = vec4f(posed, 0.0);
     points[params.restAt + slot - params.joints] = vec4f(rest, 0.0);
+    points[params.velocityAt + slot - params.joints] = vec4f(velocity, 0.0);
   }
 }`;
 

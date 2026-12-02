@@ -279,6 +279,118 @@ it and frame N of a render of the take are one instant.
 In the headless helper a Live node dials HMR Studio from the helper's own process and a `step`
 renders the body as it is then; a Take node plays like `pnpm render`.
 
+## 6. Smoothing and the velocity (T1996b, 2026-12-02)
+
+The owner, watching the pom-pom show on the takes: looks flicker, Snippets "dramatically"; "if we
+have jitter it reflects and flicks stuff back and forth". The looks that move with the body (cards,
+leaves, scales, sequins, the roots of ribbons, silk, cables, fur and filaments, the velvet's nap,
+the dust) took the skin's velocity by differencing its position from one frame to the next, and
+several take an acceleration from that (a card's throw, a root's jolt).
+
+**The jitter, measured** (a scratch script over the take's samples of the shown track, every 7th vertex, both takes;
+the motion is a 7-sample quadratic Savitzky-Golay fit of each vertex's own path; frames classed by
+the body's median vertex speed: quiet under 0.15 m/s, slow to 0.5, fast above):
+
+| 20 s replay take / 10 s webcam take | quiet | slow | fast |
+| --- | --- | --- | --- |
+| a vertex off its own path, RMS mm (region lowest … highest) | 2.3 … 4.1 / 2.3 … 4.1 | 3.4 … 6.7 / 3.1 … 5.9 | 4.4 … 10.1 / 4.6 … 12.8 |
+| steps that reverse direction (region lowest … highest) | 0.24 … 0.49 / 0.20 … 0.39 | 0.05 … 0.14 / 0.05 … 0.14 | 0.00 … 0.03 / 0.00 … 0.06 |
+| the velocity differenced from it, change per sample RMS (m/s²) | 8.1 / 9.0 | 12.6 / 11.9 | 20.4 / 25.8 |
+| of those changes, reversing the one before | 0.62 / 0.65 | 0.60 / 0.61 | 0.61 / 0.62 |
+
+The velocity's spectrum has the person's motion below 3 Hz and a flat floor from 5 Hz to the
+stream's 15 Hz (power 0.4 to 0.7 against 6.5 at 1 Hz): estimation noise, white from sample to
+sample, so its differenced velocity flips sign at 30 Hz and the change of that velocity (what a
+card's throw reads) is mostly noise. The flicker of the rendered looks follows the body's speed
+(per-frame correlation 0.6) and its jitter (0.3 to 0.4).
+
+**The filter.** The One Euro filter (Casiez, Roussel and Vogel, CHI 2012): a first-order low-pass
+whose cutoff is `minCutoff + beta × speed`, the speed itself low-passed at `dCutoff`. One per point
+(every joint and vertex), one cutoff for the point's three axes from its vector speed, so a limb
+keeps its shape (a point lags at most about 1 / (2π beta) metres, 2 cm at beta 8). It runs in the
+session once per SAMPLE, on the samples' stamps (the cadence's de-jittered time; the arrivals
+would read a late sample as a slow step), before the playout mixes them: a frame is still a
+function of its presentation time at any frame rate, and a take replays the filter exactly (its
+session is fed from the take's start; a change of the node's smoothing replays it). A
+discontinuity starts it again (the new motion shows whole, at rest), and T1995b's bridge seeds it
+with the held pose. `devices/body-smoothing.ts`.
+
+Chosen on both takes over minCutoff 0.5 to 3 Hz, beta 2 to 40, dCutoff 1 to 4 Hz: **1 Hz, 8, 2 Hz**.
+
+| 20 s / webcam take | raw | smoothed |
+| --- | --- | --- |
+| a vertex off its path while quiet, RMS mm (region lowest … highest) | 2.3 … 4.1 / 2.3 … 4.1 | 0.8 … 1.6 / 0.9 … 1.6 |
+| steps that reverse while quiet (region lowest … highest) | 0.24 … 0.49 / 0.20 … 0.39 | 0.05 … 0.14 / 0.04 … 0.16 |
+| velocity spectrum at 10 to 15 Hz | 0.38 … 0.64 / 0.36 … 0.79 | 0.11 … 0.22 / 0.11 … 0.27 |
+| the pose's lag at a point faster than 1 m/s, mean (p90), against its own fitted path | 0 | 12.7 (18.5) / 12.7 (20.3) ms |
+
+Through the real take player at 60 fps (`createTakePlayer`, the pose with Smoothing off against on, the
+velocities cross-correlated): during the take's fastest turn (shoulders 75°/s, 18.35 s; the webcam
+take's, 65°/s at 1.07 s) the shown pose lags its unsmoothed self by 6.7 / 5.0 ms (5.0 / 3.3 ms at
+points faster than 1 m/s; 4.2 ms over each whole take): under a third of a frame at 60 fps.
+
+**The velocity.** Each sample carries every point's velocity beside its pose (the slot's second
+half; `points/body-stream.ts`): the filtered pose's backward difference, low-passed with the same
+per-point cutoff as the pose, so it is steady at rest and hardly late in a fast move. The pose pass
+mixes the two samples' velocities with the pose's weight (held to 0..1), turns it with Turn, takes
+the anchor's away where Follow takes the anchor away, and writes zero while the pose is held (the
+selector's new fifth word, the playout's `moving`; with Interpolate off the newest sample's velocity
+shows until its successor is overdue). `velocity` (m/s) is on Out and on Joints. Against the drawn motion's
+own per-frame velocity it is 24 ms late on both takes (the raw backward difference, mixed: 8 ms),
+under a frame at 30 fps. Its change per sample at rest falls from 8.1 to 2.0 m/s² (reversing on
+0.15 of samples instead of 0.62). With Smoothing off it is the raw backward difference.
+
+Cost: the slot doubles (an upload of 444 KB a sample for the 18,439-vertex body, 13 MB/s at
+30 Hz), the pose pass writes one more vec3 a point, and the filter is one pass over 55,527 numbers
+a sample on the main thread.
+
+**The looks, before and after.** Every look of the show rendered from the 20 s take (`pnpm render
+--clip 8 --from 2`, 1080p at 30 fps, Live, the take on `body_live`), three ways: the engine before
+this row; Smoothing on (the show unchanged, its kernels still differencing positions); and Smoothing
+on with the show's kernels reading `velocity` (the show patch of this row: kernel_body_live hands
+it on, kernel_body_fixture publishes the clip's own step, and the anchor, root, seat, sequin, nap
+and seed kernels read it through their triangle instead of differencing). FLICKER is luminance
+that goes back and forth: per 32-pixel block, the smaller of two consecutive frame-to-frame changes
+where they have opposite signs, averaged over the frame (×10⁻⁴ of full scale); a monotone change
+(a card swinging out, the body moving) adds nothing to it. "Calm" is the frames where the body's
+median vertex speed is under 0.3 m/s (47 of 238).
+
+| look | before | Smoothing | + velocity | calm: before | Smoothing | + velocity |
+| --- | --- | --- | --- | --- | --- | --- |
+| Filaments | 14.5 | 14.1 (−3 %) | 14.1 (−3 %) | 11.9 | 11.6 | 11.5 (−3 %) |
+| Cables | 6.9 | 6.2 (−9 %) | 6.2 (−11 %) | 5.0 | 4.1 | 4.1 (−19 %) |
+| Ribbons | 6.5 | 5.4 (−16 %) | 5.5 (−16 %) | 5.4 | 4.2 | 4.3 (−20 %) |
+| Silk | 5.2 | 4.3 (−17 %) | 4.3 (−16 %) | 3.6 | 2.7 | 2.7 (−25 %) |
+| Sequins | 5.0 | 3.7 (−26 %) | 3.0 (−41 %) | 2.6 | 1.6 | 1.2 (−53 %) |
+| Combed Fur | 3.8 | 2.2 (−41 %) | 2.0 (−47 %) | 3.0 | 1.3 | 1.1 (−65 %) |
+| Balloons | 3.6 | 3.3 (−8 %) | 3.3 (−9 %) | 2.0 | 1.6 | 1.6 (−19 %) |
+| Snippets | 3.6 | 2.6 (−29 %) | 2.1 (−41 %) | 2.1 | 1.2 | 0.9 (−54 %) |
+| Long Pom-Pom | 3.4 | 2.9 (−16 %) | 2.8 (−17 %) | 2.2 | 1.8 | 1.8 (−18 %) |
+| Scales | 3.3 | 2.9 (−11 %) | 2.9 (−13 %) | 2.3 | 2.1 | 1.9 (−18 %) |
+| Suit | 3.1 | 2.7 (−13 %) | 2.7 (−13 %) | 2.3 | 1.8 | 1.8 (−22 %) |
+| Spheres | 2.9 | 2.6 (−11 %) | 2.6 (−11 %) | 1.6 | 1.2 | 1.2 (−22 %) |
+| Dust | 2.4 | 2.0 (−14 %) | 2.0 (−14 %) | 1.1 | 0.7 | 0.7 (−35 %) |
+| Leaves | 2.4 | 2.1 (−9 %) | 2.2 (−8 %) | 1.4 | 1.3 | 1.3 (−9 %) |
+| Voxels | 2.0 | 2.0 | 2.0 | 1.1 | 1.2 | 1.2 |
+| Velvet Pile | 1.7 | 1.5 (−10 %) | 1.5 (−10 %) | 0.8 | 0.6 | 0.6 (−26 %) |
+| Marshmallow | 1.5 | 1.3 (−11 %) | 1.3 (−12 %) | 0.7 | 0.7 | 0.6 (−15 %) |
+
+The cards and plates that a throw swings (Snippets, Sequins) and the fur lose 41 to 47 % of their
+flicker, more than half of it while the body is calm; the velocity does a third of that for the
+cards. Filaments, the worst, is not the body's: its flicker does not change, and follows the body's
+jitter least of all (correlation 0.26). What is left in Ribbons, Silk and Cables is their own
+strips', not the root's velocity. Suit is measured with `kernel_suit_skin` sized for the live body
+(the show sized it for the fixture only, so Suit did not compile on Live; the show patch fixes it).
+
+**The jump** (`tools/pom-pom-mirror/take-report.ts` on the 20 s take): at 12.77 to 13.23 s HMR
+Studio detected nobody for seven frames. Since T1995b the body holds the last pose for six frames
+(the picture stands still: the change per frame falls from about 25 to 8) and then glides 44.7 cm
+(a hand; the hips 2.9 cm a frame) back in four frames at up to 3 m/s. Generation does not rise, so
+nothing reseats; but every card and leaf sees the skin stop dead and then move at 3 m/s, and swings
+for it. It is HMR Studio losing the person, not jitter: smoothing does not take it out, and neither
+should it. The take's loop at 19.93 s (the person 97.6 cm away, generation rises, every look
+reseats) is the other jump a looped playback shows.
+
 ## Follow-ups
 
 - A live camera texture on Body Mesh In for a live quad: an output port of texture type sized
