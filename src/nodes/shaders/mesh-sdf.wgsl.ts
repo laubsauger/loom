@@ -1,6 +1,7 @@
 import { wgsl } from "../../runtime/backend/wgsl.ts";
 import type { EmittedWgsl } from "../../runtime/backend/wgsl.ts";
 import { MESH_SDF_HEADER_WORDS, MESH_SDF_WORD } from "../../points/mesh-sdf.ts";
+import { BUILD_KEY_UNIFORM } from "../../runtime/backend/plan.ts";
 
 /**
  * T1955b — the four passes that build a Mesh SDF's field every frame. The layout they write
@@ -11,6 +12,8 @@ import { MESH_SDF_HEADER_WORDS, MESH_SDF_WORD } from "../../points/mesh-sdf.ts";
  *   splat   one thread a triangle: exact distances into the cells within Band of it
  *           (atomicMin on f32 bits), and its signed crossings of the z columns (atomicAdd)
  *   sign    one thread a column: the running winding number up z; inside is negated
+ *   fill    (Fill Interior, T1963b) one pass a jump: the inside beyond the band finds its
+ *           way out through the band's cells (jump flooding), then `resolve` writes it
  *
  * The two atomics cannot see ORDER: a minimum of exact values and a sum of ±1 come out the
  * same whatever order the threads arrive in, so the field is bit-identical from run to run
@@ -30,13 +33,24 @@ const HEADER = MESH_SDF_HEADER_WORDS;
 /**
  * The uniform block every pass declares: the counts and the two parameters. Structural
  * numbers, but carried as uniforms so the four shaders are one text per pass for every mesh.
+ * `step` is the jump of a fill pass (T1963b), 0 in the others. `buildKey` is read by no
+ * shader: it is the number whose change rebuilds a field built once (T1966b, the backend reads
+ * it off the block, `BUILD_KEY_UNIFORM`).
  */
 const BUILD_STRUCT = `struct SdfBuild {
   vertices: u32,
   triangles: u32,
   n: u32,
   bandCells: u32,
+  step: u32,
+  ${BUILD_KEY_UNIFORM}: f32,
 };`;
+
+/**
+ * T1963b: a fill buffer's word for "no seed yet". A seed is a cell's coordinates packed ten
+ * bits an axis (Resolution is at most 256), so no seed packs to all ones.
+ */
+export const MESH_SDF_NO_SEED = 0xffffffff;
 
 /**
  * Pass 1. Min and max over the vertices (a tree in workgroup memory), then the frame: the
@@ -305,28 +319,172 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
 }`;
 }
 
-/** Pass 4. Dispatched (ceil(N² / 256), 1, 1): one thread a column, walking z. */
-export function meshSdfSignWgsl(): EmittedWgsl {
+/**
+ * Pass 4. Dispatched (ceil(N² / 256), 1, 1): one thread a column, walking z.
+ *
+ * T1963b, with Fill Interior: a cell inside and deeper than the band (still at Band, the
+ * clear's value) has no way out yet, and the fill passes look for one. Its word of the
+ * winding buffer, read a moment ago by this same thread and needed by nobody after it,
+ * becomes the fill's first seed: none.
+ */
+export function meshSdfSignWgsl(fill: boolean): EmittedWgsl {
   return wgsl`${BUILD_STRUCT}
 
 @group(0) @binding(0) var<uniform> build: SdfBuild;
 @group(0) @binding(1) var<storage, read_write> lattice: array<u32>;
-@group(0) @binding(2) var<storage, read> winding: array<i32>;
+@group(0) @binding(2) var<storage, ${fill ? "read_write" : "read"}> winding: array<i32>;
 
 @compute @workgroup_size(${MESH_SDF_CELL_WORKGROUP})
 fn main(@builtin(global_invocation_id) gid: vec3u) {
   let sheet = build.n * build.n;
   if (gid.x >= sheet) {
     return;
-  }
+  }${fill ? `
+  let band = bitcast<f32>(lattice[${W.band}u]);` : ""}
   var turns = 0;
   for (var z = 0u; z < build.n; z += 1u) {
     let cell = z * sheet + gid.x;
     turns += winding[cell];
     if (turns != 0) {
       let d = bitcast<f32>(lattice[${HEADER}u + cell]);
-      lattice[${HEADER}u + cell] = bitcast<u32>(-d);
+      lattice[${HEADER}u + cell] = bitcast<u32>(-d);${fill ? `
+      if (d >= band) {
+        winding[cell] = bitcast<i32>(${MESH_SDF_NO_SEED}u);
+      }` : ""}
     }
   }
+}`;
+}
+
+/**
+ * T1963b — THE INTERIOR BEYOND THE BAND. Without it a point deeper inside than the band reads
+ * −Band and a zero gradient: no way out, so a kernel falls back to capsules there (the pom-pom
+ * suit and marshmallow have vertices up to 50 mm inside where pressed limbs put their goals).
+ * Houdini's VDB from Polygons calls the same step Fill Interior.
+ *
+ * WHAT IT HOLDS: at a cell c inside and beyond the band, −min over the band's inside cells s
+ * of (|c − s| + |d(s)|): the way out through the best cell of the band. By the triangle
+ * inequality that is never less than c's distance to the mesh, so a point is never told it is
+ * shallower than it is; and on the inward normal of c's nearest surface point every band
+ * cell within √3/2 cells of it offers at most the distance plus √3 cells, so the best is
+ * within √3 cells of exact (Band Cells ≥ 2 leaves room for one). Where c's nearest surface
+ * is flat and a band cell lies on that normal (a box's face), it is exact. It is 1-Lipschitz
+ * like a distance, so the gradient of its interpolant points out of the body.
+ *
+ * HOW: JUMP FLOODING (Rong and Tan 2006) of the band's inside cells, one pass per jump from
+ * the largest down to 1. A cell beyond the band takes, of its own seed and the seeds of the 26
+ * cells a jump away (a band cell is its own seed), the one through which the way out is
+ * shortest. Only the cells beyond the band do any work; every other thread reads one word and
+ * leaves. Each pass reads one seed buffer and writes the other (the winding buffer, whose
+ * counts the sign pass is done with, and one more), so no thread reads a word another writes
+ * in the same pass and the result is the same on every run. Then `resolve` writes the
+ * distances. The design doc's CPU simulation measured the result on a sphere within 0.14 of a
+ * cell of exact, a box exact.
+ */
+export function meshSdfFillWgsl(): EmittedWgsl {
+  return wgsl`${BUILD_STRUCT}
+
+@group(0) @binding(0) var<uniform> build: SdfBuild;
+@group(0) @binding(1) var<storage, read> lattice: array<u32>;
+@group(0) @binding(2) var<storage, read> seedsIn: array<u32>;
+@group(0) @binding(3) var<storage, read_write> seedsOut: array<u32>;
+
+/* The cell a seed names, unpacked: ten bits an axis. */
+fn seedCell(seed: u32) -> vec3i {
+  return vec3i(i32(seed & 1023u), i32((seed >> 10u) & 1023u), i32(seed >> 20u));
+}
+
+/* The way out from cell c through seed s: the way to it, then its own distance. */
+fn wayOut(c: vec3i, seed: u32, h: f32) -> f32 {
+  let s = seedCell(seed);
+  let index = (u32(s.z) * build.n + u32(s.y)) * build.n + u32(s.x);
+  return length(vec3f(c - s)) * h - bitcast<f32>(lattice[${HEADER}u + index]);
+}
+
+@compute @workgroup_size(${MESH_SDF_CELL_WORKGROUP})
+fn main(@builtin(global_invocation_id) gid: vec3u) {
+  let n = build.n;
+  let sheet = n * n;
+  if (gid.x >= sheet) {
+    return;
+  }
+  let cell = gid.y * sheet + gid.x;
+  let band = bitcast<f32>(lattice[${W.band}u]);
+  if (!(bitcast<f32>(lattice[${HEADER}u + cell]) <= -band)) {
+    return;
+  }
+  let h = bitcast<f32>(lattice[${W.cell}u]);
+  let here = vec3i(i32(gid.x % n), i32(gid.x / n), i32(gid.y));
+  var best = seedsIn[cell];
+  var shortest = 3.0e38;
+  if (best != ${MESH_SDF_NO_SEED}u) {
+    shortest = wayOut(here, best, h);
+  }
+  let jump = i32(build.step);
+  let top = i32(n) - 1;
+  for (var dz = -1; dz <= 1; dz += 1) {
+    for (var dy = -1; dy <= 1; dy += 1) {
+      for (var dx = -1; dx <= 1; dx += 1) {
+        let there = here + vec3i(dx, dy, dz) * jump;
+        if ((dx == 0 && dy == 0 && dz == 0) || any(there < vec3i(0)) || any(there > vec3i(top))) {
+          continue;
+        }
+        let index = (u32(there.z) * n + u32(there.y)) * n + u32(there.x);
+        let value = bitcast<f32>(lattice[${HEADER}u + index]);
+        var candidate = ${MESH_SDF_NO_SEED}u;
+        if (value < 0.0 && value > -band) {
+          candidate = u32(there.x) | (u32(there.y) << 10u) | (u32(there.z) << 20u);
+        } else if (value <= -band) {
+          candidate = seedsIn[index];
+        }
+        if (candidate == ${MESH_SDF_NO_SEED}u) {
+          continue;
+        }
+        let way = wayOut(here, candidate, h);
+        if (way < shortest) {
+          shortest = way;
+          best = candidate;
+        }
+      }
+    }
+  }
+  seedsOut[cell] = best;
+}`;
+}
+
+/**
+ * T1963b, after the last jump: every cell beyond the band gets −(its way out), never less
+ * deep than the band (the ways out of a cell beyond it are not shorter, bar f32 rounding), so
+ * the field stays continuous where the fill meets the band. A cell no seed reached (an
+ * inside with no band cell in it) keeps −Band.
+ */
+export function meshSdfResolveWgsl(): EmittedWgsl {
+  return wgsl`${BUILD_STRUCT}
+
+@group(0) @binding(0) var<uniform> build: SdfBuild;
+@group(0) @binding(1) var<storage, read_write> lattice: array<u32>;
+@group(0) @binding(2) var<storage, read> seeds: array<u32>;
+
+@compute @workgroup_size(${MESH_SDF_CELL_WORKGROUP})
+fn main(@builtin(global_invocation_id) gid: vec3u) {
+  let n = build.n;
+  let sheet = n * n;
+  if (gid.x >= sheet) {
+    return;
+  }
+  let cell = gid.y * sheet + gid.x;
+  let band = bitcast<f32>(lattice[${W.band}u]);
+  if (!(bitcast<f32>(lattice[${HEADER}u + cell]) <= -band)) {
+    return;
+  }
+  let seed = seeds[cell];
+  if (seed == ${MESH_SDF_NO_SEED}u) {
+    return;
+  }
+  let s = vec3i(i32(seed & 1023u), i32((seed >> 10u) & 1023u), i32(seed >> 20u));
+  let here = vec3i(i32(gid.x % n), i32(gid.x / n), i32(gid.y));
+  let index = (u32(s.z) * n + u32(s.y)) * n + u32(s.x);
+  let way = length(vec3f(here - s)) * bitcast<f32>(lattice[${W.cell}u]) - bitcast<f32>(lattice[${HEADER}u + index]);
+  lattice[${HEADER}u + cell] = bitcast<u32>(-max(way, band));
 }`;
 }

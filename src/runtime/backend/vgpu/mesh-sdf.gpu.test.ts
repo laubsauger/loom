@@ -289,6 +289,15 @@ interface Scene {
   /** A processor kernel between the mesh and the field that moves the mesh by frame. */
   readonly mover?: string;
   readonly readers: ReadonlyArray<Kernel>;
+  /**
+   * T1963b: Fill Interior. Off unless a test asks: the T1955b cases below assert the field as
+   * it landed, clamped to −Band deep inside, which is that setting's behaviour.
+   */
+  readonly fillInterior?: boolean;
+  /** T1966b: the field's Build ("frame" by default). */
+  readonly build?: "frame" | "once";
+  /** T1966b: from this frame on, the mesh file's source hands over another mesh of the same counts. */
+  readonly remesh?: { readonly at: number; readonly mesh: FixturePrimitive };
 }
 
 interface Rig {
@@ -297,6 +306,14 @@ interface Rig {
   read(nodeId: string, attribute: string): Promise<Float32Array>;
   /** The lattice the field node wrote this frame (its pair's read half after the swap). */
   lattice(): Promise<{ origin: Vec3; cell: number; band: number; built: number; cells: Float32Array; words: Uint32Array }>;
+  /** T1966b: the field node's passes the last render encoded, by their id after `sdf#sdf:`. */
+  encodedField(): string[];
+  /** T1966b: the field node's passes in the plan, the same way. */
+  readonly fieldPasses: string[];
+  /** T1966b: Generation's value pushed the way the per-frame values reach a pass (`updateUniforms`). */
+  setGeneration(value: number): void;
+  /** T1966b: a seek's boundary: every buffer cleared. */
+  clearBuffers(): void;
 }
 
 async function withScene<T>(scene: Scene, body: (rig: Rig) => Promise<T>): Promise<T> {
@@ -305,9 +322,16 @@ async function withScene<T>(scene: Scene, body: (rig: Rig) => Promise<T>): Promi
   const glb = encodeFixtureGlb({ nodes: [{ name: "body", mesh: [scene.mesh] }] });
   const prepared = prepareMesh(glb, "");
   if (prepared === null) throw new Error("the fixture must decode to a mesh");
+  const later = scene.remesh === undefined ? undefined : prepareMesh(encodeFixtureGlb({ nodes: [{ name: "body", mesh: [scene.remesh.mesh] }] }), "");
+  if (later === null) throw new Error("the second fixture must decode to a mesh");
   const nodes: Record<string, unknown> = {
     mesh: node("mesh", "meshFileIn", { file: "media/body.glb", ...prepared.facts }),
-    sdf: node("sdf", "meshSdf", { resolution: scene.resolution, bandCells: scene.bandCells }),
+    sdf: node("sdf", "meshSdf", {
+      resolution: scene.resolution,
+      bandCells: scene.bandCells,
+      fillInterior: scene.fillInterior ?? false,
+      ...(scene.build === undefined ? {} : { build: scene.build }),
+    }),
     out: node("out", "output", {}),
   };
   const edges: Record<string, unknown> = {};
@@ -355,11 +379,27 @@ async function withScene<T>(scene: Scene, body: (rig: Rig) => Promise<T>): Promi
       if (diagnostic.severity === "error") reported.push(diagnostic);
     });
     const sources = meshSourceIdsFor("mesh");
-    backend.registerMediaSource(sources.points, { currentFrame: () => ({ frameId: 1, bytes: prepared.points }) });
+    const remeshed = (frame: { frameIndex: number }): boolean => scene.remesh !== undefined && frame.frameIndex >= scene.remesh.at;
+    backend.registerMediaSource(sources.points, {
+      currentFrame: (frame: { frameIndex: number }) => (remeshed(frame) && later !== undefined ? { frameId: 2, bytes: later.points } : { frameId: 1, bytes: prepared.points }),
+    } as never);
     backend.registerMediaSource(sources.indices, { currentFrame: () => ({ frameId: 1, bytes: prepared.indices }) });
     const compiled = await backend.compile(plan);
     const nodeOf = (nodeId: string): { type: string; parameters: Record<string, unknown> } => nodes[nodeId] as never;
+    // T1966b: which of the field's passes each render encoded, read off the CPU encode spans.
+    const field = "sdf#sdf:";
+    let encoded: string[] = [];
+    backend.onCpuTimings((spans) => {
+      encoded = Object.keys(spans).filter((name) => name.startsWith(field)).map((name) => name.slice(field.length));
+    });
+    const fieldPasses = plan.passes.filter((pass) => pass.id.startsWith(field)).map((pass) => pass.id.slice(field.length));
     const result = await body({
+      encodedField: () => encoded,
+      fieldPasses,
+      setGeneration: (value) => {
+        for (const pass of plan.passes) if (pass.id.startsWith(field)) backend.updateUniforms({ passId: pass.id, values: { buildKey: value } });
+      },
+      clearBuffers: () => backend.resetTemporalHistory(undefined, { buffers: true, silent: true }),
       render: (frameIndex) =>
         backend.render(compiled, {
           frame: { timeSeconds: frameIndex * FRAME_DELTA, deltaSeconds: FRAME_DELTA, frameIndex, mode: "offline", randomSeed: 7 },
@@ -621,6 +661,74 @@ fn process(p: Point, ctx: PointCtx) -> Point {
     });
   });
 
+  it("sdfSample is vec4f(sdfGrad, sdfAt) bit for bit, and sdfPrevSample the same of last frame's field (T1965b)", async () => {
+    /* WHY: the skin read of a strip solver called sdfAt and sdfGrad and their Prev pair, four
+       samplings of eight loads each, where two sample everything. A kernel switched to the
+       one-read helpers has to collide exactly as it did, so the two must agree to the bit,
+       inside, outside, beyond the band, outside the box and between centres. The mesh moves a
+       cell a frame, so on frame 1 last frame's field is not this frame's. */
+    const mover = `// timeline-anchored: the frame number is the pose under test.
+fn process(p: Point, ctx: PointCtx) -> Point {
+  var q = p;
+  q.position = p.position + vec3f(f32(ctx.frameIndex) / 48.0, 0.0, 0.0);
+  return q;
+}`;
+    // 256 probes of a Halton sequence over a cube wider than the lattice's own box.
+    const halton = (index: number, base: number): number => {
+      let f = 1;
+      let r = 0;
+      for (let i = index; i > 0; i = Math.floor(i / base)) {
+        f /= base;
+        r += f * (i % base);
+      }
+      return r;
+    };
+    const probes: Vec3[] = Array.from({ length: 256 }, (_, i) => [halton(i + 1, 2) * 1.6 - 0.8, halton(i + 1, 3) * 1.6 - 0.8, halton(i + 1, 5) * 1.6 - 0.8]);
+    const both: Kernel = {
+      id: "both",
+      capacity: probes.length,
+      attributes: [["sg", "vec3f"], ["sw", "f32"], ["g", "vec3f"], ["d", "f32"], ["psg", "vec3f"], ["psw", "f32"], ["pg", "vec3f"], ["pd", "f32"]],
+      kernel: `${probesWgsl(probes)}
+fn process(p: Point, ctx: PointCtx) -> Point {
+  var q = p;
+  let x = PROBES[ctx.index];
+  q.position = x;
+  let s = sdfSample(x);
+  q.sg = s.xyz;
+  q.sw = s.w;
+  q.g = sdfGrad(x);
+  q.d = sdfAt(x);
+  let ps = sdfPrevSample(x);
+  q.psg = ps.xyz;
+  q.psw = ps.w;
+  q.pg = sdfPrevGrad(x);
+  q.pd = sdfPrevAt(x);
+  return q;
+}`,
+    };
+    const bits = (values: Float32Array): number[] => Array.from(new Uint32Array(values.buffer, values.byteOffset, values.length));
+    await withScene({ mesh: icosphere(0.4, 3), resolution: 48, bandCells: 3, mover, readers: [both] }, async (rig) => {
+      for (const frame of [0, 1]) {
+        rig.render(frame);
+        const read = async (name: string): Promise<number[]> => bits(await rig.read("both", name));
+        expect(await read("sw")).toEqual(await read("d"));
+        expect(await read("sg")).toEqual(await read("g"));
+        expect(await read("psw")).toEqual(await read("pd"));
+        expect(await read("psg")).toEqual(await read("pg"));
+        // Not a comparison of two empty buffers: inside, outside and a turning gradient.
+        const d = await rig.read("both", "d");
+        expect(Array.from(d).some((value) => value < 0)).toBe(true);
+        expect(Array.from(d).some((value) => value > 0)).toBe(true);
+        if (frame === 1) {
+          // Last frame's field is not this frame's: the Prev reads were compared on a moved field
+          // (where the probes are within the band; beyond it both read the same ±band).
+          const pd = await rig.read("both", "pd");
+          expect(Array.from(pd).some((value, i) => value !== d[i])).toBe(true);
+        }
+      }
+    });
+  });
+
   it("two builds of one pose are equal word for word: the atomics cannot see thread order", async () => {
     await withScene({ mesh: icosphere(0.4, 4), resolution: 48, bandCells: 3, readers: [readerKernel([[0, 0, 0]])] }, async (rig) => {
       rig.render(0);
@@ -633,6 +741,311 @@ fn process(p: Point, ctx: PointCtx) -> Point {
       expect(differing).toBe(0);
       // Not two empty buffers: the build wrote a field with an inside.
       expect(Array.from(first.subarray(MESH_SDF_HEADER_WORDS)).some((word) => (word & 0x80000000) !== 0)).toBe(true);
+    });
+  });
+});
+
+/**
+ * T1963b — FILL INTERIOR: inside, beyond the band, the way out through the band.
+ *
+ * WHY: deeper inside than the band the field read −Band and no gradient, so a point there was
+ * not pushed at all (the pom-pom suit and marshmallow have vertices up to 50 mm inside, every
+ * look fell back to capsules there). The cases assert what a kernel reads: the depth, never
+ * shallower than the truth, and a gradient that takes a point out to the surface.
+ *
+ * THE BOUND, derived (the shader's doc): the fill is min over the band's inside cells s of
+ * |c − s| + d(s). Never less than the distance to the mesh (triangle inequality); and the
+ * band cells round the inward normal of c's nearest surface point offer at most the distance
+ * plus √3 cells, so the best is within √3·h of it. On a box's face a band cell lies on that
+ * normal, and the fill is exact.
+ */
+describe("Mesh SDF: Fill Interior (T1963b)", () => {
+  it("every cell of a box inside and beyond the band reads its exact distance; the band and the outside read as without the fill", async () => {
+    await withScene({ ...BOX_SCENE, fillInterior: true, readers: [readerKernel([[0, 0, 0]])] }, async (rig) => {
+      rig.render(0);
+      const lattice = await rig.lattice();
+      const n = 40;
+      let deep = 0;
+      const wrong: string[] = [];
+      for (let z = 0; z < n; z++) {
+        for (let y = 0; y < n; y++) {
+          for (let x = 0; x < n; x++) {
+            const centre: Vec3 = [-39 / 64 + x / 32, -39 / 64 + y / 32, -39 / 64 + z / 32];
+            const exact = boxSdf(centre, [0, 0, 0], 0.5);
+            const got = lattice.cells[(z * n + y) * n + x] as number;
+            let ok: boolean;
+            if (exact <= -BOX_BAND) {
+              // Inside beyond the band: the exact depth, through the band cell on the face's normal.
+              ok = Math.abs(got - exact) <= F32_SLACK;
+              deep += 1;
+            } else if (exact >= BOX_BAND) {
+              ok = got === Math.fround(BOX_BAND);
+            } else {
+              ok = Math.sign(got) === Math.sign(exact) && Math.abs(got - exact) <= F32_SLACK;
+            }
+            if (!ok && wrong.length < 8) wrong.push(`(${x},${y},${z}) ${got} vs ${exact}`);
+          }
+        }
+      }
+      expect(wrong).toEqual([]);
+      // The 26³ centres deeper than 3/32 (centres at odd 64ths from 7/64 in): the fill wrote them all.
+      expect(deep).toBe(26 ** 3);
+    });
+  });
+
+  it("deep inside a box, sdfSample is the depth and the nearest face's normal, and a point moved by −gradient × distance lands on the face", async () => {
+    // Each probe's eight centres all have the same nearest face, and the probes are 0.14 to
+    // 0.35 deep, beyond the band (3/32): with the fill off they read −Band and no gradient.
+    const probes: Vec3[] = [
+      [0.1, -0.05, 0.3],
+      [-0.25, 0.05, -0.02],
+      [0.0, 0.33, 0.1],
+      [0.05, 0.02, -0.15],
+    ];
+    const faces: Vec3[] = [[0, 0, 1], [-1, 0, 0], [0, 1, 0], [0, 0, -1]];
+    const pusher: Kernel = {
+      id: "pusher",
+      capacity: probes.length,
+      attributes: [["d", "f32"], ["g", "vec3f"], ["after", "f32"]],
+      kernel: `${probesWgsl(probes)}
+fn process(p: Point, ctx: PointCtx) -> Point {
+  var q = p;
+  var x = PROBES[ctx.index];
+  let s = sdfSample(x);
+  q.d = s.w;
+  q.g = s.xyz;
+  x = x - s.xyz * s.w;
+  q.position = x;
+  q.after = sdfAt(x);
+  return q;
+}`,
+    };
+    await withScene({ ...BOX_SCENE, fillInterior: true, readers: [pusher] }, async (rig) => {
+      rig.render(0);
+      const d = await rig.read("pusher", "d");
+      const g = await rig.read("pusher", "g");
+      const pushed = await rig.read("pusher", "position");
+      const after = await rig.read("pusher", "after");
+      probes.forEach((probe, i) => {
+        const p = f32(probe);
+        const depth = boxSdf(p, [0, 0, 0], 0.5);
+        expect(depth).toBeLessThan(-BOX_BAND);
+        expect(Math.abs((d[i] as number) - depth)).toBeLessThanOrEqual(F32_SLACK);
+        expect(vec3At(g, i).map((c) => c + 0)).toEqual(faces[i]);
+        // On the face, and the field there says so.
+        expect(Math.abs(boxSdf(vec3At(pushed, i), [0, 0, 0], 0.5))).toBeLessThanOrEqual(F32_SLACK);
+        expect(Math.abs(after[i] as number)).toBeLessThanOrEqual(F32_SLACK);
+      });
+    });
+  });
+
+  it("a sphere: every cell inside beyond the band is never shallower than the mesh and within √3 cells of it; deep probes point out and push onto the surface", async () => {
+    const radius = 0.4;
+    const sphere = icosphere(radius, 4);
+    let sagitta = 0;
+    const indices = sphere.indices ?? [];
+    for (let t = 0; t < indices.length; t += 3) {
+      const at = (k: number): Vec3 => [sphere.positions[k * 3] as number, sphere.positions[k * 3 + 1] as number, sphere.positions[k * 3 + 2] as number];
+      sagitta = Math.max(sagitta, radius - triangleDistance([0, 0, 0], at(indices[t] as number), at(indices[t + 1] as number), at(indices[t + 2] as number)));
+    }
+    const probes: Vec3[] = [];
+    for (let k = 0; k < 12; k++) {
+      const y = 1 - (2 * (k + 0.5)) / 12;
+      const ring = Math.sqrt(1 - y * y);
+      const phi = k * Math.PI * (3 - Math.sqrt(5));
+      for (const r of [0.12, 0.2, 0.26]) probes.push([Math.cos(phi) * ring * r, y * r, Math.sin(phi) * ring * r]);
+    }
+    const pusher: Kernel = {
+      id: "pusher",
+      capacity: probes.length,
+      attributes: [["d", "f32"], ["g", "vec3f"]],
+      kernel: `${probesWgsl(probes)}
+fn process(p: Point, ctx: PointCtx) -> Point {
+  var q = p;
+  let x = PROBES[ctx.index];
+  let s = sdfSample(x);
+  q.d = s.w;
+  q.g = s.xyz;
+  q.position = x - s.xyz * s.w;
+  return q;
+}`,
+    };
+    await withScene({ mesh: sphere, resolution: 48, bandCells: 3, fillInterior: true, readers: [pusher] }, async (rig) => {
+      rig.render(0);
+      const lattice = await rig.lattice();
+      const h = lattice.cell;
+      const n = 48;
+      const [ox, oy, oz] = lattice.origin;
+      let deep = 0;
+      let sampled = 0;
+      let worst = 0;
+      const wrong: string[] = [];
+      for (let z = 0; z < n; z++) {
+        for (let y = 0; y < n; y++) {
+          for (let x = 0; x < n; x++) {
+            const centre: Vec3 = [ox + x * h, oy + y * h, oz + z * h];
+            const r = len(centre);
+            // Inside the polyhedron beyond the band (its faces lie between radius − sagitta and radius).
+            if (radius - sagitta - r <= lattice.band) continue;
+            const got = lattice.cells[(z * n + y) * n + x] as number;
+            deep += 1;
+            worst = Math.max(worst, -got - (radius - r));
+            const ok = got < 0 && -got >= radius - r - sagitta - F32_SLACK && -got <= radius - r + Math.sqrt(3) * h + F32_SLACK;
+            if (!ok && wrong.length < 8) wrong.push(`(${x},${y},${z}) ${got} at depth ${radius - r}`);
+            if ((x * 7 + y * 13 + z * 29) % 37 === 0) {
+              // Never shallower than the mesh itself, against the exact distance to its 5,120 triangles.
+              const exact = meshDistance(centre, sphere);
+              if (-got < exact - F32_SLACK && wrong.length < 8) wrong.push(`(${x},${y},${z}) ${got} shallower than the mesh, ${exact}`);
+              sampled += 1;
+            }
+          }
+        }
+      }
+      expect(wrong).toEqual([]);
+      expect(deep).toBeGreaterThan(10_000);
+      expect(sampled).toBeGreaterThan(200);
+      // What jump flooding reached, for the record: a share of the √3·h it may take.
+      expect(worst / h).toBeLessThan(Math.sqrt(3));
+
+      const d = await rig.read("pusher", "d");
+      const g = await rig.read("pusher", "g");
+      const pushed = await rig.read("pusher", "position");
+      probes.forEach((probe, i) => {
+        const p = f32(probe);
+        const r = len(p);
+        const depth = radius - r;
+        const reading = -(d[i] as number);
+        // The interpolant of corner values within [depth − sagitta, depth + √3 h], over a cell
+        // whose |c| bends by at most h² / (4 (r − h)) (the bound the band's test uses).
+        const bend = (h * h) / (4 * (r - h));
+        expect(reading).toBeGreaterThanOrEqual(depth - sagitta - bend - F32_SLACK);
+        expect(reading).toBeLessThanOrEqual(depth + Math.sqrt(3) * h + F32_SLACK);
+        // Out of the body.
+        const along = dot(vec3At(g, i), [p[0] / r, p[1] / r, p[2] / r]);
+        expect(along).toBeGreaterThan(0);
+        // Moved by the reading along g, the point is at radius between r + reading·along (its
+        // component along p) and r + reading, so off the surface by at most these.
+        const off = len(vec3At(pushed, i)) - radius;
+        expect(off).toBeLessThanOrEqual(reading - depth + F32_SLACK);
+        expect(off).toBeGreaterThanOrEqual(reading * along - depth - F32_SLACK);
+      });
+    });
+  });
+
+  it("two builds of one pose with the fill are equal word for word: the jumps read one buffer and write the other", async () => {
+    await withScene({ mesh: icosphere(0.4, 4), resolution: 48, bandCells: 3, fillInterior: true, readers: [readerKernel([[0, 0, 0]])] }, async (rig) => {
+      rig.render(0);
+      const first = (await rig.lattice()).words;
+      rig.render(1);
+      const second = (await rig.lattice()).words;
+      let differing = 0;
+      for (let i = 0; i < first.length; i++) if (first[i] !== second[i]) differing += 1;
+      expect(differing).toBe(0);
+      // The fill wrote the inside: a cell deeper than the band (the centre of the sphere).
+      const cells = new Float32Array(first.buffer).subarray(MESH_SDF_HEADER_WORDS);
+      const band = new Float32Array(first.buffer)[MESH_SDF_WORD.band] as number;
+      expect(Array.from(cells).some((value) => value < -band)).toBe(true);
+    });
+  });
+});
+
+/**
+ * T1966b — BUILD ONCE: a field of a mesh that holds still (a canon or rest pose), built on the
+ * first frame and then costing no pass at all, until it is told to rebuild.
+ *
+ * WHY: a seats kernel reads the rest-pose field to reject roots in creases; rebuilding it every
+ * frame would cost the whole build (about 0.6 ms on the body) for a field that never changes.
+ * And a field that is NOT rebuilt when it should be is a silent wrong collider, so each trigger
+ * is asserted by what the kernel reads, not by the pass count alone: the mesh moves under a
+ * field that stands, and the field follows only when told.
+ */
+describe("Mesh SDF: Build Once (T1966b)", () => {
+  // The box slides +x by 1/32 a frame; a probe near its +x face reads which pose the field holds
+  // (outside it by 0.05 at rest, inside by 0.044 after three frames: within the band throughout,
+  // and the eight centres round it nearest that face).
+  const mover = `// timeline-anchored: the frame number is the pose under test.
+fn process(p: Point, ctx: PointCtx) -> Point {
+  var q = p;
+  q.position = p.position + vec3f(f32(ctx.frameIndex) / 32.0, 0.0, 0.0);
+  return q;
+}`;
+  const probe: Vec3 = [0.55, 0.1, -0.05];
+  const near = (offset: number): number => boxSdf(f32(probe), [offset, 0, 0], 0.5);
+
+  it("builds on the first frame, then encodes none of its passes and reads the same field while the mesh moves; a new Generation rebuilds on that frame", async () => {
+    await withScene({ ...BOX_SCENE, build: "once", mover, readers: [readerKernel([probe])] }, async (rig) => {
+      expect(rig.fieldPasses).toEqual(["sdf:frame", "sdf:clear", "sdf:splat", "sdf:sign"]);
+      const d = async (): Promise<number> => (await rig.read("reader", "d"))[0] as number;
+      rig.render(0);
+      expect(rig.encodedField()).toEqual(rig.fieldPasses);
+      expect(Math.abs((await d()) - near(0))).toBeLessThanOrEqual(F32_SLACK);
+      const built = (await rig.lattice()).words;
+      for (const frame of [1, 2]) {
+        rig.render(frame);
+        // Not one of the field's passes, and the field the reader sees is the first frame's,
+        // though the mesh under it has moved a cell a frame.
+        expect(rig.encodedField()).toEqual([]);
+        expect(Math.abs((await d()) - near(0))).toBeLessThanOrEqual(F32_SLACK);
+        expect(Math.abs(near(frame / 32) - near(0))).toBeGreaterThan(BOX_CELL / 2);
+        expect(Array.from((await rig.lattice()).words)).toEqual(Array.from(built));
+        // Last frame's field is this one.
+        expect((await rig.read("reader", "dPrev"))[0]).toBe(await d());
+      }
+      rig.setGeneration(1);
+      rig.render(3);
+      expect(rig.encodedField()).toEqual(rig.fieldPasses);
+      expect(Math.abs((await d()) - near(3 / 32))).toBeLessThanOrEqual(F32_SLACK);
+      rig.render(4);
+      expect(rig.encodedField()).toEqual([]);
+      expect(Math.abs((await d()) - near(3 / 32))).toBeLessThanOrEqual(F32_SLACK);
+      // A seek back to frame 3: every buffer cleared, the field's with them, and built again, not
+      // read as zeros. (A clear also re-feeds the file's buffers, T1353b, and the splat binds the
+      // file's triangles, so the upload rule rebuilds it too; the clear's own rule is the second
+      // line, which no mesh can reach alone.)
+      rig.clearBuffers();
+      rig.render(3);
+      expect(rig.encodedField()).toEqual(rig.fieldPasses);
+      expect(Math.abs((await d()) - near(3 / 32))).toBeLessThanOrEqual(F32_SLACK);
+    });
+  });
+
+  it("rebuilds on the frame the mesh's own buffer is written from its file, and after a seek's clear; Fill Interior's passes build with it", async () => {
+    // From frame 2 the file's source hands over the box moved 1/32 along x (same counts).
+    await withScene(
+      { ...BOX_SCENE, build: "once", fillInterior: true, remesh: { at: 2, mesh: boxPrimitive([1 / 32, 0, 0], 0.5) }, readers: [readerKernel([probe, [0, 0, 0]])] },
+      async (rig) => {
+        expect(rig.fieldPasses).toEqual(["sdf:frame", "sdf:clear", "sdf:splat", "sdf:sign", "sdf:fill:16", "sdf:fill:8", "sdf:fill:4", "sdf:fill:2", "sdf:fill:1", "sdf:resolve"]);
+        const d = async (i = 0): Promise<number> => (await rig.read("reader", "d"))[i] as number;
+        rig.render(0);
+        expect(rig.encodedField()).toEqual(rig.fieldPasses);
+        expect(Math.abs((await d()) - near(0))).toBeLessThanOrEqual(F32_SLACK);
+        // The centre, beyond the band, filled with the rest: its eight cells each lie 31/64 from
+        // their nearest face (the centre itself is on the ridge between all six).
+        expect(Math.abs((await d(1)) + 31 / 64)).toBeLessThanOrEqual(F32_SLACK);
+        rig.render(1);
+        expect(rig.encodedField()).toEqual([]);
+        rig.render(2);
+        expect(rig.encodedField()).toEqual(rig.fieldPasses);
+        expect(Math.abs((await d()) - near(1 / 32))).toBeLessThanOrEqual(F32_SLACK);
+        rig.render(3);
+        expect(rig.encodedField()).toEqual([]);
+        // A seek zeroes every buffer, the field's with them: it is built again, not read as zeros.
+        rig.clearBuffers();
+        rig.render(4);
+        expect(rig.encodedField()).toEqual(rig.fieldPasses);
+        expect(Math.abs((await d()) - near(1 / 32))).toBeLessThanOrEqual(F32_SLACK);
+        expect((await rig.lattice()).built).toBe(1);
+      },
+    );
+  });
+
+  it("Every Frame, the default, still encodes the whole build every frame", async () => {
+    await withScene({ ...BOX_SCENE, mover, readers: [readerKernel([probe])] }, async (rig) => {
+      for (const frame of [0, 1, 2]) {
+        rig.render(frame);
+        expect(rig.encodedField()).toEqual(rig.fieldPasses);
+        expect(Math.abs(((await rig.read("reader", "d"))[0] as number) - near(frame / 32))).toBeLessThanOrEqual(F32_SLACK);
+      }
     });
   });
 });

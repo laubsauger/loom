@@ -520,7 +520,30 @@ export interface DispatchPassDescriptor {
    * Static members (seed, count) stay updatable through updateUniforms (§V5).
    */
   readonly uniformBinding?: string;
+  /**
+   * T1966b: true = this pass BUILDS something that stands until its inputs change (a Mesh
+   * SDF in Build Once), so it is encoded only on a frame that has to rebuild it, and costs
+   * nothing on the others. Every build pass of one node is ONE build: they are encoded
+   * together or not at all. A build is due on a frame where, for any of its passes:
+   *
+   *  - it has not run since this program was installed (the first frame; a recompile);
+   *  - a buffer it binds was allocated or cleared since the last submitted frame (the
+   *    `firstRun` condition of T510: a device rebuild, a seek's buffer clear), or written
+   *    from its media source this frame (a mesh file arrived, a new topology);
+   *  - the number in its uniform block's `buildKey` (`BUILD_KEY_UNIFORM`) differs from the
+   *    one it last ran with (a node's Generation, bound to its source's generation channel).
+   *
+   * Structure, like the pass itself; the key is a value. What the build wrote must live in
+   * storage nothing else writes, and not in a pair a swap would alternate under it.
+   */
+  readonly build?: boolean;
 }
+
+/**
+ * T1966b: the uniform a build pass's block may declare whose CHANGE rebuilds it (see
+ * `DispatchPassDescriptor.build`).
+ */
+export const BUILD_KEY_UNIFORM = "buildKey";
 
 /** Instanced or indirect draw — the sprites → instances → mesh render spine. */
 export interface DrawPassDescriptor {
@@ -1055,6 +1078,8 @@ function readDispatchPass(id: string, value: Record<string, unknown>): DispatchP
       : { uniforms: uniforms as NonNullable<DispatchPassDescriptor["uniforms"]>, uniformBinding: uniformBinding as string }),
     ...(typeof nodeId === "string" ? { nodeId } : {}),
     ...(sourceMap === undefined ? {} : { sourceMap }),
+    // T1966b: only where it is said, so every other dispatch reads as it did.
+    ...(value["build"] === true ? { build: true } : {}),
   };
 }
 
@@ -1797,6 +1822,8 @@ function passKeyParts(pass: PassDescriptor): unknown[] {
           (pass.textures ?? []).map((t) => [t.binding, t.resourceId, t.sampled ?? "filtered", t.array === true, ...(t.layer === undefined ? [] : [t.layer])]),
           Object.keys(pass.uniforms ?? {}).sort(),
           pass.uniformBinding ?? null,
+          // T1966b: only where it is said, so every other dispatch's key is the key it had.
+          ...(pass.build === true ? [["build"]] : []),
         ];
       case "draw":
         return [
