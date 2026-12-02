@@ -239,8 +239,16 @@ export function kernelBufferBindings(
   mesh?: { readonly ring: string; readonly indices: string },
   /** T1955b: a Mesh SDF's pair and the half holding this frame's field. */
   sdf?: { readonly resourceId: string; readonly half: "read" | "write" },
+  /** T1946b: the neighbour grid this node's build passes write over its own points. */
+  neighbours?: string,
 ): BufferBindingDescriptor[] {
   return buffers.map((binding) => {
+    if (binding.role === "neighbours") {
+      if (neighbours === undefined) {
+        throw new Error(`point kernel binding "${binding.variable}" needs the neighbour grid this node builds.`);
+      }
+      return { binding: binding.variable, resourceId: neighbours };
+    }
     if (binding.role === "ring" || binding.role === "ringIndices") {
       if (mesh === undefined) {
         throw new Error(`point kernel binding "${binding.variable}" needs the one-ring of the mesh on Points In.`);

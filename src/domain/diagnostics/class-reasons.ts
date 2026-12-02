@@ -419,6 +419,7 @@ export const DIAGNOSTIC_CLASS_REASONS: Readonly<Record<string, string>> = {
   "node.points.kernel": "kernel source that breaks the contract, lacks its upstream, or passes a device limit",
   "node.points.lifecycle": "not reachable from a document",
   "node.points.module": "a module the kernel asks for that does not exist, or a name it declares twice",
+  "node.points.neighbours": "a neighbour grid keyed by a position or masked by an attribute the kernel does not have",
   "node.points.params": "a Params field named after one of the kernel's own keys",
   "node.points.range": "an attribute or component the points do not have, or storage past the baseline",
   "node.points.resample": "an upstream the walk cannot follow, or a rule its padding breaks",
