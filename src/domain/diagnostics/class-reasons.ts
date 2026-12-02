@@ -451,6 +451,7 @@ export const DIAGNOSTIC_CLASS_REASONS: Readonly<Record<string, string>> = {
   "node.scene.lightEverywhere": "more lights reach every pixel than is cheap: lit as stored, and said",
   "node.scene.lightPoints": "a Light in Points mode with no pointset or position to stand at yet",
   "node.scene.lightSpot": "a Spot where nothing reads a cone yet (a casting Light, a draw of instances) shines as a point light, and says so",
+  "node.scene.lobes": "a surface lobe on a draw or a model that has none (lines, primitive instances, a non-PBR model, a fibre with no tangent): the material draws without it, and says so",
   "node.scene.maps": "texture maps on a draw that has no uv",
   "node.scene.material": "a Material · WGSL on a draw it does not run on",
   "node.scene.mirror": "a Mirror Plane nothing reads yet is a step of setting one up; no picture is drawn for it",

@@ -503,6 +503,7 @@ export const DIAGNOSTIC_CLASSES: Readonly<Record<string, DiagnosticClassRow>> = 
   "node.scene.lightEverywhere": { class: "advice" },
   "node.scene.lightPoints": { class: "notYet" },
   "node.scene.lightSpot": { class: "degraded" },
+  "node.scene.lobes": { class: "degraded" },
   "node.scene.maps": { class: "never" },
   "node.scene.material": { class: "never" },
   "node.scene.mirror": { class: "advice" },

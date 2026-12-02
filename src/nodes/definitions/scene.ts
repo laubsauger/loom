@@ -62,6 +62,7 @@ import {
 } from "../shaders/scene-render.wgsl.ts";
 import { lineStorage, lineUniforms } from "./line-draw.ts";
 import { hairUniforms, materialHairNode, MIRROR_PARAMETERS } from "./material-hair.ts";
+import { lobeParameters, lobeUniforms, readLobes } from "./material-lobes.ts";
 import { aoBlurWgsl, aoResolveWgsl, aoSampleCount } from "../shaders/scene-ao.wgsl.ts";
 
 /**
@@ -3178,7 +3179,7 @@ export const renderNode: NodeDefinition = {
      * Tint in Map mode, a mesh's rows, an instance's fields and the material's own textures
      * reach the sweep because they are this one list.
      */
-    const surfaceDrawParts = (payload: GeometryPayload, { shapePairs, lineDraw, topology, meshTopology, meshNormal, position, instancedStorage }: SurfaceShape) => {
+    const surfaceDrawParts = (payload: GeometryPayload, { shapePairs, lineDraw, topology, meshTopology, meshNormal, position, instancedStorage }: SurfaceShape, source = "") => {
       const material = payload.material;
       const gridTopology = lineDraw === undefined && topology !== null && topology.kind === "grid" ? topology : undefined;
       const vertexCount = lineDraw !== undefined ? lineDraw.vertexCount : meshTopology !== undefined ? meshTopology.triangles * 3 : gridTopology !== undefined ? gridVertexCount(gridTopology) : 0;
@@ -3271,9 +3272,54 @@ export const renderNode: NodeDefinition = {
          of this geometry that runs its `surface()`: the lit draw, the layers, the matte. */
       const materialTextures = (material.custom?.textures ?? []).map((texture) => ({ binding: texture.name, resourceId: texture.resourceId, sampled: "unfiltered" as const }));
       for (const texture of materialTextures) materialTextureNames.add(texture.binding);
+      /* T1928b: the surface lobes, where this draw can light them: a PBR material on a Surface
+         or mesh instances (a line has its own model). A fibre needs a tangent: a grid's own
+         directions, its `tangent` points, or a mesh's uv. A draw that has none hands the
+         material a zero tangent (`none`): the stock fibre draws nothing, a Material · WGSL that
+         returns its own tangent draws by it, and that is said (`lobeFaults`, which the lit loop
+         reports once). */
+      const askedLobes = model === "pbr" && lineDraw === undefined ? material.lobes : undefined;
+      const lobeFaults: Array<NonNullable<CompiledNodeDescription["diagnostics"]>[number]> = [];
+      if (material.lobes !== undefined && lineDraw !== undefined) lobeFaults.push(lobesNotRead(nodeId, source, "lines"));
+      const fibreTangent = askedLobes?.fibre?.tangent;
+      const gridTangent = gridTopology !== undefined && fibreTangent === "attribute" ? meshAttribute("tangent", "vec3f") : undefined;
+      const meshHasUv = meshTopology !== undefined && (instancedStorage !== undefined ? instancedStorage.option.uv !== undefined : meshUv !== undefined);
+      const fibreFault =
+        fibreTangent === undefined
+          ? undefined
+          : gridTopology !== undefined
+            ? fibreTangent === "attribute" && gridTangent === undefined
+              ? `its points carry no vec3f \`tangent\` (Fibre Tangent: Attribute)`
+              : undefined
+            : fibreTangent === "attribute"
+              ? "a mesh carries no `tangent` points (Fibre Tangent: Attribute reads a grid's)"
+              : !meshHasUv
+                ? `its mesh has no uv for Fibre Tangent: ${fibreTangent === "u" ? "U" : "V"} to follow`
+                : undefined;
+      if (fibreFault !== undefined) {
+        lobeFaults.push({
+          severity: "warning",
+          code: "node.scene.lobes",
+          message: `Node "${nodeId}": geometry "${source}" wears a material with Fibre on and ${fibreFault}: its tangent is zero, so the fibre highlight is drawn only where a Material · WGSL returns a tangent of its own.`,
+          nodeId,
+          suggestion: "Set Fibre Tangent to U or V on a grid or a mesh with uv, map a `tangent` attribute (a Sweep or Curve Frames publishes one), or write SurfaceOut.tangent in a Material · WGSL.",
+        });
+      }
+      const lobesOption =
+        askedLobes === undefined
+          ? {}
+          : {
+              lobes: {
+                ...(askedLobes.sheen === undefined ? {} : { sheen: true }),
+                ...(askedLobes.fibre === undefined ? {} : { fibre: fibreFault === undefined ? askedLobes.fibre.tangent : ("none" as const) }),
+                ...(askedLobes.wrap === undefined ? {} : { wrap: true }),
+                ...(askedLobes.transmission === undefined ? {} : { transmission: true }),
+              },
+            };
       const surfaceMaterialOptions = {
         model: model as "unlit" | "lambert" | "phong" | "pbr" | "hair",
         ...hairOption,
+        ...lobesOption,
         maps,
         ...mapExtendOption,
         ...instancedOption,
@@ -3295,6 +3341,7 @@ export const renderNode: NodeDefinition = {
                 attributeBinding("positions", position),
                 ...(tintAttribute === undefined ? [] : [attributeBinding("pointColors", tintAttribute)]),
                 ...(gridUv === undefined ? [] : [attributeBinding("gridUvs", gridUv)]),
+                ...(gridTangent === undefined || askedLobes?.fibre === undefined ? [] : [attributeBinding("gridTangents", gridTangent)]),
                 ...(meshTopology === undefined
                   ? []
                   : [
@@ -3324,6 +3371,8 @@ export const renderNode: NodeDefinition = {
               material.custom.fields.map((field) => [materialParamUniformKey(field.name), material.custom?.uniforms[field.name] ?? 0]),
             )),
         grid: gridTopology !== undefined ? [gridTopology.cols, gridTopology.rows, gridTopology.wrapU ? 1 : 0, gridTopology.wrapV ? 1 : 0] : [0, 0, 0, 0],
+        // T1928b: the rows of the lobes this draw has.
+        ...lobeUniforms(askedLobes),
       };
       /* T1535b: a Material · WGSL's code is compiled in THIS node's pass; its source map,
          moved to where the generator put the texts, sends a device error in it back to the
@@ -3337,7 +3386,7 @@ export const renderNode: NodeDefinition = {
       return {
         vertexCount, sheetsOption, linesOption, meshUv, meshSurfacePair, meshEmissive, tinted, instancedOption, model: model as SceneShadingOptions["model"], hairOption,
         maps, mapExtendOption, gridUvOption, customOption, materialTextures, surfaceMaterialOptions,
-        buffers, mapTextures, placement, eye, materialUniforms, surface,
+        buffers, mapTextures, placement, eye, materialUniforms, surface, lobesOption, lobeFaults,
       };
     };
 
@@ -4326,6 +4375,8 @@ export const renderNode: NodeDefinition = {
           said.push(hairOnOther(nodeId, source, payload.mode === "instances" ? "primitive instances" : payload.mode));
           return;
         }
+        /* T1928b: these draw through the instances generator, which has no lobes: drawn without them, and said. */
+        if (payload.material.lobes !== undefined) said.push(lobesNotRead(nodeId, source, payload.mode === "instances" ? "primitive instances" : payload.mode));
         const billboard = payload.mode === "points";
         /* T680: a beam is a quad like a billboard is — six vertices, one instance per
            point — so it rides this whole branch and differs only in the generator flag
@@ -4590,8 +4641,9 @@ export const renderNode: NodeDefinition = {
       const {
         vertexCount, sheetsOption, linesOption, meshUv, meshSurfacePair, meshEmissive, tinted, instancedOption, model, hairOption,
         maps, mapExtendOption, gridUvOption, customOption, materialTextures, surfaceMaterialOptions,
-        buffers, mapTextures, placement, eye, materialUniforms, surface: surfaceText,
-      } = surfaceDrawParts(payload, shape);
+        buffers, mapTextures, placement, eye, materialUniforms, surface: surfaceText, lobesOption, lobeFaults,
+      } = surfaceDrawParts(payload, shape, source);
+      said.push(...lobeFaults);
       /* T624: see the instances branch — unlit binds no occlusion map. T1889b: nor does the
          Hair model, which has the coat's own occlusion and reads no screen-space one. */
       const aoActive = aoEnabled && model !== "unlit" && model !== "hair" && !view.mirror;
@@ -4624,6 +4676,7 @@ export const renderNode: NodeDefinition = {
           /* T1623b: the casting Lights, each a block; the others are rows of the table. */
           lightCount: blockLights.length,
           ...hairOption,
+          ...lobesOption,
           ...(additive ? { additive: true } : {}),
           maps,
           ...mapExtendOption,
@@ -5247,6 +5300,15 @@ function passFrameValues(pass: DrawPassDescriptor | DispatchPassDescriptor | Buf
  */
 const envLit = (model: string): boolean => model === "phong" || model === "pbr" || model === "hair";
 
+/** T1928b: a material's surface lobes on a geometry that does not read them. */
+const lobesNotRead = (nodeId: string, source: string, drawn: string): NonNullable<CompiledNodeDescription["diagnostics"]>[number] => ({
+  severity: "warning",
+  code: "node.scene.lobes",
+  message: `Node "${nodeId}": geometry "${source}" is drawn as ${drawn} and wears a material with Sheen, Fibre, Wrap or Transmission on: those lobes are read on Surface geometry and mesh instances only, and are not drawn here.`,
+  nodeId,
+  suggestion: "Draw it as a Surface or as Instances with Shape: Mesh, or switch the lobes off.",
+});
+
 /** T1889b: the Hair model on a geometry that is not lines, said once for every path that could meet it. */
 const hairOnOther = (nodeId: string, source: string, drawn: string): NonNullable<CompiledNodeDescription["diagnostics"]>[number] => ({
   severity: "error",
@@ -5381,7 +5443,9 @@ function materialCompile(model: MaterialPayload["model"]) {
       // T1915b: said only when the material reads a mirror plane.
       ...((model === "phong" || model === "pbr") && parameters["mirrorPlane"] === true ? { mirror: { reflection: Math.max(0, readNumber(parameters, "mirrorPlaneReflection", 1)) } } : {}),
     };
-    return { passes: [], scene: { out: payload } } as CompiledNodeDescription;
+    // T1928b: said only when a lobe is on (Material · PBR's only).
+    const lobes = model === "pbr" ? readLobes(parameters, model) : undefined;
+    return { passes: [], scene: { out: lobes === undefined ? payload : { ...payload, lobes } } } as CompiledNodeDescription;
   };
 }
 
@@ -5471,8 +5535,8 @@ export const materialPbrNode: NodeDefinition = {
   title: "Material · PBR",
   category: "render",
   description:
-    "Metallic-roughness material with albedo and roughness map inputs. Shaded with a real microfacet BRDF (T1284): GGX distribution, height-correlated Smith visibility, Schlick Fresnel per light, and a diffuse half scaled by (1 - F)(1 - metallic), so a metal has no diffuse lobe and roughness widens the highlight rather than moving an exponent. Environment reflections land with the environment input — and at high roughness they BLUR through a cone whose width follows the GGX lobe's own alpha (T1289), not merely dim. The PREVIEW TILE shades with this same BRDF (T1292 — it used to stand in Blinn-Phong, so the tile and the render disagreed about the same node); its stock rig has an ambient floor and two lights and no environment, so a wired environment's reflections appear in the render and never in the tile.",
-  tags: ["3d", "material", "pbr", "metallic", "roughness", "scene"],
+    "Metallic-roughness material with albedo and roughness map inputs. Shaded with a real microfacet BRDF (T1284): GGX distribution, height-correlated Smith visibility, Schlick Fresnel per light, and a diffuse half scaled by (1 - F)(1 - metallic), so a metal has no diffuse lobe and roughness widens the highlight rather than moving an exponent. Environment reflections land with the environment input — and at high roughness they BLUR through a cone whose width follows the GGX lobe's own alpha (T1289), not merely dim. LOBES (T1928b), each a switch that costs nothing while off, read on Surface geometry and mesh instances: Sheen (a grazing layer for cloth and velvet, its energy taken from what is under it), Fibre (a highlight across fibres along the surface's tangent: satin, silk), Wrap (light past the terminator: soft matter) and Transmission (light through a thin sheet from a lamp behind it, through that lamp's shadow: leaves, paper, a balloon's skin). The PREVIEW TILE shades with this same BRDF (T1292 — it used to stand in Blinn-Phong, so the tile and the render disagreed about the same node); its stock rig has an ambient floor and two lights and no environment, so a wired environment's reflections appear in the render and never in the tile, and the tile shows the base without its lobes.",
+  tags: ["3d", "material", "pbr", "metallic", "roughness", "scene", "sheen", "cloth", "velvet", "satin", "transmission", "translucent", "foliage", "wrap"],
   inputs: [ALBEDO_IN, ROUGHNESS_IN],
   outputs: [MATERIAL_OUT],
   parameters: {
@@ -5481,6 +5545,7 @@ export const materialPbrNode: NodeDefinition = {
     roughness: { type: "number", label: "Roughness", default: 0.5, min: 0, max: 1, range: "bounded" },
     ...MAP_EXTEND_PARAMETERS,
     ...MIRROR_PARAMETERS,
+    ...lobeParameters(),
   },
   compile: materialCompile("pbr"),
 };

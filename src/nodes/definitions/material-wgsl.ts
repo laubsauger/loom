@@ -21,6 +21,7 @@ import {
 import { readCompileInputs, readValueInputs } from "./compile-context.ts";
 import { readColor, readNumber } from "./parameter-readers.ts";
 import { hairParameters, MIRROR_PARAMETERS, readHair } from "./material-hair.ts";
+import { LOBE_KEYS, lobeParameters, lobesSwitchedOn, readLobes } from "./material-lobes.ts";
 import type { Params } from "./parameter-readers.ts";
 import { endOf, placed, placedAroundCut } from "../../runtime/backend/wgsl-source-map.ts";
 
@@ -50,7 +51,9 @@ import { endOf, placed, placedAroundCut } from "../../runtime/backend/wgsl-sourc
  *              direction it runs, where along it (0 first point, 1 last) and where across
  *              its width (−1 to 1); zero on every other draw. There instanceId is the
  *              line's row and uv is (across as 0..1, along)).
- *   SurfaceOut albedo, roughness, metallic, normal, emissive.
+ *   SurfaceOut albedo, roughness, metallic, normal, emissive; and (T1928b) the fields of the
+ *              lobes the node switched on: sheen, sheenRoughness; fibre, fibreRoughness,
+ *              tangent; wrap; transmission (`material-lobes.ts`).
  *   surfaceDefaults(s) → the SurfaceOut the stock material would have produced.
  *   `frameU` (SharedFrame) is readable for the other clocks.
  *
@@ -125,6 +128,8 @@ const MATERIAL_WGSL_TEXTURE_CODE = "node.materialWgsl.texture";
 const MATERIAL_WGSL_UNWIRED_CODE = "node.materialWgsl.textureUnwired";
 /** T1658b: a wire into an input the source names no texture for: nothing reads it. */
 const MATERIAL_WGSL_UNREAD_CODE = "node.materialWgsl.textureUnread";
+/** T1928b: a surface lobe that is on and cannot be drawn (here: under a model other than PBR). The Render says the same of a geometry that does not read one. */
+const LOBES_CODE = "node.scene.lobes";
 
 /**
  * T1910b — HOW A MATERIAL SAYS IT CUTS: its source declares this function, by this name and
@@ -171,7 +176,14 @@ function ownParameters(): ParameterSchema {
  * The keys this node has always had (Color, Metallic, Roughness, Model, the Hair rows) stay
  * reserved, with the refusal they always had (`reflectedParamCollisions`).
  */
-const YIELDING_KEYS: ReadonlySet<string> = new Set(Object.keys(MIRROR_PARAMETERS));
+const YIELDING_KEYS: ReadonlySet<string> = new Set([...Object.keys(MIRROR_PARAMETERS), ...LOBE_KEYS]);
+/** T1928b: the stock feature a yielding key belongs to, as the node says it is off. */
+const yieldedFeature = (key: string): { readonly off: string; readonly on: string } => {
+  if (key in MIRROR_PARAMETERS) return { off: "read a Render's Mirror Plane", on: "read a Mirror Plane" };
+  const lobe = `draw its ${key.startsWith("sheen") ? "Sheen" : key.startsWith("fibre") ? "Fibre" : key.startsWith("wrap") ? "Wrap" : "Transmission"} lobe`;
+  return { off: lobe, on: lobe };
+};
+const LOBE_SCHEMA = lobeParameters();
 /** This node's own parameters for a source: all of them, less the yielding keys its `struct Params` took. */
 function ownParametersFor(fields: ReadonlyArray<{ readonly name: string }>): ParameterSchema {
   const own = ownParameters();
@@ -239,7 +251,7 @@ export const materialWgslNode: NodeDefinition = {
   title: "Material · WGSL",
   category: "render",
   description:
-    "A material whose surface is code: fn surface(s: SurfaceIn, p: Params) -> SurfaceOut runs per pixel before lighting and returns albedo, roughness, metallic, normal and emissive, which the chosen Model then lights. Color, Metallic and Roughness are the base values it receives. Its struct Params becomes drivable controls. s.local and s.localNormal are the surface in its own frame, before the Geometry's Transform and before an instance's, so detail painted by them moves with the object and sticks to each instance; s.instanceId is the instance's slot. A `struct Instance` in the source is read as s.instance.<field>: on mesh instances each field takes the points' attribute of the same name (a kernel's glow, id or phase, per instance), elsewhere its // @default. Surface geometry (grid or mesh) and mesh instances. TO CUT HOLES in a surface (an eroding body, a leaf or hair card), declare `fn coverage(s: SurfaceIn, p: Params) -> f32` beside surface(), 1 where the surface is and 0 where it is not: a fragment below 0.5 is dropped from the picture AND from the shadow it casts, the Depth, Normal, Albedo and Shadow outputs, the ambient occlusion and a projector's occlusion. A bare `discard` inside surface() cuts the picture only and leaves the whole shadow. Texture inputs: see Source. For a lot in 0..n-1 from a hash, `// @use lot` and hashLot(h, n): never divide a hash's high half (h >> 16u) by a constant, which Apple GPUs get wrong.",
+    "A material whose surface is code: fn surface(s: SurfaceIn, p: Params) -> SurfaceOut runs per pixel before lighting and returns albedo, roughness, metallic, normal and emissive, which the chosen Model then lights. Color, Metallic and Roughness are the base values it receives. Its struct Params becomes drivable controls. s.local and s.localNormal are the surface in its own frame, before the Geometry's Transform and before an instance's, so detail painted by them moves with the object and sticks to each instance; s.instanceId is the instance's slot. A `struct Instance` in the source is read as s.instance.<field>: on mesh instances each field takes the points' attribute of the same name (a kernel's glow, id or phase, per instance), elsewhere its // @default. Surface geometry (grid or mesh) and mesh instances. TO CUT HOLES in a surface (an eroding body, a leaf or hair card), declare `fn coverage(s: SurfaceIn, p: Params) -> f32` beside surface(), 1 where the surface is and 0 where it is not: a fragment below 0.5 is dropped from the picture AND from the shadow it casts, the Depth, Normal, Albedo and Shadow outputs, the ambient occlusion and a projector's occlusion. A bare `discard` inside surface() cuts the picture only and leaves the whole shadow. LOBES (T1928b, Model: PBR, Surface geometry and mesh instances): switch on Sheen, Fibre, Wrap or Transmission and SurfaceOut gains that lobe's fields, which surfaceDefaults(s) fills from this node's rows and the code may set per pixel: sheen (rgb) and sheenRoughness; fibre (0..1, how much of the highlight runs across fibres), fibreRoughness and tangent (the way the fibres run; s.tangent is the surface's own); wrap (0..1); transmission (rgb: the colour light from a lamp BEHIND the sheet comes through as, lit through that lamp's own shadow, so a leaf glows where a lamp is behind it and not where a body stands between). With Wrap or Transmission on, the surface is lit on the side the camera sees and a lamp behind it no longer reflects off that side; albedo is what reflects, and albedo + transmission at most 1 a channel makes no light. Never fake light through a leaf with lamp positions copied into Params: switch Transmission on. Texture inputs: see Source. For a lot in 0..n-1 from a hash, `// @use lot` and hashLot(h, n): never divide a hash's high half (h >> 16u) by a constant, which Apple GPUs get wrong.",
   tags: ["3d", "material", "wgsl", "shader", "custom", "glsl mat", "scene"],
   inputs: Array.from({ length: MATERIAL_TEXTURE_LIMIT }, (_, index) => ({
     id: materialTextureInput(index),
@@ -269,6 +281,7 @@ export const materialWgslNode: NodeDefinition = {
     metallic: { type: "number", label: "Metallic", default: 0, min: 0, max: 1, range: "bounded" },
     roughness: { type: "number", label: "Roughness", default: 0.5, min: 0, max: 1, range: "bounded" },
     ...MIRROR_PARAMETERS,
+    ...lobeParameters({ inactive: (values) => (values["model"] === undefined || values["model"] === "pbr" ? null : "Read by Model: PBR.") }),
     ...hairParameters({ inactive: (values) => (values["model"] === "hair" ? null : "Read by Model: Hair.") }),
     [SHADER_SOURCE_PARAMETER]: {
       type: "code",
@@ -441,9 +454,12 @@ export const materialWgslNode: NodeDefinition = {
           }));
     const textures = textureNames.length === 0 ? undefined : textureNames.map((name, index) => ({ name, resourceId: wired[index] as string }));
     const sourceMap = materialSourceMap(nodeId, source, shared.prelude, declaration, start);
+    /* T1928b: the keys the author's struct Params took off the lobes. */
+    const yieldedKeys = new Set(yielded.map((field) => field.name));
     const payloadAt = (values: Params): MaterialPayload => {
       const model = values["model"];
       const base = readColor(values, "color", [1, 1, 1, 1]);
+      const lobes = readLobes(values, model === "phong" || model === "lambert" || model === "unlit" || model === "hair" ? model : "pbr", yieldedKeys);
       return {
         kind: "material",
         model: model === "phong" || model === "lambert" || model === "unlit" || model === "hair" ? model : "pbr",
@@ -456,6 +472,8 @@ export const materialWgslNode: NodeDefinition = {
         maps: {},
         // T1915b: the stock read of a Render's mirror plane, after this code's roughness and normal.
         ...(!mirrorYielded && model !== "lambert" && model !== "unlit" && model !== "hair" && values["mirrorPlane"] === true ? { mirror: { reflection: Math.max(0, readNumber(values, "mirrorPlaneReflection", 1)) } } : {}),
+        // T1928b: the lobes it switched on, under the PBR model.
+        ...(lobes === undefined ? {} : { lobes }),
         custom: {
           code,
           paramsDeclaration: declaration,
@@ -468,21 +486,37 @@ export const materialWgslNode: NodeDefinition = {
         },
       };
     };
+    /* T1928b: a lobe switched on under a model that has none (the lobes are terms of PBR's light). */
+    const model = parameters["model"];
+    const unlitLobes = model !== undefined && model !== "pbr" ? lobesSwitchedOn(parameters) : [];
+    const lobesUnread =
+      unlitLobes.length === 0
+        ? []
+        : [
+            {
+              severity: "warning" as const,
+              code: LOBES_CODE,
+              message: `Node "${nodeId}": ${unlitLobes.map((lobe) => lobe.charAt(0).toUpperCase() + lobe.slice(1)).join(", ")} ${unlitLobes.length === 1 ? "is" : "are"} on, and Model is ${String(model)}: the lobes are terms of the PBR model's light, so ${unlitLobes.length === 1 ? "it is" : "they are"} not drawn.`,
+              nodeId,
+              suggestion: "Set Model to PBR, or switch the lobe off.",
+            },
+          ];
     return {
       passes: [],
       scene: { out: payloadAt(parameters) },
       values: (next: NodeCompileContext) => ({ passes: [], scene: { out: payloadAt(readValueInputs(next).parameters) } }),
-      ...(unread.length === 0 && yielded.length === 0
+      ...(unread.length === 0 && yielded.length === 0 && lobesUnread.length === 0
         ? {}
         : {
             diagnostics: [
+              ...lobesUnread,
               ...unread,
               ...yielded.map((field) => ({
                 severity: "info" as const,
                 code: MATERIAL_WGSL_PARAM_CODE,
-                message: `Node "${nodeId}": struct Params declares "${field.name}", which is also the name of this node's own ${String(MIRROR_PARAMETERS[field.name]?.label ?? field.name)} parameter. The field is yours and keeps its value; this material does not read a Render's Mirror Plane while it has that name.`,
+                message: `Node "${nodeId}": struct Params declares "${field.name}", which is also the name of this node's own ${String((MIRROR_PARAMETERS[field.name] ?? LOBE_SCHEMA[field.name])?.label ?? field.name)} parameter. The field is yours and keeps its value; this material does not ${yieldedFeature(field.name).off} while it has that name.`,
                 nodeId,
-                suggestion: `To read a Mirror Plane with this material, rename the field, e.g. "${field.name}Amount".`,
+                suggestion: `To ${yieldedFeature(field.name).on} with this material, rename the field, e.g. "${field.name}Amount".`,
               })),
             ],
           }),

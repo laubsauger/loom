@@ -479,6 +479,23 @@ export interface MaterialPayload {
    */
   readonly mirror?: { readonly reflection: number };
   /**
+   * T1928b: the surface lobes the material switched on, present exactly when one is on and the
+   * model is PBR (`src/nodes/definitions/material-lobes.ts` holds the defaults and clamps,
+   * `docs/surface-lobes-design-2026-12-01.md` the model). Which lobes are here, and the fibre's
+   * tangent, is structure (the text of the lit draw); every number is a value. Absent, the
+   * material is the payload, and draws by the text, it always was.
+   */
+  readonly lobes?: {
+    /** A grazing retro-reflective layer over everything else: linear colour, roughness. */
+    readonly sheen?: { readonly color: readonly [number, number, number]; readonly roughness: number };
+    /** The Hair model's highlight along a tangent, mixed with GGX by `weight`. */
+    readonly fibre?: { readonly weight: number; readonly roughness: number; readonly tangent: "u" | "v" | "attribute" };
+    /** The diffuse wrapped past the terminator by `amount`, 0..1. */
+    readonly wrap?: { readonly amount: number };
+    /** Light through the sheet from its far side: `amount` of the diffuse, tinted by `color` (linear) and the base colour. */
+    readonly transmission?: { readonly amount: number; readonly color: readonly [number, number, number] };
+  };
+  /**
    * T725 — present exactly when model === "glass": screen-space transmission. The
    * surface SAMPLES what was already rendered behind it (§V644: sampled light, never
    * an albedo tint — baseColor is not even a glass parameter; absorption is), bent by

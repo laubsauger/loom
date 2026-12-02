@@ -6,6 +6,7 @@ import type { WgslPosition } from "../../runtime/backend/wgsl-source-map.ts";
 import { advance, endOf } from "../../runtime/backend/wgsl-source-map.ts";
 import { packedAccessorWgsl, packedBindingsWgsl, type InstanceRecordOffsets, type PackedRead } from "./instance-resolve.wgsl.ts";
 import { LIGHT_GRID_FIELDS_WGSL, lightGridDeclarationsWgsl, lightTableWalkWgsl } from "./scene-lights.wgsl.ts";
+import { SHEEN_FUNCTIONS_WGSL, SHEEN_ROUGHNESS_FLOOR } from "./surface-lobes.wgsl.ts";
 import { LINES_CASTERS_FIELD, LINES_COVER_WGSL, LINES_FADE_COVER_WGSL, LINES_FRAGMENT_HEAD_WGSL, LINES_PARAM_FIELDS, LINES_VIEWER_FIELD, linesMaskWgsl, linesStorageWgsl, linesVertexWgsl, linesVisibilityWgsl, type SceneLinesOption } from "./scene-lines.wgsl.ts";
 /**
  * The scene Render shader (T377/T428): the surface mesh machinery of T301 with the
@@ -257,7 +258,32 @@ export interface SceneShadingOptions {
    * t / (1 + t) (`MIRROR_TRAVEL_WGSL`), which the reading draw picks its blur by.
    */
   readonly mirrorPass?: boolean;
+  /**
+   * T1928b: the SURFACE LOBES the material switched on (`docs/surface-lobes-design-2026-12-01.md`),
+   * terms of the PBR model's light block: read with `model: "pbr"` on a Surface or mesh
+   * instances, never on lines. `sheen`: a grazing layer over everything, its energy taken from
+   * what is under it. `fibre`: the Hair model's highlight on the surface's tangent (`u`, `v`: a
+   * grid's directions, or a mesh's uv's; `attribute`: a grid's `tangent` points), mixed with
+   * GGX. `wrap`: the diffuse wrapped past the terminator. `transmission`: each light behind the
+   * sheet lights its front, through that light's shadow. Wrap and transmission give a grid a
+   * FRONT, the side the viewer sees (T301's two-sided rule is the light they replace). The
+   * `lobeSheen`, `lobeFibre`, `lobeWrap` and `lobeTransmission` rows carry the values. Absent
+   * emits the text without them, byte for byte.
+   */
+  readonly lobes?: SurfaceLobesOption;
 }
+
+/** T1928b: which lobes a draw lights, and where a fibre's tangent comes from. */
+export interface SurfaceLobesOption {
+  readonly sheen?: boolean;
+  /** `none`: the draw has no tangent to give (the Render says so); the fields stay, and no fibre highlight is drawn. */
+  readonly fibre?: "u" | "v" | "attribute" | "none";
+  readonly wrap?: boolean;
+  readonly transmission?: boolean;
+}
+
+/** T1928b: a grid's `tangent` points (Fibre Tangent: Attribute), beside a mesh's attribute slots. */
+export const GRID_TANGENT_BINDING = 105;
 
 /** T1915b: the levels of the mirror picture a reading draw binds, `mirrorMap0..`, from this binding. */
 export const MIRROR_TEXTURE_BINDING = 160;
@@ -407,7 +433,7 @@ export function materialParamUniformKey(name: string): string {
 /** T1355b: the binding the shared frame block rides on a custom-material draw. */
 export const CUSTOM_SURFACE_FRAME_BINDING = "frameU";
 
-const customSurfacePrelude = (instanceMember: string, lineMembers = ""): string => `struct SurfaceIn {
+const customSurfacePrelude = (instanceMember: string, lineMembers = "", lobes?: SurfaceLobesOption): string => `struct SurfaceIn {
   world: vec3f,
   normal: vec3f,
   uv: vec2f,
@@ -432,7 +458,9 @@ const customSurfacePrelude = (instanceMember: string, lineMembers = ""): string 
   instanceId: u32,
 ${lineMembers}${instanceMember}};
 
-struct SurfaceOut {
+${lobes === undefined ? SURFACE_OUT_WGSL : surfaceOutWithLobesWgsl(lobes)}`;
+
+const SURFACE_OUT_WGSL = `struct SurfaceOut {
   albedo: vec4f,
   roughness: f32,
   metallic: f32,
@@ -443,6 +471,67 @@ struct SurfaceOut {
 fn surfaceDefaults(s: SurfaceIn) -> SurfaceOut {
   return SurfaceOut(s.albedo, s.roughness, s.metallic, s.normal, s.emissive);
 }
+`;
+
+/**
+ * T1928b, T1935b — `SurfaceOut` with the lobes the material switched on: a field each, and
+ * `surfaceDefaults` filling them from the material's own rows, so a source that only flips a
+ * switch draws the stock lobe and one that writes a field draws its own per pixel. A lobe that
+ * is off has no field: writing it is a WGSL error on the author's line.
+ *
+ *  - sheen (rgb), sheenRoughness: the sheen's colour and roughness.
+ *  - fibre (0..1, how much of the specular is the fibre highlight), fibreRoughness, tangent
+ *    (the way the fibres run; `s.tangent` is the surface's own, by the Fibre Tangent).
+ *  - wrap (0..1).
+ *  - transmission (rgb): the colour light from behind the sheet comes through as. `albedo` is
+ *    what reflects; their sum a channel at most 1 is a sheet that makes no light.
+ *    `surfaceDefaults` splits the base as Material · PBR does: albedo × (1 − Transmission
+ *    Amount), and the base × Transmission Color × Transmission Amount through.
+ */
+function surfaceOutWithLobesWgsl(lobes: SurfaceLobesOption): string {
+  const sheen = lobes.sheen === true;
+  const fibre = lobes.fibre !== undefined;
+  const wrap = lobes.wrap === true;
+  const transmission = lobes.transmission === true;
+  return `struct SurfaceOut {
+  albedo: vec4f,
+  roughness: f32,
+  metallic: f32,
+  normal: vec3f,
+  emissive: vec3f,
+  // T1928b: the lobes this material switched on.
+${sheen ? "  sheen: vec3f,\n  sheenRoughness: f32,\n" : ""}${fibre ? "  fibre: f32,\n  fibreRoughness: f32,\n  tangent: vec3f,\n" : ""}${wrap ? "  wrap: f32,\n" : ""}${transmission ? "  transmission: vec3f,\n" : ""}};
+
+fn surfaceDefaults(s: SurfaceIn) -> SurfaceOut {
+  var o: SurfaceOut;
+  o.albedo = ${transmission ? "vec4f(s.albedo.rgb * (1.0 - params.lobeTransmission.w), s.albedo.a)" : "s.albedo"};
+  o.roughness = s.roughness;
+  o.metallic = s.metallic;
+  o.normal = s.normal;
+  o.emissive = s.emissive;
+${sheen ? "  o.sheen = params.lobeSheen.rgb;\n  o.sheenRoughness = params.lobeSheen.w;\n" : ""}${fibre ? "  o.fibre = params.lobeFibre.x;\n  o.fibreRoughness = params.lobeFibre.y;\n  o.tangent = s.tangent;\n" : ""}${wrap ? "  o.wrap = params.lobeWrap.x;\n" : ""}${transmission ? "  o.transmission = s.albedo.rgb * params.lobeTransmission.rgb * params.lobeTransmission.w;\n" : ""}  return o;
+}
+`;
+}
+
+/** T1928b: the SceneParams rows of the lobes a draw has, in every variant of it (`surfaceDefaults` reads them). */
+function lobeFieldsWgsl(lobes: SurfaceLobesOption): string {
+  return `${lobes.sheen === true ? "  lobeSheen: vec4f,         // T1928b: rgb = sheen colour, w = sheen roughness\n" : ""}${
+    lobes.fibre === undefined ? "" : "  lobeFibre: vec4f,         // T1928b: x = fibre weight, y = fibre roughness\n"
+  }${lobes.wrap === true ? "  lobeWrap: vec4f,          // T1928b: x = wrap amount\n" : ""}${lobes.transmission === true ? "  lobeTransmission: vec4f,  // T1928b, T1935b: rgb = transmission colour, w = transmission amount\n" : ""}`;
+}
+
+/**
+ * T1928b: what `SurfaceIn` gains with a fibre lobe: the line members' names, so one material
+ * compiles on a line and a surface alike. On a surface `tangent` is the surface's own (its
+ * Fibre Tangent) and along and across are zero.
+ */
+const SURFACE_FIBRE_MEMBERS = `  // T1928b: the way the surface's fibres run (its Fibre Tangent: a grid's rows or columns, a
+  // mesh's uv, or the points' tangent), unit. On a line, the line's own (T1889b), and where
+  // along and across it; zero on a surface.
+  tangent: vec3f,
+  along: f32,
+  across: f32,
 `;
 
 /**
@@ -463,8 +552,8 @@ const SURFACE_LINE_MEMBERS = `  // T1889b: on a LINE (Geometry, Lines mode): the
 export const SURFACE_LINE_REFERENCE = /\.\s*(?:tangent|along|across)\b/;
 
 /** T1535b: everything a custom surface's text puts in front of the author's `struct Params`. */
-const customSurfaceHead = (instanceMember: string, lineMembers = ""): string =>
-  `${SHARED_UNIFORMS_WGSL}\n@group(0) @binding(120) var<uniform> ${CUSTOM_SURFACE_FRAME_BINDING}: SharedFrame;\n\n${customSurfacePrelude(instanceMember, lineMembers)}\n`;
+const customSurfaceHead = (instanceMember: string, lineMembers = "", lobes?: SurfaceLobesOption): string =>
+  `${SHARED_UNIFORMS_WGSL}\n@group(0) @binding(120) var<uniform> ${CUSTOM_SURFACE_FRAME_BINDING}: SharedFrame;\n\n${customSurfacePrelude(instanceMember, lineMembers, lobes)}\n`;
 const CUSTOM_SURFACE_HEAD = customSurfaceHead("");
 /**
  * T1581b: the head for a source that declares `struct Instance`. The struct itself stays
@@ -670,8 +759,11 @@ ${occlusionBlock}        let nominal = max(params.projector${p}Meta.x, 1e-4);
  * in scope, and a uniform block with `specular: vec4f` (rgb = F0 tint) and
  * `material: vec4f` (x = metallic). `PreviewParams` carries both under the same names as
  * `SceneParams`, which is why this drops in verbatim.
+ *
+ * T1928b: `weight`, when given, multiplies the lobe (a light on the far side of a sheet, the
+ * share a fibre lobe takes); absent, the text is the one every caller had.
  */
-export const ggxSpecularWgsl = (roughnessExpr: string): string => `    let halfway = normalize(toLight + viewDir);
+export const ggxSpecularWgsl = (roughnessExpr: string, weight?: string): string => `    let halfway = normalize(toLight + viewDir);
     let NoV = max(abs(dot(normal, viewDir)), 1.0e-4);
     let NoL = max(abs(dot(normal, toLight)), 1.0e-4);
     let NoH = abs(dot(normal, halfway));
@@ -685,7 +777,7 @@ export const ggxSpecularWgsl = (roughnessExpr: string): string => `    let halfw
     let visibility = 0.5 / max(lambdaV + lambdaL, 1.0e-5);
     let specF0 = mix(vec3f(0.04), params.specular.rgb, params.material.x);
     let fresnel = specF0 + ((vec3f(1.0) - specF0) * pow(1.0 - VoH, 5.0));
-    lit += radiance * distribution * visibility * fresnel * NoL;
+    lit += radiance${weight === undefined ? "" : ` * ${weight}`} * distribution * visibility * fresnel * NoL;
 `;
 
 /**
@@ -796,17 +888,24 @@ const hairLightWgsl = (lobes: "secondary" | "full" | undefined, casts: boolean):
     var hairShadeTint = vec3f(1.0);
 ${hairLobesWgsl(lobes, casts)}    lit += radiance * hairRootShade * (hairGlint + hairAlbedo * hairShadeTint * (params.hairLobe.w * mix(lambert, hairKajiya, 0.33)));
 `;
-const HAIR_LIGHT_HEAD_WGSL = `    let hairSinL = dot(hairT, toLight);
-    let hairSinV = dot(hairT, viewDir);
-    let hairX = hairSinL + hairSinV - 2.0 * hairShift;
-    let hairM = exp(-0.5 * hairX * hairX / (hairWidth * hairWidth)) / (2.50662827 * hairWidth);
-    let hairLp = toLight - hairSinL * hairT;
-    let hairVp = viewDir - hairSinV * hairT;
-    let hairCosPhi = dot(hairLp, hairVp) / sqrt(dot(hairLp, hairLp) * dot(hairVp, hairVp) + 1e-4);
-    let hairCosHalfPhi = sqrt(clamp(0.5 + 0.5 * hairCosPhi, 0.0, 1.0));
-    let hairFresnel = 0.0465 + 0.9535 * pow(1.0 - sqrt(clamp(0.5 + 0.5 * dot(viewDir, toLight), 0.0, 1.0)), 5.0);
-    let hairPrimary = hairM * 0.25 * hairCosHalfPhi * hairFresnel * (2.0 * params.hairLobe.z);
-    let hairKajiya = 1.0 - abs(hairSinL);
+/**
+ * T1889b's primary lobe, ONE emitter for its two users (§V349): the Hair model on a line
+ * (`hair`, the line's flow, its Shift and width, its Specular) and T1928b's fibre lobe on a
+ * surface (`fibre`, the surface's tangent, no shift, its own width, strength 1). `prefix`
+ * names every local, so the two never meet in one block. `toLight` and `viewDir` in scope.
+ */
+const fibrePrimaryWgsl = (prefix: string, tangent: string, shift: string, width: string, strength: string): string => `    let ${prefix}SinL = dot(${tangent}, toLight);
+    let ${prefix}SinV = dot(${tangent}, viewDir);
+    let ${prefix}X = ${prefix}SinL + ${prefix}SinV - 2.0 * ${shift};
+    let ${prefix}M = exp(-0.5 * ${prefix}X * ${prefix}X / (${width} * ${width})) / (2.50662827 * ${width});
+    let ${prefix}Lp = toLight - ${prefix}SinL * ${tangent};
+    let ${prefix}Vp = viewDir - ${prefix}SinV * ${tangent};
+    let ${prefix}CosPhi = dot(${prefix}Lp, ${prefix}Vp) / sqrt(dot(${prefix}Lp, ${prefix}Lp) * dot(${prefix}Vp, ${prefix}Vp) + 1e-4);
+    let ${prefix}CosHalfPhi = sqrt(clamp(0.5 + 0.5 * ${prefix}CosPhi, 0.0, 1.0));
+    let ${prefix}Fresnel = 0.0465 + 0.9535 * pow(1.0 - sqrt(clamp(0.5 + 0.5 * dot(viewDir, toLight), 0.0, 1.0)), 5.0);
+    let ${prefix}Primary = ${prefix}M * 0.25 * ${prefix}CosHalfPhi * ${prefix}Fresnel * (2.0 * ${strength});
+`;
+const HAIR_LIGHT_HEAD_WGSL = `${fibrePrimaryWgsl("hair", "hairT", "hairShift", "hairWidth", "params.hairLobe.z")}    let hairKajiya = 1.0 - abs(hairSinL);
 `;
 /** The primary lobe and the diffuse term alone: the text the model had before it had other lobes. */
 const HAIR_LIGHT_WGSL = `${HAIR_LIGHT_HEAD_WGSL}    lit += radiance * hairRootShade * (vec3f(hairPrimary) + hairAlbedo * (params.hairLobe.w * mix(lambert, hairKajiya, 0.33)));
@@ -1390,7 +1489,18 @@ fn gridUvOf(gx: u32, gy: u32) -> vec2f {
 
 `;
 
-function surfaceMeshWgsl(pointColor: boolean, carriesLocal = false, sheets = false, gridUv = false): EmittedWgsl {
+/**
+ * T1928b — A GRID'S TANGENT, for a fibre lobe: the direction along its rows (`u`: the same
+ * central difference `du` its normal is made of), down its columns (`v`: `dv`), or its points'
+ * `tangent` (`attribute`), each through the object transform. Handed on at location 9, which
+ * nothing else in the grid chunk uses; absent, the chunk is the text it was.
+ */
+const gridTangentWgsl = (fibre: "u" | "v" | "attribute", rowOf: (row: string) => string): string =>
+  `  /* T1928b: the way the surface's fibres run. */
+  out.tangent = (params.model * vec4f(${fibre === "u" ? "du" : fibre === "v" ? "dv" : `gridTangents[${rowOf("select(gy, gy % rows, wrapV)")} * cols + select(gx, gx % cols, wrapU)]`}, 0.0)).xyz;
+`;
+
+function surfaceMeshWgsl(pointColor: boolean, carriesLocal = false, sheets = false, gridUv = false, fibre?: "u" | "v" | "attribute"): EmittedWgsl {
   /* One sheet: the cell IS the quad, and a row's first slot is `row × cols`. */
   const cell = sheets ? "cell" : "quad";
   const rowOf = (row: string): string => (sheets ? GRID_SHEET_WGSL.row(row) : row);
@@ -1413,7 +1523,7 @@ function surfaceMeshWgsl(pointColor: boolean, carriesLocal = false, sheets = fal
   @location(1) world: vec3f,
   @location(2) uv: vec2f,
   @location(3) tint: vec4f,
-${carriesLocal ? LOCAL_VARYINGS : ""}};
+${carriesLocal ? LOCAL_VARYINGS : ""}${fibre === undefined ? "" : "  @location(9) tangent: vec3f,\n"}};
 
 fn cellCorner(v: u32) -> vec2u {
   var corners = array<vec2u, 6>(
@@ -1469,7 +1579,7 @@ ${coordinate}
   out.tint = ${pointColor
     ? `pointColors[${rowOf("select(gy, gy % rows, wrapV)")} * cols + select(gx, gx % cols, wrapU)]`
     : "vec4f(1.0)"};
-  return out;
+${fibre === undefined ? "" : gridTangentWgsl(fibre, rowOf)}  return out;
 }`;
 }
 
@@ -1889,6 +1999,19 @@ function buildSceneSurfaceModule(asked: SceneShadingOptions): SceneSurfaceModule
   /* T1889b: Hair lights lines. On any other draw it is lambert (the Render refuses the pairing by name). */
   const options: SceneShadingOptions = asked.model === "hair" && (asked.lines === undefined || asked.mesh !== undefined) ? { ...asked, model: "lambert" } : asked;
   const hair = options.model === "hair";
+  /* T1928b: the surface lobes, terms of the PBR model's light, on a Surface or mesh instances.
+     `lobesLit`: this variant lights (a layer or a sweep has the rows and the fields, and no
+     light). `sided`: wrap and transmission give a grid a front, the side the viewer sees. */
+  const lobes = options.model === "pbr" && options.lines === undefined && options.lobes !== undefined && (options.lobes.sheen === true || options.lobes.fibre !== undefined || options.lobes.wrap === true || options.lobes.transmission === true) ? options.lobes : undefined;
+  const lobesLit = lobes !== undefined && options.gbuffer === undefined && options.depth === undefined;
+  const sheen = lobesLit && lobes?.sheen === true;
+  const fibre = lobes?.fibre;
+  const wrap = lobesLit && lobes?.wrap === true;
+  const transmission = lobes?.transmission === true;
+  const sided = lobes !== undefined && (lobes.wrap === true || lobes.transmission === true);
+  /* T1928b: a grid hands its fibre tangent on from the vertex stage, in every variant of the
+     draw (they bind one list of buffers, its `tangent` points among them). */
+  const tangentVarying = fibre !== undefined && fibre !== "none" && options.mesh === undefined ? fibre : undefined;
   const lightCount = Math.max(0, Math.floor(options.lightCount));
   const pointColor = options.pointColor === true;
   /* T1618b: a grid's own `uv`. A mesh has its own (`mesh.uv`), and an instanced draw no grid. */
@@ -1971,6 +2094,23 @@ ${FRESNEL_WGSL}  lit += envColor * params.specular.rgb * envFresnel * params.env
 ${prefiltered ? IRRADIANCE_PREFILTERED_WGSL : IRRADIANCE_WGSL}  lit += irradiance * albedo.rgb * (1.0 - envFresnel) * (1.0 - params.material.x) * params.environment.x${aoTerm};
 `
     : "";
+  /* T1928b: the lobes under the environment, after its own terms (whose `irradiance` they
+     read: the average radiance round the viewer's side). Sheen: its albedo times that, exact
+     for a uniform environment. Transmission: the same average round the FAR side. */
+  const lobeEnvTerm = !environment
+    ? ""
+    : `${sheen ? `  sheenLit += irradiance * sheenColor * min(sheenE, 1.0) * params.environment.x${aoTerm};\n` : ""}${
+        lobesLit && transmission
+          ? `  /* T1935b: light from the far side of the sheet, through it. */
+  let irradianceThrough = ${
+              prefiltered
+                ? "sampleIrradiance(-envN)"
+                : "(sampleEnvironment(-envN) + sampleEnvironment(normalize(-envN + envTx)) + sampleEnvironment(normalize(-envN - envTx)) + sampleEnvironment(normalize(-envN + envTy)) + sampleEnvironment(normalize(-envN - envTy))) / 5.0"
+            };
+  lit += irradianceThrough * transmission * params.environment.x${aoTerm};
+`
+          : ""
+      }`;
 
 
   /* Lights as GENERATED SCALAR MEMBERS — three vec4 rows per light (meta / colour /
@@ -2042,6 +2182,35 @@ ${prefiltered ? IRRADIANCE_PREFILTERED_WGSL : IRRADIANCE_WGSL}  lit += irradianc
      row of the walk stands in a loop's turn or under a test of the loop's bound, a merge
      either way, and takes no guard (`scene-light-guard.test.ts` counts it: one source in a
      straight line, at every count). */
+  /* T1928b, T1935b — THE PBR MODEL'S LIGHT WITH ITS LOBES, after `radiance` (which carries the
+     light's shadow). On a surface with a front (`sided`), `front` is 1 for a light on the
+     viewer's side: GGX, the diffuse, the fibre and the sheen take it; a light behind lights
+     the front only through the sheet. The fibre lobe is the Hair model's primary lobe on the
+     surface's tangent (`fibreT`, made unit in the surface's plane before the lights), and
+     Fibre Weight (`fibreMix`) moves the specular from GGX to it. The sheen adds into its own
+     sum, `sheenLit`, which goes over the rest once every light is in (`sheenScale`). */
+  const lobeLightWgsl = (): string => {
+    const front = sided ? "front" : undefined;
+    const weight = [front, fibre !== undefined ? "(1.0 - fibreMix)" : undefined].filter((term) => term !== undefined).join(" * ");
+    const gated = front === undefined ? "" : " * front";
+    return `${sided ? "    let front = select(0.0, 1.0, facing > 0.0);\n" : ""}${ggxSpecularWgsl("roughness", weight === "" ? undefined : weight)}${
+      wrap
+        ? "    /* T1928b: the Hair model's wrap: the same light over the sphere as Lambert, moved round the terminator. */\n    let wrapLambert = clamp((facing + wrapAmount) / ((1.0 + wrapAmount) * (1.0 + wrapAmount)), 0.0, 1.0);\n"
+        : ""
+    }    lit += albedo.rgb * radiance * ${wrap ? "wrapLambert" : sided ? "max(facing, 0.0)" : "lambert"} * (vec3f(1.0) - fresnel) * (1.0 - params.material.x);
+${
+  fibre === undefined
+    ? ""
+    : `${fibrePrimaryWgsl("fibre", "fibreT", "0.0", "fibreWidth", "1.0")}    lit += radiance${gated} * (fibreMix * fibrePrimary);
+`
+}${
+  sheen
+    ? `    sheenLit += radiance${gated} * sheenColor * (sheenCharlie(sheenAlpha, NoH) / ((1.0 + sheenLambdaV + sheenLambda(NoL, sheenAlpha)) * 4.0 * NoV) * sheenNorm);
+`
+    : ""
+}${transmission ? "    /* T1935b: a light behind the sheet lights its front through it. */\n    lit += transmission * radiance * max(-facing, 0.0);\n" : ""}`;
+  };
+
   const lightGuard = lightGrid ? LIGHT_GUARD : lightGuardWgsl(lightCount);
   const lightBlock = (
     index: number,
@@ -2070,6 +2239,13 @@ ${
        does, and wraps a little round it; it is also what the shadow's slope bias reads. */
     let lambert = clamp((dot(normal, toLight) + params.hairVary.w) / ((1.0 + params.hairVary.w) * (1.0 + params.hairVary.w)), 0.0, 1.0);
 `
+    : lobesLit && sided
+    ? `    /* T1928b: a surface that wraps or transmits has a front, the side the viewer sees (its
+       normal faces the viewer). 'facing' says which side the light is on; the shadow's slope
+       bias reads the surface's own slope to the light, whichever side it is on. */
+    let facing = dot(normal, toLight);
+    let lambert = abs(facing);
+`
     : !oneSided
     ? `    /* Two-sided lambert: a surface has no wrong side (T301's rule, kept). */
     let lambert = abs(dot(normal, toLight));
@@ -2079,10 +2255,12 @@ ${
        strikes its outside). */
     let lambert = max(dot(normal, toLight), 0.0);
 `
-}${shadowFactor(index)}    let radiance = lightColor.rgb * lightMeta.y * attenuation${shadowSlotOf(index) >= 0 ? " * shadow" : ""}${!oneSided || hair ? "" : " * sign(lambert)"}${lines === undefined ? "" : " * lineLight"};
+}${shadowFactor(index)}    let radiance = lightColor.rgb * lightMeta.y * attenuation${shadowSlotOf(index) >= 0 ? " * shadow" : ""}${!oneSided || hair || (lobesLit && sided) ? "" : " * sign(lambert)"}${lines === undefined ? "" : " * lineLight"};
 ${
   hair
     ? hairLightWgsl(options.hair?.lobes, shadowSlotOf(index) >= 0)
+    : lobesLit
+    ? lobeLightWgsl()
     : options.model === "pbr"
     ? ggxSpecularWgsl("roughness") +
       /* The diffuse half, AFTER the lobe so it can read `fresnel`: energy the facets sent
@@ -2104,7 +2282,38 @@ ${
 `;
 
   const lightGridLoop = lightGrid ? perVertex(lightTableWalkWgsl((rows) => lightBlock(-1, rows, lightGuardWgsl(0)))) : "";
-  const needsViewDir = lightCount > 0 || environment || lightGrid || mirror;
+  const needsViewDir = lightCount > 0 || environment || lightGrid || mirror || lobesLit;
+  /* T1928b: what the lobes need once a fragment, before its lights: the sheen's albedo from
+     the view (and the ambient's share of it), the fibre's tangent made unit in the surface's
+     plane (a tangent along the normal has no fibre highlight), the ambient through a sheet.
+     And after every light, the projectors and the environment: the sheen over the rest. */
+  const lobePrepare = !lobesLit
+    ? ""
+    : `${
+        sheen
+          ? `  /* T1928b: the sheen's albedo from this view (surface-lobes.wgsl.ts): the lobe is held to at most 1 of it,
+     and everything under it gives up as much as it takes. */
+  let sheenR = clamp(sheenRough, ${SHEEN_ROUGHNESS_FLOOR}, 1.0);
+  let sheenAlpha = sheenR * sheenR;
+  let sheenNoV = max(abs(dot(normal, viewDir)), 1.0e-4);
+  let sheenE = sheenAlbedo(sheenNoV, sheenR);
+  let sheenNorm = 1.0 / max(sheenE, 1.0);
+  let sheenScale = max(1.0 - max(sheenColor.r, max(sheenColor.g, sheenColor.b)) * min(sheenE, 1.0), 0.0);
+  let sheenLambdaV = sheenLambda(sheenNoV, sheenAlpha);
+  var sheenLit = sheenColor * min(sheenE, 1.0) * ambient;
+`
+          : ""
+      }${
+        fibre === undefined
+          ? ""
+          : `  let fibreAcross = fibreTangent - dot(fibreTangent, normal) * normal;
+  let fibreLength = length(fibreAcross);
+  let fibreT = select(vec3f(0.0), fibreAcross / max(fibreLength, 1e-6), fibreLength > 1e-6);
+  let fibreMix = fibreWeight * select(0.0, 1.0, fibreLength > 1e-6);
+  let fibreWidth = clamp(fibreRough, 0.04, 1.0) * clamp(fibreRough, 0.04, 1.0);
+`
+      }${transmission ? "  lit += transmission * ambient;\n" : ""}`;
+  const lobeFinish = sheen ? "  lit = lit * sheenScale + sheenLit;\n" : "";
   const emissiveTerm =
     custom !== undefined ? "  lit += shaded.emissive;\n" : options.mesh?.emissive === true ? "  lit += input.emissive;\n" : "";
   const aoLookup = ambientOcclusion
@@ -2141,8 +2350,8 @@ ${
   !needsViewDir
     ? ""
     : `  let viewDir = normalize(params.eye.xyz - input.world);
-${Array.from({ length: lightCount }, (_, index) => perVertex(lightBlock(index))).join("")}${lightGridLoop}`
-}${projectors.term}${perVertex(envTerm)}${emissiveTerm}  return vec4f(lit * cover, ${alphaOut});`;
+${lobePrepare}${Array.from({ length: lightCount }, (_, index) => perVertex(lightBlock(index))).join("")}${lightGridLoop}`
+}${projectors.term}${perVertex(envTerm)}${lobeEnvTerm}${lobeFinish}${emissiveTerm}  return vec4f(lit * cover, ${alphaOut});`;
   /* T1355b — the custom surface: its uniform members, its module text, and the fragment
      head that calls it. Without `custom` the head is the stock text, character for
      character, so every existing scene's shader is unchanged. */
@@ -2154,11 +2363,15 @@ ${Array.from({ length: lightCount }, (_, index) => perVertex(lightBlock(index)))
     custom === undefined ? "" : custom.paramsDeclaration === "" ? "struct Params {\n  unused: f32,\n};" : custom.paramsDeclaration;
   /* T1889b: a source that reads a line gets the three members; any other has the head it had. */
   const readsLine = custom !== undefined && SURFACE_LINE_REFERENCE.test(custom.code);
-  const customHead = !readsLine
-    ? custom?.instance === undefined
-      ? CUSTOM_SURFACE_HEAD
-      : CUSTOM_SURFACE_HEAD_WITH_INSTANCE
-    : customSurfaceHead(custom.instance === undefined ? "" : CUSTOM_SURFACE_INSTANCE_MEMBER, SURFACE_LINE_MEMBERS);
+  /* T1928b: a material with lobes has their fields; with a fibre, `SurfaceIn` carries the surface's tangent under the line's member names. */
+  const customHead =
+    lobes !== undefined
+      ? customSurfaceHead(custom?.instance === undefined ? "" : CUSTOM_SURFACE_INSTANCE_MEMBER, fibre !== undefined ? SURFACE_FIBRE_MEMBERS : readsLine ? SURFACE_LINE_MEMBERS : "", lobes)
+      : !readsLine
+      ? custom?.instance === undefined
+        ? CUSTOM_SURFACE_HEAD
+        : CUSTOM_SURFACE_HEAD_WITH_INSTANCE
+      : customSurfaceHead(custom.instance === undefined ? "" : CUSTOM_SURFACE_INSTANCE_MEMBER, SURFACE_LINE_MEMBERS);
   const customDeclarations = custom === undefined ? "" : `${customHead}${customParamsDeclaration}\n\n${custom.code}\n`;
   /* T1658b: the textures the author's code names, declared above it (in `top`, so the place
      of the author's two texts is still read off the text in front of them). */
@@ -2224,16 +2437,59 @@ ${Array.from({ length: lightCount }, (_, index) => perVertex(lightBlock(index)))
     lines === undefined ? head : head.replaceAll("input.normal", "lineNormal").replace("  let cover = 1.0;\n", options.lineCoverage === "fade" ? LINES_FADE_COVER_WGSL : LINES_COVER_WGSL);
   /* And the whole fragment body reads the place on the tube where a surface reads its own. */
   const lineBody = (body: string): string => (lines === undefined ? body : `${LINES_FRAGMENT_HEAD_WGSL}${body.replaceAll("input.world", "lineWorld")}`);
+  /* T1928b: a surface that wraps or transmits is lit on the side the viewer sees: the normal
+     the lights read is turned to the viewer (a mesh's already is, B227). */
+  const sidedFacing = (expression: string): string => (sided ? `faceViewer(${expression}, params.eye.xyz - input.world)` : expression);
+  /* T1928b: the way the fibres run, first in the head (derivatives want uniform control flow):
+     a grid hands its own on from the vertex stage; a mesh's is the way its uv's u (or v) grows
+     on screen, solved from the derivatives of the place and the uv. A mesh has no `tangent`
+     points (the Render says so of Attribute), and a zero tangent draws no fibre highlight. */
+  const surfaceTangent =
+    fibre === undefined || (custom === undefined && !lobesLit)
+      ? ""
+      : fibre === "none" || (options.mesh !== undefined && fibre === "attribute")
+        ? "  let surfaceTangent = vec3f(0.0);\n"
+        : options.mesh === undefined
+          ? `  let tangentLength = length(input.tangent);
+  let surfaceTangent = select(vec3f(0.0), input.tangent / max(tangentLength, 1e-6), tangentLength > 1e-6);
+`
+          : `  let placeDx = dpdx(input.world);
+  let placeDy = dpdy(input.world);
+  let uvDx = dpdx(input.uv);
+  let uvDy = dpdy(input.uv);
+  let uvTurn = sign(uvDx.x * uvDy.y - uvDx.y * uvDy.x);
+  let tangentRaw = ${fibre === "u" ? "(placeDx * uvDy.y - placeDy * uvDx.y) * uvTurn" : "(placeDy * uvDx.x - placeDx * uvDy.x) * uvTurn"};
+  let tangentLength = length(tangentRaw);
+  let surfaceTangent = select(vec3f(0.0), tangentRaw / max(tangentLength, 1e-12), tangentLength > 1e-12);
+`;
+  /* T1928b: the lobes' values, from the material's rows (stock) or what `surface()` returned. */
+  const stockLobeLocals = !lobesLit
+    ? ""
+    : `${sheen ? "  let sheenColor = params.lobeSheen.rgb;\n  let sheenRough = params.lobeSheen.w;\n" : ""}${
+        fibre === undefined ? "" : "  let fibreWeight = params.lobeFibre.x;\n  let fibreRough = params.lobeFibre.y;\n  let fibreTangent = surfaceTangent;\n"
+      }${wrap ? "  let wrapAmount = params.lobeWrap.x;\n" : ""}${transmission ? "  let transmission = baseAlbedo.rgb * params.lobeTransmission.rgb * params.lobeTransmission.w;\n" : ""}`;
+  const customLobeLocals = !lobesLit
+    ? ""
+    : `${sheen ? "  let sheenColor = max(shaded.sheen, vec3f(0.0));\n  let sheenRough = shaded.sheenRoughness;\n" : ""}${
+        fibre === undefined ? "" : "  let fibreWeight = clamp(shaded.fibre, 0.0, 1.0);\n  let fibreRough = shaded.fibreRoughness;\n  let fibreTangent = shaded.tangent;\n"
+      }${wrap ? "  let wrapAmount = clamp(shaded.wrap, 0.0, 1.0);\n" : ""}${transmission ? "  let transmission = max(shaded.transmission, vec3f(0.0));\n" : ""}`;
+  /* T1935b: Material · PBR's split of the base: what reflects, and (above) what goes through. */
+  const stockAlbedo =
+    lobes !== undefined && transmission
+      ? `  let baseAlbedo = ${albedoExpr};
+  let albedo = vec4f(baseAlbedo.rgb * (1.0 - params.lobeTransmission.w), baseAlbedo.a);
+`
+      : `  let albedo = ${albedoExpr};
+`;
   const fragmentHead = lineHead(
     custom === undefined
-      ? `  let magnitude = length(input.normal);
-  let normal = ${meshFacing("select(vec3f(0.0, 0.0, 1.0), input.normal / max(magnitude, 1e-6), magnitude > 1e-6)")};
+      ? `${surfaceTangent}  let magnitude = length(input.normal);
+  let normal = ${options.mesh === undefined ? sidedFacing("select(vec3f(0.0, 0.0, 1.0), input.normal / max(magnitude, 1e-6), magnitude > 1e-6)") : meshFacing("select(vec3f(0.0, 0.0, 1.0), input.normal / max(magnitude, 1e-6), magnitude > 1e-6)")};
   /* T917: the soft profile lives on the point primitives; a SURFACE has no across axis,
      so its coverage is the constant 1 and the shared shading tail multiplies by nothing. */
   let cover = 1.0;
-  let albedo = ${albedoExpr};
-${unlitModel ? "" : `  let roughness = ${roughnessExpr};\n  _ = roughness;\n`}`
-      : `  let magnitude = length(input.normal);
+${stockAlbedo}${unlitModel ? "" : `  let roughness = ${roughnessExpr};\n  _ = roughness;\n`}${stockLobeLocals}`
+      : `${surfaceTangent}  let magnitude = length(input.normal);
   let geometryNormal = ${meshFacing("select(vec3f(0.0, 0.0, 1.0), input.normal / max(magnitude, 1e-6), magnitude > 1e-6)")};
   let cover = 1.0;
   var surfaceIn: SurfaceIn;
@@ -2255,7 +2511,12 @@ ${unlitModel ? "" : `  let roughness = ${roughnessExpr};\n  _ = roughness;\n`}`
   surfaceIn.localNormal = select(vec3f(0.0, 0.0, 1.0), input.localNormal / max(localLength, 1e-6), localLength > 1e-6);
   surfaceIn.instanceId = ${instanced === undefined && lines === undefined ? "0u" : "input.slot"};
 ${
-          readsLine
+          lobes !== undefined && fibre !== undefined
+            ? `  surfaceIn.tangent = surfaceTangent;
+  surfaceIn.along = 0.0;
+  surfaceIn.across = 0.0;
+`
+            : readsLine
             ? `  surfaceIn.tangent = ${lines === undefined ? "vec3f(0.0)" : "normalize(input.lineFlow)"};
   surfaceIn.along = ${lines === undefined ? "0.0" : "input.lineCoord.y"};
   surfaceIn.across = ${lines === undefined ? "0.0" : "input.lineCoord.x"};
@@ -2266,7 +2527,7 @@ ${
             ? ""
             : `  let shaded = surface(surfaceIn, ${customParams});
   let shadedLength = length(shaded.normal);
-  let normal = select(geometryNormal, shaded.normal / max(shadedLength, 1e-6), shadedLength > 1e-6);
+  let normal = ${sidedFacing("select(geometryNormal, shaded.normal / max(shadedLength, 1e-6), shadedLength > 1e-6)")};
   _ = normal;
   let albedo = shaded.albedo;
 ${unlitModel ? "" : `  let roughness = clamp(shaded.roughness, 0.04, 1.0);
@@ -2274,7 +2535,7 @@ ${unlitModel ? "" : `  let roughness = clamp(shaded.roughness, 0.04, 1.0);
   let surfaceMetallic = clamp(shaded.metallic, 0.0, 1.0);
   let surfaceSpecular = mix(vec3f(1.0), albedo.rgb, surfaceMetallic);
   _ = surfaceSpecular;
-`}`
+`}${customLobeLocals}`
         }`,
   );
   const surfaceLocals = meshSurface && custom === undefined && options.model !== "unlit"
@@ -2353,8 +2614,11 @@ ${shadowFactor(index)}    matte.${"xyz"[channel]} = 1.0 - shadow;
       ? `@group(0) @binding(1) var<storage, read> positions: array<vec3f>;\n${pointColor ? "@group(0) @binding(2) var<storage, read> pointColors: array<vec4f>;\n" : ""}${
           /* T1618b: a grid's own uv attribute, at the slot a mesh's has (a draw is one or the other). */
           gridUv ? `@group(0) @binding(${MESH_BINDINGS.uvs}) var<storage, read> gridUvs: array<vec2f>;\n` : ""
-        }`
+        }${tangentVarying === "attribute" ? `@group(0) @binding(${GRID_TANGENT_BINDING}) var<storage, read> gridTangents: array<vec3f>;\n` : ""}`
       : "";
+  /* T1928b: what the lobes declare at module scope: the sheen's table and functions where a
+     draw lights them, and the viewer-facing turn a grid with a front needs (a mesh has it). */
+  const lobeDeclarations = `${sheen ? SHEEN_FUNCTIONS_WGSL : ""}${sided && options.mesh === undefined ? FACE_VIEWER_WGSL : ""}`;
   const meshDeclarations =
     lines !== undefined
       ? `${linesStorageWgsl(lines, { prefix: INSTANCED_BINDING_PREFIX, base: INSTANCED_BINDING_BASE }, "params.modelNormal")}${lineInstanceAccessors}`
@@ -2363,7 +2627,7 @@ ${shadowFactor(index)}    matte.${"xyz"[channel]} = 1.0 - shadow;
     lines !== undefined
       ? linesVertexWgsl(custom !== undefined, options.lineCoverage === "equal")
       : options.mesh === undefined
-      ? surfaceMeshWgsl(pointColor, custom !== undefined, options.sheets === true, gridUv)
+      ? surfaceMeshWgsl(pointColor, custom !== undefined, options.sheets === true, gridUv, tangentVarying)
       : instanced === undefined
         ? meshVertexWgsl(pointColor, options.mesh, custom !== undefined)
         : meshInstancedVertexWgsl(instanced, custom !== undefined);
@@ -2375,10 +2639,10 @@ ${modelFields}  eye: vec4f,
   specular: vec4f,          // rgb specular colour, w = shininess
   material: vec4f,          // x = metallic, y = roughness, zw reserved
   grid: vec4f,              // cols, rows, wrapU, wrapV
-${lines === undefined ? "" : LINES_PARAM_FIELDS}${hair ? `${HAIR_PARAM_FIELDS}${options.hair?.lobes === undefined ? "" : HAIR_LOBES_FIELD}` : ""}${lightField}${shadowFields}${envField}${projectors.fields}${customFields}${lightGrid ? LIGHT_GRID_FIELDS_WGSL : ""}${mirror ? MIRROR_READ_FIELDS : mirrorPass ? MIRROR_PLANE_FIELD : ""}${depthFields}};
+${lines === undefined ? "" : LINES_PARAM_FIELDS}${hair ? `${HAIR_PARAM_FIELDS}${options.hair?.lobes === undefined ? "" : HAIR_LOBES_FIELD}` : ""}${lightField}${shadowFields}${envField}${projectors.fields}${customFields}${lobes === undefined ? "" : lobeFieldsWgsl(lobes)}${lightGrid ? LIGHT_GRID_FIELDS_WGSL : ""}${mirror ? MIRROR_READ_FIELDS : mirrorPass ? MIRROR_PLANE_FIELD : ""}${depthFields}};
 
 @group(0) @binding(0) var<uniform> params: SceneParams;
-${mirror ? mirrorReadDeclarationsWgsl() : mirrorPass ? MIRROR_TRAVEL_WGSL : ""}${pointBindings}${mapBindings}${shadowBindings}${envDeclarations}${aoDeclarations}${projectors.bindings}${meshDeclarations}${lightGrid ? lightGridDeclarationsWgsl() : ""}${customTextures}`;
+${mirror ? mirrorReadDeclarationsWgsl() : mirrorPass ? MIRROR_TRAVEL_WGSL : ""}${pointBindings}${mapBindings}${shadowBindings}${envDeclarations}${aoDeclarations}${projectors.bindings}${meshDeclarations}${lightGrid ? lightGridDeclarationsWgsl() : ""}${lobeDeclarations}${customTextures}`;
   const text = wgsl`${top}${customDeclarations}
 ${vertexStage}
 
@@ -3779,8 +4043,24 @@ const ALL_LINES_FEATURES: SceneShadingOptions = (() => {
   return { ...surface, lines: { groups: 1, position: { group: 0, offset: 0, type: "vec3f" }, width: { group: 0, offset: 0, type: "f32" }, tint: { group: 0, offset: 0, type: "vec4f" } } };
 })();
 
+/** T1928b: every lobe on, a grid's tangent from its points. */
+const ALL_LOBES: SurfaceLobesOption = { sheen: true, fibre: "attribute", wrap: true, transmission: true };
+/** T1928b: the same on a grid, which is where a tangent is the points'. */
+const ALL_GRID_LOBES_FEATURES: SceneShadingOptions = (() => {
+  const { mesh: _mesh, ...surface } = ALL_SURFACE_FEATURES;
+  return { ...surface, lobes: ALL_LOBES };
+})();
+
 export const SURFACE_RESERVED_NAMES: ReadonlySet<string> = new Set(
-  [ALL_SURFACE_FEATURES, ALL_INSTANCED_FEATURES, ALL_LINES_FEATURES, { ...ALL_LINES_FEATURES, model: "hair" as const, hair: { attenuate: true, lobes: "full" as const } }, { ...ALL_SURFACE_FEATURES, mirror: false, mirrorPass: true }]
+  [
+    ALL_SURFACE_FEATURES,
+    ALL_INSTANCED_FEATURES,
+    ALL_LINES_FEATURES,
+    { ...ALL_LINES_FEATURES, model: "hair" as const, hair: { attenuate: true, lobes: "full" as const } },
+    { ...ALL_SURFACE_FEATURES, mirror: false, mirrorPass: true },
+    ALL_GRID_LOBES_FEATURES,
+    { ...ALL_INSTANCED_FEATURES, lobes: { ...ALL_LOBES, fibre: "u" as const } },
+  ]
     .flatMap((features) => declaredNames(String(sceneSurfaceWgsl(features))))
     .filter((name) => name !== "surface"),
 );
@@ -3793,7 +4073,7 @@ export const SURFACE_RESERVED_NAMES: ReadonlySet<string> = new Set(
  */
 const MODULE_SCOPE_NAME = /^(?:@group\([^)]*\)\s*@binding\([^)]*\)\s*)?(?:var(?:<[^>]*>)?|const|override|alias)\s+([A-Za-z_]\w*)/gm;
 const SURFACE_BOUND_NAMES: ReadonlySet<string> = new Set(
-  [ALL_SURFACE_FEATURES, ALL_INSTANCED_FEATURES, ALL_LINES_FEATURES].flatMap((features) => [...String(sceneSurfaceWgsl(features)).matchAll(MODULE_SCOPE_NAME)].map((match) => match[1] as string)),
+  [ALL_SURFACE_FEATURES, ALL_INSTANCED_FEATURES, ALL_LINES_FEATURES, ALL_GRID_LOBES_FEATURES].flatMap((features) => [...String(sceneSurfaceWgsl(features)).matchAll(MODULE_SCOPE_NAME)].map((match) => match[1] as string)),
 );
 const SURFACE_BOUND_FAMILIES = /^(shadowMap|projectorCookie|projectorDepth|packed|mirrorMap)\d+$/;
 export const isSurfaceBoundName = (name: string): boolean => SURFACE_BOUND_NAMES.has(name) || SURFACE_BOUND_FAMILIES.test(name);
