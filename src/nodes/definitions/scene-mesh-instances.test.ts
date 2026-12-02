@@ -11,6 +11,7 @@ import { effectiveParameterSchema } from "../../domain/parameters/resolve.ts";
 import { cubePrimitive, encodeFixtureGlb } from "../../domain/mesh/glb.fixture.ts";
 import { prepareMesh } from "../../points/mesh.ts";
 import { SURFACE_RESERVED_NAMES } from "../shaders/scene-render.wgsl.ts";
+import { RESOLVE_WIDE_FROM } from "../shaders/instance-resolve.wgsl.ts";
 import type { GraphDocument, GraphNode } from "../../domain/types/graph.ts";
 import type { DispatchPassDescriptor, DrawPassDescriptor } from "../../runtime/backend/plan.ts";
 import { authoredPosition } from "../../runtime/backend/wgsl-source-map.ts";
@@ -239,6 +240,48 @@ describe("a Geometry drawing a mesh at every point (T1581b)", () => {
     expect(lit.map((pass) => [pass.id, pass.instances])).toEqual([
       ["shot0:scene:0", { indirect: "scratch:geo:instanceArgs" }],
       ["shot1:scene:0", { indirect: "scratch:geo:instanceArgs" }],
+    ]);
+  });
+
+  it("compacts WIDE over more than RESOLVE_WIDE_FROM slots: resolve, count and list, each the GPU wide (T1990b)", () => {
+    const over = (capacity: number, geometry: Record<string, unknown>): Pass[] => {
+      const document = graph({ geometry });
+      const nodes = { ...document.nodes } as Record<string, GraphNode>;
+      nodes["pts"] = { ...nodes["pts"]!, parameters: { ...nodes["pts"]!.parameters, capacity } } as GraphNode;
+      const compiled = compile({ ...document, nodes } as never);
+      expect(errors(compiled)).toEqual([]);
+      return passesOf(compiled);
+    };
+    const capacity = RESOLVE_WIDE_FROM + 1;
+    const blocks = Math.ceil(capacity / 256);
+    const passes = over(capacity, { group: "p.keep > 0.5" });
+    const resolves = passes.filter((pass): pass is DispatchPassDescriptor => pass.id.includes("instances:resolve"));
+    // Three dispatches the Geometry owns, in this order, before any draw.
+    expect(resolves.map((pass) => [pass.id, pass.workgroups])).toEqual([
+      ["geo:instances:resolve", [blocks, 1, 1]],
+      ["geo:instances:resolve:count", [1, 1, 1]],
+      ["geo:instances:resolve:list", [blocks, 1, 1]],
+    ]);
+    const firstDraw = passes.findIndex((pass) => pass.kind === "draw");
+    expect(passes.findIndex((pass) => pass.id === "geo:instances:resolve:list")).toBeLessThan(firstDraw);
+    // They hand each other one scratch buffer no draw binds; the count writes the arguments.
+    expect(resolves.map((pass) => [pass.id, pass.buffers?.map((buffer) => `${buffer.binding}=${buffer.resourceId}`)])).toEqual([
+      ["geo:instances:resolve", ["records=scratch:geo:instanceRecords", "scan=scratch:geo:instanceScan", "source0=scratch:pts:@points"]],
+      ["geo:instances:resolve:count", ["scan=scratch:geo:instanceScan", "drawArgs=scratch:geo:instanceArgs"]],
+      ["geo:instances:resolve:list", ["records=scratch:geo:instanceRecords", "scan=scratch:geo:instanceScan"]],
+    ]);
+    // The count and the list are told only how many slots and the arguments' vertex count.
+    expect(resolves[1]?.uniforms).toEqual({ count: capacity, vertexCount: 36 });
+    expect(resolves[2]?.uniforms).toEqual({ count: capacity, vertexCount: 36 });
+    // The draws read the count exactly as before: from the geometry's arguments.
+    const lit = passes.find((pass) => pass.id === "shot0:scene:0") as DrawPassDescriptor;
+    expect(lit.instances).toEqual({ indirect: "scratch:geo:instanceArgs" });
+    // At the threshold, the one workgroup; and a geometry that leaves nothing out never compacts.
+    expect(over(RESOLVE_WIDE_FROM, { group: "p.keep > 0.5" }).filter((pass) => pass.id.includes("instances:resolve")).map((pass) => [pass.id, (pass as DispatchPassDescriptor).workgroups])).toEqual([
+      ["geo:instances:resolve", [1, 1, 1]],
+    ]);
+    expect(over(capacity, {}).filter((pass) => pass.id.includes("instances:resolve")).map((pass) => [pass.id, (pass as DispatchPassDescriptor).workgroups])).toEqual([
+      ["geo:instances:resolve", [Math.ceil(capacity / 64), 1, 1]],
     ]);
   });
 

@@ -22,7 +22,7 @@ import { countedDrawSupport, resolveColorMap, resolveScalarMap } from "./points.
 import { attributeBinding } from "./point-storage.ts";
 import { meshNormalsFromTriangles, meshRingClaim } from "./mesh-ring-feed.ts";
 import { instanceRecordStorage, isPackedType, packedGroups } from "./instance-records.ts";
-import { instanceResolveWgsl, RESOLVE_ARGS_BINDING, RESOLVE_LIVE_BINDING, RESOLVE_RECORDS_BINDING, RESOLVE_SHADOW_ARGS_BINDING, RESOLVE_SOURCE_PREFIX, resolveWorkgroups, type InstanceResolveOptions } from "../shaders/instance-resolve.wgsl.ts";
+import { compactUniforms, instanceCountWgsl, instanceListWgsl, instanceResolveWgsl, RESOLVE_ARGS_BINDING, RESOLVE_LIVE_BINDING, RESOLVE_RECORDS_BINDING, RESOLVE_SCAN_BINDING, RESOLVE_SHADOW_ARGS_BINDING, RESOLVE_SOURCE_PREFIX, resolveBlocks, resolveRunsWide, resolveWorkgroups, type InstanceResolveOptions } from "../shaders/instance-resolve.wgsl.ts";
 import { bindInstanceAttributes } from "./instance-attributes.ts";
 import { applyMaterialOverrides } from "./material-overrides.ts";
 import { compileLightPoints, lightMapRefusal, lightSpotDraw, lightSpotWide, lightTablePlan, type LightTablePlan, type NamedLight, type PointLightSource } from "./light-points.ts";
@@ -1899,7 +1899,7 @@ export const geometryNode: NodeDefinition = {
      * so nothing downstream evaluates any of them again.
      */
     let instanceMesh: GeometryPayload["instanceMesh"];
-    let resolve: { pass: DispatchPassDescriptor; scratch: ScratchRequest[] } | undefined;
+    let resolve: { passes: DispatchPassDescriptor[]; scratch: ScratchRequest[] } | undefined;
     /* T1689b: what the node says about its Shadow Mesh while it still draws. */
     const shadowNotes: Array<NonNullable<CompiledNodeDescription["diagnostics"]>[number]> = [];
     if (meshShape) {
@@ -1974,11 +1974,14 @@ export const geometryNode: NodeDefinition = {
        * and a Render draws a geometry in up to fifteen passes.
        */
       const compact = resolvedGroup !== undefined || pointset.count !== undefined;
+      /* T1990b: over many slots the compaction runs wide, in three passes (instance-resolve.wgsl.ts). */
+      const wide = compact && resolveRunsWide(pointset.capacity);
       const records = instanceRecordStorage(nodeId, pointset.capacity, {
         tint: tintMap !== undefined,
         compact,
         fields: custom.bound.map((field) => ({ name: field.name, type: field.type })),
         ...(shadowShape === undefined ? {} : { shadowMesh: true }),
+        ...(wide ? { wide: true } : {}),
       });
       if (!records.ok) return refuseShape(records.errors.join(" "), "Lower the point capacity.");
       /* T1689b: a geometry that compacts draws by indirect arguments, and they hold a vertex
@@ -2017,36 +2020,87 @@ export const geometryNode: NodeDefinition = {
       };
       /* The object matrix as the three rows of its 3×4 (column-major in, rows out). */
       const objectRow = (row: number): number[] => [0, 1, 2, 3].map((column) => transform[column * 4 + row] as number);
+      const resolveUniforms = {
+        object0: objectRow(0),
+        object1: objectRow(1),
+        object2: objectRow(2),
+        translate: [...instanceTranslate, 0],
+        scale: [readNumber(parameters, "scale", 1), 0, 0, 0],
+        count: pointset.capacity,
+        vertexCount: shapeTopology.triangles * 3,
+        ...(shadowArgs === undefined || shadowTopology === null || shadowTopology.kind !== "mesh" ? {} : { shadowVertexCount: shadowTopology.triangles * 3 }),
+      };
+      const scan = records.scan;
+      const resolvePass: DispatchPassDescriptor = {
+        kind: "dispatch",
+        id: `${nodeId}:instances:resolve`,
+        shader: instanceResolveWgsl({ ...reads, groups: sources.count, ...(shadowArgs === undefined ? {} : { shadowArgs: true }), ...(scan === undefined ? {} : { wide: true }) }),
+        entryPoint: "main",
+        /* F1: compacting, ONE workgroup — its invocations share the count of what they
+           accept, which is what lets one dispatch resolve, compact and count. T1990b: over
+           many slots, a workgroup per block, and the count and list passes below. */
+        workgroups: resolveWorkgroups(compact, pointset.capacity),
+        buffers:
+          scan === undefined
+            ? [
+                { binding: RESOLVE_RECORDS_BINDING, resourceId: records.resourceId },
+                ...(records.args === undefined ? [] : [{ binding: RESOLVE_ARGS_BINDING, resourceId: records.args.resourceId }]),
+                ...(pointset.count === undefined ? [] : [{ binding: RESOLVE_LIVE_BINDING, resourceId: pointset.count.buffer }]),
+                ...sources.bindings(RESOLVE_SOURCE_PREFIX),
+                ...(shadowArgs === undefined ? [] : [{ binding: RESOLVE_SHADOW_ARGS_BINDING, resourceId: shadowArgs.resourceId }]),
+              ]
+            : [
+                { binding: RESOLVE_RECORDS_BINDING, resourceId: records.resourceId },
+                { binding: RESOLVE_SCAN_BINDING, resourceId: scan.resourceId },
+                ...(pointset.count === undefined ? [] : [{ binding: RESOLVE_LIVE_BINDING, resourceId: pointset.count.buffer }]),
+                ...sources.bindings(RESOLVE_SOURCE_PREFIX),
+              ],
+        uniforms: resolveUniforms,
+        uniformBinding: "params",
+        nodeId,
+      };
+      const widePasses: DispatchPassDescriptor[] =
+        scan === undefined || records.args === undefined || records.offsets.visible === undefined
+          ? []
+          : [
+              {
+                kind: "dispatch",
+                id: `${nodeId}:instances:resolve:count`,
+                shader: instanceCountWgsl({ shadowArgs: shadowArgs !== undefined }),
+                entryPoint: "main",
+                workgroups: [1, 1, 1],
+                buffers: [
+                  { binding: RESOLVE_SCAN_BINDING, resourceId: scan.resourceId },
+                  { binding: RESOLVE_ARGS_BINDING, resourceId: records.args.resourceId },
+                  ...(shadowArgs === undefined ? [] : [{ binding: RESOLVE_SHADOW_ARGS_BINDING, resourceId: shadowArgs.resourceId }]),
+                ],
+                uniforms: compactUniforms(resolveUniforms),
+                uniformBinding: "params",
+                nodeId,
+              },
+              {
+                kind: "dispatch",
+                id: `${nodeId}:instances:resolve:list`,
+                shader: instanceListWgsl({ visible: records.offsets.visible, shadowArgs: shadowArgs !== undefined }),
+                entryPoint: "main",
+                workgroups: [resolveBlocks(pointset.capacity), 1, 1],
+                buffers: [
+                  { binding: RESOLVE_RECORDS_BINDING, resourceId: records.resourceId },
+                  { binding: RESOLVE_SCAN_BINDING, resourceId: scan.resourceId },
+                ],
+                uniforms: compactUniforms(resolveUniforms),
+                uniformBinding: "params",
+                nodeId,
+              },
+            ];
       resolve = {
-        pass: {
-          kind: "dispatch",
-          id: `${nodeId}:instances:resolve`,
-          shader: instanceResolveWgsl({ ...reads, groups: sources.count, ...(shadowArgs === undefined ? {} : { shadowArgs: true }) }),
-          entryPoint: "main",
-          /* F1: compacting, ONE workgroup — its invocations share the count of what they
-             accept, which is what lets one dispatch resolve, compact and count. */
-          workgroups: resolveWorkgroups(compact, pointset.capacity),
-          buffers: [
-            { binding: RESOLVE_RECORDS_BINDING, resourceId: records.resourceId },
-            ...(records.args === undefined ? [] : [{ binding: RESOLVE_ARGS_BINDING, resourceId: records.args.resourceId }]),
-            ...(pointset.count === undefined ? [] : [{ binding: RESOLVE_LIVE_BINDING, resourceId: pointset.count.buffer }]),
-            ...sources.bindings(RESOLVE_SOURCE_PREFIX),
-            ...(shadowArgs === undefined ? [] : [{ binding: RESOLVE_SHADOW_ARGS_BINDING, resourceId: shadowArgs.resourceId }]),
-          ],
-          uniforms: {
-            object0: objectRow(0),
-            object1: objectRow(1),
-            object2: objectRow(2),
-            translate: [...instanceTranslate, 0],
-            scale: [readNumber(parameters, "scale", 1), 0, 0, 0],
-            count: pointset.capacity,
-            vertexCount: shapeTopology.triangles * 3,
-            ...(shadowArgs === undefined || shadowTopology === null || shadowTopology.kind !== "mesh" ? {} : { shadowVertexCount: shadowTopology.triangles * 3 }),
-          },
-          uniformBinding: "params",
-          nodeId,
-        },
-        scratch: [records.scratch, ...(records.args === undefined ? [] : [records.args.scratch]), ...(shadowArgs === undefined ? [] : [shadowArgs.scratch])],
+        passes: [resolvePass, ...widePasses],
+        scratch: [
+          records.scratch,
+          ...(records.args === undefined ? [] : [records.args.scratch]),
+          ...(shadowArgs === undefined ? [] : [shadowArgs.scratch]),
+          ...(scan === undefined ? [] : [scan.scratch]),
+        ],
       };
       instanceMesh = {
         pairs: shape.pairs,
@@ -2171,7 +2225,7 @@ export const geometryNode: NodeDefinition = {
     };
     const built =
       resolve !== undefined
-        ? ({ passes: [resolve.pass], scratch: resolve.scratch, scene: { out: payload } } as CompiledNodeDescription)
+        ? ({ passes: resolve.passes, scratch: resolve.scratch, scene: { out: payload } } as CompiledNodeDescription)
         : recomputed !== undefined
           ? ({ passes: [recomputed.pass], scratch: recomputed.scratch, scene: { out: payload } } as CompiledNodeDescription)
           : ({ passes: [], scene: { out: payload } } as CompiledNodeDescription);

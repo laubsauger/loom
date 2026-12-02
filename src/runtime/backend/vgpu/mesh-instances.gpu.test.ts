@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { GraphDocument, ProjectSettings } from "../../../domain/types/graph.ts";
 import { cubePrimitive, encodeFixtureGlb } from "../../../domain/mesh/glb.fixture.ts";
 import { instanceRecordStorage } from "../../../nodes/definitions/instance-records.ts";
+import { RESOLVE_WIDE_FROM, resolveRunsWide } from "../../../nodes/shaders/instance-resolve.wgsl.ts";
 import { prepareMesh } from "../../../points/mesh.ts";
 import { renderHeadless } from "../../../tests/headless/render-harness.ts";
 import { nodeGpuHost, probeDawn } from "./node-gpu-host.ts";
@@ -893,6 +894,70 @@ fn surface(s: SurfaceIn, p: Params) -> SurfaceOut {
     const none = await drawn(scene({ kernel: `${THREE}\n  q.keep = 0.0;`, geometry: { group: "p.keep > 0.5" } }));
     expect(none.args).toEqual([CUBE, 0, 0, 0]);
     expect(mask(none.bytes)).toEqual(cubes([]));
+  }, 180_000);
+});
+
+/**
+ * T1990b: a geometry over more than RESOLVE_WIDE_FROM slots compacts WIDE — resolve, count
+ * and list, three dispatches the GPU wide — where a smaller one keeps its one workgroup. What
+ * reaches the draws must be what the one workgroup hands them (`instance-resolve-wide.gpu.test`
+ * compares the two byte for byte); here it is the real stack, compile to pixels.
+ */
+describe("over many slots the compaction runs wide and draws what it drew (T1990b, §V147)", () => {
+  const CUBE = 36;
+  // 21,000 slots: 83 blocks of 256, the last one part full.
+  const MANY = RESOLVE_WIDE_FROM + 1_000;
+
+  it("draws the three instances 21,000 slots keep, and the picture is the three-point picture", async () => {
+    await requireDawn();
+    expect(resolveRunsWide(MANY)).toBe(true);
+    // Slots 5, 10,000 and the last are the three points THREE places; every other slot is
+    // somewhere on screen too, and not this geometry's.
+    const KEPT = [5, 10_000, MANY - 1];
+    const kernel = `  let k = select(select(select(0u, 3u, i == ${KEPT[2]}u), 2u, i == ${KEPT[1]}u), 1u, i == ${KEPT[0]}u);
+  q.keep = select(0.0, 1.0, k > 0u);
+  q.position = select(vec3f(f * 0.00005 - 3.0, 2.5, 0.0), vec3f(f32(k) * 2.0 - 4.0, 2.0 - f32(k), 0.0), k > 0u);`;
+    const kept = await drawn(scene({ capacity: MANY, kernel, geometry: { group: "p.keep > 0.5" } }));
+    expect(kept.args).toEqual([CUBE, 3, 0, 0]);
+    expect(visibleOf(kept.records, MANY, 3)).toEqual(KEPT);
+    expect(mask(kept.bytes)).toEqual(cubes(THREE_AT));
+    // The same picture, to the byte, as three points on the one workgroup's path.
+    const three = await drawn(scene({ kernel: `${THREE}\n  q.keep = 1.0;`, geometry: { group: "p.keep > 0.5" } }));
+    expect(three.args).toEqual([CUBE, 3, 0, 0]);
+    expect(Array.from(kept.bytes)).toEqual(Array.from(three.bytes));
+    // The wire cut: a Group that keeps every slot hands the draw all of them.
+    const all = await drawn(scene({ capacity: MANY, kernel: `${kernel}\n  q.keep = 1.0;`, geometry: { group: "p.keep > 0.5", scale: 0.05 } }));
+    expect(all.args).toEqual([CUBE, MANY, 0, 0]);
+  }, 180_000);
+
+  it("lists every seventh slot in slot order, and a counted pointset's live slots", async () => {
+    await requireDawn();
+    const expected = Array.from({ length: MANY }, (_, slot) => slot).filter((slot) => slot % 7 === 3);
+    const sparse = await drawn(scene({ capacity: MANY, kernel: "  q.position = vec3f(0.0);\n  q.keep = select(0.0, 1.0, i % 7u == 3u);", geometry: { group: "p.keep > 0.5", scale: 0.25 } }));
+    expect(sparse.args).toEqual([CUBE, expected.length, 0, 0]);
+    expect(visibleOf(sparse.records, MANY, expected.length)).toEqual(expected);
+    // A lifecycle over MANY slots whose odd ids die on the first frame: the survivors are
+    // compacted into the first half, and those are what the draws run.
+    const sim = node(
+      "sim",
+      "pointKernelAdvanced",
+      {
+        capacity: MANY,
+        seed: 1,
+        kernel: `fn process(p: Point, ctx: PointCtx) -> Point {
+  var q = p;
+  if (ctx.frameIndex == 0u) { q.id = ctx.index; }
+  q.position = vec3f(0.0);
+  q.velocity = vec3f(0.0);
+  if (q.id % 2u == 1u) { q.alive = 0u; }
+  return q;
+}`,
+      },
+      "kernel_sim",
+    );
+    const live = await drawn(scene({ source: sim, geometry: { scale: 0.25 } }), 3);
+    expect(live.args).toEqual([CUBE, MANY / 2, 0, 0]);
+    expect(visibleOf(live.records, MANY, MANY / 2)).toEqual(Array.from({ length: MANY / 2 }, (_, slot) => slot));
   }, 180_000);
 });
 
