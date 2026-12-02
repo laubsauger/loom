@@ -92,14 +92,17 @@ figure at the origin facing +Z, the floor at y = 0 (the floor itself is a grid i
 ```bash
 $B --background --factory-startup --python tools/blender/pom-pom-mirror/suit.py
 $B --background --factory-startup --python tools/blender/pom-pom-mirror/suit.py -- \
-   --profile marshmallow --out public/media/pom-pom-mirror/marshmallow-shell.glb
+   --profile marshmallow --voxel 0.024 --out public/media/pom-pom-mirror/marshmallow-shell.glb
 ```
 
 Writes `suit-shell.glb` (object `suit`, 9,774 vertices, 19,544 triangles, about 2 minutes, no random
 numbers): one closed, consistently wound skin of genus 0 over the fixture's rest body, the offset surface
 at a thickness per body part (`OFFSETS`: 3 cm on hands and head to 7 cm on the torso), so the fingers
 fuse into a mitten and the armpits, crotch and chin fill; smoothed (the face a dome), remeshed to about
-2 cm edges. In the groom frame, so a kernel binds it to any body through `canon`. TEXCOORD_0 is data,
+2 cm edges, the trunk faired again with a 9 cm kernel (a round chest, not the pectorals under the suit).
+The Marshmallow's (`marshmallow-shell.glb`, object `marshmallow`, 10,304 vertices, 8 to 14 cm thick) comes
+from the same script with its own offsets. In the groom frame, so a kernel binds it to any body through `canon`. TEXCOORD_0 is data,
 not a texture: u the vertex's own limb colliders (13 bits, the strip solver's capsules), v its body
 part. The script checks the skin is closed and outward and prints its counts, volume and thickness.
-Read by `kernel_suit_bind` and `kernel_suit` in the show (NEXT-LOOKS.md section 9).
+Read by `kernel_suit_bind` and `kernel_suit` (and the Marshmallow's twins) in the show (NEXT-LOOKS.md
+sections 9 and 10).

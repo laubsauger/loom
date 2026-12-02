@@ -21,7 +21,8 @@ kernel binds each vertex to whichever body is wired through `canon`. Made as an 
      the crotch, under the chin) is filled, and cells below the floor are outside (flat soles on
      y = 0, as the floor will press them);
   3. the zero crossing as a mesh (surface nets), then Taubin smoothing (no shrinking): the face a
-     dome, the fused fingers a rounded mitten;
+     dome, the fused fingers a rounded mitten; the trunk faired again at a wide scale (--fair-radius),
+     so the chest is round and not the pectorals and sternum under 7 cm of suit;
   4. a voxel remesh at --voxel to the density the solver runs at, triangulated, smoothed a little,
      the largest piece kept (a voxel remesh can leave a crumb).
 
@@ -236,6 +237,29 @@ def surface_nets(field, lo, cell):
     return positions, triangles
 
 
+def fair(positions, weight, radius, iterations, lam=0.5, mu=-0.53):
+    """Taubin's lambda/mu steps with a WIDE kernel (a Gaussian average over Radius, not the one-ring),
+    weighted per vertex: a low-pass that takes out shapes many cells across (the pectorals and the
+    sternum under 7 cm of suit) and keeps the volume, where the one-ring kernel only takes out cells."""
+    moving = np.flatnonzero(weight > 1e-3)
+    p = positions.copy()
+    for _ in range(iterations):
+        for step in (lam, mu):
+            tree = KDTree(len(p))
+            for i, q in enumerate(p):
+                tree.insert(q, i)
+            tree.balance()
+            target = p.copy()
+            for i in moving:
+                found = tree.find_range(p[i], radius)
+                idx = np.array([f[1] for f in found])
+                d = np.array([f[2] for f in found])
+                w = np.exp(-(d / (0.5 * radius)) ** 2)
+                target[i] = (p[idx] * w[:, None]).sum(0) / w.sum()
+            p = p + step * weight[:, None] * (target - p)
+    return p
+
+
 def to_object(name, positions, triangles):
     me = bpy.data.meshes.new(name)
     me.from_pydata([tuple(v) for v in positions], [], [tuple(int(i) for i in t) for t in triangles])
@@ -365,6 +389,8 @@ def main():
     ap.add_argument("--smooth", type=int, default=90)
     ap.add_argument("--smooth-extremities", type=int, default=150)
     ap.add_argument("--smooth-final", type=int, default=20)
+    ap.add_argument("--fair", type=int, default=6)
+    ap.add_argument("--fair-radius", type=float, default=0.09)
     args = ap.parse_args(argv)
     for obj in list(bpy.data.objects):
         bpy.data.objects.remove(obj)
@@ -404,6 +430,15 @@ def main():
     # The voxel remesh leaves its vertices a little off the smooth surface (a jitter a few tenths of a
     # millimetre deep, which a gold mirror shows as ragged highlight edges): smoothed out here.
     shell = taubin(shell, shell_triangles, args.smooth_final)
+    # The trunk faired at a wide scale: an inflated suit is round over the chest and belly, and the
+    # pectorals and sternum carried through the offset read on a gold mirror as a scalloped edge to
+    # every highlight across the shoulders.
+    trunk = np.array([part_of(n)[0] in ("torso", "neck") for n in names], float)
+    trunk_share = np.zeros(count)
+    for k in range(4):
+        trunk_share += weights[:, k] * trunk[joints[:, k]]
+    trunk_share /= np.maximum(weights.sum(1), 1e-9)
+    shell = fair(shell, np.array([trunk_share[near.find(p)[1]] for p in shell]) ** 2, args.fair_radius, args.fair)
     genus, volume, area = check(shell, shell_triangles)
     shell_normals = vertex_normals(shell, shell_triangles)
 
