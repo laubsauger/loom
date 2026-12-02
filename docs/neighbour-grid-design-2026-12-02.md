@@ -43,7 +43,12 @@ it cannot feed the kernel that moves the points (a node fed the kernel's output 
 4. **Three parameters, shown on a kernel that calls the helpers:** Neighbour Cell (metres, a per-frame value, so
    it can follow a size), Neighbour Grid (16, 32, 64 or 128 buckets a side, compile-time: it sizes the buffers),
    Neighbour Mask (an f32 or u32 attribute; a point where it reads 0 is left out: empty slots, dead points,
-   another layer).
+   another layer). A fourth since §T1980b, **Neighbours** (On by default, compile-time): use is detected from
+   the text, so a kernel whose queries sit behind a value at 0 still built the grid; Off drops the seven passes
+   and both buffers from the plan, as Build Once drops a Mesh SDF's, and the helpers walk nothing (`nbrCount()`
+   and `nbrCellSize()` read 0). A switch, not a cell of 0: the cell is a per-frame value, and a value that
+   changed the plan at one point would recompile on every frame that crossed it. Driven by an expression it
+   still works, at the price of a full compile every frame (the frame compiler names it).
 5. **Deterministic:** each bucket's slots ascend, so the index is the same bits on every run (asserted on Dawn).
 
 ## How the others do it

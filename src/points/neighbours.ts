@@ -94,6 +94,28 @@ export interface KernelNeighbourRequest {
 }
 
 /**
+ * T1980b — NEIGHBOURS OFF: the kernel still calls the helpers, and they walk nothing. No grid
+ * is built, bound or sized, so the seven build passes leave the plan (`neighbourQueryWgsl`).
+ */
+export interface KernelNeighboursOff {
+  readonly off: true;
+}
+
+/** What a kernel's walk is, the same struct whether the grid is built or off. */
+const NBR_QUERY_STRUCT = `struct NbrQuery {
+  /* The point nbrNext stepped to: a slot of this kernel's points (pointAt(q.slot)). */
+  slot: u32,
+  at: u32,
+  end: u32,
+  x: i32,
+  y: i32,
+  z: i32,
+  lo: vec3i,
+  hi: vec3i,
+};
+`;
+
+/**
  * The cell of a position: one WGSL text, written into the build's count pass and into the
  * kernel's query, so the two cannot disagree about a point on a cell's boundary. A
  * multiplication by the inverse (correctly rounded), never a division (2.5 ulp in WGSL).
@@ -120,25 +142,31 @@ export function nbrCellOfWgsl(name: string): string {
  *
  * The box is grown by (r + Cell) / 4096 each side: a point the kernel finds within r (its own
  * f32 distance, rounded) is never in a cell one past the box's edge.
+ *
+ * T1980b: with Neighbours Off the same four helpers read no binding: every walk is empty,
+ * `nbrCount()` is 0 and `nbrCellSize()` 0, so a kernel whose search is a mode compiles either way.
  */
-export function neighbourQueryWgsl(request: KernelNeighbourRequest): string {
+export function neighbourQueryWgsl(request: KernelNeighbourRequest | KernelNeighboursOff): string {
+  if ("off" in request) {
+    return `/* T1980b: Neighbours is Off on this node: no neighbour grid is built, and every walk is empty. */
+${NBR_QUERY_STRUCT}
+fn nbrQuery(p: vec3f, radius: f32) -> NbrQuery {
+  return NbrQuery(0u, 0u, 0u, 0, 0, 0, vec3i(0), vec3i(0));
+}
+
+fn nbrNext(q: ptr<function, NbrQuery>) -> bool { return false; }
+
+fn nbrCount() -> u32 { return 0u; }
+
+fn nbrCellSize() -> f32 { return 0.0; }
+`;
+  }
   const g = request.grid;
   const start = NBR_START;
   const list = nbrListWord(g);
   return `/* T1946b: a walk over this kernel's own points near p, through the neighbour grid built over
    them at the start of this frame (Neighbour Cell, Neighbour Grid). */
-struct NbrQuery {
-  /* The point nbrNext stepped to: a slot of this kernel's points (pointAt(q.slot)). */
-  slot: u32,
-  at: u32,
-  end: u32,
-  x: i32,
-  y: i32,
-  z: i32,
-  lo: vec3i,
-  hi: vec3i,
-};
-
+${NBR_QUERY_STRUCT}
 ${nbrCellOfWgsl("nbrCellOf_")}
 /* Every point whose cell lies in the box of cells round [p - radius, p + radius], each once:
    test the distance yourself. */

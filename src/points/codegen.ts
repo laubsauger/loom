@@ -12,7 +12,7 @@ import { regionAccessorWgsl, regionStoreWgsl } from "./packing.ts";
 import { SDF_NOW_REFERENCE, SDF_PREV_REFERENCE, meshSdfQueryWgsl } from "./mesh-sdf.ts";
 import type { KernelSdfRequest } from "./mesh-sdf.ts";
 import { NBR_REFERENCE, neighbourQueryWgsl } from "./neighbours.ts";
-import type { KernelNeighbourRequest } from "./neighbours.ts";
+import type { KernelNeighbourRequest, KernelNeighboursOff } from "./neighbours.ts";
 import type { EmittedWgsl } from "../runtime/backend/wgsl.ts";
 import { generatedOnce, wgsl } from "../runtime/backend/wgsl.ts";
 import type { WgslPosition } from "../runtime/backend/wgsl-source-map.ts";
@@ -250,9 +250,10 @@ export interface KernelModuleRequest {
    * the advanced one, which offers no `pointAt`, does not). Called, the module binds the
    * grid as `nbrGrid` and writes the helpers (`src/points/neighbours.ts`) and says so in
    * `usesNeighbours`, which is what makes the node emit the build passes. Uncalled, nothing
-   * is bound and the text is the text it was (§V309).
+   * is bound and the text is the text it was (§V309). T1980b: OFF, the helpers are written and
+   * walk nothing, nothing is bound, and `usesNeighbours` is false, so nothing is built.
    */
-  readonly neighbours?: KernelNeighbourRequest;
+  readonly neighbours?: KernelNeighbourRequest | KernelNeighboursOff;
 }
 
 /**
@@ -1373,7 +1374,9 @@ function buildGenerateKernelModule(request: KernelModuleRequest): KernelModuleRe
   /* T1946b: the neighbour grid, after the field and before the live count, so a kernel that
      calls none of its helpers keeps every binding number it had. */
   const neighbourRead = usesNeighbours && lifecycle === undefined ? request.neighbours : undefined;
-  if (neighbourRead !== undefined) {
+  /* T1980b: Neighbours Off writes the helpers over no binding. */
+  const neighbourGrid = neighbourRead !== undefined && !("off" in neighbourRead) ? neighbourRead : undefined;
+  if (neighbourGrid !== undefined) {
     bindings.push({ variable: "nbrGrid", binding: nextBinding, access: "read", role: "neighbours" });
     nextBinding += 1;
   }
@@ -1405,7 +1408,7 @@ function buildGenerateKernelModule(request: KernelModuleRequest): KernelModuleRe
           `${lookupTriangles === undefined ? "" : " plus the lookup's triangle list"}` +
           `${readsRing(ringRead) ? ` plus the mesh's one-ring${ringRead.triangle ? " and its triangle list" : ""}` : ""}` +
           `${sdfRead === undefined ? "" : usesSdfPrev ? " plus both halves of the sdf field" : " plus the sdf field"}` +
-          `${neighbourRead === undefined ? "" : " plus the neighbour grid"} — ` +
+          `${neighbourGrid === undefined ? "" : " plus the neighbour grid"} — ` +
           `and the WebGPU baseline maxStorageBuffersPerShaderStage is ${MAX_KERNEL_STORAGE_BINDINGS} (§V588). ` +
           `Attribute COUNT is no longer the limit (T1076); this many buffers means the attributes ` +
           `arrive from ${producers} different upstream producers by reference${lookupFields.length === 0 ? "" : ", the lookup input's included"}. Collapse the chain — ` +
@@ -1735,7 +1738,7 @@ ${stores}
     usesFirstRun,
     usesSteps,
     usesParams: paramFields,
-    usesNeighbours: neighbourRead !== undefined,
+    usesNeighbours: neighbourGrid !== undefined,
     /* T587: the GROUP predicate is scanned with the kernel because it compiles against the
        same `PointCtx` — a predicate gating on `ctx.time` wraps exactly as loudly. */
     notices: noticesOf(wrappingClockNotice("kernel", kernel, groupSource)),

@@ -179,6 +179,8 @@ interface Case {
   readonly kernel?: string;
   readonly attributes?: string;
   readonly substeps?: number;
+  /** T1980b: the Neighbours switch, stored only when given. */
+  readonly neighbours?: boolean;
 }
 
 interface Run {
@@ -204,6 +206,7 @@ async function withCase<T>(spec: Case, body: (run: Run) => Promise<T>): Promise<
     neighbourGrid: String(spec.grid ?? 16),
     ...(spec.masked === true ? { neighbourMask: "on" } : {}),
     ...(spec.substeps === undefined ? {} : { substeps: spec.substeps }),
+    ...(spec.neighbours === undefined ? {} : { neighbours: spec.neighbours }),
   });
   const nodes = {
     subject,
@@ -490,5 +493,29 @@ fn process(p: Point, ctx: PointCtx) -> Point {
       expect(runs.length).toBe(4);
       expect(new Set(Array.from(seen.words.subarray(0, 512)))).toEqual(new Set([1]));
     });
+  });
+
+  it("Neighbours Off (T1980b): no build pass is encoded, every walk is empty, and the points are where they always were", async () => {
+    /* The same kernel and points as the random case. With the grid off its walk finds nothing
+       (and nbrCount and nbrCellSize read 0), while its brute-force walk over the same points
+       still finds every neighbour: the walk is empty because the grid is off, not because
+       there is nothing near. */
+    const sample = async (neighbours: boolean): Promise<{ encoded: string[]; found: number[]; walk: number[]; brute: number[] }> =>
+      withCase({ capacity: 4096, shape: 0, radius: 0.25, neighbours }, async (run) => {
+        run.render(0);
+        run.render(1);
+        const words = async (attribute: string): Promise<number[]> => Array.from((await run.read(attribute)).words.subarray(0, 4096 * 4));
+        return { encoded: run.encoded(), found: await words("found"), walk: await words("walk"), brute: await words("brute") };
+      });
+    const off = await sample(false);
+    const on = await sample(true);
+    expect(off.encoded).toEqual(["kernel"]);
+    expect(on.encoded.filter((name) => name.startsWith("nbr:"))).toHaveLength(7);
+    expect(new Set(off.found)).toEqual(new Set([0]));
+    expect(new Set(off.walk)).toEqual(new Set([0]));
+    // The brute-force walk is the grid's own answer when it is on, and unchanged when it is off.
+    expect(off.brute).toEqual(on.brute);
+    expect(on.found).toEqual(on.brute);
+    expect(on.brute.filter((_, i) => i % 4 === 0).reduce((sum, count) => sum + count, 0)).toBeGreaterThan(4096 * 3);
   });
 });

@@ -12,6 +12,7 @@ import {
   nbrScanBlocks,
   nbrWorkWords,
   type KernelNeighbourRequest,
+  type KernelNeighboursOff,
 } from "../../points/neighbours.ts";
 import {
   NBR_WORKGROUP,
@@ -42,8 +43,28 @@ import { storedStaticValue } from "../../domain/parameters/slots.ts";
 const INDEX_KEY = "neighbours";
 const WORK_KEY = "neighboursWork";
 
-/** The three parameters, shown on a kernel that calls the helpers (or that stored one). */
+/** T1980b: what the three below say while Neighbours is Off. */
+const whileOff = (values: Readonly<Record<string, ParameterValue>>): string | null =>
+  values["neighbours"] === false ? "Neighbours is Off: no grid is built." : null;
+
+/** The grid's parameters, shown on a kernel that calls the helpers (or that stored one). */
 export const NEIGHBOUR_PARAMETERS: ParameterSchema = {
+  /*
+   * T1980b — THE GRID'S STRUCTURAL OFF. Use is detected from the kernel's text, so a kernel
+   * whose queries sit behind a value at 0 still built the grid every frame (seven passes, up to
+   * 0.1 ms). Off drops the passes and the buffers from the plan, as Build Once drops a Mesh
+   * SDF's (T1966b), and the helpers walk nothing. A switch rather than a cell of 0: the cell is
+   * a per-frame value that may follow a size, and a value that changed the plan at one point
+   * would recompile on every frame it crossed it.
+   */
+  neighbours: {
+    type: "boolean",
+    label: "Neighbours",
+    default: true,
+    compileTime: true,
+    description:
+      "On: the node builds the neighbour grid at the start of every frame. Off: no grid is built or held, nbrQuery walks nothing, nbrCount() reads 0 and nbrCellSize() 0, and the kernel costs what it would without the helpers. For a kernel whose neighbour search is a mode (contact a look switches off): a grid behind a parameter at 0 is still built, this switch is what stops it. Switching it is a recompile, as any structural parameter is: store it in a preset, do not drive it per frame.",
+  },
   neighbourCell: {
     type: "number",
     label: "Neighbour Cell",
@@ -54,6 +75,7 @@ export const NEIGHBOUR_PARAMETERS: ParameterSchema = {
     step: 0.001,
     description:
       "The neighbour grid's cell, in metres: the grid sorts this kernel's points into cubes this size at the start of every frame, and nbrQuery(p, r) walks the cubes round p that reach r. Any radius is answered exactly; the cell sets the cost: about the largest radius the kernel asks for is quickest (a 3 × 3 × 3 box of cells). A per-frame value, so it can follow a size.",
+    inactiveWhen: whileOff,
   },
   neighbourGrid: {
     type: "enum",
@@ -63,6 +85,7 @@ export const NEIGHBOUR_PARAMETERS: ParameterSchema = {
     compileTime: true,
     description:
       "Buckets along each side of the neighbour grid. Space is not bounded: cells repeat every this many along each axis (a cell and the one this many cells away share a bucket), which costs a query extra points to test, never a missed one. Choose it so the points span fewer cells than this along each axis (a body at a 10 cm cell: 32). Memory: one word a bucket and three a point.",
+    inactiveWhen: whileOff,
   },
   neighbourMask: {
     type: "string",
@@ -71,11 +94,12 @@ export const NEIGHBOUR_PARAMETERS: ParameterSchema = {
     compileTime: true,
     description:
       "An f32 or u32 attribute of this kernel: a point where it reads 0 is left out of the neighbour grid (an empty slot, a dead point, another layer), so no query walks it. Read at the start of the frame, as the positions are. Empty: every point is in the grid.",
+    inactiveWhen: whileOff,
   },
 };
 
 /**
- * The parameters a placed kernel shows: all three when its kernel or group calls the helpers,
+ * The parameters a placed kernel shows: all of them when its kernel or group calls the helpers,
  * and any one it stored; none otherwise, so a kernel that does not ask is the node it was.
  */
 export function neighbourParametersFor(stored: Readonly<Record<string, unknown>>): ParameterSchema {
@@ -99,11 +123,12 @@ function refusal(nodeId: string, message: string, suggestion: string): { readonl
   };
 }
 
-/** The codegen request: the grid's buckets a side, from Neighbour Grid. */
+/** The codegen request: the grid's buckets a side, from Neighbour Grid; or Off (T1980b), which reads no other. */
 export function neighbourRequestOf(
   nodeId: string,
   parameters: Params,
-): KernelNeighbourRequest | { readonly refusal: CompiledNodeDescription } {
+): KernelNeighbourRequest | KernelNeighboursOff | { readonly refusal: CompiledNodeDescription } {
+  if (parameters["neighbours"] === false) return { off: true };
   const raw = parameters["neighbourGrid"] ?? String(NBR_DEFAULT_GRID);
   const grid = Number(raw);
   if (!(NBR_GRID_SIZES as readonly number[]).includes(grid)) {
