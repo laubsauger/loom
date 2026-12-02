@@ -2108,7 +2108,7 @@
             0.17,
             0.04
           ],
-          "crown": 1.0,
+          "crown": 1,
           "droop": 0.5,
           "feet": 0.75,
           "hands": 0.8,
@@ -2123,7 +2123,7 @@
           "liftVary": 0.7,
           "lotSize": 0.16,
           "narrow": 0.3,
-          "openLift": 1.0,
+          "openLift": 1,
           "outward": 0.3,
           "patches": 0.35,
           "roll": 0.45,
@@ -2192,7 +2192,7 @@
           "attributes": "[{\"name\":\"position\",\"type\":\"vec3f\",\"default\":[0,0,0],\"semantic\":\"position\"},{\"name\":\"orient\",\"type\":\"vec4f\",\"default\":[0,0,0,1]},{\"name\":\"tint\",\"type\":\"vec4f\",\"default\":[1,1,1,1]},{\"name\":\"flow\",\"type\":\"vec3f\",\"default\":[0,0,0]},{\"name\":\"near\",\"type\":\"vec4u\",\"default\":[0,0,0,0]},{\"name\":\"size\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"variant\",\"type\":\"f32\",\"default\":[-1]},{\"name\":\"pitch\",\"type\":\"f32\",\"default\":[0.4]},{\"name\":\"yaw\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"pitchVel\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"yawVel\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"restPitch\",\"type\":\"f32\",\"default\":[0.4]},{\"name\":\"restYaw\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"stage\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"alive\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"shade\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"under\",\"type\":\"vec4u\",\"default\":[0,0,0,0]},{\"name\":\"gap\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"lying\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"board\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"span\",\"type\":\"f32\",\"default\":[0.1]},{\"name\":\"tipColor\",\"type\":\"vec3f\",\"default\":[1,1,1]},{\"name\":\"foil\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"film\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"fit\",\"type\":\"f32\",\"default\":[1]}]",
           "board": 0,
           "bounce": 0.3,
-          "bounceSpeed": 1.0,
+          "bounceSpeed": 1,
           "byPart": 1,
           "capacity": 40000,
           "carry": 0.4,
@@ -2667,6 +2667,19 @@
           ],
           "inner": 0.12,
           "metallic": 0,
+          "mode": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('kernel_seeds').par.mode"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
           "model": "pbr",
           "progress": {
             "bindings": {
@@ -2697,19 +2710,6 @@
               }
             },
             "mode": "expression"
-          },
-          "mode": {
-            "mode": "expression",
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('kernel_seeds').par.mode"
-              },
-              "static": {
-                "kind": "static",
-                "value": 0
-              }
-            }
           }
         },
         "position": {
@@ -2923,6 +2923,19 @@
           ],
           "inner": 0.12,
           "metallic": 0,
+          "mode": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('kernel_seeds').par.mode"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
           "model": "pbr",
           "progress": {
             "bindings": {
@@ -2953,19 +2966,6 @@
               }
             },
             "mode": "expression"
-          },
-          "mode": {
-            "mode": "expression",
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('kernel_seeds').par.mode"
-              },
-              "static": {
-                "kind": "static",
-                "value": 0
-              }
-            }
           }
         },
         "position": {
@@ -3312,323 +3312,21 @@
             1,
             1
           ],
-          "edgeColor": [
-            0.55,
-            0.75,
-            1
-          ],
-          "edgeColor.b": {
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('light_edge').par.color.b"
-              },
-              "static": {
-                "kind": "static",
-                "value": 1
-              }
-            },
-            "mode": "expression"
-          },
-          "edgeColor.g": {
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('light_edge').par.color.g"
-              },
-              "static": {
-                "kind": "static",
-                "value": 0.75
-              }
-            },
-            "mode": "expression"
-          },
-          "edgeColor.r": {
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('light_edge').par.color.r"
-              },
-              "static": {
-                "kind": "static",
-                "value": 0.55
-              }
-            },
-            "mode": "expression"
-          },
-          "edgePos": [
-            -4.3,
-            1.7,
-            -1.3
-          ],
-          "edgePos.x": {
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('light_edge').par.position.x"
-              },
-              "static": {
-                "kind": "static",
-                "value": -4.3
-              }
-            },
-            "mode": "expression"
-          },
-          "edgePos.y": {
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('light_edge').par.position.y"
-              },
-              "static": {
-                "kind": "static",
-                "value": 1.7
-              }
-            },
-            "mode": "expression"
-          },
-          "edgePos.z": {
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('light_edge').par.position.z"
-              },
-              "static": {
-                "kind": "static",
-                "value": -1.3
-              }
-            },
-            "mode": "expression"
-          },
-          "edgePower": {
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('light_edge').par.intensity"
-              },
-              "static": {
-                "kind": "static",
-                "value": 30
-              }
-            },
-            "mode": "expression"
-          },
-          "keyColor": [
-            1,
-            0.93,
-            0.82
-          ],
-          "keyColor.b": {
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('light_key').par.color.b"
-              },
-              "static": {
-                "kind": "static",
-                "value": 0.82
-              }
-            },
-            "mode": "expression"
-          },
-          "keyColor.g": {
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('light_key').par.color.g"
-              },
-              "static": {
-                "kind": "static",
-                "value": 0.93
-              }
-            },
-            "mode": "expression"
-          },
-          "keyColor.r": {
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('light_key').par.color.r"
-              },
-              "static": {
-                "kind": "static",
-                "value": 1
-              }
-            },
-            "mode": "expression"
-          },
-          "keyPos": [
-            -3.1,
-            2.4,
-            2.2
-          ],
-          "keyPos.x": {
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('light_key').par.position.x"
-              },
-              "static": {
-                "kind": "static",
-                "value": -3.1
-              }
-            },
-            "mode": "expression"
-          },
-          "keyPos.y": {
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('light_key').par.position.y"
-              },
-              "static": {
-                "kind": "static",
-                "value": 2.4
-              }
-            },
-            "mode": "expression"
-          },
-          "keyPos.z": {
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('light_key').par.position.z"
-              },
-              "static": {
-                "kind": "static",
-                "value": 2.2
-              }
-            },
-            "mode": "expression"
-          },
-          "keyPower": {
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('light_key').par.intensity"
-              },
-              "static": {
-                "kind": "static",
-                "value": 34
-              }
-            },
-            "mode": "expression"
-          },
           "metallic": 0,
           "model": "pbr",
           "pale": 0.3,
-          "rimColor": [
-            1,
-            0.72,
-            0.5
-          ],
-          "rimColor.b": {
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('light_rim').par.color.b"
-              },
-              "static": {
-                "kind": "static",
-                "value": 0.5
-              }
-            },
-            "mode": "expression"
-          },
-          "rimColor.g": {
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('light_rim').par.color.g"
-              },
-              "static": {
-                "kind": "static",
-                "value": 0.72
-              }
-            },
-            "mode": "expression"
-          },
-          "rimColor.r": {
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('light_rim').par.color.r"
-              },
-              "static": {
-                "kind": "static",
-                "value": 1
-              }
-            },
-            "mode": "expression"
-          },
-          "rimPos": [
-            2.85,
-            2.3,
-            -1.84
-          ],
-          "rimPos.x": {
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('light_rim').par.position.x"
-              },
-              "static": {
-                "kind": "static",
-                "value": 2.85
-              }
-            },
-            "mode": "expression"
-          },
-          "rimPos.y": {
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('light_rim').par.position.y"
-              },
-              "static": {
-                "kind": "static",
-                "value": 2.3
-              }
-            },
-            "mode": "expression"
-          },
-          "rimPos.z": {
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('light_rim').par.position.z"
-              },
-              "static": {
-                "kind": "static",
-                "value": -1.84
-              }
-            },
-            "mode": "expression"
-          },
-          "rimPower": {
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('light_rim').par.intensity"
-              },
-              "static": {
-                "kind": "static",
-                "value": 30
-              }
-            },
-            "mode": "expression"
-          },
           "roughness": 0.5,
           "sheen": 0.6,
-          "source": "// A leaf blade (kernel_leaves_blades): thin and two-sided, matte-satin above and paler below,\n// its fold along the midrib, and light that crosses it from a lamp behind.\n// The surface is a sheet per leaf: s.uv.x runs across the blade (0 one edge, 0.5 the midrib,\n// 1 the other edge), s.uv.y from the stem (0) to the tip (1). The sheet's own normal faces the\n// leaf's UPPER face (away from the skin), so which face is seen is the sign of that normal\n// toward the eye; the normal handed on to the lights is the one facing the viewer.\n// The per-leaf colour arrives as the tint; its alpha is 1 on an accent leaf.\n// LIGHT THROUGH THE LEAF: a lamp on the upper side of a leaf whose under face is seen lights\n// that face through the blade, warmer and yellower. Only a lamp on the upper side counts, so a\n// leaf the body stands between is not lit through (no lamp reaches the under face of a leaf on\n// the far side of the body). Not shadowed by other leaves: kept small.\nstruct Params {\n  sheen: f32,        // @default 0.6  Roughness of the upper face: satin.\n  under: f32,        // @default 0.75  Roughness of the under face: matte.\n  pale: f32,         // @default 0.3  How much paler and greyer the under face is.\n  vein: f32,         // @default 0.25  How much lighter the midrib is.\n  stemTone: f32,     // @default 0.75  Brightness at the stem against the blade.\n  tipTone: f32,      // @default 1.08  Brightness toward the tip against the blade.\n  through: vec3f,    // @default [1.0, 1.1, 0.3]  What light crossing a leaf becomes: warmer, yellower.\n  throughGain: f32,  // @default 0.35  How much of a lamp crosses a leaf.\n  keyPos: vec3f,     // @default [-3.1, 2.4, 2.2]  light_key's place.\n  keyColor: vec3f,   // @default [1, 0.93, 0.82]  light_key's colour.\n  keyPower: f32,     // @default 34  light_key's intensity.\n  rimPos: vec3f,     // @default [2.85, 2.3, -1.84]  light_rim's place.\n  rimColor: vec3f,   // @default [1, 0.72, 0.5]  light_rim's colour.\n  rimPower: f32,     // @default 30  light_rim's intensity.\n  edgePos: vec3f,    // @default [-4.3, 1.7, -1.3]  light_edge's place.\n  edgeColor: vec3f,  // @default [0.55, 0.75, 1]  light_edge's colour.\n  edgePower: f32,    // @default 30  light_edge's intensity.\n};\n\nfn lamp(at: vec3f, upper: vec3f, pos: vec3f, colour: vec3f, power: f32) -> vec3f {\n  let to = pos - at;\n  let d2 = max(dot(to, to), 0.25);\n  return colour * (power / d2) * max(dot(upper, to * inverseSqrt(d2)), 0.0);\n}\n\nfn surface(s: SurfaceIn, p: Params) -> SurfaceOut {\n  var o = surfaceDefaults(s);\n  let toEye = s.eye - s.world;\n  let magnitude = length(s.normal);\n  let upperNormal = select(vec3f(0.0, 1.0, 0.0), s.normal / max(magnitude, 1e-6), magnitude > 1e-6);\n  let upperSeen = dot(upperNormal, toEye) >= 0.0;\n  let facing = select(-upperNormal, upperNormal, upperSeen);\n  let across = abs(s.uv.x - 0.5) * 2.0;\n  let along = s.uv.y;\n  var c = s.tint.rgb;\n  let accent = s.tint.a > 0.5;\n  // An accent leaf keeps a little green at its stem.\n  if (accent) { c = mix(vec3f(0.16, 0.22, 0.05), c, smoothstep(0.04, 0.22, along)); }\n  // Darker at the stem, a little lighter toward the tip: the blade's own colour.\n  c *= mix(p.stemTone, 1.0, smoothstep(0.0, 0.3, along)) * mix(1.0, p.tipTone, smoothstep(0.4, 1.0, along));\n  // The midrib: a lighter line down the middle that fades toward the tip.\n  let rib = (1.0 - smoothstep(0.04, 0.16, across)) * (1.0 - smoothstep(0.55, 0.95, along));\n  c = mix(c, c * 1.4 + vec3f(0.015, 0.02, 0.0), rib * p.vein);\n  // The under face: paler and greyer.\n  let grey = vec3f(dot(c, vec3f(0.3, 0.6, 0.1)));\n  if (!upperSeen) { c = mix(c, grey * 1.2 + vec3f(0.01), p.pale); }\n  o.albedo = vec4f(c, 1.0);\n  o.normal = facing;\n  o.roughness = select(p.under, p.sheen, upperSeen);\n  o.metallic = 0.0;\n  // Light through the leaf, seen on its under face.\n  if (!upperSeen) {\n    let arriving = lamp(s.world, upperNormal, p.keyPos, p.keyColor, p.keyPower)\n      + lamp(s.world, upperNormal, p.rimPos, p.rimColor, p.rimPower)\n      + lamp(s.world, upperNormal, p.edgePos, p.edgeColor, p.edgePower);\n    o.emissive = s.tint.rgb * p.through * arriving * (p.throughGain / 3.14159265);\n  }\n  return o;\n}\n",
+          "source": "// A leaf blade (kernel_leaves_blades): thin and two-sided, matte-satin above and paler below,\n// its fold along the midrib, and light that crosses it from a lamp behind (Transmission).\n// The surface is a sheet per leaf: s.uv.x runs across the blade (0 one edge, 0.5 the midrib,\n// 1 the other edge), s.uv.y from the stem (0) to the tip (1). The sheet's own normal faces the\n// leaf's UPPER face (away from the skin), so which face is seen is the sign of that normal\n// toward the eye; the normal handed on to the lights is the one facing the viewer.\n// The per-leaf colour arrives as the tint; its alpha is 1 on an accent leaf.\n// LIGHT THROUGH THE LEAF is the material's Transmission (T1935b): every lamp on the far side of\n// the blade from the camera lights the face the camera sees through it, through that lamp's own\n// shadow, so a leaf the body stands between is not lit through. What comes through is the\n// leaf's colour, warmer and yellower, times Through Gain of the lamp.\nstruct Params {\n  sheen: f32,        // @default 0.6  Roughness of the upper face: satin.\n  under: f32,        // @default 0.75  Roughness of the under face: matte.\n  pale: f32,         // @default 0.3  How much paler and greyer the under face is.\n  vein: f32,         // @default 0.25  How much lighter the midrib is.\n  stemTone: f32,     // @default 0.75  Brightness at the stem against the blade.\n  tipTone: f32,      // @default 1.08  Brightness toward the tip against the blade.\n  through: vec3f,    // @default [1.0, 1.1, 0.3]  What light crossing a leaf becomes: warmer, yellower.\n  throughGain: f32,  // @default 0.35  How much of a lamp behind a leaf comes through it.\n};\n\nfn surface(s: SurfaceIn, p: Params) -> SurfaceOut {\n  var o = surfaceDefaults(s);\n  let toEye = s.eye - s.world;\n  let magnitude = length(s.normal);\n  let upperNormal = select(vec3f(0.0, 1.0, 0.0), s.normal / max(magnitude, 1e-6), magnitude > 1e-6);\n  let upperSeen = dot(upperNormal, toEye) >= 0.0;\n  let facing = select(-upperNormal, upperNormal, upperSeen);\n  let across = abs(s.uv.x - 0.5) * 2.0;\n  let along = s.uv.y;\n  var c = s.tint.rgb;\n  let accent = s.tint.a > 0.5;\n  // An accent leaf keeps a little green at its stem.\n  if (accent) { c = mix(vec3f(0.16, 0.22, 0.05), c, smoothstep(0.04, 0.22, along)); }\n  // Darker at the stem, a little lighter toward the tip: the blade's own colour.\n  c *= mix(p.stemTone, 1.0, smoothstep(0.0, 0.3, along)) * mix(1.0, p.tipTone, smoothstep(0.4, 1.0, along));\n  // The midrib: a lighter line down the middle that fades toward the tip.\n  let rib = (1.0 - smoothstep(0.04, 0.16, across)) * (1.0 - smoothstep(0.55, 0.95, along));\n  c = mix(c, c * 1.4 + vec3f(0.015, 0.02, 0.0), rib * p.vein);\n  // The under face: paler and greyer.\n  let grey = vec3f(dot(c, vec3f(0.3, 0.6, 0.1)));\n  if (!upperSeen) { c = mix(c, grey * 1.2 + vec3f(0.01), p.pale); }\n  o.albedo = vec4f(c, 1.0);\n  o.normal = facing;\n  o.roughness = select(p.under, p.sheen, upperSeen);\n  o.metallic = 0.0;\n  // Light through the leaf: lit by the lamps behind it, each through its own shadow.\n  o.transmission = s.tint.rgb * p.through * p.throughGain;\n  return o;\n}\n",
           "stemTone": 0.75,
           "through": [
-            1.0,
+            1,
             1.1,
             0.3
           ],
-          "throughGain": 0.35,
+          "throughGain": 1.0,
           "tipTone": 1.08,
+          "transmissionLobe": true,
           "under": 0.75,
           "vein": 0.25
         },
@@ -3728,6 +3426,25 @@
         "position": {
           "x": -960,
           "y": -200
+        },
+        "type": "presets"
+      },
+      "nd_presets_crumble": {
+        "definitionVersion": 1,
+        "id": "nd_presets_crumble",
+        "label": "presets_crumble",
+        "parameters": {
+          "current": "Patches",
+          "curve": "smooth",
+          "morph": 0,
+          "morphs": "{\n  \"version\": 1,\n  \"records\": []\n}\n",
+          "presets": "{\n  \"version\": 1,\n  \"presets\": [\n    {\n      \"name\": \"Patches\",\n      \"values\": {\n        \"kernel_seeds\": {\n          \"mode\": 0\n        },\n        \"slider_width\": {\n          \"value\": 0.85\n        },\n        \"slider_band\": {\n          \"value\": 0.2\n        }\n      },\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Top_Down\",\n      \"values\": {\n        \"kernel_seeds\": {\n          \"mode\": 1\n        },\n        \"slider_width\": {\n          \"value\": 0.08\n        },\n        \"slider_band\": {\n          \"value\": 0.06\n        }\n      },\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    }\n  ]\n}\n",
+          "select": "",
+          "targets": "kernel_seeds.mode slider_width.value slider_band.value"
+        },
+        "position": {
+          "x": -960,
+          "y": 2020
         },
         "type": "presets"
       },
@@ -3906,6 +3623,7 @@
           "hold": 0.07,
           "iterations": 1,
           "kernel": "// The seeds: points sprinkled on the body by area, each bound to a triangle (prim, primuv).\n// Every frame a seed reads its three vertices on the POSED body and publishes where its\n// place is now, which way it faces, how fast the surface is moving there, its paint and its\n// erosion value. Nothing here knows the progress: the grains kernel does the crossing.\nstruct Params {\n  width: f32,    // @default 0.45  The same front width both materials read: the share of the range the noise takes.\n  band: f32,     // @default 0.3  The same dissolve band the material reads: a seed sheds when its own cell goes.\n  hold: f32,     // @default 0.07  Seconds without a new pose after which the surface counts as held: velocity 0.\n  thickness: f32, // @default 0.007  Depth of the wall, in metres. The same number kernel_inner reads.\n  fastest: f32,  // @default 9  Metres per second above which a step is a cut in the input, not motion: velocity 0.\n  mode: f32,     // @default 0 @choice  The crumble's order: 0 patches (holes all over), 1 top-down (crown to feet). presets_crumble writes it here and both materials read it from here.\n}\n\nstruct Lookup {\n  position: vec3f,\n  normal: vec3f,\n  canon: vec3f,\n  landmark: vec3f,\n}\n\n// ---- THE ONE FIELD -------------------------------------------------------------------\n// This block is the same text in material_body and material_inner (one source), kernel_seeds\n// and kernel_inner. It is a function of the REFERENCE pose only (the groom frame: metres,\n// floor y = 0), so a place on the body keeps its value and its colour whatever the body does,\n// fixture or live. erosionAt is the progress at which that place leaves the body: the\n// material discards below it (coverage, in every pass), and a seed emits its grains on the\n// frame the progress crosses it. Every reader passes the same width and band (the sliders'\n// channels) and the same mode (kernel_seeds' mode, which both materials read).\nfn dustHash(p: vec3f) -> f32 {\n  var q = fract(p * vec3f(0.1031, 0.1030, 0.0973));\n  q += dot(q, q.yxz + 33.33);\n  return fract((q.x + q.y) * q.z);\n}\n\nfn dustNoise(p: vec3f) -> f32 {\n  let i = floor(p);\n  let f = fract(p);\n  let u = f * f * (3.0 - 2.0 * f);\n  let a = mix(dustHash(i), dustHash(i + vec3f(1.0, 0.0, 0.0)), u.x);\n  let b = mix(dustHash(i + vec3f(0.0, 1.0, 0.0)), dustHash(i + vec3f(1.0, 1.0, 0.0)), u.x);\n  let c = mix(dustHash(i + vec3f(0.0, 0.0, 1.0)), dustHash(i + vec3f(1.0, 0.0, 1.0)), u.x);\n  let d = mix(dustHash(i + vec3f(0.0, 1.0, 1.0)), dustHash(i + vec3f(1.0, 1.0, 1.0)), u.x);\n  return mix(mix(a, b, u.y), mix(c, d, u.y), u.z);\n}\n\n// THE CRUMBLE MODE (`mode`, a choice: presets_crumble writes it on kernel_seeds, and both\n// materials read it from there, so the picture and the grains cannot disagree):\n//   0 PATCHES   holes open all over the body at once: the noise leads (a front width near 1)\n//               over a weak order, head and hands first and the feet last. At a front width\n//               of 0.45 it is the crumble of 2026-12-01: a front down the body, holes behind it.\n//   1 TOP-DOWN  a front by height alone, the crown (1.75 m in the groom frame) first and the\n//               soles last, frayed by a small front width. Run back, it rebuilds the body from\n//               the feet up.\n// Both orders are computed and one is picked, so both modes cost the same.\nfn erosionOrder(rest: vec3f, mode: f32) -> f32 {\n  let height = clamp(rest.y / 1.8, 0.0, 1.0);\n  let reach = clamp(length(rest.xz) / 0.6, 0.0, 1.0);\n  let patches = clamp(1.0 - height - 0.2 * reach, 0.0, 1.0);\n  let topDown = 1.0 - clamp(rest.y / 1.75, 0.0, 1.0);\n  return select(patches, topDown, mode > 0.5);\n}\n\n// The front without its grain: the mode's order, and `width` is the share of the range the\n// noise takes, which opens holes behind the front (patches) or frays its edge (top-down).\n// ONE size of noise shapes the holes (smooth blobs a hand wide, which open, round off, grow\n// and join); a second, finer one only bends their outline. Both are read in a turned\n// frame, so no cell lies level with the floor: level cells took a whole ring of a limb in\n// one frame and the dust fell in sheets with air between.\nfn erosionCoarse(rest: vec3f, width: f32, mode: f32) -> f32 {\n  let turned = vec3f(\n    0.74 * rest.x + 0.57 * rest.y - 0.36 * rest.z,\n    -0.42 * rest.x + 0.80 * rest.y + 0.43 * rest.z,\n    0.53 * rest.x - 0.17 * rest.y + 0.83 * rest.z);\n  let holes = dustNoise(turned * 11.0 + vec3f(3.1, 7.7, 1.3)) * 0.74\n    + dustNoise(turned * 28.0 + vec3f(9.2, 0.4, 5.5)) * 0.26;\n  let broken = smoothstep(0.22, 0.78, holes);\n  return erosionOrder(rest, mode) * (1.0 - width) + broken * width;\n}\n\n// THE DISSOLVE BAND. The body does not end at a line. The skin is cells of pigment a few\n// millimetres across, fixed in the reference pose, and each cell has a lot of its own.\n// Across `band` of the erosion value the cells go one by one, the share still there falling\n// from all to none, so the front frays into a speckle that thins to nothing. A cell is\n// wholly there or wholly gone, and its value is also the moment a seed in it sheds its\n// grains: the pixel that vanishes and the grain that appears are one event.\nconst DUST_CELL: f32 = 0.0034; // metres across a cell\n\nfn cellLot(rest: vec3f) -> f32 {\n  // Cells are cut in a turned frame and their walls pushed about by a little noise, so\n  // the speckle has no rows.\n  let turned = vec3f(\n    0.61 * rest.x - 0.44 * rest.y + 0.66 * rest.z,\n    0.70 * rest.x + 0.67 * rest.y - 0.21 * rest.z,\n    -0.35 * rest.x + 0.59 * rest.y + 0.72 * rest.z);\n  let push = vec3f(dustNoise(rest * 170.0), dustNoise(rest * 170.0 + vec3f(31.7, 5.3, 12.9)), dustNoise(rest * 170.0 + vec3f(7.1, 44.2, 19.6))) - 0.5;\n  return dustHash(floor(turned / DUST_CELL + push * 1.3));\n}\n\nfn erosionAt(rest: vec3f, width: f32, band: f32, mode: f32) -> f32 {\n  return clamp(0.02 + 0.96 * (erosionCoarse(rest, width, mode) * (1.0 - band) + cellLot(rest) * band), 0.01, 0.99);\n}\n\n// Where a place sits on the skeleton, in the reference pose: x = the part (0 torso, 1 head,\n// 2 upper arm, 3 forearm and hand, 4 thigh, 5 shin and foot), y = how far along its bone,\n// z = its distance from the bone, in metres. The landmarks are the fixture's.\nfn boneSpan(p: vec3f, a: vec3f, b: vec3f) -> vec2f {\n  let ab = b - a;\n  let t = clamp(dot(p - a, ab) / dot(ab, ab), 0.0, 1.0);\n  return vec2f(t, length(p - (a + ab * t)));\n}\n\nfn boneAt(rest: vec3f) -> vec3f {\n  let side = vec3f(abs(rest.x), rest.y, rest.z);\n  var s = boneSpan(side, vec3f(0.0, 1.4, 0.02), vec3f(0.0, 0.94, 0.0));\n  var best = s.y - 0.15;\n  var found = vec3f(0.0, s.x, s.y);\n  s = boneSpan(side, vec3f(0.0, 1.61, 0.035), vec3f(0.0, 1.66, 0.04));\n  if (s.y - 0.1 < best) { best = s.y - 0.1; found = vec3f(1.0, s.x, s.y); }\n  s = boneSpan(side, vec3f(0.187, 1.401, 0.019), vec3f(0.355, 1.207, 0.018));\n  if (s.y - 0.055 < best) { best = s.y - 0.055; found = vec3f(2.0, s.x, s.y); }\n  s = boneSpan(side, vec3f(0.355, 1.207, 0.018), vec3f(0.5, 1.06, 0.23));\n  if (s.y - 0.045 < best) { best = s.y - 0.045; found = vec3f(3.0, s.x, s.y); }\n  s = boneSpan(side, vec3f(0.109, 0.936, -0.006), vec3f(0.152, 0.506, 0.028));\n  if (s.y - 0.085 < best) { best = s.y - 0.085; found = vec3f(4.0, s.x, s.y); }\n  s = boneSpan(side, vec3f(0.152, 0.506, 0.028), vec3f(0.197, 0.072, 0.015));\n  if (s.y - 0.055 < best) { best = s.y - 0.055; found = vec3f(5.0, s.x, s.y); }\n  return found;\n}\n\n// THE BODY IS A WALL OF PIGMENT, `thickness` deep: the painted outside and, that far in\n// along the normal, its inside. wallAt is the depth at a place: the thickness, less on the\n// hands, the feet and the face, and never more than a third of the way to the bone, so the\n// inside cannot cross itself in a thin place.\nfn wallAt(rest: vec3f, thickness: f32) -> f32 {\n  let side = vec3f(abs(rest.x), rest.y, rest.z);\n  let hand = smoothstep(0.07, 0.2, length(side - vec3f(0.52, 1.03, 0.26)));\n  let foot = smoothstep(0.02, 0.12, rest.y);\n  let face = 1.0 - 0.5 * smoothstep(1.5, 1.6, rest.y);\n  let thin = mix(0.25, 1.0, hand) * mix(0.35, 1.0, foot) * face;\n  return min(thickness * thin, boneAt(rest).z * 0.33);\n}\n\n// THE INSIDE of the wall, and its broken edge: one raw pigment for the whole body, a warm\n// dark clay, darker than every paint, plain, with the fine grain of packed powder.\n// Saturated, satin and patterned is the outside; dark, matt, plain and grainy is the inside.\nfn clayAt(rest: vec3f) -> vec3f {\n  let grain = 0.9 + 0.2 * (dustNoise(rest * 420.0) * 0.6 + dustNoise(rest * 1100.0) * 0.4);\n  return vec3f(0.2, 0.115, 0.09) * grain;\n}\n\n// The paint: flat shapes laid out in the reference pose. Broad diagonal bands, hooped\n// shins and forearms, and a few large discs.\nfn paletteAt(rest: vec3f) -> vec3f {\n  let coral = vec3f(0.86, 0.17, 0.11);\n  let saffron = vec3f(0.93, 0.58, 0.05);\n  let cream = vec3f(0.82, 0.76, 0.63);\n  let ink = vec3f(0.035, 0.05, 0.27);\n  let rose = vec3f(0.74, 0.07, 0.33);\n  let band = i32(floor((rest.y + rest.x * 0.6 + 4.0) / 0.2)) % 4;\n  var c = coral;\n  if (band == 1) { c = cream; }\n  if (band == 2) { c = ink; }\n  if (band == 3) { c = saffron; }\n  // Hoops below the knee and along the forearm.\n  let forearm = length(rest.xz) > 0.33 && rest.y < 1.3;\n  if (rest.y < 0.46 || forearm) {\n    let along = select(rest.y, length(rest.xz) * 1.4, forearm);\n    c = select(ink, cream, fract(along / 0.085) > 0.5);\n  }\n  // Discs: a sphere in the reference pose cuts the skin in a circle.\n  let side = vec3f(abs(rest.x), rest.y, rest.z);\n  let chest = length(rest - vec3f(0.07, 1.32, 0.1));\n  if (chest < 0.15) { c = select(rose, saffron, chest < 0.07); }\n  let hip = length(rest - vec3f(-0.12, 0.92, 0.06));\n  if (hip < 0.14) { c = select(cream, coral, hip < 0.065); }\n  let back = length(rest - vec3f(-0.05, 1.25, -0.12));\n  if (back < 0.16) { c = select(saffron, ink, back < 0.08); }\n  let knee = length(side - vec3f(0.11, 0.62, 0.03));\n  if (knee < 0.1) { c = rose; }\n  let crown = length(rest - vec3f(0.0, 1.74, 0.0));\n  if (crown < 0.13) { c = select(saffron, rose, crown < 0.075); }\n  return c;\n}\n// ---- end of the one field ------------------------------------------------------------\n\n// The posed joint centres, from the body's source (kernel_body_fixture or kernel_body_live):\n// slot numbers of the body's `landmark`.\nconst SHOULDER_L: u32 = 0u;\nconst SHOULDER_R: u32 = 1u;\nconst HIP_L: u32 = 2u;\nconst HIP_R: u32 = 3u;\nconst NECK: u32 = 4u;\nconst CROWN: u32 = 5u;\nconst ELBOW_L: u32 = 6u;\nconst ELBOW_R: u32 = 7u;\nconst WRIST_L: u32 = 8u;\nconst WRIST_R: u32 = 9u;\nconst KNEE_L: u32 = 10u;\nconst KNEE_R: u32 = 11u;\nconst ANKLE_L: u32 = 12u;\nconst ANKLE_R: u32 = 13u;\n\nfn landmark(slot: u32) -> vec3f {\n  return lookupAt(slot).landmark;\n}\n\n// When a body part stops being solid: the front's value at its middle in the reference\n// pose, in the field's own order and mode, without the islands (the noise at its middle).\nfn solidUntil(rest: vec3f, width: f32, mode: f32) -> f32 {\n  return 0.03 + 0.94 * (erosionOrder(rest, mode) * (1.0 - width) + 0.5 * width);\n}\n\nfn process(p: Point, ctx: PointCtx) -> Point {\n  var q = p;\n  let a = lookupAt(p.prim.x);\n  let b = lookupAt(p.prim.y);\n  let c = lookupAt(p.prim.z);\n  let w = p.primuv;\n  // The place in the groom frame (the fixture's rest pose, whatever body is wired), through\n  // the seed's triangle this frame: the body's source lays its reference pose onto it as `canon`.\n  let rest = (w.x * a.canon + w.y * b.canon) + w.z * c.canon;\n  let pos = a.position * w.x + b.position * w.y + c.position * w.z;\n  q.position = pos;\n  q.normal = normalize(a.normal * w.x + b.normal * w.y + c.normal * w.z + vec3f(0.0, 1e-6, 0.0));\n\n  // Surface velocity from TIMED pose differences: the step since the pose last changed over\n  // the time it took, so a 30 Hz input under a 60 Hz frame is not read as stop-go.\n  let step = pos - p.lastPos;\n  let dt = ctx.absTime - p.lastT;\n  if (ctx.firstRun == 1u || dt <= 0.0 || dt > 0.5 || length(step) > ctx.params.fastest * dt) {\n    q.vel = vec3f(0.0); // new storage, a clock that went back, a stall, or a cut\n    q.lastPos = pos;\n    q.lastT = ctx.absTime;\n  } else if (length(step) > 1e-6) {\n    q.vel = step / dt;\n    q.lastPos = pos;\n    q.lastT = ctx.absTime;\n  } else if (dt > ctx.params.hold) {\n    q.vel = vec3f(0.0); // a held pose\n    q.lastT = ctx.absTime;\n  }\n  q.tint = vec4f(paletteAt(rest), erosionAt(rest, ctx.params.width, ctx.params.band, ctx.params.mode));\n  // How deep the wall is under this seed: its grains come from anywhere in that depth.\n  q.thick = max(wallAt(rest, ctx.params.thickness), 0.001);\n\n  // THE BODY AS TEN CAPSULES, for falling grains to run off. They are not seeds' data: they\n  // ride in the first ten slots because the grains kernel has one lookup, and this is it.\n  // capA = one end and the radius, capB = the other end and the progress up to which that\n  // part is still solid.\n  if (ctx.index < 10u) {\n    let w0 = ctx.params.width;\n    let shoulderL = landmark(SHOULDER_L);\n    let shoulderR = landmark(SHOULDER_R);\n    let hipL = landmark(HIP_L);\n    let hipR = landmark(HIP_R);\n    var a0 = (shoulderL + shoulderR) * 0.5;\n    var b0 = (hipL + hipR) * 0.5;\n    var r0 = 0.14;\n    var mid = vec3f(0.0, 1.17, 0.0);\n    switch ctx.index {\n      case 1u {\n        let neck = landmark(NECK);\n        let top = landmark(CROWN);\n        a0 = mix(neck, top, 0.45); b0 = mix(neck, top, 0.62); r0 = 0.1; mid = vec3f(0.0, 1.64, 0.04);\n      }\n      case 2u { a0 = shoulderL; b0 = landmark(ELBOW_L); r0 = 0.052; mid = vec3f(0.27, 1.3, 0.02); }\n      case 3u { a0 = shoulderR; b0 = landmark(ELBOW_R); r0 = 0.052; mid = vec3f(0.27, 1.3, 0.02); }\n      case 4u { a0 = landmark(ELBOW_L); b0 = landmark(WRIST_L); r0 = 0.044; mid = vec3f(0.44, 1.12, 0.14); }\n      case 5u { a0 = landmark(ELBOW_R); b0 = landmark(WRIST_R); r0 = 0.044; mid = vec3f(0.44, 1.12, 0.14); }\n      case 6u { a0 = hipL; b0 = landmark(KNEE_L); r0 = 0.08; mid = vec3f(0.13, 0.72, 0.01); }\n      case 7u { a0 = hipR; b0 = landmark(KNEE_R); r0 = 0.08; mid = vec3f(0.13, 0.72, 0.01); }\n      case 8u { a0 = landmark(KNEE_L); b0 = landmark(ANKLE_L); r0 = 0.055; mid = vec3f(0.175, 0.29, 0.02); }\n      case 9u { a0 = landmark(KNEE_R); b0 = landmark(ANKLE_R); r0 = 0.055; mid = vec3f(0.175, 0.29, 0.02); }\n      default {}\n    }\n    q.capA = vec4f(a0, r0);\n    q.capB = vec4f(b0, solidUntil(mid, w0, ctx.params.mode));\n  }\n  return q;\n}\n",
+          "mode": 0,
           "substeps": 1,
           "thickness": {
             "bindings": {
@@ -3932,8 +3650,7 @@
               }
             },
             "mode": "expression"
-          },
-          "mode": 0
+          }
         },
         "position": {
           "x": 320,
@@ -4836,25 +4553,6 @@
           "y": 1420
         },
         "type": "valueExpression"
-      },
-      "nd_presets_crumble": {
-        "definitionVersion": 1,
-        "id": "nd_presets_crumble",
-        "label": "presets_crumble",
-        "parameters": {
-          "current": "Patches",
-          "curve": "smooth",
-          "morph": 0,
-          "morphs": "{\n  \"version\": 1,\n  \"records\": []\n}\n",
-          "presets": "{\n  \"version\": 1,\n  \"presets\": [\n    {\n      \"name\": \"Patches\",\n      \"values\": {\n        \"kernel_seeds\": {\n          \"mode\": 0\n        },\n        \"slider_width\": {\n          \"value\": 0.85\n        },\n        \"slider_band\": {\n          \"value\": 0.2\n        }\n      },\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Top_Down\",\n      \"values\": {\n        \"kernel_seeds\": {\n          \"mode\": 1\n        },\n        \"slider_width\": {\n          \"value\": 0.08\n        },\n        \"slider_band\": {\n          \"value\": 0.06\n        }\n      },\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    }\n  ]\n}\n",
-          "select": "",
-          "targets": "kernel_seeds.mode slider_width.value slider_band.value"
-        },
-        "position": {
-          "x": -960,
-          "y": 2020
-        },
-        "type": "presets"
       }
     },
     "revision": 0
