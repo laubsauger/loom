@@ -1530,7 +1530,72 @@ const gridTangentWgsl = (fibre: "u" | "v" | "attribute", rowOf: (row: string) =>
   out.tangent = (params.model * vec4f(${fibre === "u" ? "du" : fibre === "v" ? "dv" : `gridTangents[${rowOf("select(gy, gy % rows, wrapV)")} * cols + select(gx, gx % cols, wrapU)]`}, 0.0)).xyz;
 `;
 
-function surfaceMeshWgsl(pointColor: boolean, carriesLocal = false, sheets = false, gridUv = false, fibre?: "u" | "v" | "attribute"): EmittedWgsl {
+/**
+ * T1961b — THE SHADOW TERMINATOR: a shadow is looked up on the surface the normals describe,
+ * not on the flat triangle under it.
+ *
+ * A coarse mesh with smooth normals is SHADED as the round thing its normals say it is, but
+ * the shadow map is asked about the flat triangle, which lies inside that round thing by up
+ * to its sagitta. Near the shading terminator the flat triangles' depths and the smooth
+ * normal's slope bias disagree triangle by triangle, and a soft (PCF) shadow draws the
+ * triangles as stepped bands across the shaded side (measured on a 512-triangle sphere under
+ * a Softness 3 spot: up to 45% of a pixel's light, in bands that follow the triangles).
+ *
+ * The fix is Hanika's ("Hacking the shadow terminator", Ray Tracing Gems II, 2021; Blender
+ * Cycles' Shadow Terminator Geometry Offset is the same patch): the shadow is read at the
+ * fragment moved onto its triangle's smooth patch. Corner i has a tangent plane, its unit
+ * normal n_i through its place p_i; the patch point over x is Σ b_i · (x projected onto plane
+ * i), b the fragment's barycentric weights (Phong tessellation's patch). Its offset from x is
+ *
+ *     v − M x,   M = Σ b_i n_i n_iᵀ,   v = Σ b_i (n_i · p_i) n_i,
+ *
+ * and M and v are LINEAR in the weights, so each vertex hands on its own corner's n nᵀ and
+ * (n · p) n and the rasterizer's perspective-correct interpolation sums them exactly: nine
+ * floats a vertex, and no vertex reads another corner.
+ *
+ * What moves is the offset's height along the shading normal, and only TOWARD THE LIGHT:
+ * on the side of the normal a light is on, the patch's height above the triangle when it
+ * bulges that way, else nothing. So
+ *  - a FLAT face (every corner carrying the face's normal) has height zero and reads its
+ *    shadow where it always did;
+ *  - a concave region (the patch lies below the triangle as the light sees it: a notch, a
+ *    crease, the inside of a bowl) is never moved, so nothing is lifted out of a shadow it is
+ *    in (Hanika's clamp does this per corner);
+ *  - a light on the other side of the surface (a two-sided grid lit from behind, the
+ *    transmission lobe's light through a sheet) reads the patch's bulge toward it, which on a
+ *    convex region is none.
+ * The move is the patch's height: at most about twice the mesh's sagitta, and zero where
+ * the mesh is flat. Only an occluder thinner than that, lying closer than that to a convex
+ * receiver, can be stepped past.
+ *
+ * Only a draw that reads a shadow carries the rows (`terminator`); every other text is unchanged.
+ */
+const TERMINATOR_VARYINGS = `  @location(10) terminatorSquare: vec3f,
+  @location(11) terminatorCross: vec3f,
+  @location(12) terminatorPlane: vec3f,
+`;
+/** T1961b: a vertex's own tangent plane as the three rows the fragment's patch sums: n nᵀ (diagonal, off-diagonal) and (n · p) n. */
+const terminatorOutWgsl = (normal: string, world: string): string => `  /* T1961b: this corner's tangent plane, as the rows the fragment's smooth patch is summed from. */
+  let terminatorUnit = ${normal} / max(length(${normal}), 1e-30);
+  out.terminatorSquare = terminatorUnit * terminatorUnit;
+  out.terminatorCross = vec3f(terminatorUnit.x * terminatorUnit.y, terminatorUnit.x * terminatorUnit.z, terminatorUnit.y * terminatorUnit.z);
+  out.terminatorPlane = terminatorUnit * dot(terminatorUnit, ${world});
+`;
+/** T1961b: in the fragment, once, before its lights: the shading normal and the patch's height above the triangle along it. */
+const TERMINATOR_PATCH_WGSL = `  /* T1961b: how far the triangle's smooth patch stands off it here, along the shading normal. */
+  let terminatorAxis = input.normal / max(length(input.normal), 1e-30);
+  let terminatorReach = input.terminatorPlane - vec3f(
+    dot(vec3f(input.terminatorSquare.x, input.terminatorCross.x, input.terminatorCross.y), input.world),
+    dot(vec3f(input.terminatorCross.x, input.terminatorSquare.y, input.terminatorCross.z), input.world),
+    dot(vec3f(input.terminatorCross.y, input.terminatorCross.z, input.terminatorSquare.z), input.world),
+  );
+  let terminatorHeight = dot(terminatorReach, terminatorAxis);
+`;
+/** T1961b: where a light's shadow is read: moved by the patch's height, if that is toward the light. */
+const SHADOW_PLACE_WGSL =
+  "    let shadowPlace = input.world + terminatorAxis * select(min(terminatorHeight, 0.0), max(terminatorHeight, 0.0), dot(terminatorAxis, toLight) >= 0.0);\n";
+
+function surfaceMeshWgsl(pointColor: boolean, carriesLocal = false, sheets = false, gridUv = false, fibre?: "u" | "v" | "attribute", terminator = false): EmittedWgsl {
   /* One sheet: the cell IS the quad, and a row's first slot is `row × cols`. */
   const cell = sheets ? "cell" : "quad";
   const rowOf = (row: string): string => (sheets ? GRID_SHEET_WGSL.row(row) : row);
@@ -1553,7 +1618,7 @@ function surfaceMeshWgsl(pointColor: boolean, carriesLocal = false, sheets = fal
   @location(1) world: vec3f,
   @location(2) uv: vec2f,
   @location(3) tint: vec4f,
-${carriesLocal ? LOCAL_VARYINGS : ""}${fibre === undefined ? "" : "  @location(9) tangent: vec3f,\n"}};
+${carriesLocal ? LOCAL_VARYINGS : ""}${fibre === undefined ? "" : "  @location(9) tangent: vec3f,\n"}${terminator ? TERMINATOR_VARYINGS : ""}};
 
 fn cellCorner(v: u32) -> vec2u {
   var corners = array<vec2u, 6>(
@@ -1609,7 +1674,7 @@ ${coordinate}
   out.tint = ${pointColor
     ? `pointColors[${rowOf("select(gy, gy % rows, wrapV)")} * cols + select(gx, gx % cols, wrapU)]`
     : "vec4f(1.0)"};
-${fibre === undefined ? "" : gridTangentWgsl(fibre, rowOf)}  return out;
+${fibre === undefined ? "" : gridTangentWgsl(fibre, rowOf)}${terminator ? terminatorOutWgsl("out.normal", "world") : ""}  return out;
 }`;
 }
 
@@ -1619,7 +1684,7 @@ ${fibre === undefined ? "" : gridTangentWgsl(fibre, rowOf)}  return out;
  * is zero until the file's bytes arrive, which makes every triangle degenerate — no
  * fragments, rather than a shape made of whatever vertex 0 happens to be.
  */
-function meshVertexWgsl(pointColor: boolean, mesh: SceneMeshOption, carriesLocal = false): EmittedWgsl {
+function meshVertexWgsl(pointColor: boolean, mesh: SceneMeshOption, carriesLocal = false, terminator = false): EmittedWgsl {
   return wgsl`struct VertexOut {
   @builtin(position) position: vec4f,
   @location(0) normal: vec3f,
@@ -1628,7 +1693,7 @@ function meshVertexWgsl(pointColor: boolean, mesh: SceneMeshOption, carriesLocal
   @location(3) tint: vec4f,
   @location(4) surface: vec4f,
   @location(5) emissive: vec3f,
-${carriesLocal ? LOCAL_VARYINGS : ""}};
+${carriesLocal ? LOCAL_VARYINGS : ""}${terminator ? TERMINATOR_VARYINGS : ""}};
 
 @vertex
 fn vs(@builtin(vertex_index) vertex: u32) -> VertexOut {
@@ -1645,7 +1710,7 @@ fn vs(@builtin(vertex_index) vertex: u32) -> VertexOut {
   out.tint = ${pointColor ? "pointColors[index]" : "vec4f(1.0)"};
   out.surface = ${mesh.surface ? "meshSurface[index]" : "vec4f(0.0)"};
   out.emissive = ${mesh.emissive ? "meshEmissive[index]" : "vec3f(0.0)"};
-  return out;
+${terminator ? terminatorOutWgsl("out.normal", "world") : ""}  return out;
 }`;
 }
 
@@ -1707,7 +1772,7 @@ const RECORD_PLACE_WGSL = `  let slot = instanceSlot(drawn);
  * record instead of the model uniform. Same VertexOut fields, so the fragment stage is the
  * surface's own. The tint is the shape's colour times the instance's.
  */
-function meshInstancedVertexWgsl(instanced: SceneInstancedOption, carriesLocal: boolean): EmittedWgsl {
+function meshInstancedVertexWgsl(instanced: SceneInstancedOption, carriesLocal: boolean, terminator = false): EmittedWgsl {
   const tint = [instanced.color === undefined ? "" : "meshColorAt(index)", instanced.record.tint === undefined ? "" : "recordTint(slot)"].filter((term) => term !== "").join(" * ");
   return wgsl`struct VertexOut {
   @builtin(position) position: vec4f,
@@ -1717,7 +1782,7 @@ function meshInstancedVertexWgsl(instanced: SceneInstancedOption, carriesLocal: 
   @location(3) tint: vec4f,
   @location(4) surface: vec4f,
   @location(5) emissive: vec3f,
-${carriesLocal ? `${LOCAL_VARYINGS}  @location(8) @interpolate(flat) slot: u32,\n` : ""}};
+${carriesLocal ? `${LOCAL_VARYINGS}  @location(8) @interpolate(flat) slot: u32,\n` : ""}${terminator ? TERMINATOR_VARYINGS : ""}};
 
 @vertex
 fn vs(@builtin(vertex_index) vertex: u32, @builtin(instance_index) drawn: u32) -> VertexOut {
@@ -1743,7 +1808,7 @@ ${RECORD_PLACE_WGSL}
   out.tint = ${tint === "" ? "vec4f(1.0)" : tint};
   out.surface = ${instanced.surface === undefined ? "vec4f(0.0)" : "meshSurfaceAt(index)"};
   out.emissive = ${instanced.emissive === undefined ? "vec3f(0.0)" : "meshEmissiveAt(index)"};
-  return out;
+${terminator ? terminatorOutWgsl("out.normal", "world") : ""}  return out;
 }`;
 }
 
@@ -1799,7 +1864,7 @@ function biasLiteral(metres: number): string {
  * the range grows with it — at an 80 m range it was over a metre, thicker than a furnace
  * shell, and the arc shone through the wall it sits behind.
  */
-function pointShadowFactorWgsl(slot: number, radius: number, extraBias = 0, absorption?: string): EmittedWgsl {
+function pointShadowFactorWgsl(slot: number, radius: number, extraBias = 0, absorption?: string, place = "input.world"): EmittedWgsl {
   const r = Math.max(0, Math.min(4, Math.floor(radius)));
   /* T1889b: as `shadowFactorWgsl`'s, for a cube: the stored value is radial distance over the
      light's range, so a depth behind the first surface is their difference times the range. */
@@ -1809,7 +1874,7 @@ function pointShadowFactorWgsl(slot: number, radius: number, extraBias = 0, abso
   const faceCases = [1, 2, 3, 4, 5].map((face) => `        case ${face}u: { faceMatrix = params.shadow${slot}Face${face}; }`).join("\n");
   return wgsl`    var shadow = 1.0;
     {
-      let lightToFragment = input.world - params.shadow${slot}Light.xyz;
+      let lightToFragment = ${place} - params.shadow${slot}Light.xyz;
       let current = length(lightToFragment) / max(params.shadow${slot}Light.w, 1e-4);
       if (current < 1.0) {
         let axes = abs(lightToFragment);
@@ -1826,7 +1891,7 @@ function pointShadowFactorWgsl(slot: number, radius: number, extraBias = 0, abso
 ${faceCases}
           default: {}
         }
-        let sc = faceMatrix * vec4f(input.world, 1.0);
+        let sc = faceMatrix * vec4f(${place}, 1.0);
         let suv = clamp(vec2f(sc.x / sc.w * 0.5 + 0.5, 0.5 - sc.y / sc.w * 0.5), vec2f(0.0), vec2f(1.0));
         let atlas = vec2f(textureDimensions(shadowMap${slot}, 0));
         let tile = floor(atlas / vec2f(3.0, 2.0));
@@ -1857,16 +1922,16 @@ ${faceCases}
  * tangent of half the vertical field of view). Outside the map or beyond the range is
  * unshadowed: the map holds the whole cone, so the light is nothing there.
  */
-function spotShadowFactorWgsl(slot: number, radius: number, extraBias = 0, absorption?: string): EmittedWgsl {
+function spotShadowFactorWgsl(slot: number, radius: number, extraBias = 0, absorption?: string, place = "input.world"): EmittedWgsl {
   const r = Math.max(0, Math.min(4, Math.floor(radius)));
   const through = absorption === undefined ? undefined : `exp(-${absorption} * max(current - bias - stored, 0.0) * params.shadow${slot}Light.w)`;
   const extra = extraBias > 0 ? ` + ${biasLiteral(extraBias)}` : "";
   const taps = (2 * r + 1) * (2 * r + 1);
   return wgsl`    var shadow = 1.0;
     {
-      let lightToFragment = input.world - params.shadow${slot}Light.xyz;
+      let lightToFragment = ${place} - params.shadow${slot}Light.xyz;
       let current = length(lightToFragment) / max(params.shadow${slot}Light.w, 1e-4);
-      let sc = params.shadow${slot}Matrix * vec4f(input.world, 1.0);
+      let sc = params.shadow${slot}Matrix * vec4f(${place}, 1.0);
       if (current < 1.0 && sc.w > 0.0 && abs(sc.x) <= sc.w && abs(sc.y) <= sc.w) {
         let suv = vec2f(sc.x / sc.w * 0.5 + 0.5, 0.5 - sc.y / sc.w * 0.5);
         let sdims = vec2f(textureDimensions(shadowMap${slot}, 0));
@@ -1904,7 +1969,7 @@ const spotConeWgsl = (index: number): string => `      {
       }
 `;
 
-function shadowFactorWgsl(slot: number, radius: number, extraBias = 0, absorption?: string): EmittedWgsl {
+function shadowFactorWgsl(slot: number, radius: number, extraBias = 0, absorption?: string, place = "input.world"): EmittedWgsl {
   const r = Math.max(0, Math.floor(radius));
   /* T1889b: a line under the Hair model takes a tap as light that came THROUGH what the map
      saw first: `exp(-absorption × its depth behind that surface)`, the depth in world units
@@ -1945,7 +2010,7 @@ function shadowFactorWgsl(slot: number, radius: number, extraBias = 0, absorptio
 `;
   const head = `    var shadow = 1.0;
     {
-      let sc = params.shadow${slot}Matrix * vec4f(input.world, 1.0);
+      let sc = params.shadow${slot}Matrix * vec4f(${place}, 1.0);
       let suv = vec2f(sc.x * 0.5 + 0.5, 0.5 - sc.y * 0.5);
       if (suv.x >= 0.0 && suv.x <= 1.0 && suv.y >= 0.0 && suv.y <= 1.0 && sc.z <= 1.0) {
         let sdims = vec2f(textureDimensions(shadowMap${slot}, 0));
@@ -2065,15 +2130,27 @@ function buildSceneSurfaceModule(asked: SceneShadingOptions): SceneSurfaceModule
   const shadowBindings = shadows
     .map((_, slot) => `@group(0) @binding(${5 + slot}) var shadowMap${slot}: texture_2d<f32>;\n`)
     .join("");
+  /* T1961b: a draw of triangles that reads a shadow reads it on the triangle's smooth patch
+     (`TERMINATOR_VARYINGS`): the lit picture and the shadow matte. A line reads its own on its
+     tube already (`lineWorld`, T1889b); a sweep and a layer read none. */
+  const terminator =
+    shadows.length > 0 &&
+    (options.mesh !== undefined || options.lines === undefined) &&
+    options.depth === undefined &&
+    (options.gbuffer === "shadow" || (options.gbuffer === undefined && options.model !== "unlit"));
   /* T1285: the tap set is the light's own Shadow Softness, by slot. */
   const shadowFactor = (index: number): string => {
     const slot = shadowSlotOf(index);
     if (slot < 0) return "";
-    return pointSlots.has(slot)
-      ? pointShadowFactorWgsl(slot, options.shadowSoftness?.[slot] ?? 0, options.shadowBias?.[slot] ?? 0, hair && options.hair?.attenuate === true ? "params.hairShade.w" : undefined)
-      : spotSlots.has(slot)
-      ? spotShadowFactorWgsl(slot, options.shadowSoftness?.[slot] ?? 0, options.shadowBias?.[slot] ?? 0, hair && options.hair?.attenuate === true ? "params.hairShade.w" : undefined)
-      : shadowFactorWgsl(slot, options.shadowSoftness?.[slot] ?? 0, options.shadowBias?.[slot] ?? 0, hair && options.hair?.attenuate === true ? "params.hairShade.w" : undefined);
+    const absorption = hair && options.hair?.attenuate === true ? "params.hairShade.w" : undefined;
+    const place = terminator ? "shadowPlace" : undefined;
+    return `${terminator ? SHADOW_PLACE_WGSL : ""}${
+      pointSlots.has(slot)
+        ? pointShadowFactorWgsl(slot, options.shadowSoftness?.[slot] ?? 0, options.shadowBias?.[slot] ?? 0, absorption, place)
+        : spotSlots.has(slot)
+        ? spotShadowFactorWgsl(slot, options.shadowSoftness?.[slot] ?? 0, options.shadowBias?.[slot] ?? 0, absorption, place)
+        : shadowFactorWgsl(slot, options.shadowSoftness?.[slot] ?? 0, options.shadowBias?.[slot] ?? 0, absorption, place)
+    }`;
   };
   const environment = options.environment === true && lit(options.model);
   /* T1289: the shipped default is 8 — measured enough to read as a blur at roughness 1
@@ -2383,7 +2460,7 @@ ${
   !needsViewDir
     ? ""
     : `  let viewDir = normalize(params.eye.xyz - input.world);
-${lobePrepare}${Array.from({ length: lightCount }, (_, index) => perVertex(lightBlock(index))).join("")}${lightGridLoop}`
+${terminator ? TERMINATOR_PATCH_WGSL : ""}${lobePrepare}${Array.from({ length: lightCount }, (_, index) => perVertex(lightBlock(index))).join("")}${lightGridLoop}`
 }${projectors.term}${perVertex(envTerm)}${lobeEnvTerm}${lobeFinish}${emissiveTerm}  return vec4f(lit * cover, ${alphaOut});`;
   /* T1355b — the custom surface: its uniform members, its module text, and the fragment
      head that calls it. Without `custom` the head is the stock text, character for
@@ -2583,7 +2660,7 @@ ${unlitModel ? "" : `  let roughness = clamp(shaded.roughness, 0.04, 1.0);
      1 − shadow in r, g, b; a = 1 marks a surface. */
   const shadowMatteWrite = (): string =>
     `  var matte = vec3f(0.0);
-${shadows
+${terminator ? TERMINATOR_PATCH_WGSL : ""}${shadows
   .slice(0, 3)
   .map(
     (index, channel) => `  {
@@ -2660,10 +2737,10 @@ ${shadowFactor(index)}    matte.${"xyz"[channel]} = 1.0 - shadow;
     lines !== undefined
       ? linesVertexWgsl(custom !== undefined, options.lineCoverage === "equal")
       : options.mesh === undefined
-      ? surfaceMeshWgsl(pointColor, custom !== undefined, options.sheets === true, gridUv, tangentVarying)
+      ? surfaceMeshWgsl(pointColor, custom !== undefined, options.sheets === true, gridUv, tangentVarying, terminator)
       : instanced === undefined
-        ? meshVertexWgsl(pointColor, options.mesh, custom !== undefined)
-        : meshInstancedVertexWgsl(instanced, custom !== undefined);
+        ? meshVertexWgsl(pointColor, options.mesh, custom !== undefined, terminator)
+        : meshInstancedVertexWgsl(instanced, custom !== undefined, terminator);
   const top = wgsl`struct SceneParams {
   viewProjection: mat4x4f,
 ${modelFields}  eye: vec4f,

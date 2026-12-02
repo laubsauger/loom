@@ -145,12 +145,17 @@ const coloured: Pick<Scene, "points" | "edges" | "last"> = {
  * the tile's preview below (a tile keeps its two stock lights). Before, in the order of the
  * list: 6e32ecb742e37480, fd223a6f35a231d2, 05abd9496c1331d9, 4e06f58f7127b692,
  * 98a49e35dd3384ce, (glass, unmoved), 6f3f36f5829aa22d.
+ *
+ * T1961b (2026-12-02) moved the two under a casting Light, on purpose: a lit grid that reads a
+ * shadow hands its tangent plane on from the vertex stage and reads the shadow on its
+ * triangle's smooth patch. Before: 206b805987fd408d (the Phong tube), b3dfb353a6719635 (the
+ * PBR grid).
  */
 const ONE_SHEET: ReadonlyArray<readonly [name: string, fingerprint: string, scene: Scene]> = [
   ["a lit grid, the default material", "93ef4dea7465605b", { ...grid({ cols: 8, rows: 6, count: 48 }) }],
   [
     "a Phong tube under a casting sun, with every output and occlusion on",
-    "206b805987fd408d",
+    "fd6a4743319c05c1",
     {
       ...tube({ cols: 12, rows: 5, count: 60 }),
       material: curveNode("material_skin", "materialPhong", {}),
@@ -161,7 +166,7 @@ const ONE_SHEET: ReadonlyArray<readonly [name: string, fingerprint: string, scen
   ],
   [
     "a PBR grid under a casting point light: the cube faces",
-    "b3dfb353a6719635",
+    "b720bdb45f4f2a6b",
     { ...grid({ cols: 8, rows: 6, count: 48 }), material: curveNode("material_skin", "materialPbr", {}), light: { kind: "point", position: [0, 2, 2], shadows: true, shadowExtent: 8 } },
   ],
   ["a tinted grid: its colour attribute mapped to Tint", "fe5008ac9de4e051", { ...coloured, geometry: { tint: mappedTo("color", [1, 1, 1, 1]) } }],

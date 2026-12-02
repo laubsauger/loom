@@ -53,11 +53,16 @@ const full = (scene: TextureScene): GraphDocument => textureScene({ lights: "lig
  * of the Render's layered target and the bindings name that layer, so the plan's shape
  * moved (they were `1b9f9d47c300ad8e`, `9dc86227c139b818`, `5dd360d1008ce7fc`). Every
  * pass's TEXT was measured the same on both sides of that commit, for all three shapes.
+ *
+ * RE-TAKEN BY T1961b (2026-12-02), all three, for no texture: under the sun's shadow the lit
+ * draw and the shadow matte read the shadow on the triangle's smooth patch, so their vertex
+ * stage hands on three rows of the tangent plane and the light's block moves its lookup. They
+ * were `587b29c3e464c2b3`, `fb6ba5abec0c52ca`, `3e046c5b19915366`.
  */
 const UNTEXTURED: ReadonlyArray<readonly [shape: TextureScene["shape"], fingerprint: string]> = [
-  ["quad", "587b29c3e464c2b3"],
-  ["mesh", "fb6ba5abec0c52ca"],
-  ["instances", "3e046c5b19915366"],
+  ["quad", "22991e2114cf3e9e"],
+  ["mesh", "296c1bbb3b16af67"],
+  ["instances", "4d6261d53b7c858b"],
 ];
 
 describe("T1658b: a Material · WGSL that names no texture is the program it was", () => {

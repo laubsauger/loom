@@ -469,13 +469,19 @@ describe("Size per axis on mesh instances (T1929b)", () => {
   });
 });
 
-/** The digests of `everyPass`'s texts as main emitted them before T1929b. */
+/**
+ * The digests of `everyPass`'s texts as main emitted them before T1929b. T1961b (2026-12-02)
+ * moved all five on purpose: their lit instanced draw reads a casting light's shadow, so its
+ * vertex stage hands on the smooth patch's rows and the light's block moves its lookup. Before:
+ * unmapped 2fe5dcc6801612f3, f32 67ad7f9bab9b0796, channel bc16bad23471ac29, turned
+ * c9d11428e6b524d0, cuts cf4ef34d87be0a79.
+ */
 const TEXT_WITHOUT_PER_AXIS = {
-  unmapped: "2fe5dcc6801612f3",
-  f32: "67ad7f9bab9b0796",
-  channel: "bc16bad23471ac29",
-  turned: "c9d11428e6b524d0",
-  cuts: "cf4ef34d87be0a79",
+  unmapped: "70c2a6ae9591c259",
+  f32: "42b467d48f1b883e",
+  channel: "8132ce7041df5024",
+  turned: "c0406c6f149c10ea",
+  cuts: "e9ef942c1e520e7d",
 };
 
 describe("the frame a Mesh File In decodes in (T1581b)", () => {

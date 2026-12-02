@@ -68,7 +68,13 @@ function programs(graph: GraphDocument): string {
  * each one SHA-256 over every pass's id and text. A material with every lobe off is the
  * material it was: if one of these moves, a lobe leaked into a program that did not ask for it.
  */
-const BEFORE_THE_LOBES = { pbrCard: "9d45139f9c166dc8", wgslCard: "e899280c4d7eae92", pbrRings: "8aa385e395904451", wgslRings: "d260c01161fe47c4" };
+/*
+ * T1961b (2026-12-02) re-took all four: under the casting light the lit draw reads its shadow on
+ * the triangle's smooth patch (three rows of the tangent plane from the vertex stage, the lookup
+ * moved in the light's block). Before: pbrCard 9d45139f9c166dc8, wgslCard e899280c4d7eae92,
+ * pbrRings 8aa385e395904451, wgslRings d260c01161fe47c4.
+ */
+const BEFORE_THE_LOBES = { pbrCard: "3356fb5f263c7d2c", wgslCard: "b1335f5e344a184d", pbrRings: "74df83e32ba0b9ca", wgslRings: "be43826de8c79c57" };
 
 const PBR = { type: "materialPbr", parameters: { color: [0.6, 0.3, 0.2, 1], roughness: 0.4 } };
 const WGSL = { type: "materialWgsl", parameters: { model: "pbr", source: LEAF_LIKE } };
