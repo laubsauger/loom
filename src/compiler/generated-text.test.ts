@@ -57,6 +57,16 @@ function compiledCold(request: CompileRequest): CompiledGraph {
   return compileGraph(request);
 }
 
+type TextCounts = ReturnType<typeof generatedTextCounts>;
+
+/** The generators that RAN between two readings, by name, with how many times. */
+const ranBetween = (before: TextCounts, after: TextCounts): Record<string, number> =>
+  Object.fromEntries(
+    Object.entries(after.byGenerator)
+      .map(([name, counts]) => [name, counts.generated - (before.byGenerator[name]?.generated ?? 0)] as const)
+      .filter(([, count]) => count !== 0),
+  );
+
 /* ------------------------------------------------------------------------------------ */
 /* 1. a values-only frame builds no shader text                                          */
 /* ------------------------------------------------------------------------------------ */
@@ -171,14 +181,11 @@ describe("T1603b: a values-only frame builds no shader text", () => {
         const reemitted = spliced.passes.filter((pass, index) => pass !== prepared.base.passes[index] && "shader" in pass);
         expect([frameIndex, reemitted.length > 0]).toEqual([frameIndex, true]);
         // … and built none of that text. Named by generator, so a failure says which one ran.
-        const ran = Object.fromEntries(
-          Object.entries(after.byGenerator)
-            .map(([name, counts]) => [name, counts.generated - (before.byGenerator[name]?.generated ?? 0)] as const)
-            .filter(([, count]) => count !== 0),
-        );
-        expect([frameIndex, ran, after.built - before.built]).toEqual([frameIndex, {}, 0]);
-        // It asked, though: the generators were called and answered from memory.
-        expect(after.reused).toBeGreaterThan(before.reused);
+        // Whether it ASKED a generator depends on the node: one compiled again asks and is answered
+        // from memory; a Point Kernel or a Custom WGSL hands back its value function (T1719b), is
+        // not compiled at all and asks nothing — which is all of E13's re-emitted passes since
+        // `be93d435` (B316). Either way no text is built.
+        expect([frameIndex, ranBetween(before, after), after.built - before.built]).toEqual([frameIndex, {}, 0]);
         // Every re-emitted shader IS the base's string: the verifier compares them where they stand.
         for (const pass of reemitted) {
           const base = prepared.base.passes.find((entry) => entry.id === pass.id);
@@ -186,7 +193,12 @@ describe("T1603b: a values-only frame builds no shader text", () => {
         }
 
         // Byte for byte what a full compile produces at this frame with nothing remembered.
+        const beforeCold = generatedTextCounts();
         const full = compiledCold({ ...document.request, resolution });
+        // That compile runs this document's generators through the counters read above, so the
+        // frame running none is seen, not a count nothing moves (a second copy of `wgsl.ts` would
+        // pass the frame's check above with every count at zero).
+        expect([frameIndex, Object.keys(ranBetween(beforeCold, generatedTextCounts())).length > 0]).toEqual([frameIndex, true]);
         expect(spliced.passes).toEqual(full.passes);
         expect(spliced.signature).toBe(full.signature);
       }
