@@ -1417,9 +1417,12 @@ const NOT_YET_DATA: Readonly<Record<string, Debt>> = {
      (36 bytes), so the second light adds what the sixteenth did less its longer index: the
      smaller of the two numbers rose from 3,860 (3,835 for a point light) and the larger did
      not move. The guard is what keeps the chain from forming (§B260); the text per light is
-     the debt, and it goes with slices 4 and 5. */
+     the debt, and it goes with slices 4 and 5. T1961b (2026-12-02): each casting block reads its
+     shadow at the triangle's smooth patch, one line of 154 bytes moving its lookup by the patch's
+     height toward that light (3,910 and 3,885 were the smaller numbers before; the larger moved
+     with them). The patch itself is once a fragment, before the lights, and grows with nothing. */
   "render.lights/casting": lightBlocks({
-    grows: { "scene:#/fs": [3910, 3916] },
+    grows: { "scene:#/fs": [4064, 4070] },
     members: 4,
     bindings: 1,
     passes: 2,
@@ -1427,7 +1430,7 @@ const NOT_YET_DATA: Readonly<Record<string, Debt>> = {
     largest: { count: 16, code: "compiler/binding-budget" },
   }),
   "render.lights/casting point lights": lightBlocks({
-    grows: { "scene:#/fs": [3885, 3899] },
+    grows: { "scene:#/fs": [4039, 4053] },
     members: 10,
     bindings: 1,
     passes: 7,

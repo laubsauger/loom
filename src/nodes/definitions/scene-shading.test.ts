@@ -109,17 +109,24 @@ const digest = (texts: ReadonlyArray<readonly [string, string]>): string =>
 /**
  * The scenes' programs as main compiled them at 29f6625e, the commit T1940b started from, each
  * one SHA-256 over every pass's id and text: a Render with no Shading, which was Loom's.
+ *
+ * T1961b (2026-12-02) re-took the five whose lit draw of triangles reads a casting light's
+ * shadow: it reads it on the triangle's smooth patch now (three rows of the tangent plane from
+ * the vertex stage, the lookup moved in the light's block). The boxes, the lines and the table
+ * rows did not move. Before: lambert surface b6b72cb36b493ecd, phong surface e1d397a6637e39f6,
+ * pbr surface 9d45139f9c166dc8, pbr surface every lobe ead059937020407f, pbr rings and a
+ * projector 4d033b23434bd398.
  */
 const BEFORE_SHADING: Readonly<Record<string, string>> = {
-  "lambert surface": "b6b72cb36b493ecd",
-  "phong surface": "e1d397a6637e39f6",
-  "pbr surface": "9d45139f9c166dc8",
-  "pbr surface, every lobe": "ead059937020407f",
+  "lambert surface": "9960dd30cbbb7d82",
+  "phong surface": "80f2300a8c3f13e7",
+  "pbr surface": "3356fb5f263c7d2c",
+  "pbr surface, every lobe": "5f67b1a971af6847",
   "lambert boxes": "bb08f4cc1bbb1553",
   "phong boxes": "c5c703375585396c",
   "pbr boxes": "8a2f972c6d103d22",
   "hair lines": "abaadb1bda40e8a7",
-  "pbr rings and a projector": "4d033b23434bd398",
+  "pbr rings and a projector": "4f3a38e67b1b2ee8",
   "light table rows": "dcd9fd3552567205",
 };
 

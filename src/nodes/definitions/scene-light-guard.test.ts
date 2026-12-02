@@ -341,6 +341,17 @@ describe("B260: no lit fragment function chains more sources than the threshold"
  * instances every feature 9469ec94d83d006b, instances pbr boxes many projectors
  * a90b1694c52863f5, surface every feature ebfc4f2f17792cf3, surface every feature instanced
  * 08ac687490aa4d09, surface pbr grid many projectors 434bfacef3d74cb1.
+ *
+ * T1961b (2026-12-02) made it for the eleven SURFACE cases, marked below: each set holds texts
+ * with casting lights, and a lit draw of triangles that reads a shadow now reads it on its
+ * triangle's smooth patch (three rows of the tangent plane from the vertex stage, the lookup
+ * moved in each casting Light's block). The instances generator's primitives are flat and did
+ * not move. Before: every feature 7994ac5c8a51d335, every feature instanced be036fddadc29ea0,
+ * lambert grid 42e77db29fe97b61, pbr Material WGSL dd94c30cf125247d, pbr file mesh with
+ * surface rows 381f3a037e9c200e, pbr grid 3862a064f9cad6eb, pbr grid additive
+ * 919ec18941e4d41b, pbr grid many projectors b3fd71a4695289c6, pbr mesh instances
+ * 17dac438da6a102a, phong Material WGSL on a mesh 2d6c6b1825c09ebc, phong grid
+ * c2608dcc7fcfca2d.
  */
 const TEXT_AT_AND_BELOW_THE_THRESHOLD: Readonly<Record<string, string>> = {
   "instances: every feature": "15dae2785a96cba9", // VNB11
@@ -350,17 +361,17 @@ const TEXT_AT_AND_BELOW_THE_THRESHOLD: Readonly<Record<string, string>> = {
   "instances: pbr boxes": "8f1a800f9c626a17",
   "instances: pbr boxes, many projectors": "b6e61e8d775c0998", // VNB11
   "instances: phong boxes": "a6e35e45230851ad",
-  "surface: every feature": "7994ac5c8a51d335", // VNB11
-  "surface: every feature, instanced": "be036fddadc29ea0", // VNB11
-  "surface: lambert grid": "42e77db29fe97b61", // §B255
-  "surface: pbr Material WGSL": "dd94c30cf125247d", // §B255
-  "surface: pbr file mesh with surface rows": "381f3a037e9c200e",
-  "surface: pbr grid": "3862a064f9cad6eb", // §B255
-  "surface: pbr grid, additive": "919ec18941e4d41b", // §B255
-  "surface: pbr grid, many projectors": "b3fd71a4695289c6", // §B255, VNB11
-  "surface: pbr mesh instances": "17dac438da6a102a",
-  "surface: phong Material WGSL on a mesh": "2d6c6b1825c09ebc",
-  "surface: phong grid": "c2608dcc7fcfca2d", // §B255
+  "surface: every feature": "9797603671c4e012", // VNB11, T1961b
+  "surface: every feature, instanced": "4ee5d58614f82c43", // VNB11, T1961b
+  "surface: lambert grid": "05db857ddc149133", // §B255, T1961b
+  "surface: pbr Material WGSL": "d56de2ba4886ccff", // §B255, T1961b
+  "surface: pbr file mesh with surface rows": "aa66b9df85e40e6b", // T1961b
+  "surface: pbr grid": "baf3be1cde0f46c2", // §B255, T1961b
+  "surface: pbr grid, additive": "46728ecfad2c42af", // §B255, T1961b
+  "surface: pbr grid, many projectors": "8d851a4bce18461d", // §B255, VNB11, T1961b
+  "surface: pbr mesh instances": "a31eae0c9786fdf1", // T1961b
+  "surface: phong Material WGSL on a mesh": "c00c17a142de339f", // T1961b
+  "surface: phong grid": "597f4ad60cac9025", // §B255, T1961b
 };
 
 describe("B260: with no light table, at and below the threshold the lit text is main's, byte for byte", () => {

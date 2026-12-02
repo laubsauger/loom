@@ -680,13 +680,23 @@ describe("T1589b slice 2: a spot is a kind of row, and its cone and its aim are 
  * list in the same order, text, bindings and values included, and the swaps are the same
  * set. Before: E13 f6cab593f8e8d50a, E33 744b970a16cfaded, E28 de0f0fc3267944b4, E69
  * 2ab7ef7524fc78db, E79 9ae189909229718d.
+ *
+ * RE-TAKEN ON PURPOSE BY T1961b (2026-12-02), the four with a casting Light: a lit draw of
+ * triangles that reads a shadow reads it on its triangle's smooth patch, so its vertex stage
+ * hands on three rows of its tangent plane and each casting Light's block moves its lookup.
+ * E13 casts nothing and did not move. Each one's picture was compared (frames 0 and 60, the
+ * Output, main against this change): E33 and E28 the same bytes; E69 29 and 30 pixels of
+ * 921,600, 4 and 6 of them by more than 0.01 (the largest 0.033); E79 30.0 and 23.8 thousand,
+ * 290 and 188 by more than 0.01, isolated pixels on the shadowed edges of its curved panels
+ * (the largest 0.60). Before: E33 95847142d98c2921, E28 4a788f33d7591270, E69
+ * 501f6a1dab7bb67f, E79 809a939aa0790fcd.
  */
 const PINNED: ReadonlyArray<readonly [example: string, fingerprint: string, casting: number, table: boolean]> = [
   ["E13-Prism", "b68c3d4fe0fe86b2", 0, false],
-  ["E33-Obol", "95847142d98c2921", 1, true],
-  ["E28-Sundial", "4a788f33d7591270", 1, true],
-  ["E69-Burnish", "501f6a1dab7bb67f", 1, true],
-  ["E79-Crucible", "809a939aa0790fcd", 2, true],
+  ["E33-Obol", "8896a00820aa1811", 1, true],
+  ["E28-Sundial", "10e041efc30c4921", 1, true],
+  ["E69-Burnish", "08a0b6c5313e6596", 1, true],
+  ["E79-Crucible", "b9b24d1613e570f9", 2, true],
 ];
 
 function examplePlan(name: string) {

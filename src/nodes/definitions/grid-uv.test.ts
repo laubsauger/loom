@@ -241,11 +241,19 @@ describe("§T1618b: Map Extend picks how a map is read past its edge, and Hold i
  * 599df12eea639426. E75 AND E76 ARE NOT RE-TAKEN HERE: they were already off their pins on
  * main at `c5609b6d` (reading 63e1a356722a6632 and b4b9bae5f172fdb1) by a change that is not
  * that row's to bless; with the swaps moved they read 49d87ab64c4e524e and 7a370be954525951.
+ *
+ * RE-TAKEN ON PURPOSE BY T1961b (2026-12-02), E34, not for a map: its lit grid under the
+ * casting Light reads the shadow on the triangle's smooth patch (three rows of the tangent plane
+ * from the vertex stage, the lookup moved in the light's block). Its picture, frames 0 and 60
+ * against main: 2,945 and 2,523 pixels of 921,600 moved, 27 and 22 by more than 0.01 (the
+ * largest 0.018, a self-shadowed line along a convex fold of the scanned surface, lifted).
+ * Before: E34 dee0f7d6d39729ca. E75 moves with it, from 49d87ab64c4e524e to f8725542244097d5,
+ * and stays off its pin for the reason above; E76 does not move.
  */
 const MAPPED: ReadonlyArray<readonly [example: string, fingerprint: string]> = [
   ["E20-Gooeyball", "1fbe0a8bf6618eb3"],
   ["E25-Stage", "b2e9a24ada61256c"],
-  ["E34-Lidar", "dee0f7d6d39729ca"],
+  ["E34-Lidar", "68ff16d40f345613"],
   ["E75-Resonance", "e01198d733cec059"],
   ["E76-Verdant-Lotus", "b88c8f5482d239b8"],
 ];
