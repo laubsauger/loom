@@ -5,7 +5,10 @@
     $B --background --factory-startup --python tools/blender/pom-pom-mirror/suit.py -- \
        --fixture public/media/pom-pom-mirror/fixture.glb --out public/media/pom-pom-mirror/suit-shell.glb
 
-    --profile suit | marshmallow   offsets by body part (OFFSETS below); default suit
+    --profile suit | marshmallow   suit: the INFLATED suit (INFLATED below, a signed offset; the command
+                                   for suit-inflated.glb: --profile suit --cell 0.012 --smooth 20
+                                   --smooth-final 10 --voxel 0.02 --cleft 0.05 --out .../suit-inflated.glb);
+                                   marshmallow: an offset by body part (OFFSETS below)
     --voxel V                      the final cell size in metres (default 0.021: about 9,700 vertices)
 
 ONE closed, watertight, consistently wound skin over the fixture's REST body (its bind pose, which is
@@ -56,11 +59,40 @@ PARTS = ["torso", "neck", "head", "upperarm", "lowerarm", "hand", "thigh", "calf
 # fill (where the two thicknesses meet in the rest pose) ends above the elbow and does not hang from a
 # raised arm like a wing. Marshmallow: 8 to 14 cm, chunky (10).
 OFFSETS = {
-    "suit": {"torso": 0.07, "neck": 0.05, "head": 0.032, "upperarm": 0.045, "lowerarm": 0.04,
-             "hand": 0.028, "thigh": 0.06, "calf": 0.048, "foot": 0.03},
     "marshmallow": {"torso": 0.13, "neck": 0.1, "head": 0.07, "upperarm": 0.1, "lowerarm": 0.09,
                     "hand": 0.06, "thigh": 0.12, "calf": 0.1, "foot": 0.06},
 }
+# THE INFLATED SUIT (the owner's reference, 2026-12-02): thighs, calves, upper arms, forearms and the
+# trunk inflated far beyond the body, as pear-shaped bulges tapering to true ankles and wrists; the
+# head, hands and feet left as the TRUE BODY (no smoothing anywhere): there the shell lies a few
+# millimetres INSIDE the skin, hidden, so the body drawn in gold is what shows. Thickness per part as
+# (position along the part's bone from its first joint, 0..1; metres) pairs, linear between them; the
+# bones run between the fixture's rest joints (CANON).
+INFLATED = {
+    "torso": [(0.0, 0.11), (0.45, 0.13), (1.0, 0.1)],
+    "neck": [(0.0, 0.04), (1.0, -0.006)],
+    "head": [(0.0, -0.008), (1.0, -0.008)],
+    "upperarm": [(0.0, 0.11), (0.5, 0.14), (1.0, 0.09)],
+    "lowerarm": [(0.0, 0.09), (0.45, 0.085), (0.85, 0.02), (1.0, -0.004)],
+    "hand": [(0.0, -0.006), (1.0, -0.006)],
+    "thigh": [(0.0, 0.16), (0.35, 0.2), (1.0, 0.1)],
+    "calf": [(0.0, 0.1), (0.35, 0.13), (0.85, 0.03), (1.0, -0.004)],
+    "foot": [(0.0, -0.006), (1.0, -0.006)],
+}
+# The groom frame's joints (kernel_suit_bind's CANON): shoulder L, R; hip L, R; neck; crown; elbow L,
+# R; wrist L, R; knee L, R; ankle L, R.
+CANON = [(0.1959, 1.3833, 0.0198), (-0.1959, 1.3833, 0.0198), (0.1428, 0.9468, -0.0183), (-0.1428, 0.9468, -0.0183),
+         (-0.0030, 1.4978, 0.0298), (0.0000, 1.7500, 0.0615), (0.3475, 1.2040, 0.0259), (-0.3475, 1.2040, 0.0259),
+         (0.4898, 1.0777, 0.2075), (-0.4898, 1.0777, 0.2075), (0.1624, 0.5064, 0.0299), (-0.1624, 0.5064, 0.0299),
+         (0.2016, 0.0751, 0.0169), (-0.2016, 0.0751, 0.0169)]
+# Each part's bone, by side (0 left, 1 right): (first joint, last joint); 14 is the hips' middle.
+BONE_OF = {"torso": (14, 4), "neck": (4, 5), "head": (4, 5), "upperarm": (0, 6), "lowerarm": (6, 8), "hand": (8, 8),
+           "thigh": (2, 10), "calf": (10, 12), "foot": (12, 12)}
+# The sides a crease keeps apart: 0 the trunk, 1, 2 the arms, 3, 4 the legs. Only the legs: the two
+# thighs are two balloons pressed together; the trunk, arms and thighs flow into one another as the
+# reference's do (a belly over the thighs, shoulders over the arms).
+GROUP_OF = {"torso": 0, "neck": 0, "head": 0, "upperarm": 1, "lowerarm": 1, "hand": 1, "thigh": 3, "calf": 3, "foot": 3}
+CLEFTS = [(3, 4)]
 
 
 def part_of(bone):
@@ -148,6 +180,80 @@ def kd(points):
         tree.insert(p, i)
     tree.balance()
     return tree
+
+
+def joint(k):
+    if k == 14:
+        return (np.array(CANON[2]) + np.array(CANON[3])) / 2
+    return np.array(CANON[k])
+
+
+def inflated_thickness(positions, joints, weights, names):
+    """Each skin vertex's thickness from INFLATED, by the bones that move it (skin weights)."""
+    count = len(positions)
+    total = np.zeros(count)
+    for k in range(4):
+        values = np.zeros(count)
+        for b, name in enumerate(names):
+            pick = joints[:, k] == b
+            if not pick.any():
+                continue
+            part, side = part_of(name)
+            first, last = BONE_OF[part]
+            offset = 1 if side == "_r" and first < 14 and first not in (4, 5) else 0
+            a = joint(first + offset if first < 14 and part not in ("torso", "neck", "head") else first)
+            e = joint(last + offset if part not in ("torso", "neck", "head") else last)
+            ab = e - a
+            span = float(ab @ ab)
+            along = np.clip(((positions[pick] - a) @ ab) / span, 0.0, 1.0) if span > 1e-9 else np.zeros(int(pick.sum()))
+            xs, ys = zip(*INFLATED[part])
+            values[pick] = np.interp(along, xs, ys)
+        total += weights[:, k] * values
+    return total / np.maximum(weights.sum(1), 1e-9)
+
+
+def inflated_field(points, values, normals, groups, cell, reach, cleft):
+    """The suit's field (positive inside): the thickness less the SIGNED distance to the skin (the sign
+    from the nearest sample's normal), so a negative thickness is inside the body; and where the shells
+    of two sides (CLEFTS) would both reach, a slot along the middle between their skins (|d1 - d2| under
+    half the Cleft), so the thighs are two balloons pressed together, not one, and each limb's bulge
+    meets the trunk's in a crease."""
+    lo = points.min(0) - reach
+    hi = points.max(0) + reach
+    dims = np.ceil((hi - lo) / cell).astype(int) + 1
+    tree = kd(points)
+    sides = [np.flatnonzero(groups == g) for g in range(5)]
+    trees = [kd(points[idx]) if len(idx) else None for idx in sides]
+    xs, ys, zs = (lo[a] + cell * np.arange(dims[a]) for a in range(3))
+    field = np.empty(dims)
+    for i, x in enumerate(xs):
+        for j, y in enumerate(ys):
+            for k, z in enumerate(zs):
+                here = np.array((x, y, z))
+                co, index, distance = tree.find(here)
+                sign = 1.0 if float((here - np.array(co)) @ normals[index]) >= 0.0 else -1.0
+                f = values[index] - sign * distance
+                if f > -cell and sign > 0.0:
+                    nearest = {}
+                    for g in range(5):
+                        if trees[g] is not None:
+                            c, n, d = trees[g].find(here)
+                            nearest[g] = (sides[g][n], d)
+                    mine = groups[index]
+                    for g1, g2 in CLEFTS:
+                        if mine not in (g1, g2):
+                            continue
+                        i1, d1 = nearest[g1]
+                        i2, d2 = nearest[g2]
+                        t1, t2 = values[i1], values[i2]
+                        if t1 <= 0 or t2 <= 0 or d1 > t1 + cleft or d2 > t2 + cleft:
+                            continue
+                        # Where both shells would reach: a V crease along the middle between the two
+                        # skins (two round balloons pressed together meet in a crease, not a flat cut).
+                        f = min(f, 0.5 * abs(d1 - d2) - 0.1 * cleft)
+                field[i, j, k] = f
+    field = np.minimum(field, ys.reshape(1, -1, 1))
+    return field, lo
 
 
 def offset_field(points, values, cell, reach):
@@ -383,7 +489,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--fixture", default="public/media/pom-pom-mirror/fixture.glb")
     ap.add_argument("--out", default="public/media/pom-pom-mirror/suit-shell.glb")
-    ap.add_argument("--profile", default="suit", choices=sorted(OFFSETS))
+    ap.add_argument("--profile", default="suit", choices=sorted(OFFSETS) + ["suit"])
     ap.add_argument("--voxel", type=float, default=0.021)
     ap.add_argument("--cell", type=float, default=0.008)
     ap.add_argument("--smooth", type=int, default=90)
@@ -391,25 +497,42 @@ def main():
     ap.add_argument("--smooth-final", type=int, default=20)
     ap.add_argument("--fair", type=int, default=6)
     ap.add_argument("--fair-radius", type=float, default=0.09)
+    ap.add_argument("--cleft", type=float, default=0.04)
     args = ap.parse_args(argv)
     for obj in list(bpy.data.objects):
         bpy.data.objects.remove(obj)
 
     positions, normals, triangles, joints, weights, names = read_fixture(args.fixture)
     count = len(positions)
-    offsets = OFFSETS[args.profile]
-    # 1. Thickness per body vertex from its skin weights, smoothed over the skin.
-    thickness = np.zeros(count)
-    for k in range(4):
-        thickness += weights[:, k] * np.array([offsets[part_of(n)[0]] for n in names])[joints[:, k]]
-    thickness /= np.maximum(weights.sum(1), 1e-9)
+    inflated = args.profile == "suit"
     src, dst, valence = neighbours(count, triangles)
-    for _ in range(60):
-        thickness = 0.5 * thickness + 0.5 * average(thickness, src, dst, valence)
-
-    # 2. The offset field and its outside, 3. its surface, smoothed, 4. remeshed to the solver's density.
-    points, values = skin_samples(positions, triangles, thickness)
-    field, lo = offset_field(points, values, args.cell, max(offsets.values()) + 3 * args.cell)
+    if inflated:
+        thickness = inflated_thickness(positions, joints, weights, names)
+        for _ in range(40):
+            thickness = 0.5 * thickness + 0.5 * average(thickness, src, dst, valence)
+        group = np.array([GROUP_OF[part_of(names[int(joints[v, int(np.argmax(weights[v]))])])[0]] +
+                          (1 if part_of(names[int(joints[v, int(np.argmax(weights[v]))])])[1] == "_r" and
+                           GROUP_OF[part_of(names[int(joints[v, int(np.argmax(weights[v]))])])[0]] > 0 else 0)
+                          for v in range(count)])
+        points, values = skin_samples(positions, triangles, thickness)
+        sample_normals, _ = skin_samples(normals, triangles, np.zeros(count))
+        sample_normals /= np.maximum(np.linalg.norm(sample_normals, axis=1, keepdims=True), 1e-9)
+        g0 = group[triangles[:, 0]]
+        groups = np.concatenate([group, g0, g0, g0, g0])
+        field, lo = inflated_field(points, values, sample_normals, groups, args.cell, max(v for pts in INFLATED.values() for _, v in pts) + 3 * args.cell, args.cleft)
+    else:
+        offsets = OFFSETS[args.profile]
+        # 1. Thickness per body vertex from its skin weights, smoothed over the skin.
+        thickness = np.zeros(count)
+        for k in range(4):
+            thickness += weights[:, k] * np.array([offsets[part_of(n)[0]] for n in names])[joints[:, k]]
+        thickness /= np.maximum(weights.sum(1), 1e-9)
+        for _ in range(60):
+            thickness = 0.5 * thickness + 0.5 * average(thickness, src, dst, valence)
+        # 2. The offset field and its outside.
+        points, values = skin_samples(positions, triangles, thickness)
+        field, lo = offset_field(points, values, args.cell, max(offsets.values()) + 3 * args.cell)
+    # 3. Its surface, smoothed, 4. remeshed to the solver's density.
     nets, nets_triangles = surface_nets(field, lo, args.cell)
     fused, fused_triangles, crumbs1 = voxel_remesh(to_object("nets", nets, nets_triangles), args.cell)
     rounded = taubin(fused, fused_triangles, args.smooth)
@@ -425,7 +548,8 @@ def main():
         share += weights[:, k] * head_or_hand[joints[:, k]]
     share /= np.maximum(weights.sum(1), 1e-9)
     local = np.array([share[near.find(p)[1]] for p in rounded])
-    rounded = taubin(rounded, fused_triangles, args.smooth_extremities, weight=np.clip(local, 0.0, 1.0))
+    if not inflated:
+        rounded = taubin(rounded, fused_triangles, args.smooth_extremities, weight=np.clip(local, 0.0, 1.0))
     shell, shell_triangles, crumbs2 = voxel_remesh(to_object("rounded", rounded, fused_triangles), args.voxel)
     # The voxel remesh leaves its vertices a little off the smooth surface (a jitter a few tenths of a
     # millimetre deep, which a gold mirror shows as ragged highlight edges): smoothed out here.
@@ -438,7 +562,8 @@ def main():
     for k in range(4):
         trunk_share += weights[:, k] * trunk[joints[:, k]]
     trunk_share /= np.maximum(weights.sum(1), 1e-9)
-    shell = fair(shell, np.array([trunk_share[near.find(p)[1]] for p in shell]) ** 2, args.fair_radius, args.fair)
+    if not inflated:
+        shell = fair(shell, np.array([trunk_share[near.find(p)[1]] for p in shell]) ** 2, args.fair_radius, args.fair)
     genus, volume, area = check(shell, shell_triangles)
     shell_normals = vertex_normals(shell, shell_triangles)
 

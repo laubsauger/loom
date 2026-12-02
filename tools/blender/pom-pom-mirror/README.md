@@ -89,19 +89,29 @@ figure at the origin facing +Z, the floor at y = 0 (the floor itself is a grid i
 
 ## Soft shell: the Inflated Suit (and the Marshmallow)
 
+The inflated suit of 2026-12-02 (`suit-inflated.glb`, object `suit`, 12,478 vertices): thighs, calves,
+upper arms, forearms and the trunk inflated 10 to 20 cm as pear-shaped bulges that taper to the true
+ankles and wrists, the two thighs two balloons pressed together (a crease between them); the head, hands
+and feet the true body (the shell lies a few millimetres inside the skin there, hidden):
+
 ```bash
-$B --background --factory-startup --python tools/blender/pom-pom-mirror/suit.py
+$B --background --factory-startup --python tools/blender/pom-pom-mirror/suit.py -- --profile suit \
+   --cell 0.012 --smooth 20 --smooth-final 10 --voxel 0.02 --cleft 0.05 \
+   --out public/media/pom-pom-mirror/suit-inflated.glb
+```
+
+The Marshmallow's shell (`marshmallow-shell.glb`, object `marshmallow`, 10,304 vertices, 8 to 14 cm thick):
+
+```bash
 $B --background --factory-startup --python tools/blender/pom-pom-mirror/suit.py -- \
    --profile marshmallow --voxel 0.024 --out public/media/pom-pom-mirror/marshmallow-shell.glb
 ```
 
-Writes `suit-shell.glb` (object `suit`, 9,774 vertices, 19,544 triangles, about 2 minutes, no random
-numbers): one closed, consistently wound skin of genus 0 over the fixture's rest body, the offset surface
-at a thickness per body part (`OFFSETS`: 3 cm on hands and head to 7 cm on the torso), so the fingers
-fuse into a mitten and the armpits, crotch and chin fill; smoothed (the face a dome), remeshed to about
-2 cm edges, the trunk faired again with a 9 cm kernel (a round chest, not the pectorals under the suit).
-The Marshmallow's (`marshmallow-shell.glb`, object `marshmallow`, 10,304 vertices, 8 to 14 cm thick) comes
-from the same script with its own offsets. In the groom frame, so a kernel binds it to any body through `canon`. TEXCOORD_0 is data,
+an offset surface at a thickness per body part (`OFFSETS`), so the fingers fuse into a mitten and the
+armpits, crotch and chin fill; smoothed, remeshed to about 2 cm edges, the trunk faired with a 9 cm kernel.
+(The first, smooth suit, `suit-shell.glb`, came from this script's `suit` profile before 2026-12-02's
+inflated one; it is in git history.) Every shell is one closed, consistently wound skin of genus 0, about
+2 minutes, no random numbers. In the groom frame, so a kernel binds it to any body through `canon`. TEXCOORD_0 is data,
 not a texture: u the vertex's own limb colliders (13 bits, the strip solver's capsules), v its body
 part. The script checks the skin is closed and outward and prints its counts, volume and thickness.
 Read by `kernel_suit_bind` and `kernel_suit` (and the Marshmallow's twins) in the show (NEXT-LOOKS.md
