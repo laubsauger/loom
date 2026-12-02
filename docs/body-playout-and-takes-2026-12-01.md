@@ -95,6 +95,42 @@ RTP jitter buffer): render the past at a fixed delay, between the two samples th
   99.9th-percentile step in a frame (21.3 cm). On the 20 s take this removes the rises at 0.6 and
   8.4 s; 13.3 s (seven frames lost), 15.57 and 15.70 s (a second detection, track 25, took person
   index 0 for three frames) and the loop still rise.
+- **Who is followed (T1949b, 2026-12-02).** HMR Studio orders a frame's persons by the detector's
+  score, so Person Index 0 used to be whoever scored highest in that frame. Two takes of its replay
+  (the 20 s take, and a 95 s one recorded for this row, 2,849 frames) show what takes index 0 from
+  the person:
+
+  | where | what (box area: the person's is 0.24 to 0.27) | frames | score against the person's |
+  | --- | --- | --- | --- |
+  | 20 s take 15.49 s (95 s take 50.15 s) | a fragment, upper box (0.07), 46, 34, 23 cm from the person's pose | 3 | 0.68 / 0.59 |
+  | 95 s take 10.15 s | two fragments, upper boxes (0.03, 0.01), 75 to 109 cm off | 2 and 1 | 0.52 / 0.46 |
+  | 95 s take 27.35 s | a fragment, lower box (55 to 97 cm off), then the person's body under that id | 3, then 5 | 0.55 / 0.47 |
+  | 95 s take 75.75 s | a duplicate of the body, then ByteTrack flips the body between the two ids every frame or two for a second | 23 | 0.79 / 0.77 |
+  | 95 s take 93.65 s | a duplicate, then the new id keeps the body for good | 40 | 0.74 / 0.82 |
+
+  The rule: By Index picks a track only when nobody is followed, and then shows that track
+  wherever it stands in the frame. While it is missing the pose holds, except that another id
+  within 40 cm of the held pose at every joint and vertex is the same body under a new id, followed
+  on as one motion (no rise: the 31 such renames on the 95 s take lay 2 to 29 cm from the held pose,
+  median 5 cm; the fragments were 46 to 95 cm off on their first frame, though track 25 came to
+  23 cm on its third, so a fragment beside a missing person could pass for them for a frame,
+  glided and without a rise). When the
+  followed track has been gone longer than the dropout bound above (four frame numbers; by the
+  arrival clock when the numbers go back at a replay's loop), the index picks again, among tracks
+  seen in four frames of their run (a run ends when a track is missing from more than four
+  frames): every fragment lived one to three frames. The first frame a session sees counts as seen
+  (its people were in view before it looked: a take still shows its body from its first frame), and
+  a track once shown stays established. Index order stays the detector's: once fragments are
+  kept out, the takes never offer a choice between two established people.
+
+  | generation rises after the first frame, Person Index 0, 30 rendered frames a second | before | after |
+  | --- | --- | --- |
+  | 20 s take | 3 (13.30, 15.57, 15.70 s) | 1 (13.30 s, seven frames lost) |
+  | 95 s take | 31 | 2 (47.97 s, seven frames lost; 58.23 s, the replay's loop) |
+  | frames holding a stale pose (tracked 0), 20 s / 95 s | 14 / 27 | 14 / 27 |
+
+  Without the rename the 95 s take keeps a rise at 93.93 s and holds 57 stale frames. TD's Body
+  Track CHOP has the same two parts: persistent ids, and a probation age before an id is given.
 - **The channels' frame (T1943b, T1927b).** The value graph reads the channels before the backend
   asks for the buffers, so a live node's channels present the frame first, on the same per-frame
   clock the buffers read (`bodyFrameChannels`, `liveFrameClock` keyed by the frame object): a
