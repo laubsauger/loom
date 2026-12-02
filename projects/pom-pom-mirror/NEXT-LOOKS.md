@@ -881,3 +881,37 @@ lacquer: rectangular cards with a slight bend, smaller and denser rows, a wider 
 flutter, the per-snippet colour and print from a palette, a paper material (matte, a little transmission),
 hands and feet excluded from the seats, and the skin collision the scales got (T1960b). One more look on
 `presets_looks`, structurally off when not shown.
+
+## Third sprint: Flip Sequins (owner, 2026-12-02)
+
+The owner: "we're missing this variant with the reversible sequin fabric resp. flip sequins". Two reference
+frames (Method Studios), kept locally as `handoff/references/flip-sequins-reference-1.png` and `-2.png`.
+
+### Visual target
+
+The body wears a skin of tiny metallic sequins, small squares and short rectangles about 5-8 mm, ice-blue
+silver mirror on the face side and dark gunmetal on the back. Where they lie flat (shoulders, chest, belly,
+buttocks, upper thighs) they read as one crumpled mirror-foil surface that catches broad highlights and
+glitters at the edges of each highlight. Toward the edge of the costume (lower thighs and knees, forearms)
+the sequins stand up off the skin in a dense ruffled bristle, showing their dark backs and edges, and the
+coverage thins out into bare skin: the shins, feet, hands and part of the forearms are bare (a pale pink
+skin in the frames). The transition flat, then lifted and bristling, then bare, is the look's signature.
+
+### Motion target
+
+Reversible sequins flip when brushed: a fast limb movement against the lie of the sequins turns them over
+so the dark back shows in a swathe that follows the motion, and they stay flipped until brushed back the
+other way, so the figure carries traces of its own movement. Lifted sequins near the edges swing and
+shiver with the motion and settle quickly; flat ones only tilt a little, which keeps the glitter alive.
+
+### Construction
+
+Tens of thousands of tiny instanced cards seated by Sprinkle on the posed body (denser than the Scales'
+2,784 paillettes), each sewn along one edge with a lie direction from a comb field, carrying a flip state
+(face or back up) with hysteresis: it flips when the skin's velocity along the surface, against its lie,
+passes a threshold, rotating over its sewn edge on a damped spring, and flips back only when brushed the
+other way. A lift field (by body region from canon, lifting toward the coverage edge) tilts sequins off
+the skin; seats stop at the coverage edge and the bare body shows below. Material: a mirror metal front
+(low roughness, ice-blue silver) and a darker, rougher back; the skin of the bare parts is a separate
+material. Shares the Scales' hinge solver and the skin collision; one more look on `presets_looks`,
+structurally off when not shown.
