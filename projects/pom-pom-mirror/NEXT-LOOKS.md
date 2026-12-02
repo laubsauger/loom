@@ -849,3 +849,35 @@ speed and reels back in at rest (8 panels, 30 cm), Cables come in two bank-switc
 Marshmallow use one continuous skin from the fixture body, the build order of section 12 stands, and the
 sheen lobe (T1928b) and per-axis instance scale (T1929b) start in engine worktrees when a builder is free.
 Engine rows of section 11 are filed as T1928b to T1932b.
+
+## Third sprint: Paper Snippets (owner, 2026-12-02)
+
+The owner sent a reference frame (Method Studios, kept locally as
+`handoff/references/paper-snippets-reference.png`; PNGs under `projects/` are gitignored): "another variant
+we don't have yet. different colored little snippets like post-its that are neatly layered. with hands and
+feet clear".
+
+### Visual target
+
+Small paper snippets, about 2-4 cm, mostly rectangular with some cut or slightly jagged ends, layered in
+neat overlapping rows like shingles that hang down and splay a little outward, so the coat has a ruffled,
+fringed edge everywhere and a shaggy silhouette. Head, torso, arms and legs are covered; the hands and feet
+are clear (the bare body there, black in the frame, with fingers and toes). Colours mixed snippet by snippet:
+blue to violet, magenta-pink, yellow-green and a pale cream, many of them two-tone or printed (a second
+colour on part of the snippet), matte paper with a little light through it at the edges.
+
+### Motion target
+
+Paper, not leaves and not plates: light and a little stiff, each snippet swinging about the edge it is
+stuck on and fluttering at the free end, the rows lifting and splaying outward in a fast arm move and
+settling back into their layers within about half a second, without curling and without passing through
+the row beneath.
+
+### Construction
+
+The Scales look's solver is the nearest: plates in half-offset rows, each a damped pendulum about one
+hanging point, lying on the row below at rest (LOOKS.md, Scales). Snippets are that with paper instead of
+lacquer: rectangular cards with a slight bend, smaller and denser rows, a wider splay at rest, a free-end
+flutter, the per-snippet colour and print from a palette, a paper material (matte, a little transmission),
+hands and feet excluded from the seats, and the skin collision the scales got (T1960b). One more look on
+`presets_looks`, structurally off when not shown.
