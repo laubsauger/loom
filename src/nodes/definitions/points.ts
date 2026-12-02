@@ -31,6 +31,7 @@ import {
   POINT_COUNT_RANGE,
 } from "./point-storage.ts";
 import { kernelDimOf, parseTopology } from "../../points/topology.ts";
+import type { KernelSdfRequest } from "../../points/mesh-sdf.ts";
 import { drawArgsWgsl } from "../../points/lifecycle.ts";
 import { DEFAULT_POINT_KERNEL, SPRITE_RENDER_WGSL, TEXTURE_TO_ATTRIBUTE_WGSL, pointRayWgsl, spriteRenderWgsl } from "../shaders/points.wgsl.ts";
 import { DATA_TEXTURE, RGBA_TEXTURE } from "./common-ports.ts";
@@ -499,8 +500,68 @@ export const KERNEL_LOOKUP_INPUT = {
     "Optional second point set the kernel READS BY SLOT with lookupAt(slot): a mesh the points sit on, guide strands, joints. Any capacity, never written, and it does not set this node's Capacity. The kernel declares `struct Lookup { position: vec3f, normal: vec3f }` naming the attributes it reads; a name the point set does not carry, or a different type, is refused and the message lists what it carries. lookupAt reads THIS frame's values (the producer runs first) and the same values on every run of a stepped frame. A slot past the end reads the last point. ctx.lookup.count is its point count; ctx.lookup.cols and .rows its grid or strips (slot = row * cols + column); for a mesh, lookupTriangle(t) is the three vertex slots (vec3u) of triangle t and ctx.lookup.triangles how many. A point set with a live count (an advanced kernel's) is refused.",
 };
 
+/**
+ * T1955b — the SDF input both kernel nodes carry: a Mesh SDF's field, read BY POSITION with
+ * sdfAt(p) and sdfGrad(p). Optional and use-detected like the lookup: unwired or unread it
+ * binds nothing and no shipped kernel changes a byte (§V309). ONE declaration (§V349).
+ */
+export const KERNEL_SDF_INPUT = {
+  id: "sdf",
+  label: "SDF",
+  optional: true,
+  type: { kind: "pointset" as const, requires: [{ name: "distance", type: "f32" as const }] },
+  description:
+    "Optional signed distance field of a posed mesh, from a Mesh SDF node: the kernel reads it BY POSITION. sdfAt(p) is the distance in metres from p to the mesh this frame (negative inside), sdfGrad(p) the unit direction out of it (zero where the field is flat), sdfBand() the distance beyond which the field is clamped, and sdfPrevAt(p)/sdfPrevGrad(p) last frame's field, so mix(sdfPrevAt(x), sdfAt(x), f) is the surface moving through a substepped frame. Collide: `let d = sdfAt(x); if (d < margin) { x += sdfGrad(x) * (margin - d); }`. A point set that is not a Mesh SDF's field is refused by name.",
+};
+
 /** The pointset payload an input binding resolves to (the compile context's own shape). */
 type IncomingPointset = NonNullable<ReturnType<typeof readCompileInputs>["inputs"][string]["pointset"]>;
+
+export interface ResolvedKernelSdf {
+  /** The codegen request: the cells a side. */
+  readonly request: KernelSdfRequest;
+  /** The field's pair and the half holding this frame's field, for `kernelBufferBindings`. */
+  readonly binding: { readonly resourceId: string; readonly half: "read" | "write" };
+}
+
+/**
+ * T1955b: the sdf edge, checked where the edge is. It must be a Mesh SDF's field: a lattice
+ * frame on the edge, a cube `grid:NxNxN` claim, and `distance: f32` in the buffer the frame
+ * is in. Anything else is refused by name, listing what the edge carries (§V288).
+ */
+export function resolveKernelSdf(
+  nodeId: string,
+  input: IncomingPointset | undefined,
+): ResolvedKernelSdf | { readonly refusal: CompiledNodeDescription } | undefined {
+  if (input === undefined) return undefined;
+  const refuse = (message: string): { readonly refusal: CompiledNodeDescription } => ({
+    refusal: {
+      passes: [],
+      diagnostics: [
+        {
+          severity: "error",
+          code: "node.points.input",
+          message: `Node "${nodeId}": ${message}`,
+          nodeId,
+          suggestion: "Wire a Mesh SDF node's output to the sdf input.",
+        },
+      ],
+    },
+  });
+  const lattice = input.lattice;
+  const distance = input.pairs["distance"];
+  if (lattice === undefined || distance === undefined || distance.type !== "f32" || distance.buffer !== lattice.buffer) {
+    return refuse(
+      `the point set on the sdf input is not a Mesh SDF's field: it carries ${lattice === undefined ? "no lattice frame" : "no distance: f32 beside its frame"} (topology ${input.topology ?? "none"}).`,
+    );
+  }
+  const grid = parseTopology(input.topology);
+  const sheets = grid?.kind === "grid" ? (grid.sheets ?? 1) : 0;
+  if (grid?.kind !== "grid" || grid.cols !== grid.rows || grid.cols !== sheets || grid.cols < 3) {
+    return refuse(`the field on the sdf input claims ${input.topology ?? "no topology"}, not a cube of cells (grid:NxNxN).`);
+  }
+  return { request: { n: grid.cols }, binding: { resourceId: lattice.buffer, half: lattice.half } };
+}
 
 export interface ResolvedKernelLookup {
   /** The edge's regions for the declared members, for `kernelStorage({ lookup })`. */
@@ -605,6 +666,7 @@ export const pointKernelNode: NodeDefinition = {
         "Optional texture the kernel samples with fieldAt(position) — clip-space xy mapped to uv, exactly as Texture To Attribute maps it. Read with textureLoad, so data fields work on Tier B (§V57).",
     },
     KERNEL_LOOKUP_INPUT,
+    KERNEL_SDF_INPUT,
   ],
   outputs: [
     {
@@ -690,7 +752,7 @@ export const pointKernelNode: NodeDefinition = {
       default: DEFAULT_POINT_KERNEL,
       compileTime: true,
       description:
-        "fn process(p: Point, ctx: PointCtx) -> Point. Clocks first: ctx.absTime (f32 seconds) and ctx.absFrame (u32 — a texture shader's frameU.absFrame is f32) keep counting across a timeline loop, so reach for these for anything that should simply keep going. ctx.time and ctx.frameIndex are timeline readings and reset to the in point at every lap — take them only when where you are IN the piece is the point (a sweep, a scrubbed envelope), and write \"timeline-anchored\" in a comment when you do. ctx also carries index, count and delta — plus pointer (vec4f: x, y, buttons) and dim (cols, rows, i, j — the grid off the incoming edge, T472) for a kernel that names them, and substep, substeps, iteration and iterations (u32: which run of this frame it is, when Substeps or Iterations is above 1; delta is already divided by substeps). YOUR OWN KNOBS (T900): the kernel this node ships with ALREADY declares a `struct Params`, with a `// @default <literal>` and a describing comment per field (T1210) — keep the block and add to it. Every field becomes a named, typed, drivable control on this node, read as ctx.params.<name> — a uniform write, never a rebuild. A kernel with no such block has no knobs at all. A field that PICKS one of N (a scene, a mode) is a choice, not an amount: declare it `i32` or `u32`, or write `@choice` after the `@default` of an `f32` (`kind: f32, // @default 0 @choice  Which scene.`). A preset morph or a timed cue then cuts it at its start instead of fading through every value in between. That replaces ctx.value1..value4, which still work for kernels that already read them. pointRand(pointId, salt) is available, and fieldAt(position) samples the field input when one is wired (T477). A SECOND POINT SET (T1582b): with the Lookup input wired, declare `struct Lookup { position: vec3f }` (members are that point set's attributes, by name and type) and call lookupAt(slot) for this frame's point in that slot — a slot past the end reads the last point; pointAt(slot) is this kernel's OWN points from the previous run. ctx.lookup.count, and .cols/.rows or .triangles with lookupTriangle(t) -> vec3u where that point set has a grid, strips or a mesh. SHARED CODE (T1581b): a line `// @use quat` pulls in unit-quaternion helpers for a per-instance orient — quatAxisAngle(axis, angle), quatMul(a, b) (b first, then a), quatRotate(q, v), quatFromFrame(x, y, z), quatLookAt(forward, up), quatFromTo(a, b), quatSlerp(a, b, t); right-handed, (x, y, z, w). A module that does not exist is refused by name.",
+        "fn process(p: Point, ctx: PointCtx) -> Point. Clocks first: ctx.absTime (f32 seconds) and ctx.absFrame (u32 — a texture shader's frameU.absFrame is f32) keep counting across a timeline loop, so reach for these for anything that should simply keep going. ctx.time and ctx.frameIndex are timeline readings and reset to the in point at every lap — take them only when where you are IN the piece is the point (a sweep, a scrubbed envelope), and write \"timeline-anchored\" in a comment when you do. ctx also carries index, count and delta — plus pointer (vec4f: x, y, buttons) and dim (cols, rows, i, j — the grid off the incoming edge, T472) for a kernel that names them, and substep, substeps, iteration and iterations (u32: which run of this frame it is, when Substeps or Iterations is above 1; delta is already divided by substeps). YOUR OWN KNOBS (T900): the kernel this node ships with ALREADY declares a `struct Params`, with a `// @default <literal>` and a describing comment per field (T1210) — keep the block and add to it. Every field becomes a named, typed, drivable control on this node, read as ctx.params.<name> — a uniform write, never a rebuild. A kernel with no such block has no knobs at all. A field that PICKS one of N (a scene, a mode) is a choice, not an amount: declare it `i32` or `u32`, or write `@choice` after the `@default` of an `f32` (`kind: f32, // @default 0 @choice  Which scene.`). A preset morph or a timed cue then cuts it at its start instead of fading through every value in between. That replaces ctx.value1..value4, which still work for kernels that already read them. pointRand(pointId, salt) is available, and fieldAt(position) samples the field input when one is wired (T477). A SECOND POINT SET (T1582b): with the Lookup input wired, declare `struct Lookup { position: vec3f }` (members are that point set's attributes, by name and type) and call lookupAt(slot) for this frame's point in that slot — a slot past the end reads the last point; pointAt(slot) is this kernel's OWN points from the previous run. ctx.lookup.count, and .cols/.rows or .triangles with lookupTriangle(t) -> vec3u where that point set has a grid, strips or a mesh. A DISTANCE TO A MESH (T1955b): with a Mesh SDF on the SDF input, sdfAt(p) is the signed distance in metres to the posed mesh this frame (negative inside) and sdfGrad(p) the unit direction out of it, so `let d = sdfAt(x); if (d < margin) { x += sdfGrad(x) * (margin - d); }` holds a point margin off the skin; sdfPrevAt/sdfPrevGrad read last frame's field (mix by the substep's fraction for a surface moving through the frame), sdfBand() the distance beyond which it is clamped. SHARED CODE (T1581b): a line `// @use quat` pulls in unit-quaternion helpers for a per-instance orient — quatAxisAngle(axis, angle), quatMul(a, b) (b first, then a), quatRotate(q, v), quatFromFrame(x, y, z), quatLookAt(forward, up), quatFromTo(a, b), quatSlerp(a, b, t); right-handed, (x, y, z, w). A module that does not exist is refused by name.",
     },
     group: {
       type: "code",
@@ -811,6 +873,9 @@ export const pointKernelNode: NodeDefinition = {
     // T1582b: the lookup edge against this kernel's `struct Lookup`.
     const lookup = resolveKernelLookup(nodeId, inputs["lookup"]?.pointset, kernelSource);
     if (lookup !== undefined && "refusal" in lookup) return lookup.refusal;
+    // T1955b: the sdf edge, which must be a Mesh SDF's field.
+    const sdf = resolveKernelSdf(nodeId, inputs["sdf"]?.pointset);
+    if (sdf !== undefined && "refusal" in sdf) return sdf.refusal;
     /* T900: the kernel's own `struct Params`, reflected ONCE and used three ways — hoisted
        above the generated `PointCtx`, mirrored into `kernelFrame` as uniform members, and
        already resolved into `parameters` by the compiler through `parametersFor`, so a driven
@@ -874,6 +939,7 @@ export const pointKernelNode: NodeDefinition = {
       ...(incomingDim === undefined ? {} : { dim: incomingDim.sheets > 1 ? incomingDim : { cols: incomingDim.cols, rows: incomingDim.rows } }),
       ...(fieldTexture === undefined ? {} : { field: true }),
       ...(params.fields.length === 0 ? {} : { params }),
+      ...(sdf === undefined ? {} : { sdf: sdf.request }),
     });
     if (!module.ok) {
       return {
@@ -937,7 +1003,7 @@ export const pointKernelNode: NodeDefinition = {
          buffer also makes this pass one of its consumers, so the §V22 swap lands after it
          (T297). Writes stay on this node's own pair, whose swap makes this frame's writes
          next frame's reads. */
-      buffers: kernelBufferBindings(module.buffers, plan, undefined, lookup?.indexBuffer),
+      buffers: kernelBufferBindings(module.buffers, plan, undefined, lookup?.indexBuffer, sdf?.binding),
       uniforms: uniformsAt(parameters),
       // T477: exactly when the module declared the texture (§V288's mirror hazard —
       // vgpu binds by name, and a declared texture with no binding fails loudly).

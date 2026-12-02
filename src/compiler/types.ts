@@ -4,7 +4,7 @@ import type { PreviewCameraControl, PreviewPayloadKind } from "./preview-orbit.t
 import type { RuntimeDiagnostic } from "../domain/types/diagnostics.ts";
 import type { ColorPolicy, GraphDocument, ProjectSettings } from "../domain/types/graph.ts";
 import type { BackendCapabilities, LogicalExecutionPlan } from "../domain/types/backend.ts";
-import type { NodeCompileContext, PointsetAttributeRef, PointsetBounds, TextureFormat } from "../domain/types/node-definition.ts";
+import type { NodeCompileContext, PointsetAttributeRef, PointsetBounds, PointsetLattice, TextureFormat } from "../domain/types/node-definition.ts";
 import type { ParameterValue } from "../domain/types/parameters.ts";
 import type { NodeRegistryView } from "../nodes/registry/registry.ts";
 import type { ComponentRegistryView } from "../domain/components/index.ts";
@@ -380,6 +380,8 @@ export interface PointsetEdgeInfo {
   readonly count?: { readonly buffer: string };
   /** T1598b: the sphere holding every point, when the producer knows it exactly (`PointsetBounds`). */
   readonly bounds?: PointsetBounds;
+  /** T1955b: the GPU-written lattice frame of a Mesh SDF's field (`PointsetLattice`). */
+  readonly lattice?: PointsetLattice;
 }
 
 export interface CompiledInputBinding {

@@ -1,7 +1,7 @@
 import type { TimeProbe } from "../../compiler/time-probe.ts";
 import type { ColorPolicy } from "../../domain/types/graph.ts";
 import { DEFAULT_COLOR_POLICY } from "../../domain/types/graph.ts";
-import type { NodeCompileContext, PointsetAttributeRef, PointsetBounds, TextureFormat } from "../../domain/types/node-definition.ts";
+import type { NodeCompileContext, PointsetAttributeRef, PointsetBounds, PointsetLattice, TextureFormat } from "../../domain/types/node-definition.ts";
 import type { ColorSpace } from "../../domain/types/ports.ts";
 import type { ParameterValue } from "../../domain/types/parameters.ts";
 import type { PortId } from "../../domain/types/ids.ts";
@@ -59,6 +59,8 @@ export interface NodeCompileInputs {
           readonly count?: { readonly buffer: string };
           /** T1598b: the sphere holding every point, when the producer knows it exactly. */
           readonly bounds?: PointsetBounds;
+          /** T1955b: the GPU-written lattice frame, when the pointset is a Mesh SDF's field. */
+          readonly lattice?: PointsetLattice;
         };
         /**
          * T447/T457: the scene payload on a reference-fed edge (camera, light,
@@ -125,7 +127,7 @@ interface CompilerContextShape {
         format?: TextureFormat;
         sourceNodeId?: string;
         sourcePortId?: string;
-        pointset?: { pairs: Readonly<Record<string, PointsetAttributeRef>>; capacity: number; topology?: string; count?: { buffer: string }; bounds?: PointsetBounds };
+        pointset?: { pairs: Readonly<Record<string, PointsetAttributeRef>>; capacity: number; topology?: string; count?: { buffer: string }; bounds?: PointsetBounds; lattice?: PointsetLattice };
         scene?: unknown;
       }>
     >

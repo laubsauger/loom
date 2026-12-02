@@ -1,0 +1,142 @@
+/**
+ * T1955b — THE LATTICE A MESH SDF WRITES AND A POINT KERNEL READS, in one place.
+ *
+ * The Mesh SDF node (`src/nodes/definitions/mesh-sdf.ts`) builds a signed distance field of
+ * a posed triangle mesh every frame into one half of a buffer pair; a Point Kernel with that
+ * field on its `sdf` input reads it through helpers this module writes into the kernel's
+ * prelude (`src/points/codegen.ts`). Both sides address the same words, so the layout is
+ * declared once, here (§V349). Design: `docs/mesh-sdf-design-2026-12-02.md`.
+ *
+ * ONE HALF OF THE PAIR, as 32-bit words:
+ *
+ *   0..2   origin: the centre of cell (0, 0, 0), metres
+ *   3      cell: the edge of one cell, metres
+ *   4      band: the distance the field is clamped to, metres (Band Cells × cell)
+ *   5      built: 1 once a build wrote this half, 0 in a buffer nothing has written
+ *   8..10  the mesh's minimum corner this frame
+ *   12..14 its maximum corner
+ *   64..   the cells, f32 signed distance (negative inside), cell (x, y, z) at
+ *          64 + (z N + y) N + x — z slices are the `grid:NxNxN` claim's sheets
+ *
+ * The cells start at byte 256 (`STORAGE_OFFSET_ALIGNMENT`) so the `distance` region can be
+ * bound alone, the way every packed region can.
+ */
+
+import { STORAGE_OFFSET_ALIGNMENT } from "./packing.ts";
+
+/** Bytes before the first cell: the frame, padded to the storage offset alignment. */
+export const MESH_SDF_HEADER_BYTES = STORAGE_OFFSET_ALIGNMENT;
+export const MESH_SDF_HEADER_WORDS = MESH_SDF_HEADER_BYTES / 4;
+
+/** Word indices of the frame (see the module doc). */
+export const MESH_SDF_WORD = {
+  originX: 0,
+  originY: 1,
+  originZ: 2,
+  cell: 3,
+  band: 4,
+  built: 5,
+  minX: 8,
+  minY: 9,
+  minZ: 10,
+  maxX: 12,
+  maxY: 13,
+  maxZ: 14,
+} as const;
+
+/** Words one half of the pair holds for a lattice of `n` cells a side. */
+export function meshSdfWords(n: number): number {
+  return MESH_SDF_HEADER_WORDS + n * n * n;
+}
+
+/**
+ * The smallest Resolution that leaves the mesh room in the cube: Band Cells + 1 cells of
+ * padding each side and at least one cell across the mesh.
+ */
+export function meshSdfMinimumResolution(bandCells: number): number {
+  return 2 * (bandCells + 1) + 1;
+}
+
+/**
+ * What a kernel calls, detected by use (§V309): unread, the field binds nothing. The PREV
+ * pair binds the other half of the producer's buffer, so it is detected on its own and a
+ * kernel that only reads this frame spends one binding.
+ */
+export const SDF_NOW_REFERENCE = /\bsdf(?:At|Grad|Band)\s*\(/;
+export const SDF_PREV_REFERENCE = /\bsdfPrev(?:At|Grad)\s*\(/;
+
+/** What the codegen needs of the edge: the cells a side, from its `grid:NxNxN` claim. */
+export interface KernelSdfRequest {
+  readonly n: number;
+}
+
+/**
+ * The helpers, over the binding `now` (this frame's half) and, when the kernel reads last
+ * frame's field, `prev` (the other half). WGSL cannot take a storage buffer as a function
+ * argument without an extension, so the sampler is written once per binding.
+ *
+ * TRILINEAR between the eight cell centres round p, and its GRADIENT is the interpolant's
+ * own derivative from the same eight loads, so `sdfAt` and `sdfGrad` agree: where the
+ * distance is linear across the eight (a flat face) both are exact. Out of the box the read
+ * is clamped to the box, whose outermost cells are further than the band from the mesh by
+ * construction, so a point outside reads +band and a zero gradient.
+ */
+export function meshSdfQueryWgsl(request: KernelSdfRequest, prev: boolean): string {
+  const n = request.n;
+  const header = MESH_SDF_HEADER_WORDS;
+  const sampler = (variable: string, suffix: string): string => `fn sdfSample_${suffix}(p: vec3f) -> vec4f {
+  let origin = vec3f(bitcast<f32>(${variable}[${MESH_SDF_WORD.originX}u]), bitcast<f32>(${variable}[${MESH_SDF_WORD.originY}u]), bitcast<f32>(${variable}[${MESH_SDF_WORD.originZ}u]));
+  let h = bitcast<f32>(${variable}[${MESH_SDF_WORD.cell}u]);
+  let u = clamp((p - origin) / h, vec3f(0.0), vec3f(${n - 1}.0));
+  let i = min(vec3u(u), vec3u(${n - 2}u));
+  let t = u - vec3f(i);
+  let base = ${header}u + (i.z * ${n}u + i.y) * ${n}u + i.x;
+  let c000 = bitcast<f32>(${variable}[base]);
+  let c100 = bitcast<f32>(${variable}[base + 1u]);
+  let c010 = bitcast<f32>(${variable}[base + ${n}u]);
+  let c110 = bitcast<f32>(${variable}[base + ${n + 1}u]);
+  let c001 = bitcast<f32>(${variable}[base + ${n * n}u]);
+  let c101 = bitcast<f32>(${variable}[base + ${n * n + 1}u]);
+  let c011 = bitcast<f32>(${variable}[base + ${n * n + n}u]);
+  let c111 = bitcast<f32>(${variable}[base + ${n * n + n + 1}u]);
+  let x00 = mix(c000, c100, t.x);
+  let x10 = mix(c010, c110, t.x);
+  let x01 = mix(c001, c101, t.x);
+  let x11 = mix(c011, c111, t.x);
+  let y0 = mix(x00, x10, t.y);
+  let y1 = mix(x01, x11, t.y);
+  let gx = mix(mix(c100 - c000, c110 - c010, t.y), mix(c101 - c001, c111 - c011, t.y), t.z);
+  let gy = mix(x10 - x00, x11 - x01, t.z);
+  return vec4f(vec3f(gx, gy, y1 - y0) / h, mix(y0, y1, t.z));
+}
+`;
+  const unit = `fn sdfUnit_(g: vec3f) -> vec3f {
+  let len = length(g);
+  if (len > 0.0) { return g / len; }
+  return vec3f(0.0);
+}
+`;
+  const now = `/* T1955b: the signed distance to the mesh on the sdf input (metres, negative inside),
+   THIS frame, trilinear between the eight cell centres round p; clamped to ±sdfBand(). */
+fn sdfAt(p: vec3f) -> f32 { return sdfSample_now(p).w; }
+/* Out of the body: the unit gradient of that interpolant, zero where the field is flat. */
+fn sdfGrad(p: vec3f) -> vec3f { return sdfUnit_(sdfSample_now(p).xyz); }
+/* This frame's band in metres: sdfAt never reads beyond ±this. */
+fn sdfBand() -> f32 { return bitcast<f32>(sdfNow[${MESH_SDF_WORD.band}u]); }
+`;
+  const previous = prev
+    ? `/* Last frame's field, the same way; on the first frame, or after the field was rebuilt
+   from nothing, it is this frame's. mix(sdfPrevAt(x), sdfAt(x), f) is the surface moving
+   through the frame. */
+fn sdfPrevAt(p: vec3f) -> f32 {
+  if (sdfPrev[${MESH_SDF_WORD.built}u] == 1u) { return sdfSample_prev(p).w; }
+  return sdfSample_now(p).w;
+}
+fn sdfPrevGrad(p: vec3f) -> vec3f {
+  if (sdfPrev[${MESH_SDF_WORD.built}u] == 1u) { return sdfUnit_(sdfSample_prev(p).xyz); }
+  return sdfUnit_(sdfSample_now(p).xyz);
+}
+`
+    : "";
+  return `${sampler("sdfNow", "now")}${prev ? sampler("sdfPrev", "prev") : ""}${unit}${now}${previous}`;
+}

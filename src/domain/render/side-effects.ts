@@ -216,6 +216,8 @@ export const NODE_SIDE_EFFECTS: Readonly<Record<string, SideEffect>> = {
   meshFileIn: "none",
   // T1891b: READS a local socket (HMR Studio's bridge) and sends it nothing but pull requests.
   bodyMeshIn: "none",
+  // T1955b: four dispatches over GPU buffers; nothing leaves the process.
+  meshSdf: "none",
   pointProximity: "none",
   pointGather: "none",
   pointRange: "none",

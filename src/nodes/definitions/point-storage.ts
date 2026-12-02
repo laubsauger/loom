@@ -235,8 +235,18 @@ export function kernelBufferBindings(
   plan: KernelStoragePlan,
   liveResourceId?: string,
   indicesResourceId?: string,
+  sdf?: { readonly resourceId: string; readonly half: "read" | "write" },
 ): BufferBindingDescriptor[] {
   return buffers.map((binding) => {
+    if (binding.role === "sdf" || binding.role === "sdfPrev") {
+      // T1955b: a Mesh SDF's pair. This frame's half is the one its edge names; the other
+      // half holds last frame's field until the swap after the last reader.
+      if (sdf === undefined) {
+        throw new Error(`point kernel binding "${binding.variable}" needs the sdf input's field.`);
+      }
+      const half = binding.role === "sdf" ? sdf.half : sdf.half === "write" ? "read" : "write";
+      return { binding: binding.variable, resourceId: sdf.resourceId, half };
+    }
     if (binding.role === "indices") {
       // T1582b: the lookup mesh's triangle list, a plain fed buffer the producer owns.
       if (indicesResourceId === undefined) {

@@ -68,6 +68,7 @@ import { renderSurfaceNode } from "./render-surface.ts";
 import { pointTopologyNode } from "./point-topology.ts";
 import { meshFileInNode } from "./mesh-file-in.ts";
 import { bodyMeshInNode } from "./body-mesh-in.ts";
+import { meshSdfNode } from "./mesh-sdf.ts";
 import { materialWgslNode } from "./material-wgsl.ts";
 import { pointGatherNode } from "./point-gather.ts";
 import { pointProximityNode } from "./point-proximity.ts";
@@ -122,6 +123,7 @@ export { renderSurfaceNode } from "./render-surface.ts";
 export { pointTopologyNode } from "./point-topology.ts";
 export { meshFileInNode } from "./mesh-file-in.ts";
 export { bodyMeshInNode } from "./body-mesh-in.ts";
+export { meshSdfNode } from "./mesh-sdf.ts";
 export { materialWgslNode } from "./material-wgsl.ts";
 export { pointGatherNode } from "./point-gather.ts";
 export { pointProximityNode } from "./point-proximity.ts";
@@ -378,6 +380,8 @@ export const coreNodeDefinitions: readonly NodeDefinition[] = [
   pointTopologyNode,
   meshFileInNode,
   bodyMeshInNode,
+  // T1955b: a signed distance field of a posed mesh, read by a kernel on its sdf input.
+  meshSdfNode,
   pointGatherNode,
   pointProximityNode,
   pointRangeNode,

@@ -1,0 +1,219 @@
+# Mesh SDF: a signed distance to the posed body for point kernels (T1955b)
+
+**Date:** 2026-12-02. **Row:** §T1955b (history: §T1906b, §T1920b, §T1913b). **Consumer:** every simulated
+look of `projects/pom-pom-mirror/pom-pom-mirror-show.loom.json`, first the ribbon strip solver
+(`kernel_strips_ribbons`).
+
+## The problem
+
+Every simulated look collides with capsule stand-ins built from 14 landmarks. Where two capsules overlap
+(raised arm and torso, forearms crossed on the chest, hand at the hip, the top of the thigh) a pinched strand or
+cloth cell cannot be outside both, and sits 5 to 50 mm inside one; ribbons snag in the half-turn. The posed body
+is already on the GPU every frame as a mesh pointset: the fixture (Mesh File In, a clip, 18,394 vertices,
+36,784 triangles) and the live body (Body Mesh In, MHR, 18,439 vertices, 36,874 triangles). Both are closed
+two-manifolds (every edge used by exactly two triangles, consistently wound, Euler characteristic 2, outward:
+measured from the files on 2026-12-02).
+
+## Decision
+
+1. A new node, **Mesh SDF** (`meshSdf`, kind `sdf`, a node named `sdf_body`). Input `mesh`: any pointset that
+   claims a mesh (`position` plus its triangle list). Output `out`: the field, a pointset that is a regular
+   LATTICE of N × N × N cells carrying `distance: f32` (metres, negative inside), claimed as
+   `grid:NxNxN` (sheets are z slices), plus the lattice frame (where it sits, its cell) which the GPU writes
+   every frame and the edge names (`lattice`, below).
+2. **A separate node, not a mode of Body Mesh In or Mesh File In.** It takes any mesh: the fixture, the live
+   body, a kernel-deformed mesh, a set piece. A mode would be built twice and could serve only those two
+   producers. Houdini (VDB from Polygons) and Unity (MeshToSDFBaker) make the same cut.
+3. **Point Kernel and Point Kernel (Advanced) take it on a new optional input, `sdf`**, and a kernel that calls
+   `sdfAt(p)`, `sdfGrad(p)`, `sdfPrevAt(p)`, `sdfPrevGrad(p)` or `sdfBand()` gets those helpers generated into
+   its prelude. Unwired or unread, it binds nothing and changes no byte of any shipped kernel (§V309). The
+   kernels' one `lookup` is already taken by every consumer (the strip solver reads its roots, the fur guides
+   theirs), so the field cannot ride it; and a field is not read by slot, it is read by POSITION, so it gets
+   its own input with its own helpers rather than a `lookup2`.
+4. **The field is exact at every cell centre, clamped to a narrow band**: a cell stores
+   `sign × min(|d|, Band)`, where `|d|` is the exact distance from its centre to the nearest triangle and Band
+   is Band Cells × the cell. Queries interpolate trilinearly between the eight cells round the point.
+5. **The box follows the body every frame**: the mesh's bounds, measured on the GPU this frame, made a cube,
+   padded by Band Cells + 1 cells each side. The cell is the cube's side over Resolution, so it is derived from
+   the parameter as the row asks.
+6. **Sign is the winding number along a ray**, counted from signed crossings, so it stays right where two parts
+   of the body interpenetrate (a hand pressed into the hip): a point inside both is inside (winding 2), where
+   ray parity would call it outside.
+
+## How the others do it
+
+| | What the SDF is built from | Per frame for a deforming mesh | Structure | Sign | Beyond the band | Resolution |
+| --- | --- | --- | --- | --- | --- | --- |
+| **TouchDesigner** POPs | Field POP fields are analytic shapes (sphere, box, tube, plane) with a Signed Distance output; no POP builds an SDF from a mesh in the docs read (https://docs.derivative.ca/Field_POP) | not stated | not stated | analytic | analytic | not stated |
+| **Notch** Mesh Distance Field Affector | a mesh, into a "signed distance field 3D voxel texture" | "Allow Animation: allow animation in the mesh to be accounted for" | dense 3D texture, SDF Width/Height/Depth | not stated | not stated (Radius limits the range) | three counts (https://manual.notch.one/2026.1/en/docs/reference/nodes/particles/affectors/mesh-distance-field-affector/) |
+| **Houdini** VDB from Polygons, VDB Collider | polygons | VDB Collider "Animated (Deforming)" rebuilds a `surface` VDB and a `vel` VDB every frame and interpolates both across substeps | sparse VDB narrow band, Exterior and Interior Band in voxels | flood fill by default; "Preserve Holes" uses the generalized winding number | Fill Interior extends the inside, for "more accurate collision detection" | Voxel Size (https://www.sidefx.com/docs/houdini/nodes/sop/vdbfrompolygons.html, …/vdbcollider.html) |
+| **OpenVDB** meshToVolume | triangles voxelised into a narrow band (default 3 voxels out and in), with an optional polygon-index grid | per call | sparse narrow band | flood fill, optional interior test; independent of polygon orientation | background value | voxel size (https://www.openvdb.org/documentation/doxygen/MeshToVolume_8h.html) |
+| **PhysX 5** dynamic triangle meshes | the mesh, at cooking | not stated (baked) | sparse subgrids plus a coarse dense background; or dense | not stated | the coarse background SDF | spacing, subgrid size, band as a share of the diagonal (https://nvidia-omniverse.github.io/PhysX/physx/5.1.3/docs/RigidBodyCollision.html) |
+| **Unity** VFX Graph SDF Bake Tool | the mesh, at run time; the documented example re-bakes a skinned mesh every frame at max resolution 64, "baking an SDF is a resource-intensive operation" | yes (`BakeMesh` + re-bake) | dense Texture3D | "refinement passes on the sign", method not named | dense, whole box | maxRes along the largest side (https://docs.unity3d.com/Packages/com.unity.visualeffectgraph@16.0/manual/sdf-bake-tool-api.html) |
+| **SDFGen** (Batty), the textbook CPU method | triangles: exact distance in a band round each triangle's box | per call | dense | ray-crossing PARITY along x | fast sweeping in 8 directions | dx (https://github.com/christopherbatty/SDFGen, makelevelset3.cpp) |
+| **Loom today** | capsules round 14 landmarks, inside each kernel | yes | none | per capsule | exact for capsules | none |
+| **Loom (this)** | triangles: exact distance in a band round each triangle's box, on the GPU | yes, every frame, and last frame's is kept for substeps | dense cube, Resolution³ | signed ray crossings along z (winding number) | clamped to ±Band, gradient zero | Resolution along the cube's side, cell derived |
+
+What carries over: the narrow band round each triangle's box is Batty's and OpenVDB's first step; the per-frame
+rebuild with last frame's field kept for substeps is Houdini's VDB Collider; the resolution along the longest
+side is Unity's; the dense grid is Notch's and Unity's. What is left out, and why, is below.
+
+## Building it: four passes, every frame
+
+1. **Frame** (one workgroup): min and max over the vertices, a tree reduction in workgroup memory. Writes the
+   lattice frame: the cube round the bounds, `cell = longest side / (Resolution - 2 (Band Cells + 1))`, the
+   origin (the centre of cell 0, 0, 0), Band in metres. One dispatch, no atomics.
+2. **Clear** (one thread a cell): every cell's distance word to the bits of Band; every winding count to 0.
+3. **Splat** (one thread a triangle): for each cell whose centre lies in the ball round the triangle that holds
+   every point within Band of it, the exact point-triangle distance (Quilez's udTriangle: the plane inside the
+   three edge planes, else the nearest edge, with every per-triangle term worked out once), lowered into the
+   cell with `atomicMin` on the f32 bits. Non-negative f32 bit patterns order as u32, so the minimum is exact,
+   and a cell starts at Band, so the result is already `min(|d|, Band)`. Every cell within Band of the surface
+   is in the ball of its nearest triangle, so every such cell is exact. A cheap plane test skips cells further
+   than Band from the triangle's plane. Then the WINDING: the triangle projected on the xy plane, each column centre
+   (x, y) inside it (exact edge functions, below) adds ±1 (the sign of the projected area) to the first cell of
+   that column above the crossing, with `atomicAdd`.
+4. **Sign** (one thread a column, walking z): a running sum of the column's counts is the winding number at each
+   centre; a centre whose winding is not 0 is inside, and its distance is negated in place. Walking z (the
+   slowest axis of the lattice) makes neighbouring threads read neighbouring words.
+
+**Watertight crossings.** A column through a shared edge must be counted by exactly one of the two triangles
+(by both, or neither, where the edge is a silhouette and the two crossings cancel). Each edge's function is
+evaluated from its two vertices in INDEX order, so the two triangles that share it compute the same number and
+flip its sign exactly; a point exactly on an edge goes to the triangle for which the edge is a top or left edge
+(the rasterisation rule). This is exact for any column through an edge; a column through a VERTEX is exact as
+long as the device does not fuse the edge function's two products differently for its two ends (an FMA
+contraction can do that), which needs a column centre that coincides with a vertex exactly. The test meshes
+keep their vertices off the column centres by construction; for a scanned body it is a measure-zero event that
+would flip one column of one frame.
+
+**Determinism.** §V74 bars atomics from the lifecycle path because their ORDER is nondeterministic. The two used
+here cannot see order: a minimum of exact values and a sum of ±1 integers are the same whatever order the
+threads arrive in, so the field is bit-identical from run to run and between devices that agree on f32
+arithmetic. The Dawn test asserts two builds of the same mesh are equal word for word.
+
+### Why not the alternatives
+
+- **Jump flooding** (Rong and Tan 2006) spreads nearest seeds over the whole grid in log₂ N passes, each reading
+  26 neighbours per cell: at N = 128, seven passes over 2.1 M cells, about 400 M reads a frame, for a result
+  that is approximate, and it still needs a separate sign pass. Collision reads the band, which the splat makes
+  exact directly. Unity's per-frame example runs at 64 because a whole-box rebuild costs that much.
+- **Winding number per cell** (Jacobson et al. 2013): 37,000 terms per cell. Exact and robust to holes, but
+  10¹¹ terms a frame at N = 96. The ray count gives the same integer for a closed mesh at one triangle pass.
+- **Sign from the nearest triangle's normal** (angle-weighted pseudo-normals, Bærentzen and Aanæs 2005) needs the
+  nearest triangle per cell and a closed mesh WITHOUT self-intersection. A pose that presses a hand into the hip
+  is a self-intersection; it is exactly the case this row is about.
+- **Ray parity** (SDFGen) calls a point inside both the forearm and the chest outside (parity 2). Signed
+  crossings call it inside.
+- **Sparse bricks** (VDB, PhysX): a narrow band in bricks needs an allocator per frame (atomics with an order,
+  or a sort). The dense cube at the resolutions measured below is cheap enough; bricks become worth it above
+  about 160³, recorded as a follow-up.
+- **A 3D texture** (Notch, Unity) would give hardware trilinear filtering, but Loom has no 3D texture and an
+  r32float texture is not filterable on Tier B. A storage buffer read with eight loads is the portable route,
+  and it is what the kernel already binds.
+
+## Reading it from a kernel
+
+```wgsl
+let d = sdfAt(x);                    // metres, negative inside, ±sdfBand() beyond the band
+if (d < margin) {
+  x += sdfGrad(x) * (margin - d);    // out along the field to exactly `margin`
+}
+```
+
+| Helper | Meaning |
+| --- | --- |
+| `sdfAt(p: vec3f) -> f32` | This frame's signed distance at p, trilinear between the eight cell centres round it. |
+| `sdfGrad(p: vec3f) -> vec3f` | The unit gradient of that interpolant (out of the body), or zero where the field is flat (beyond the band, outside the box). |
+| `sdfPrevAt(p)`, `sdfPrevGrad(p)` | Last frame's field, the same way. On the first frame, or after the field was rebuilt from nothing, they read this frame's. |
+| `sdfBand() -> f32` | This frame's band in metres: `sdfAt` never reads beyond ±this. |
+
+`mix(sdfPrevAt(x), sdfAt(x), f)` at the substep's fraction f is the surface moving through the frame, the way
+Houdini's VDB Collider interpolates its surface across substeps, so a fast arm pushes the cloth instead of
+appearing inside it.
+
+**Precision.** At a cell centre the value is the exact distance (f32). Between centres the interpolant is exact
+where the distance is linear over the eight centres (a flat face) and otherwise errs by at most
+`h² / 8 × (sum of the distance's second derivatives)`, which for a limb of radius R at its surface is about
+`h² / (8 R)`: 1.25 mm on a 4 cm forearm at a 2 cm cell, 0.3 mm on the shoulder. The gradient is exactly the face
+normal where the distance is linear.
+
+**Outside the box** the read is clamped to the box: the outermost cells are further than Band from the mesh by
+construction (the padding), so a point outside reads +Band and a zero gradient.
+
+### The edge: a pointset with a lattice frame
+
+The field rides an ordinary pointset edge: N³ points (the cells), one attribute `distance: f32`, a `grid:NxNxN`
+claim, and one more optional fact on the edge, `lattice: { buffer, half, offset }`, naming the words where the
+GPU wrote this frame's frame. This is the shape `count` already has (T322: a GPU-resident fact a pointset edge
+carries beside its regions) and `bounds` (T1598b), and it costs every other consumer nothing: a node that
+builds its own edge description drops it, which is the safe direction (the kernel refuses an `sdf` input that
+carries no lattice, by name). The buffer is a pair, so its other half holds LAST frame's field and frame, which
+is what `sdfPrev*` read; the §V22 swap after the last consumer makes that free.
+
+Why not a new port kind: a `volume` kind would be the cleaner type, but it needs the compiler's output slots,
+payload propagation, the compile context, port compatibility, the zod schemas, component sockets, the library
+search and the editor's port colours, for one producer and one consumer. The pointset edge already carries all
+of that, a lattice IS points on a grid (T1587b's sheets), and a kernel can still read the cells by slot on its
+`lookup` if it wants the raw lattice. Recorded as a follow-up if a second volume producer appears.
+
+Layout of one half (words): 0-2 origin (centre of cell 0, 0, 0), 3 cell, 4 band (m), 5 built (1 once
+written), 8-10 the mesh's min, 12-14 its max; the cells from byte 256 (the 256-byte alignment that lets the
+`distance` region be bound alone), cell (x, y, z) at `(z N + y) N + x`.
+
+## Limits, derived
+
+- **Resolution**: at least `2 (Band Cells + 1) + 1`, so the cube has room for the mesh. At most what one binding
+  may hold: `256 + 4 N³` bytes against the device's `maxStorageBufferBindingSize` (the WebGPU baseline 128 MiB
+  gives N ≤ 322); the compiler's byte budget checks it like every pointset.
+- **Memory**: three N³ arrays of 4 bytes (the pair's two halves and the winding counts): 10.6 MB at 96, 25 MB
+  at 128.
+- **Band Cells**: at least 1. Cost grows as (box of a triangle + 2 Band Cells)³ per triangle.
+- **Bindings**: a kernel that reads the field spends 1 binding (`sdfAt`, `sdfGrad`, `sdfBand`) or 2 (with the
+  `sdfPrev*` pair) against the baseline 8 (§V588); the existing check counts them.
+
+## Costs
+
+Measured 2026-12-02 on Dawn/Metal on the owner's machine (M-series, shared with other sessions),
+headless, every variant alternated in one process beside a fixed reference compute pass
+(262,144 points × 64 sines, 0.12 to 0.14 ms), 60 frames a block, three rounds, GPU timestamp
+spans averaged (the timer ticks in 65 µs steps, so a mean over ~150 frames is the figure; a single
+frame is not). Script: the session's scratchpad `sdf/bench.ts`.
+
+**Build, fixture body (18,394 vertices, 36,784 triangles), ms per frame:**
+
+| Resolution, Band Cells | cell on a 1.75 m body | frame | clear | splat | sign | build | build / reference |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 64, 3 | 3.1 cm | 0.04 | 0.05 | 0.29 | 0.02 | **0.39** | 3.0 |
+| **96, 3 (default)** | 2.0 cm | 0.03 | 0.07 | 0.33 | 0.04 | **0.47** | 3.5 |
+| 128, 3 | 1.4 cm | 0.03 | 0.10 | 0.39 | 0.05 | **0.56** | 4.5 |
+| 160, 3 | 1.2 cm | 0.03 | 0.14 | 0.46 | 0.08 | **0.71** | 5.5 |
+| 96, 2 | 2.0 cm | 0.04 | 0.07 | 0.17 | 0.03 | **0.30** | 2.0 |
+| 96, 5 | 2.0 cm | 0.03 | 0.07 | 0.96 | 0.03 | **1.09** | 8.5 |
+
+The live body's MHR mesh (18,439 vertices, 36,874 triangles, smaller triangles on the face and
+hands) measures the same within a timer step (0.46 ms at 96, 3; 0.79 at 160, 3).
+
+The splat is the cost, and it grows as the BAND cubed, not as the resolution: every triangle
+visits the ball of cells within Band of it. The first version visited the box grown by Band and
+computed Ericson's branchy closest point per cell: 0.79 ms at 96, 3. Walking only the ball's runs
+of x and hoisting every per-triangle term out of the cell loop (Quilez's udTriangle) took it to
+0.33 ms. The clear and the sign passes grow with Resolution³ (memory).
+
+**Query**: 262,144 points × 128 positions each (33.5 M `sdfAt`, each followed by `sdfGrad` inside
+the margin), against the same walk without the reads: 0.50 ms more, **about 15 ps a query**, the
+eight loads cached because neighbouring points read neighbouring cells. The ribbon solver's
+43,200 points × 24 substeps reading the field at the point and its two cell ends is about 3 M
+reads a frame: a few hundredths of a millisecond.
+
+## Left out, and named as follow-ups
+
+- **Interior beyond the band.** A point deeper than Band reads −Band and a zero gradient; Houdini's Fill Interior
+  would extend it. The pinches measured today are 5 to 50 mm deep, inside a Band of 3 cells at 2 cm. A kernel
+  can test `sdfAt(x) <= -sdfBand()` and keep its capsule as the fallback for that case.
+- **Surface velocity.** Houdini's collider carries a `vel` VDB. Here only the motion of the surface along its
+  normal can be read (`sdfAt` against `sdfPrevAt`); the skin's slide along itself, which friction against a
+  turning limb wants, is not in the field.
+- **Sparse bricks** above about 160³, and a non-cubic box.
+- **A `volume` port kind**, if a second volume producer appears (a fluid, a fog density).
+- **Several bodies.** One node per body, one input per kernel: two dancers need two inputs or a merged mesh.

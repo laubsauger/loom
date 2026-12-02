@@ -1,0 +1,203 @@
+import { describe, expect, it } from "vitest";
+
+import { compileGraph } from "../../compiler/index.ts";
+import type { CompiledGraph } from "../../compiler/index.ts";
+import type { GraphDocument } from "../../domain/types/graph.ts";
+import { MESH_SDF_HEADER_BYTES, meshSdfWords } from "../../points/mesh-sdf.ts";
+import { createNodeRegistry } from "../registry/registry.ts";
+import { allNodeDefinitions } from "./index.ts";
+import { pointStorageId } from "./point-storage.ts";
+
+/**
+ * T1955b — the Mesh SDF node and the Point Kernel's `sdf` input, at the compiler: what the
+ * field's edge carries, what a kernel binds to read it, what is refused by name (§V288) and
+ * what an unread field costs (§V309). What the field HOLDS is asserted on a device, in
+ * `runtime/backend/vgpu/mesh-sdf.gpu.test.ts`.
+ *
+ * The refusals stand between an author and a collider that looks like it works: a kernel
+ * reading a field nothing supplies would read zeros, every point "on the surface", nothing
+ * pushed, no error.
+ */
+
+const SETTINGS = {
+  outputResolution: { width: 32, height: 32 },
+  workingFormat: "rgba8unorm",
+  randomSeed: 7,
+  previewLongEdge: 192,
+  previewFps: 20,
+  limits: { maxResolution: 4096, maxDispatch: 65535, maxBufferBytes: 268_435_456, memoryBudgetBytes: 1_073_741_824 },
+} as never;
+
+const CAPABILITIES = {
+  tier: "B",
+  features: [],
+  formats: ["rgba8unorm", "rgba8unorm-srgb", "rgba16float", "r32float"],
+  timestampQuery: false,
+  limits: { maxTextureDimension2D: 8192 },
+} as never;
+
+const READER_ATTRIBUTES = JSON.stringify([
+  { name: "position", type: "vec3f", semantic: "position", default: [0, 0, 0] },
+  { name: "d", type: "f32", default: [0] },
+]);
+
+/** The advanced kernel's schema must carry an id (spawning mints identity, §V73). */
+const ADVANCED_ATTRIBUTES = JSON.stringify([
+  { name: "position", type: "vec3f", semantic: "position", default: [0, 0, 0] },
+  { name: "id", type: "u32", semantic: "id", default: [0] },
+  { name: "d", type: "f32", default: [0] },
+]);
+
+const reader = (body: string): string => `fn process(p: Point, ctx: PointCtx) -> Point {
+  var q = p;
+  ${body}
+  return q;
+}`;
+
+interface Wire {
+  readonly from: string;
+  readonly to: string;
+  readonly port: string;
+}
+
+function compile(nodes: Record<string, { type: string; parameters: Record<string, unknown> }>, wires: ReadonlyArray<Wire>, drawn: string): CompiledGraph {
+  const graphNodes: Record<string, unknown> = {
+    draw: { id: "draw", type: "renderPoints", definitionVersion: 1, position: { x: 0, y: 0 }, parameters: { count: 4, sizePixels: 2 } },
+    out: { id: "out", type: "output", definitionVersion: 1, position: { x: 0, y: 0 }, parameters: {} },
+  };
+  for (const [id, node] of Object.entries(nodes)) {
+    graphNodes[id] = { id, type: node.type, definitionVersion: 1, position: { x: 0, y: 0 }, parameters: node.parameters };
+  }
+  const edges: Record<string, unknown> = {
+    draw: { id: "draw", source: { nodeId: drawn, portId: "out" }, target: { nodeId: "draw", portId: "points" } },
+    out: { id: "out", source: { nodeId: "draw", portId: "out" }, target: { nodeId: "out", portId: "input" } },
+  };
+  for (const wire of wires) {
+    const id = `${wire.from}:${wire.to}:${wire.port}`;
+    edges[id] = { id, source: { nodeId: wire.from, portId: "out" }, target: { nodeId: wire.to, portId: wire.port } };
+  }
+  const graph = { revision: 1, nodes: graphNodes, edges, groups: {} } as never as GraphDocument;
+  return compileGraph({ graph, settings: SETTINGS, registry: createNodeRegistry(allNodeDefinitions).view(), capabilities: CAPABILITIES });
+}
+
+const MESH = { type: "meshFileIn", parameters: { file: "media/body.glb", vertices: 8, triangles: 12 } };
+const SDF = { type: "meshSdf", parameters: { resolution: 40, bandCells: 3 } };
+const kernelNode = (kernel: string, type = "pointKernel") => ({
+  type,
+  parameters: { capacity: 4, attributes: type === "pointKernel" ? READER_ATTRIBUTES : ADVANCED_ATTRIBUTES, kernel },
+});
+const FIELD_WIRES: ReadonlyArray<Wire> = [
+  { from: "mesh", to: "sdf", port: "mesh" },
+  { from: "sdf", to: "reader", port: "sdf" },
+];
+
+const errorsOf = (plan: CompiledGraph): Array<{ code: string; message: string }> =>
+  plan.diagnostics.filter((d) => d.severity === "error" && d.nodeId !== "draw").map((d) => ({ code: d.code, message: d.message }));
+
+const passOf = (plan: CompiledGraph, nodeId: string, suffix: string) =>
+  plan.passes.find((pass) => pass.kind === "dispatch" && pass.id === `${nodeId}#${nodeId}:${suffix}`) as
+    | { shader: string; buffers: ReadonlyArray<{ binding: string; resourceId: string; half?: string }>; workgroups: readonly number[] }
+    | undefined;
+
+describe("Mesh SDF: the field's edge and its build (T1955b)", () => {
+  it("builds in four passes over the mesh's own buffers into this frame's half, and publishes a cube lattice with its frame", () => {
+    const plan = compile({ mesh: MESH, sdf: SDF, reader: kernelNode(reader("q.d = sdfAt(p.position);")) }, FIELD_WIRES, "reader");
+    expect(errorsOf(plan)).toEqual([]);
+    const ids = plan.passes.filter((pass) => pass.id.startsWith("sdf#")).map((pass) => pass.id);
+    expect(ids).toEqual(["sdf#sdf:sdf:frame", "sdf#sdf:sdf:clear", "sdf#sdf:sdf:splat", "sdf#sdf:sdf:sign"]);
+    // One thread a triangle: 12 triangles in one workgroup of 64; the clear runs a z slice a row.
+    expect(passOf(plan, "sdf", "sdf:splat")?.workgroups).toEqual([1, 1, 1]);
+    expect(passOf(plan, "sdf", "sdf:clear")?.workgroups).toEqual([Math.ceil((40 * 40) / 256), 40, 1]);
+    // The splat binds the mesh's index buffer, the one its topology claim names.
+    const splat = passOf(plan, "sdf", "sdf:splat");
+    expect(splat?.buffers.find((buffer) => buffer.binding === "lattice")).toMatchObject({ resourceId: pointStorageId("sdf"), half: "write" });
+    // The pair is sized for the frame plus 40³ cells.
+    const pair = plan.resources.find((resource) => resource.id === pointStorageId("sdf")) as { kind: string; capacity: number } | undefined;
+    expect(pair).toMatchObject({ kind: "bufferPair", capacity: meshSdfWords(40) });
+    // The producer is ordered before its reader: that, and the write half, are "this frame".
+    expect(plan.order.indexOf("sdf" as never)).toBeLessThan(plan.order.indexOf("reader" as never));
+  });
+
+  it("a kernel that reads only this frame binds the field's write half once; sdfPrevAt binds the other half too", () => {
+    const now = passOf(compile({ mesh: MESH, sdf: SDF, reader: kernelNode(reader("q.d = sdfAt(p.position) + sdfGrad(p.position).x + sdfBand();")) }, FIELD_WIRES, "reader"), "reader", "kernel");
+    expect(now?.buffers.filter((buffer) => buffer.resourceId === pointStorageId("sdf"))).toEqual([
+      { binding: "sdfNow", resourceId: pointStorageId("sdf"), half: "write" },
+    ]);
+    const both = passOf(compile({ mesh: MESH, sdf: SDF, reader: kernelNode(reader("q.d = sdfPrevAt(p.position);")) }, FIELD_WIRES, "reader"), "reader", "kernel");
+    expect(both?.buffers.filter((buffer) => buffer.resourceId === pointStorageId("sdf"))).toEqual([
+      { binding: "sdfNow", resourceId: pointStorageId("sdf"), half: "write" },
+      { binding: "sdfPrev", resourceId: pointStorageId("sdf"), half: "read" },
+    ]);
+    // The cells start after the frame, at the offset the helpers address.
+    expect(now?.shader).toContain(`${MESH_SDF_HEADER_BYTES / 4}u + (i.z * 40u + i.y) * 40u + i.x`);
+  });
+
+  it("a wired field the kernel never reads binds nothing and changes no shader text (§V309)", () => {
+    const incurious = kernelNode(reader("q.d = 1.0;"));
+    const wired = passOf(compile({ mesh: MESH, sdf: SDF, reader: incurious }, FIELD_WIRES, "reader"), "reader", "kernel");
+    const bare = passOf(compile({ reader: incurious }, [], "reader"), "reader", "kernel");
+    expect(wired?.shader).toBe(bare?.shader);
+    expect(wired?.buffers).toEqual(bare?.buffers);
+  });
+
+  it("the advanced kernel reads it too", () => {
+    const advanced = kernelNode(reader("q.d = sdfAt(p.position);"), "pointKernelAdvanced");
+    const plan = compile({ mesh: MESH, sdf: SDF, reader: advanced }, FIELD_WIRES, "reader");
+    expect(errorsOf(plan)).toEqual([]);
+    expect(passOf(plan, "reader", "kernel")?.buffers.some((buffer) => buffer.binding === "sdfNow")).toBe(true);
+  });
+});
+
+describe("Mesh SDF: what is refused, by name (T1955b, §V288)", () => {
+  it("a kernel that calls sdfAt with nothing on its sdf input", () => {
+    const errors = errorsOf(compile({ reader: kernelNode(reader("q.d = sdfAt(p.position);")) }, [], "reader"));
+    expect(errors).toHaveLength(1);
+    expect(errors[0]?.message).toContain("nothing is wired to the sdf input");
+  });
+
+  it("a point set on the sdf input that is not a Mesh SDF's field: the edge itself, even from a kernel carrying distance: f32", () => {
+    const impostor = {
+      type: "pointKernel",
+      parameters: {
+        capacity: 4,
+        attributes: JSON.stringify([
+          { name: "position", type: "vec3f", semantic: "position", default: [0, 0, 0] },
+          { name: "distance", type: "f32", default: [0] },
+        ]),
+        kernel: reader("q.distance = 1.0;"),
+      },
+    };
+    const errors = errorsOf(
+      compile({ impostor, reader: kernelNode(reader("q.d = sdfAt(p.position);")) }, [{ from: "impostor", to: "reader", port: "sdf" }], "reader"),
+    );
+    // A kernel's output port promises position only, so the wire is refused before any
+    // compile: only a Mesh SDF's port promises distance: f32. (The kernel's own check, a
+    // lattice frame on the edge, stands behind it for a payload that arrives without one.)
+    expect(errors[0]).toEqual({
+      code: "compiler/port-incompatible",
+      message: 'Edge "impostor:reader:sdf" connects pointset<points position:vec3f> to pointset<points distance:f32>.',
+    });
+  });
+
+  it("a mesh input that is not a mesh, and a Resolution that leaves the mesh no room", () => {
+    const grid = { type: "pointGrid", parameters: { count: 16, cols: 4, rows: 4 } };
+    const notMesh = errorsOf(compile({ grid, sdf: SDF, reader: kernelNode(reader("q.d = sdfAt(p.position);")) }, [{ from: "grid", to: "sdf", port: "mesh" }, { from: "sdf", to: "reader", port: "sdf" }], "reader"));
+    expect(notMesh.find((error) => error.message.startsWith('Node "sdf"'))?.message).toContain("claims grid:4x4, not a mesh");
+    const tight = errorsOf(compile({ mesh: MESH, sdf: { type: "meshSdf", parameters: { resolution: 8, bandCells: 3 } }, reader: kernelNode(reader("q.d = sdfAt(p.position);")) }, FIELD_WIRES, "reader"));
+    expect(tight.find((error) => error.message.startsWith('Node "sdf"'))?.message).toContain("Resolution is at least 9");
+  });
+
+  it("the advanced kernel's spawn hook, which the field does not reach", () => {
+    const advanced = {
+      type: "pointKernelAdvanced",
+      parameters: {
+        capacity: 4,
+        attributes: ADVANCED_ATTRIBUTES,
+        kernel: reader("q.d = 1.0;"),
+        spawn: "fn spawn(child: Point, ctx: PointCtx) -> Point {\n  var q = child;\n  q.d = sdfAt(child.position);\n  return q;\n}",
+      },
+    };
+    const errors = errorsOf(compile({ mesh: MESH, sdf: SDF, reader: advanced }, FIELD_WIRES, "reader"));
+    expect(errors.some((error) => error.message.includes("the sdf input reaches the kernel only"))).toBe(true);
+  });
+});

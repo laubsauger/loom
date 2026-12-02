@@ -1,0 +1,638 @@
+import { describe, expect, it } from "vitest";
+
+import { compileGraph } from "../../../compiler/index.ts";
+import { createNodeRegistry } from "../../../nodes/registry/registry.ts";
+import { allNodeDefinitions } from "../../../nodes/definitions/index.ts";
+import { pointStorageId } from "../../../nodes/definitions/point-storage.ts";
+import { kernelRegionSlice } from "../../../nodes/definitions/test-support.ts";
+import { encodeFixtureGlb } from "../../../domain/mesh/glb.fixture.ts";
+import type { FixturePrimitive } from "../../../domain/mesh/glb.fixture.ts";
+import { meshSourceIdsFor, prepareMesh } from "../../../points/mesh.ts";
+import { MESH_SDF_HEADER_WORDS, MESH_SDF_WORD } from "../../../points/mesh-sdf.ts";
+import type { GraphDocument } from "../../../domain/types/graph.ts";
+import { createVgpuBackend } from "./vgpu-backend.ts";
+import { nodeGpuHost, probeDawn } from "./node-gpu-host.ts";
+
+/**
+ * T1955b — A SIGNED DISTANCE TO A POSED MESH, built on a real device (§V147) through the
+ * compiler, the plan and the encoder, and read back two ways: the lattice's own words (what
+ * the Mesh SDF node wrote) and what a Point Kernel reads with sdfAt / sdfGrad / sdfPrevAt.
+ *
+ * WHY IT MATTERS: the pom-pom body's strands and cloth collided with capsules, and where two
+ * capsules overlap a pinched strand sat 5 to 50 mm inside one. A field that is wrong in sign
+ * pushes cloth INTO the body; one wrong in magnitude leaves it inside or floating. So every
+ * case asserts the value against the geometry, derived on the CPU from the mesh itself.
+ *
+ * THE BOX is the exact case. Half-size 1/2 with Resolution 40 and Band Cells 3 gives a cell of
+ * exactly 1/32 and cell centres at odd multiples of 1/64, so no centre lies on a face, every
+ * centre-to-face distance is a dyadic number f32 holds exactly, and many column centres lie
+ * exactly ON the diagonal edges that split each face in two (x = ±y): the crossing rule has
+ * to count each of those once.
+ *
+ * Tolerances are derived, not chosen: `F32_SLACK` is 32 ulps of 1 m (2^-18 m), the rounding of
+ * a point-triangle distance computed in f32 on coordinates no larger than 1; the sphere's bound
+ * adds the mesh's own deviation from the sphere (measured off the mesh) and the trilinear
+ * interpolation bound h²/8 · Σ|∂²d|, which for a sphere at radius r is h²/(4r).
+ */
+
+const SETTINGS = {
+  outputResolution: { width: 32, height: 32 },
+  workingFormat: "rgba8unorm",
+  randomSeed: 7,
+  previewLongEdge: 192,
+  previewFps: 20,
+  limits: { maxResolution: 4096, maxDispatch: 65535, maxBufferBytes: 268_435_456, memoryBudgetBytes: 1_073_741_824 },
+} as never;
+
+const CAPABILITIES = {
+  tier: "B",
+  features: [],
+  formats: ["rgba8unorm", "rgba8unorm-srgb", "rgba16float", "r32float"],
+  timestampQuery: false,
+  limits: { maxTextureDimension2D: 8192 },
+} as never;
+
+const FRAME_DELTA = 1 / 64;
+/** 32 ulps of 1 m: an f32 point-triangle distance on coordinates no larger than 1. */
+const F32_SLACK = 2 ** -18;
+
+type Vec3 = readonly [number, number, number];
+
+// ---------------------------------------------------------------------------------------
+// Meshes
+// ---------------------------------------------------------------------------------------
+
+/** An axis-aligned box, outward and counter-clockwise, each face split along a diagonal. */
+function boxPrimitive(centre: Vec3, half: number): FixturePrimitive {
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const indices: number[] = [];
+  // Each face: its normal axis, the sign, and two in-face axes chosen so (u × v) = outward.
+  const faces: ReadonlyArray<readonly [number, number, number, number]> = [
+    [0, 1, 1, 2],
+    [0, -1, 2, 1],
+    [1, 1, 2, 0],
+    [1, -1, 0, 2],
+    [2, 1, 0, 1],
+    [2, -1, 1, 0],
+  ];
+  for (const [axis, sign, u, v] of faces) {
+    const base = positions.length / 3;
+    for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
+      const p = [centre[0], centre[1], centre[2]];
+      p[axis] = (p[axis] as number) + sign * half;
+      p[u] = (p[u] as number) + a * half;
+      p[v] = (p[v] as number) + b * half;
+      positions.push(...p);
+      const n = [0, 0, 0];
+      n[axis] = sign;
+      normals.push(...n);
+    }
+    indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+  return { positions, normals, indices };
+}
+
+/**
+ * Two boxes as ONE mesh would weld into one closed surface per box: the shells are kept
+ * separate (eight corners each) so the union is two closed, interpenetrating parts, the way
+ * a hand pressed into a hip is.
+ */
+function weldedBox(centre: Vec3, half: number): FixturePrimitive {
+  const corners: number[] = [];
+  for (let k = 0; k < 8; k++) {
+    corners.push(centre[0] + (k & 1 ? half : -half), centre[1] + (k & 2 ? half : -half), centre[2] + (k & 4 ? half : -half));
+  }
+  // Twelve outward triangles over the eight shared corners (a closed two-manifold).
+  const indices = [
+    0, 2, 3, 0, 3, 1, // -z
+    4, 5, 7, 4, 7, 6, // +z
+    0, 1, 5, 0, 5, 4, // -y
+    2, 6, 7, 2, 7, 3, // +y
+    0, 4, 6, 0, 6, 2, // -x
+    1, 3, 7, 1, 7, 5, // +x
+  ];
+  return { positions: corners, normals: corners.map((value, i) => value - (centre[i % 3] as number)), indices };
+}
+
+function mergePrimitives(parts: ReadonlyArray<FixturePrimitive>): FixturePrimitive {
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const indices: number[] = [];
+  for (const part of parts) {
+    const base = positions.length / 3;
+    positions.push(...part.positions);
+    normals.push(...(part.normals ?? []));
+    indices.push(...(part.indices ?? []).map((index) => index + base));
+  }
+  return { positions, normals, indices };
+}
+
+/** An icosphere of radius r, subdivided `levels` times, every vertex on the sphere. */
+function icosphere(r: number, levels: number): FixturePrimitive {
+  const t = (1 + Math.sqrt(5)) / 2;
+  let vertices: number[][] = [
+    [-1, t, 0], [1, t, 0], [-1, -t, 0], [1, -t, 0], [0, -1, t], [0, 1, t], [0, -1, -t], [0, 1, -t], [t, 0, -1], [t, 0, 1], [-t, 0, -1], [-t, 0, 1],
+  ].map((v) => {
+    const l = Math.hypot(v[0] as number, v[1] as number, v[2] as number);
+    return v.map((c) => c / l);
+  });
+  let faces: number[][] = [
+    [0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8],
+    [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1],
+  ];
+  for (let level = 0; level < levels; level++) {
+    const midpoints = new Map<string, number>();
+    const mid = (a: number, b: number): number => {
+      const key = a < b ? `${a},${b}` : `${b},${a}`;
+      const known = midpoints.get(key);
+      if (known !== undefined) return known;
+      const va = vertices[a] as number[];
+      const vb = vertices[b] as number[];
+      const m = [0, 1, 2].map((i) => ((va[i] as number) + (vb[i] as number)) / 2);
+      const l = Math.hypot(m[0] as number, m[1] as number, m[2] as number);
+      vertices = [...vertices, m.map((c) => c / l)];
+      midpoints.set(key, vertices.length - 1);
+      return vertices.length - 1;
+    };
+    faces = faces.flatMap(([a, b, c]) => {
+      const ab = mid(a as number, b as number);
+      const bc = mid(b as number, c as number);
+      const ca = mid(c as number, a as number);
+      return [[a as number, ab, ca], [b as number, bc, ab], [c as number, ca, bc], [ab, bc, ca]];
+    });
+  }
+  return { positions: vertices.flatMap((v) => v.map((c) => c * r)), normals: vertices.flat(), indices: faces.flat() };
+}
+
+// ---------------------------------------------------------------------------------------
+// Geometry on the CPU, in f64
+// ---------------------------------------------------------------------------------------
+
+const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const len = (a: Vec3): number => Math.sqrt(dot(a, a));
+
+/** The signed distance to an axis-aligned box. */
+function boxSdf(p: Vec3, centre: Vec3, half: number): number {
+  const q = [0, 1, 2].map((i) => Math.abs((p[i] as number) - (centre[i] as number)) - half) as unknown as Vec3;
+  const outside = len([Math.max(q[0], 0), Math.max(q[1], 0), Math.max(q[2], 0)]);
+  return outside + Math.min(Math.max(q[0], q[1], q[2]), 0);
+}
+
+/** Distance from p to triangle abc (Ericson 5.1.5, f64). */
+function triangleDistance(p: Vec3, a: Vec3, b: Vec3, c: Vec3): number {
+  const ab = sub(b, a);
+  const ac = sub(c, a);
+  const ap = sub(p, a);
+  const d1 = dot(ab, ap);
+  const d2 = dot(ac, ap);
+  if (d1 <= 0 && d2 <= 0) return len(ap);
+  const bp = sub(p, b);
+  const d3 = dot(ab, bp);
+  const d4 = dot(ac, bp);
+  if (d3 >= 0 && d4 <= d3) return len(bp);
+  const vc = d1 * d4 - d3 * d2;
+  if (vc <= 0 && d1 >= 0 && d3 <= 0) {
+    const v = d1 / (d1 - d3);
+    return len(sub(p, [a[0] + ab[0] * v, a[1] + ab[1] * v, a[2] + ab[2] * v]));
+  }
+  const cp = sub(p, c);
+  const d5 = dot(ab, cp);
+  const d6 = dot(ac, cp);
+  if (d6 >= 0 && d5 <= d6) return len(cp);
+  const vb = d5 * d2 - d1 * d6;
+  if (vb <= 0 && d2 >= 0 && d6 <= 0) {
+    const w = d2 / (d2 - d6);
+    return len(sub(p, [a[0] + ac[0] * w, a[1] + ac[1] * w, a[2] + ac[2] * w]));
+  }
+  const va = d3 * d6 - d5 * d4;
+  if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) {
+    const w = (d4 - d3) / (d4 - d3 + (d5 - d6));
+    const bc = sub(c, b);
+    return len(sub(p, [b[0] + bc[0] * w, b[1] + bc[1] * w, b[2] + bc[2] * w]));
+  }
+  const denom = 1 / (va + vb + vc);
+  const v = vb * denom;
+  const w = vc * denom;
+  return len(sub(p, [a[0] + ab[0] * v + ac[0] * w, a[1] + ab[1] * v + ac[1] * w, a[2] + ab[2] * v + ac[2] * w]));
+}
+
+function meshDistance(p: Vec3, mesh: FixturePrimitive): number {
+  const at = (i: number): Vec3 => [mesh.positions[i * 3] as number, mesh.positions[i * 3 + 1] as number, mesh.positions[i * 3 + 2] as number];
+  const indices = mesh.indices ?? [];
+  let best = Infinity;
+  for (let t = 0; t < indices.length; t += 3) {
+    best = Math.min(best, triangleDistance(p, at(indices[t] as number), at(indices[t + 1] as number), at(indices[t + 2] as number)));
+  }
+  return best;
+}
+
+// ---------------------------------------------------------------------------------------
+// The rig
+// ---------------------------------------------------------------------------------------
+
+const node = (id: string, type: string, parameters: Record<string, unknown>): Record<string, unknown> => ({
+  id,
+  type,
+  definitionVersion: 1,
+  position: { x: 0, y: 0 },
+  parameters,
+});
+const edge = (id: string, from: string, to: string, port: string): Record<string, unknown> => ({
+  id,
+  source: { nodeId: from, portId: "out" },
+  target: { nodeId: to, portId: port },
+});
+
+interface Kernel {
+  readonly id: string;
+  readonly capacity: number;
+  readonly attributes: ReadonlyArray<readonly [string, string]>;
+  readonly kernel: string;
+}
+
+const attributesJson = (attributes: Kernel["attributes"]): string =>
+  JSON.stringify([
+    { name: "position", type: "vec3f", semantic: "position", default: [0, 0, 0] },
+    ...attributes.map(([name, type]) => ({ name, type, default: type === "vec3f" ? [0, 0, 0] : [0] })),
+  ]);
+
+/** WGSL for a list of probe points, as a module-scope const array. */
+const probesWgsl = (probes: ReadonlyArray<Vec3>): string =>
+  `const PROBES = array<vec3f, ${probes.length}>(${probes.map((p) => `vec3f(${p.map((c) => c.toPrecision(17)).join(", ")})`).join(", ")});`;
+
+/** A reader: probe i at PROBES[i], what the field reads there. */
+function readerKernel(probes: ReadonlyArray<Vec3>): Kernel {
+  return {
+    id: "reader",
+    capacity: probes.length,
+    attributes: [["d", "f32"], ["dPrev", "f32"], ["band", "f32"], ["g", "vec3f"]],
+    kernel: `${probesWgsl(probes)}
+fn process(p: Point, ctx: PointCtx) -> Point {
+  var q = p;
+  let x = PROBES[ctx.index];
+  q.position = x;
+  q.d = sdfAt(x);
+  q.g = sdfGrad(x);
+  q.dPrev = sdfPrevAt(x);
+  q.band = sdfBand();
+  return q;
+}`,
+  };
+}
+
+interface Scene {
+  readonly mesh: FixturePrimitive;
+  readonly resolution: number;
+  readonly bandCells: number;
+  /** A processor kernel between the mesh and the field that moves the mesh by frame. */
+  readonly mover?: string;
+  readonly readers: ReadonlyArray<Kernel>;
+}
+
+interface Rig {
+  render(frameIndex: number): void;
+  /** One attribute of a reader, after the frame. */
+  read(nodeId: string, attribute: string): Promise<Float32Array>;
+  /** The lattice the field node wrote this frame (its pair's read half after the swap). */
+  lattice(): Promise<{ origin: Vec3; cell: number; band: number; built: number; cells: Float32Array; words: Uint32Array }>;
+}
+
+async function withScene<T>(scene: Scene, body: (rig: Rig) => Promise<T>): Promise<T> {
+  const probe = await probeDawn();
+  if (!probe.available) throw new Error(`Dawn unavailable: ${probe.error}`);
+  const glb = encodeFixtureGlb({ nodes: [{ name: "body", mesh: [scene.mesh] }] });
+  const prepared = prepareMesh(glb, "");
+  if (prepared === null) throw new Error("the fixture must decode to a mesh");
+  const nodes: Record<string, unknown> = {
+    mesh: node("mesh", "meshFileIn", { file: "media/body.glb", ...prepared.facts }),
+    sdf: node("sdf", "meshSdf", { resolution: scene.resolution, bandCells: scene.bandCells }),
+    out: node("out", "output", {}),
+  };
+  const edges: Record<string, unknown> = {};
+  if (scene.mover === undefined) {
+    edges["mesh"] = edge("mesh", "mesh", "sdf", "mesh");
+  } else {
+    nodes["mover"] = node("mover", "pointKernel", {
+      capacity: prepared.mesh.vertexCount,
+      seed: 7,
+      attributes: attributesJson([]),
+      kernel: scene.mover,
+    });
+    edges["mesh"] = edge("mesh", "mesh", "mover", "in");
+    edges["moved"] = edge("moved", "mover", "sdf", "mesh");
+  }
+  const readers = scene.readers;
+  for (const reader of readers) {
+    nodes[reader.id] = node(reader.id, "pointKernel", {
+      capacity: reader.capacity,
+      seed: 7,
+      attributes: attributesJson(reader.attributes),
+      kernel: reader.kernel,
+    });
+    edges[`sdf:${reader.id}`] = edge(`sdf:${reader.id}`, "sdf", reader.id, "sdf");
+  }
+  // Every reader is drawn, so every reader is live (one Render Points each, composited).
+  const last = readers[readers.length - 1] as Kernel;
+  nodes["draw"] = node("draw", "renderPoints", { count: last.capacity, sizePixels: 2 });
+  edges["draw"] = edge("draw", last.id, "draw", "points");
+  edges["out"] = { id: "out", source: { nodeId: "draw", portId: "out" }, target: { nodeId: "out", portId: "input" } };
+  for (const reader of readers.slice(0, -1)) {
+    // A reader that is not the last feeds the last one's `lookup`, so it stays in the plan.
+    edges[`keep:${reader.id}`] = edge(`keep:${reader.id}`, reader.id, last.id, "lookup");
+  }
+  const document = { revision: 1, nodes, edges, groups: {} } as never as GraphDocument;
+
+  const registry = createNodeRegistry(allNodeDefinitions).view();
+  const plan = compileGraph({ graph: document, settings: SETTINGS, registry, capabilities: CAPABILITIES });
+  expect(plan.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  const backend = createVgpuBackend({ host: nodeGpuHost() });
+  const reported: unknown[] = [];
+  try {
+    await backend.initialize({});
+    backend.onDiagnostic((diagnostic) => {
+      if (diagnostic.severity === "error") reported.push(diagnostic);
+    });
+    const sources = meshSourceIdsFor("mesh");
+    backend.registerMediaSource(sources.points, { currentFrame: () => ({ frameId: 1, bytes: prepared.points }) });
+    backend.registerMediaSource(sources.indices, { currentFrame: () => ({ frameId: 1, bytes: prepared.indices }) });
+    const compiled = await backend.compile(plan);
+    const nodeOf = (nodeId: string): { type: string; parameters: Record<string, unknown> } => nodes[nodeId] as never;
+    const result = await body({
+      render: (frameIndex) =>
+        backend.render(compiled, {
+          frame: { timeSeconds: frameIndex * FRAME_DELTA, deltaSeconds: FRAME_DELTA, frameIndex, mode: "offline", randomSeed: 7 },
+          pointer: { x: 0, y: 0, buttons: 0 },
+          resolution: [32, 32],
+        }),
+      read: async (nodeId, attribute) =>
+        kernelRegionSlice(nodeOf(nodeId), await backend.readBuffer(pointStorageId(nodeId)), attribute).floats,
+      lattice: async () => {
+        const raw = await backend.readBuffer(pointStorageId("sdf"));
+        const floats = new Float32Array(raw);
+        const words = new Uint32Array(raw);
+        const w = MESH_SDF_WORD;
+        return {
+          origin: [floats[w.originX], floats[w.originY], floats[w.originZ]] as unknown as Vec3,
+          cell: floats[w.cell] as number,
+          band: floats[w.band] as number,
+          built: words[w.built] as number,
+          cells: floats.subarray(MESH_SDF_HEADER_WORDS),
+          words: words.slice(),
+        };
+      },
+    });
+    // A shader the device refused would leave the buffers at their defaults, not throw.
+    expect(reported).toEqual([]);
+    return result;
+  } finally {
+    backend.dispose();
+  }
+}
+
+/** Component c of point i of a vec3f attribute (a vec3f strides at four floats). */
+const vec3At = (values: Float32Array, i: number): Vec3 => [values[i * 4] as number, values[i * 4 + 1] as number, values[i * 4 + 2] as number];
+const f32 = (p: Vec3): Vec3 => [Math.fround(p[0]), Math.fround(p[1]), Math.fround(p[2])];
+
+// ---------------------------------------------------------------------------------------
+
+const UNIT_BOX = boxPrimitive([0, 0, 0], 0.5);
+/** Resolution 40, Band Cells 3, extent 1: a cell of 1/(40 − 8) = 1/32, centres at odd 64ths. */
+const BOX_SCENE = { mesh: UNIT_BOX, resolution: 40, bandCells: 3 } as const;
+const BOX_CELL = 1 / 32;
+const BOX_BAND = 3 / 32;
+
+describe("Mesh SDF on Dawn (T1955b)", () => {
+  it("every cell of a box's lattice is its exact signed distance, clamped to the band, and the sign holds on every column through a diagonal edge", async () => {
+    await withScene({ ...BOX_SCENE, readers: [readerKernel([[0, 0, 0]])] }, async (rig) => {
+      rig.render(0);
+      const lattice = await rig.lattice();
+      // The frame, exactly: the cube round [-1/2, 1/2]³ padded by four cells, centre of cell 0.
+      expect(lattice.cell).toBe(BOX_CELL);
+      expect(lattice.band).toBe(BOX_BAND);
+      expect(lattice.origin).toEqual([-39 / 64, -39 / 64, -39 / 64]);
+      expect(lattice.built).toBe(1);
+      const n = 40;
+      let inside = 0;
+      let diagonalInside = 0;
+      const wrong: string[] = [];
+      for (let z = 0; z < n; z++) {
+        for (let y = 0; y < n; y++) {
+          for (let x = 0; x < n; x++) {
+            const centre: Vec3 = [-39 / 64 + x / 32, -39 / 64 + y / 32, -39 / 64 + z / 32];
+            const exact = boxSdf(centre, [0, 0, 0], 0.5);
+            const expected = Math.sign(exact) * Math.min(Math.abs(exact), BOX_BAND);
+            const got = lattice.cells[(z * n + y) * n + x] as number;
+            // No centre lies on a face, so the sign is never in doubt; beyond the band nothing
+            // lowered the cell, so it is the band's own bits.
+            const ok =
+              Math.sign(got) === Math.sign(expected) &&
+              (Math.abs(exact) >= BOX_BAND ? got === Math.fround(expected) : Math.abs(got - expected) <= F32_SLACK);
+            if (!ok && wrong.length < 8) wrong.push(`(${x},${y},${z}) ${got} vs ${expected}`);
+            if (exact < 0) {
+              inside += 1;
+              if (centre[0] === centre[1]) diagonalInside += 1;
+            }
+          }
+        }
+      }
+      expect(wrong).toEqual([]);
+      // 32³ centres lie inside, and 32 × 32 of them on the z columns that pass exactly through
+      // the diagonal edge splitting the top face and the one splitting the bottom (x = y).
+      expect(inside).toBe(32 ** 3);
+      expect(diagonalInside).toBe(32 * 32);
+    });
+  });
+
+  it("between centres, sdfAt is a face's distance and sdfGrad its normal; a point pushed out by margin − sdfAt lands margin off the face", async () => {
+    const margin = 1 / 64;
+    // Inside near the top, the +x and the −y face, and outside near the bottom: each probe's
+    // eight surrounding centres are all nearest to that one face and inside the band.
+    const probes: Vec3[] = [
+      [0.1, -0.05, 0.47],
+      [0.481, 0.2, -0.13],
+      [0.05, -0.459, 0.3],
+      [-0.2, 0.15, -0.485],
+    ];
+    const faces: Vec3[] = [[0, 0, 1], [1, 0, 0], [0, -1, 0], [0, 0, -1]];
+    const pusher: Kernel = {
+      id: "pusher",
+      capacity: probes.length,
+      attributes: [["after", "f32"]],
+      kernel: `${probesWgsl(probes)}
+struct Params {
+  margin: f32, // @default ${margin}  How far off the surface a point is put.
+}
+fn process(p: Point, ctx: PointCtx) -> Point {
+  var q = p;
+  var x = PROBES[ctx.index];
+  let d = sdfAt(x);
+  if (d < ctx.params.margin) { x += sdfGrad(x) * (ctx.params.margin - d); }
+  q.position = x;
+  q.after = sdfAt(x);
+  return q;
+}`,
+    };
+    await withScene({ ...BOX_SCENE, readers: [readerKernel(probes), pusher] }, async (rig) => {
+      rig.render(0);
+      const d = await rig.read("reader", "d");
+      const g = await rig.read("reader", "g");
+      const band = await rig.read("reader", "band");
+      const pushed = await rig.read("pusher", "position");
+      const after = await rig.read("pusher", "after");
+      probes.forEach((probe, i) => {
+        const p = f32(probe);
+        expect(Math.abs((d[i] as number) - boxSdf(p, [0, 0, 0], 0.5))).toBeLessThanOrEqual(F32_SLACK);
+        // Linear across the eight centres: the gradient is the face normal, exactly.
+        expect(vec3At(g, i).map((c) => c + 0)).toEqual(faces[i]);
+        expect(band[i]).toBe(BOX_BAND);
+        // Out along the normal by margin − d: margin off the face, and the field there says so.
+        const moved = vec3At(pushed, i);
+        expect(Math.abs(boxSdf(moved, [0, 0, 0], 0.5) - margin)).toBeLessThanOrEqual(F32_SLACK);
+        expect(Math.abs((after[i] as number) - margin)).toBeLessThanOrEqual(F32_SLACK);
+      });
+    });
+  });
+
+  it("outside the box the field reads +band and no gradient; deeper than the band it reads −band", async () => {
+    await withScene({ ...BOX_SCENE, readers: [readerKernel([[3, 0.2, -1], [0, 0, 0], [0.1, -0.2, 0.05]])] }, async (rig) => {
+      rig.render(0);
+      const d = await rig.read("reader", "d");
+      const g = await rig.read("reader", "g");
+      expect(Array.from(d)).toEqual([BOX_BAND, -BOX_BAND, -BOX_BAND]);
+      for (const i of [0, 1, 2]) expect(vec3At(g, i).map((c) => c + 0)).toEqual([0, 0, 0]);
+    });
+  });
+
+  it("a sphere: inside negative, outside positive, distances within the derived bound and the gradient out along the radius", async () => {
+    const radius = 0.4;
+    const sphere = icosphere(radius, 4);
+    // The mesh's own deviation from the sphere: its vertices are on it, its faces inside.
+    let sagitta = 0;
+    const indices = sphere.indices ?? [];
+    for (let t = 0; t < indices.length; t += 3) {
+      const at = (k: number): Vec3 => [sphere.positions[k * 3] as number, sphere.positions[k * 3 + 1] as number, sphere.positions[k * 3 + 2] as number];
+      sagitta = Math.max(sagitta, radius - triangleDistance([0, 0, 0], at(indices[t] as number), at(indices[t + 1] as number), at(indices[t + 2] as number)));
+    }
+    const resolution = 48;
+    const bandCells = 3;
+    const cell = (2 * radius) / (resolution - 2 * (bandCells + 1));
+    // Directions spread over the sphere (a golden spiral), at radii inside and outside.
+    const probes: Vec3[] = [];
+    const radii = [radius - 0.04, radius - 0.015, radius + 0.01, radius + 0.035];
+    for (let k = 0; k < 24; k++) {
+      const y = 1 - (2 * (k + 0.5)) / 24;
+      const ring = Math.sqrt(1 - y * y);
+      const phi = k * Math.PI * (3 - Math.sqrt(5));
+      const dir: Vec3 = [Math.cos(phi) * ring, y, Math.sin(phi) * ring];
+      for (const r of radii) probes.push([dir[0] * r, dir[1] * r, dir[2] * r]);
+    }
+    await withScene({ mesh: sphere, resolution, bandCells, readers: [readerKernel(probes)] }, async (rig) => {
+      rig.render(0);
+      const lattice = await rig.lattice();
+      // The sphere's bounds are its vertices', at most 2r: the cell is that extent over 40.
+      expect(lattice.cell).toBeLessThanOrEqual(cell * (1 + 2 ** -20));
+      const d = await rig.read("reader", "d");
+      const g = await rig.read("reader", "g");
+      probes.forEach((probe, i) => {
+        const p = f32(probe);
+        const r = len(p);
+        const bound = sagitta + (lattice.cell * lattice.cell) / (4 * (r - lattice.cell)) + F32_SLACK;
+        expect(Math.abs((d[i] as number) - (r - radius))).toBeLessThanOrEqual(bound);
+        expect(Math.sign(d[i] as number)).toBe(Math.sign(r - radius));
+        // Out along the radius: within the interpolant's turn across a cell (h/r) and the
+        // facets' (sagitta over a cell), both measured, not chosen.
+        const along = dot(vec3At(g, i), [p[0] / r, p[1] / r, p[2] / r]);
+        expect(along).toBeGreaterThanOrEqual(Math.cos(lattice.cell / (r - lattice.cell) + (2 * sagitta) / lattice.cell));
+      });
+      // The lattice against the mesh itself, at every centre whose sign the facets cannot
+      // change (further from the sphere than the sagitta) and, for magnitude, at centres in
+      // the band compared with the exact distance to the 5,120 triangles.
+      const n = resolution;
+      const [ox, oy, oz] = lattice.origin;
+      let checked = 0;
+      const wrong: string[] = [];
+      for (let z = 0; z < n; z++) {
+        for (let y = 0; y < n; y++) {
+          for (let x = 0; x < n; x++) {
+            const centre: Vec3 = [ox + x * lattice.cell, oy + y * lattice.cell, oz + z * lattice.cell];
+            const r = len(centre);
+            const got = lattice.cells[(z * n + y) * n + x] as number;
+            if (Math.abs(r - radius) > sagitta && Math.sign(got) !== Math.sign(r - radius) && wrong.length < 8) {
+              wrong.push(`sign at (${x},${y},${z}): ${got} at r ${r}`);
+            }
+            if ((x * 7 + y * 13 + z * 29) % 37 === 0 && Math.abs(r - radius) < lattice.band - 2 * lattice.cell) {
+              const exact = meshDistance(centre, sphere);
+              if (Math.abs(Math.abs(got) - exact) > F32_SLACK && wrong.length < 8) wrong.push(`|d| at (${x},${y},${z}): ${got} vs ${exact}`);
+              checked += 1;
+            }
+          }
+        }
+      }
+      expect(wrong).toEqual([]);
+      expect(checked).toBeGreaterThan(100);
+    });
+  });
+
+  it("two interpenetrating closed parts: a point inside both is inside (winding 2), where ray parity would call it outside", async () => {
+    // Two boxes overlapping: a hand pressed into a hip.
+    // x ∈ [−0.3, 0.2] and [0.1, 0.6]: they overlap in [0.1, 0.2].
+    const mesh = mergePrimitives([weldedBox([-0.05, 0, 0], 0.25), weldedBox([0.35, 0.02, 0.01], 0.25)]);
+    const probes: Vec3[] = [[0.15, 0.01, 0.005], [-0.2, 0, 0], [0.5, 0.02, 0], [0.15, 0.4, 0]];
+    await withScene({ mesh, resolution: 48, bandCells: 4, readers: [readerKernel(probes)] }, async (rig) => {
+      rig.render(0);
+      const d = await rig.read("reader", "d");
+      // Inside both, inside one, inside the other, outside both.
+      expect([d[0], d[1], d[2]].map((value) => Math.sign(value as number))).toEqual([-1, -1, -1]);
+      expect(Math.sign(d[3] as number)).toBe(1);
+      // Its magnitude is the distance to the nearest triangle, a face buried in the other box
+      // included (the documented limit): never more than the distance to the union's skin.
+      expect(Math.abs(d[0] as number)).toBeLessThanOrEqual(meshDistance(f32(probes[0] as Vec3), mesh) + F32_SLACK + 1e-9);
+    });
+  });
+
+  it("a moving mesh: the field follows the pose on the same frame, and sdfPrevAt reads last frame's", async () => {
+    // The box slides +x by 1/32 a frame (a processor kernel over the mesh, so its triangles ride).
+    const mover = `// timeline-anchored: the frame number is the pose under test.
+fn process(p: Point, ctx: PointCtx) -> Point {
+  var q = p;
+  q.position = p.position + vec3f(f32(ctx.frameIndex) / 32.0, 0.0, 0.0);
+  return q;
+}`;
+    // Near the +x face on all three frames, so every centre round it is inside the band.
+    const probe: Vec3 = [0.49, 0.1, -0.05];
+    const near = (offset: number): number => boxSdf(f32(probe), [offset, 0, 0], 0.5);
+    await withScene({ ...BOX_SCENE, mover, readers: [readerKernel([probe])] }, async (rig) => {
+      rig.render(0);
+      // Frame 0: no field was built before it, so last frame's read is this frame's.
+      expect(Math.abs(((await rig.read("reader", "d"))[0] as number) - near(0))).toBeLessThanOrEqual(F32_SLACK);
+      expect(Math.abs(((await rig.read("reader", "dPrev"))[0] as number) - near(0))).toBeLessThanOrEqual(F32_SLACK);
+      rig.render(1);
+      const d1 = (await rig.read("reader", "d"))[0] as number;
+      const prev1 = (await rig.read("reader", "dPrev"))[0] as number;
+      expect(Math.abs(d1 - near(1 / 32))).toBeLessThanOrEqual(F32_SLACK);
+      expect(Math.abs(prev1 - near(0))).toBeLessThanOrEqual(F32_SLACK);
+      // The two poses differ by a cell, so "the field stayed where it was" cannot pass.
+      expect(Math.abs(near(1 / 32) - near(0))).toBeGreaterThan(BOX_CELL / 2);
+      rig.render(2);
+      expect(Math.abs(((await rig.read("reader", "d"))[0] as number) - near(2 / 32))).toBeLessThanOrEqual(F32_SLACK);
+      expect(Math.abs(((await rig.read("reader", "dPrev"))[0] as number) - near(1 / 32))).toBeLessThanOrEqual(F32_SLACK);
+    });
+  });
+
+  it("two builds of one pose are equal word for word: the atomics cannot see thread order", async () => {
+    await withScene({ mesh: icosphere(0.4, 4), resolution: 48, bandCells: 3, readers: [readerKernel([[0, 0, 0]])] }, async (rig) => {
+      rig.render(0);
+      const first = (await rig.lattice()).words;
+      rig.render(1);
+      const second = (await rig.lattice()).words;
+      expect(second.length).toBe(first.length);
+      let differing = 0;
+      for (let i = 0; i < first.length; i++) if (first[i] !== second[i]) differing += 1;
+      expect(differing).toBe(0);
+      // Not two empty buffers: the build wrote a field with an inside.
+      expect(Array.from(first.subarray(MESH_SDF_HEADER_WORDS)).some((word) => (word & 0x80000000) !== 0)).toBe(true);
+    });
+  });
+});

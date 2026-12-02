@@ -351,6 +351,22 @@ export interface PointsetBounds {
   readonly radius: number;
 }
 
+/**
+ * T1955b — a pointset that is a regular LATTICE of cells whose FRAME (where it sits, its
+ * cell) the GPU writes every frame: a Mesh SDF's distance field. The words at `offset` in
+ * `buffer`'s `half` are this frame's frame; the buffer is a pair, so its other half holds
+ * last frame's field and frame. The cell count per axis is the edge's `grid:` claim.
+ *
+ * The shape `count` has (T322): a GPU-resident fact beside the regions. A node that builds
+ * its own edge description drops it, which is the safe direction: a reader that needs a
+ * lattice refuses an edge without one by name. Layout: `src/points/mesh-sdf.ts`.
+ */
+export interface PointsetLattice {
+  readonly buffer: string;
+  readonly half: "read" | "write";
+  readonly offset: number;
+}
+
 export interface CompiledNodeDescription {
   passes: ReadonlyArray<unknown>;
   /** Scratch resources this node's passes use between each other. */
@@ -373,6 +389,8 @@ export interface CompiledNodeDescription {
         count?: { buffer: string };
         /** T1598b: the sphere holding every point, when the producer knows it exactly. */
         bounds?: PointsetBounds;
+        /** T1955b: the lattice frame, when the pointset is a GPU-framed lattice of cells. */
+        lattice?: PointsetLattice;
       }
     >
   >;

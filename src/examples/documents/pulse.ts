@@ -164,12 +164,12 @@ export const pulseDocument = document(
          glitch rather than a faint strobe of one. The slam stays a slam (§T749); it
          just stops being ambient. */
       node("gth", "valueMath", [-1400, 820], { operation: "add", operand: -0.03 }, { label: "math_glitchthreshold" }),
-      node("hglitch", "valueMath", [-1700, 840], { operation: "multiply", operand: 8 }, { label: "math_glitchgain" }),
+      node("hglitch", "valueMath", [-1700, 860], { operation: "multiply", operand: 8 }, { label: "math_glitchgain" }),
       node("glim", "valueLimit", [-1100, 820], { minimum: 0, maximum: 1 }, { label: "limit_glitch" }),
       /* T828 — DOWNTIME floor: base radius 0.12 (a trace of a web, not a web) with the
          band's gain raised so full music still reaches ~0.55. Quiet is now a state the
          PICTURE has: in the arrangement's breakdown bar the web thins to filaments. */
-      node("hrad", "valueMath", [-1700, 1050], { operation: "multiply", operand: 0.32 }, { label: "math_radiusgain" }),
+      node("hrad", "valueMath", [-1700, 1070], { operation: "multiply", operand: 0.32 }, { label: "math_radiusgain" }),
       node("radd", "valueMath", [-1400, 1050], { operation: "add", operand: 0.12 }, { label: "math_radius" }),
       /* LOW band → the constellation's breath. Rest 0.7119 (T701), same envelope idiom. */
       node("lsub", "valueMath", [-2300, 1280], { operation: "add", operand: -0.712 }, { label: "math_lowrest" }),

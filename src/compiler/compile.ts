@@ -1641,6 +1641,18 @@ export function compileGraphRetaining(request: CompileRequest): CompileGraphResu
           typeof radius === "number" && Number.isFinite(radius) && radius >= 0
             ? { center: [center[0], center[1], center[2]] as [number, number, number], radius }
             : undefined;
+        /* T1955b: a lattice frame names its words exactly; a malformed one is DROPPED, and a
+           reader that needs one refuses the edge by name rather than read a guessed frame. */
+        const latticeRaw = rawInfo["lattice"];
+        const latticeBuffer = isRecord(latticeRaw) ? latticeRaw["buffer"] : undefined;
+        const latticeHalf = isRecord(latticeRaw) ? latticeRaw["half"] : undefined;
+        const latticeOffset = isRecord(latticeRaw) ? latticeRaw["offset"] : undefined;
+        const lattice =
+          typeof latticeBuffer === "string" && latticeBuffer.length > 0 &&
+          (latticeHalf === "read" || latticeHalf === "write") &&
+          Number.isInteger(latticeOffset) && (latticeOffset as number) >= 0
+            ? { buffer: latticeBuffer, half: latticeHalf as "read" | "write", offset: latticeOffset as number }
+            : undefined;
         for (const [attribute, pair] of Object.entries(pairs)) {
           ownRegions.push({ buffer: pair.buffer, name: attribute, stride: pair.bytes / (capacity as number), offset: pair.offset });
         }
@@ -1652,6 +1664,7 @@ export function compileGraphRetaining(request: CompileRequest): CompileGraphResu
             ? { count: { buffer: countBuffer } }
             : {}),
           ...(bounds === undefined ? {} : { bounds }),
+          ...(lattice === undefined ? {} : { lattice }),
         });
       }
     }

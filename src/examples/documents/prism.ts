@@ -559,7 +559,7 @@ export const prismDocument = document(
         attributes: JSON.stringify([{ name: "position", type: "vec3f", semantic: "position", default: [0, 0, 0] }]),
         kernel: WALL_PLACE_KERNEL,
       }, { label: "kernel_wallplace" }),
-      node("wallskin", "textureToAttribute", [-1560, -200], { count: WALL_COLS * WALL_ROWS }, { label: "sample_wallskin" }),
+      node("wallskin", "textureToAttribute", [-1560, -180], { count: WALL_COLS * WALL_ROWS }, { label: "sample_wallskin" }),
       node("wall", "geometry", [-920, -156], {
         mode: "surface", material: "material_flare", tint: [1, 1, 1, 1],
       }, { label: "geometry_wall", parameters: { tint: { mode: "map", bindings: { static: { kind: "static", value: [1, 1, 1, 1] }, map: { kind: "map", attribute: "sample" } } } } }),
