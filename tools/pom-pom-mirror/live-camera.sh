@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SUPERSEDED 2026-12-02 by webcam-live.sh (same folder): the camera reaches HMR Studio through a shared-memory
+# ring there, with no network and no WebRTC. Kept only as a record of the WHEP route; do not use it.
+#
 # Pom-pom mirror, live from an ordinary camera (no depth camera): the Mac's camera (or a video file)
 # -> MediaMTX (RTSP in, WebRTC/WHEP out) -> HMR Studio in its RGB-only mode (--whep) on :8785
 # -> Loom's Body Mesh In (`body_live`, show file source Live).
@@ -27,7 +30,7 @@ while [ $# -gt 0 ]; do
     --file) FILE="$2"; shift 2 ;;
     --height) HEIGHT="$2"; shift 2 ;;
     --tilt) TILT="$2"; shift 2 ;;
-    -h|--help) sed -n 2,16p "$0"; exit 0 ;;
+    -h|--help) sed -n 2,19p "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
