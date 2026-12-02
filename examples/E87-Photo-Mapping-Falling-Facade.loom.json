@@ -378,6 +378,7 @@
           "minPixelWidth": 1,
           "mirrorSubdivisions": 1,
           "mode": "points",
+          "normals": "attribute",
           "objectScale": [
             1,
             1,

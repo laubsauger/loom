@@ -1275,6 +1275,8 @@ export async function renderHeadless(unmeasured: HeadlessRenderRequest): Promise
       // T1410b: a chosen clip's baked poses, the node's third fed buffer.
       const pose = prepared.pose;
       if (pose !== undefined) backend.registerMediaSource(ids.pose, { currentFrame: () => ({ frameId: 1, bytes: pose }) });
+      // T1930b: the one-ring, built only when a plan binds it (the loader's own rule).
+      backend.registerMediaSource(ids.ring, { currentFrame: () => ({ frameId: 1, bytes: prepared.ring() }) });
     }
     // T1922b: a take's six sources, played at each rendered frame's absolute clock.
     /** T1927b: each take's player by its node's name, for its channels. */

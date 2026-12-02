@@ -1,4 +1,5 @@
 import type { PointAttributeSchema } from "./attributes.ts";
+import { buildMeshRing, meshRingWords } from "./mesh-ring.ts";
 
 /**
  * T1891b — THE BYTES A LIVE BODY ARRIVES IN, shared by the node that reads them on the GPU
@@ -19,7 +20,8 @@ import type { PointAttributeSchema } from "./attributes.ts";
  *  - `indices`: the triangles, u32 × 3 per triangle, once per topology.
  *  - `adjacency`: which triangles touch each vertex, once per topology: V + 1 offsets, then
  *    the triangle numbers (3T in all), so a vertex normal is a loop over its own triangles
- *    with no atomics.
+ *    with no atomics. T1930b: the whole one-ring table (`points/mesh-ring.ts`), of which
+ *    that is the first part; the `mesh:` claim names this feed as the body's ring.
  *
  * Header words (u32 unless marked f32):
  *
@@ -74,9 +76,9 @@ export function bodySampleWords(vertices: number, joints: number): number {
   return BODY_HEADER_WORDS + 3 * joints + 3 * vertices;
 }
 
-/** Words in the adjacency table: V + 1 offsets and one entry per triangle corner. */
+/** Words in the adjacency table, which is the mesh's one-ring table (T1930b): 2V + 1 + 9T. */
 export function bodyAdjacencyWords(vertices: number, triangles: number): number {
-  return vertices + 1 + 3 * triangles;
+  return meshRingWords(vertices, triangles);
 }
 
 /** What `out` publishes per vertex, in its packed buffer's order. */
@@ -121,27 +123,12 @@ export function writeBodyHeader(bytes: Uint8Array, header: BodySampleHeader): vo
 
 /**
  * The vertex-to-triangle table: `offsets[v] .. offsets[v + 1]` index the triangle numbers
- * that touch vertex v, in triangle order. Refuses an index past the vertex count by name.
+ * that touch vertex v. T1930b: it is the mesh's ONE-RING table (`points/mesh-ring.ts`), whose
+ * first V + 1 + 3T words are exactly that, the triangles in fan order; the neighbours and
+ * valences follow. So the node's normals pass reads it as it always did, and the `mesh:` claim
+ * names this feed as the ring a kernel or a Geometry reads. Refuses an index past the vertex
+ * count by name.
  */
 export function bodyAdjacency(indices: Uint32Array, vertices: number): Uint32Array {
-  const triangles = Math.floor(indices.length / 3);
-  const table = new Uint32Array(bodyAdjacencyWords(vertices, triangles));
-  for (let corner = 0; corner < triangles * 3; corner += 1) {
-    const vertex = indices[corner] as number;
-    if (vertex >= vertices) {
-      throw new Error(`triangle ${Math.floor(corner / 3)} names vertex ${vertex}, and the mesh has ${vertices}`);
-    }
-    table[vertex + 1] = (table[vertex + 1] as number) + 1;
-  }
-  for (let vertex = 0; vertex < vertices; vertex += 1) {
-    table[vertex + 1] = (table[vertex + 1] as number) + (table[vertex] as number);
-  }
-  const cursor = table.slice(0, vertices);
-  const base = vertices + 1;
-  for (let corner = 0; corner < triangles * 3; corner += 1) {
-    const vertex = indices[corner] as number;
-    table[base + (cursor[vertex] as number)] = Math.floor(corner / 3);
-    cursor[vertex] = (cursor[vertex] as number) + 1;
-  }
-  return table;
+  return buildMeshRing(indices, vertices);
 }

@@ -455,6 +455,7 @@ export const DIAGNOSTIC_CLASS_REASONS: Readonly<Record<string, string>> = {
   "node.scene.maps": "texture maps on a draw that has no uv",
   "node.scene.material": "a Material · WGSL on a draw it does not run on",
   "node.scene.mirror": "a Mirror Plane nothing reads yet is a step of setting one up; no picture is drawn for it",
+  "node.scene.normals": "Normals: From Triangles over a mesh whose producer publishes no one-ring yet",
   "node.scene.override": "a material override that does not read, or names nothing the material has",
   "node.scene.reference": "a name that resolves to a node of the wrong kind",
   "node.scene.shadowCasters": "a light that casts nothing in this Render may cast in another",

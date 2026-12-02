@@ -20,6 +20,7 @@ import type { Params } from "./parameter-readers.ts";
 import type { TimeProbe } from "../../compiler/time-probe.ts";
 import { countedDrawSupport, resolveColorMap, resolveScalarMap } from "./points.ts";
 import { attributeBinding } from "./point-storage.ts";
+import { meshNormalsFromTriangles, meshRingClaim } from "./mesh-ring-feed.ts";
 import { instanceRecordStorage, isPackedType, packedGroups } from "./instance-records.ts";
 import { instanceResolveWgsl, RESOLVE_ARGS_BINDING, RESOLVE_LIVE_BINDING, RESOLVE_RECORDS_BINDING, RESOLVE_SHADOW_ARGS_BINDING, RESOLVE_SOURCE_PREFIX, resolveWorkgroups, type InstanceResolveOptions } from "../shaders/instance-resolve.wgsl.ts";
 import { bindInstanceAttributes } from "./instance-attributes.ts";
@@ -955,6 +956,21 @@ const GEOMETRY_PARAMETERS: ParameterSchema = {
       { value: "lines", label: "Lines" },
     ],
   },
+  /* T1930b — where a mesh surface's normals come from. */
+  normals: {
+    type: "enum",
+    label: "Normals",
+    default: "attribute",
+    compileTime: true,
+    options: [
+      { value: "attribute", label: "Point Attribute" },
+      { value: "triangles", label: "From Triangles" },
+    ],
+    inactiveWhen: (values) =>
+      values["mode"] === undefined || values["mode"] === "surface" ? null : "Only a Surface draws a mesh's own triangles; instances, points, beams and lines are shaded by their own shapes.",
+    description:
+      "T1930b: a Surface over a MESH (Mesh File In, Body Mesh In, or a kernel that moved one) is shaded by its points' `normal` attribute — the file's. From Triangles recomputes smooth normals every frame from the positions drawn: each vertex the area-weighted sum of the triangles round it, wound as the file winds them, so a mesh a Point Kernel deformed is lit for the shape it has now, in colour, the mirror plane and the Normal output alike. A mesh with no normal attribute at all is drawn this way too. Costs one small dispatch a frame, a copy of the mesh's one-ring (8 bytes a vertex and 36 a triangle) and 16 bytes a vertex for the normals. A grid Surface always takes its normals from its positions, so it ignores this. Seams where the file split vertices (UV or hard edges) stay split.",
+  },
   /* T1889b — LINES. Nothing here is about hair: width, taper, a floor and a count. */
   tipWidth: {
     type: "number",
@@ -1345,7 +1361,7 @@ export const geometryNode: NodeDefinition = {
    * for on every call, for all 107 nodes.
    */
   description:
-    "Binds a point set and a material into one renderable object a Render lists by name. Mode decides what the points become: Surface skins them into a mesh over their grid topology; INSTANCES draws one primitive at every point — N copies of one shape from ONE node, never N nodes — a quad, box or octahedron, or with Shape: Mesh ANY MESH wired to Shape Mesh (a Mesh File In with Frame: Object), lit, shadowed and Material · WGSL-shaded as a Surface is; Size, Orient, Tint and Instance Translate take per-point values in Map mode; Points draws a camera-facing billboard per point: a square splat of half-width Size, with Soft a falloff across it and with Spherical a round, shaded mote; a population that is born and dies (a Point Kernel (Advanced), which carries a live count) is drawn by Instances and by Points, its live points only; Beam draws a quad spanning position to the Endpoint attribute, for streaks and rays; LINES draws every strip of the points' claim (Topology: Strips, a Curve, a Rope, a kernel's strips; a grid's rows) as a ribbon that turns to face the camera, 125,000 lines of 8 points in one draw: hair, fur, cables, trails. Size is the radius (Map: an f32 per point multiplies it, the `width` of the line there), Tip Width and Taper From thin it toward the last point, Min Pixel Width keeps a thin line whole, Density draws a share of the lines (Keep Coverage widens the rest), and Subdivisions 2 to 4 draws each line as a smooth curve through its points. Lines are lit as round tubes by a PBR, Phong or Unlit material and as FIBERS by a Material · Hair, take Material · WGSL (which reads s.tangent, s.along, s.across) and the object Transform. What a line's points carry reaches the material by name, in Map mode: Tint, Occlusion (light kept per point), Shade Normal (the body's normal, so a coat has form), Tangent, Along and Id; each has a default when unmapped. Lines CAST AND RECEIVE SHADOWS (the ribbon faces the light in the light's own map; Shadow Density sets how dark a coat of very thin lines casts), and are in the Depth output and the occlusion prepass. A casting point light draws the lines six times, once a cube face: use a directional key for a dense coat. Tint multiplies the material's base colour per object (1,1,1,1 = inherit, visibly). Translate, Rotate, Scale and Pivot move a Surface or mesh instances as ONE OBJECT: a matrix on every draw (colour, G-buffer, shadows), not a kernel; primitives, points and beams ignore them. Blend: Opaque is a body; Additive is light: no depth, no shadow.",
+    "Binds a point set and a material into one renderable object a Render lists by name. Mode decides what the points become: Surface skins them into a mesh over their grid topology, or draws a mesh's triangles (Normals: From Triangles recomputes its smooth normals each frame from the positions, for a mesh a Point Kernel deformed); INSTANCES draws one primitive at every point — N copies of one shape from ONE node, never N nodes — a quad, box or octahedron, or with Shape: Mesh ANY MESH wired to Shape Mesh (a Mesh File In with Frame: Object), lit, shadowed and Material · WGSL-shaded as a Surface is; Size, Orient, Tint and Instance Translate take per-point values in Map mode; Points draws a camera-facing billboard per point: a square splat of half-width Size, with Soft a falloff across it and with Spherical a round, shaded mote; a population that is born and dies (a Point Kernel (Advanced), which carries a live count) is drawn by Instances and by Points, its live points only; Beam draws a quad spanning position to the Endpoint attribute, for streaks and rays; LINES draws every strip of the points' claim (Topology: Strips, a Curve, a Rope, a kernel's strips; a grid's rows) as a ribbon that turns to face the camera, 125,000 lines of 8 points in one draw: hair, fur, cables, trails. Size is the radius (Map: an f32 per point multiplies it, the `width` of the line there), Tip Width and Taper From thin it toward the last point, Min Pixel Width keeps a thin line whole, Density draws a share of the lines (Keep Coverage widens the rest), and Subdivisions 2 to 4 draws each line as a smooth curve through its points. Lines are lit as round tubes by a PBR, Phong or Unlit material and as FIBERS by a Material · Hair, take Material · WGSL (which reads s.tangent, s.along, s.across) and the object Transform. What a line's points carry reaches the material by name, in Map mode: Tint, Occlusion (light kept per point), Shade Normal (the body's normal, so a coat has form), Tangent, Along and Id; each has a default when unmapped. Lines CAST AND RECEIVE SHADOWS (the ribbon faces the light in the light's own map; Shadow Density sets how dark a coat of very thin lines casts), and are in the Depth output and the occlusion prepass. A casting point light draws the lines six times, once a cube face: use a directional key for a dense coat. Tint multiplies the material's base colour per object (1,1,1,1 = inherit, visibly). Translate, Rotate, Scale and Pivot move a Surface or mesh instances as ONE OBJECT: a matrix on every draw (colour, G-buffer, shadows), not a kernel; primitives, points and beams ignore them. Blend: Opaque is a body; Additive is light: no depth, no shadow.",
   // T1214: the tags named one of the four modes. A library search for "instances" or
   // "beam" found Render Instances and nothing else — this node does both.
   tags: ["3d", "scene", "geometry", "material", "surface", "instances", "points", "beam", "lines", "strands", "hair", "fur", "ribbon", "curve"],
@@ -2051,10 +2067,35 @@ export const geometryNode: NodeDefinition = {
       };
       if (shadowFit !== undefined) shadowNotes.push(shadowFit);
     }
+    /* T1930b: Normals: From Triangles — a Surface over a mesh is shaded by normals summed from
+       the triangles it draws, this frame, in place of the `normal` its points carry. A grid
+       Surface already takes its normals from its positions, so only a mesh claim acts on it. */
+    let recomputed: ReturnType<typeof meshNormalsFromTriangles> | undefined;
+    if (mode === "surface" && parameters["normals"] === "triangles") {
+      const claim = meshRingClaim(typeof pointset.topology === "string" ? pointset.topology : undefined, pointset.capacity);
+      const position = pointset.pairs["position"];
+      if (claim !== undefined) {
+        if (claim.source === undefined || position === undefined || position.type !== "vec3f") {
+          return {
+            passes: [],
+            diagnostics: [
+              {
+                severity: "error",
+                code: "node.scene.normals",
+                message: `Node "${nodeId}": Normals: From Triangles sums each vertex's triangles from its vec3f position, and ${claim.source === undefined ? "the mesh on Points publishes no one-ring (its producer builds none)" : "the points carry no vec3f position"}.`,
+                nodeId,
+                suggestion: "Draw a mesh from a Mesh File In or a Body Mesh In (or a node that keeps their triangles), or set Normals back to Point Attribute.",
+              },
+            ],
+          };
+        }
+        recomputed = meshNormalsFromTriangles(nodeId, { ...claim, source: claim.source }, position);
+      }
+    }
     const shapeParameter = parameters["shape"];
     const payload: GeometryPayload = {
       kind: "geometry",
-      pairs: pointset.pairs,
+      pairs: recomputed === undefined ? pointset.pairs : { ...pointset.pairs, normal: recomputed.normal },
       capacity: pointset.capacity,
       objectMatrix: transform,
       /* T1598b: a Surface draws its points through `transform` and nothing else, so the
@@ -2131,7 +2172,9 @@ export const geometryNode: NodeDefinition = {
     const built =
       resolve !== undefined
         ? ({ passes: [resolve.pass], scratch: resolve.scratch, scene: { out: payload } } as CompiledNodeDescription)
-        : ({ passes: [], scene: { out: payload } } as CompiledNodeDescription);
+        : recomputed !== undefined
+          ? ({ passes: [recomputed.pass], scratch: recomputed.scratch, scene: { out: payload } } as CompiledNodeDescription)
+          : ({ passes: [], scene: { out: payload } } as CompiledNodeDescription);
     return shadowNotes.length === 0 ? built : { ...built, diagnostics: shadowNotes };
   },
 };
