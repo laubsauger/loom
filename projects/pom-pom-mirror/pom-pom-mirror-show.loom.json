@@ -1408,7 +1408,7 @@
             -0.1,
             -0.8
           ],
-          "intensity": 0.12,
+          "intensity": 0.376991,
           "kind": "directional"
         },
         "position": {
@@ -3048,7 +3048,7 @@
             0.306
           ],
           "falloff": "inverseSquare",
-          "intensity": 30,
+          "intensity": 94.24778,
           "kind": "spot",
           "position": [
             -4.3,
@@ -3086,7 +3086,7 @@
             -0.525
           ],
           "falloff": "inverseSquare",
-          "intensity": 34,
+          "intensity": 106.81415,
           "kind": "spot",
           "position": [
             -3.1,
@@ -3156,7 +3156,7 @@
             "mode": "expression"
           },
           "falloff": "inverseSquare",
-          "intensity": 0.7,
+          "intensity": 2.199115,
           "kind": "point",
           "position": [
             2.8,
@@ -3194,7 +3194,7 @@
             0.527
           ],
           "falloff": "inverseSquare",
-          "intensity": 30,
+          "intensity": 94.24778,
           "kind": "spot",
           "position": [
             2.85,
@@ -3229,7 +3229,7 @@
             -1,
             0.1
           ],
-          "intensity": 0.22,
+          "intensity": 0.69115,
           "kind": "directional",
           "shadowCenter": [
             0,
@@ -4055,14 +4055,16 @@
           "scatter": 1,
           "selfShadow": 1,
           "shadowAbsorption": 40,
-          "specular": 0.7,
+          "specular": 0.222817,
           "tipColor": [
             1,
             1,
             1,
             1
           ],
-          "wrap": 0.25
+          "wrap": 0.25,
+          "secondary": 0.31831,
+          "backlit": 0.31831
         },
         "position": {
           "x": 640,
@@ -4208,7 +4210,7 @@
           "curve": "smooth",
           "morph": 0,
           "morphs": "{\n  \"version\": 1,\n  \"records\": []\n}\n",
-          "presets": "{\n  \"version\": 1,\n  \"presets\": [\n    {\n      \"name\": \"Dusk\",\n      \"values\": {\n        \"kernel_cyclamps\": {\n          \"left\": [\n            0.1,\n            0.25,\n            1\n          ],\n          \"right\": [\n            1,\n            0.25,\n            0.4\n          ]\n        },\n        \"light_key\": {\n          \"color\": [\n            1,\n            0.93,\n            0.82,\n            1\n          ],\n          \"intensity\": 34\n        },\n        \"light_rim\": {\n          \"color\": [\n            1,\n            0.72,\n            0.5,\n            1\n          ]\n        },\n        \"light_edge\": {\n          \"color\": [\n            0.55,\n            0.75,\n            1,\n            1\n          ]\n        },\n        \"light_fill\": {\n          \"color\": [\n            0.45,\n            0.6,\n            1,\n            1\n          ]\n        },\n        \"light_cyc\": {\n          \"intensity\": 14\n        },\n        \"material_cyc\": {\n          \"color\": [\n            0.22,\n            0.22,\n            0.24,\n            1\n          ]\n        },\n        \"material_floor\": {\n          \"color\": [\n            0.17,\n            0.17,\n            0.185,\n            1\n          ]\n        }\n      },\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Ember\",\n      \"values\": {\n        \"kernel_cyclamps\": {\n          \"left\": [\n            1,\n            0.32,\n            0.06\n          ],\n          \"right\": [\n            0.9,\n            0.06,\n            0.1\n          ]\n        },\n        \"light_key\": {\n          \"color\": [\n            0.88,\n            0.94,\n            1,\n            1\n          ],\n          \"intensity\": 34\n        },\n        \"light_rim\": {\n          \"color\": [\n            1,\n            0.5,\n            0.18,\n            1\n          ]\n        },\n        \"light_edge\": {\n          \"color\": [\n            0.2,\n            0.75,\n            0.9,\n            1\n          ]\n        },\n        \"light_fill\": {\n          \"color\": [\n            1,\n            0.45,\n            0.35,\n            1\n          ]\n        },\n        \"light_cyc\": {\n          \"intensity\": 14\n        },\n        \"material_cyc\": {\n          \"color\": [\n            0.22,\n            0.22,\n            0.24,\n            1\n          ]\n        },\n        \"material_floor\": {\n          \"color\": [\n            0.17,\n            0.17,\n            0.185,\n            1\n          ]\n        }\n      },\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Orchid\",\n      \"values\": {\n        \"kernel_cyclamps\": {\n          \"left\": [\n            0.5,\n            0.14,\n            1\n          ],\n          \"right\": [\n            1,\n            0.18,\n            0.55\n          ]\n        },\n        \"light_key\": {\n          \"color\": [\n            1,\n            0.9,\n            0.76,\n            1\n          ],\n          \"intensity\": 40\n        },\n        \"light_rim\": {\n          \"color\": [\n            1,\n            0.55,\n            0.75,\n            1\n          ]\n        },\n        \"light_edge\": {\n          \"color\": [\n            0.7,\n            0.6,\n            1,\n            1\n          ]\n        },\n        \"light_fill\": {\n          \"color\": [\n            0.6,\n            0.4,\n            1,\n            1\n          ]\n        },\n        \"light_cyc\": {\n          \"intensity\": 14\n        },\n        \"material_cyc\": {\n          \"color\": [\n            0.22,\n            0.22,\n            0.24,\n            1\n          ]\n        },\n        \"material_floor\": {\n          \"color\": [\n            0.17,\n            0.17,\n            0.185,\n            1\n          ]\n        }\n      },\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Brass\",\n      \"values\": {\n        \"kernel_cyclamps\": {\n          \"left\": [\n            1,\n            0.45,\n            0.08\n          ],\n          \"right\": [\n            1,\n            0.72,\n            0.25\n          ]\n        },\n        \"light_key\": {\n          \"color\": [\n            0.94,\n            0.97,\n            1,\n            1\n          ],\n          \"intensity\": 34\n        },\n        \"light_rim\": {\n          \"color\": [\n            1,\n            0.78,\n            0.42,\n            1\n          ]\n        },\n        \"light_edge\": {\n          \"color\": [\n            1,\n            0.88,\n            0.74,\n            1\n          ]\n        },\n        \"light_fill\": {\n          \"color\": [\n            1,\n            0.6,\n            0.3,\n            1\n          ]\n        },\n        \"light_cyc\": {\n          \"intensity\": 14\n        },\n        \"material_cyc\": {\n          \"color\": [\n            0.22,\n            0.22,\n            0.24,\n            1\n          ]\n        },\n        \"material_floor\": {\n          \"color\": [\n            0.17,\n            0.17,\n            0.185,\n            1\n          ]\n        }\n      },\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Chalk\",\n      \"values\": {\n        \"kernel_cyclamps\": {\n          \"left\": [\n            0.7,\n            0.82,\n            1\n          ],\n          \"right\": [\n            1,\n            0.86,\n            0.76\n          ]\n        },\n        \"light_key\": {\n          \"color\": [\n            1,\n            0.92,\n            0.8,\n            1\n          ],\n          \"intensity\": 34\n        },\n        \"light_rim\": {\n          \"color\": [\n            1,\n            0.85,\n            0.7,\n            1\n          ]\n        },\n        \"light_edge\": {\n          \"color\": [\n            0.7,\n            0.85,\n            1,\n            1\n          ]\n        },\n        \"light_fill\": {\n          \"color\": [\n            0.6,\n            0.7,\n            1,\n            1\n          ]\n        },\n        \"light_cyc\": {\n          \"intensity\": 10\n        },\n        \"material_cyc\": {\n          \"color\": [\n            0.34,\n            0.34,\n            0.36,\n            1\n          ]\n        },\n        \"material_floor\": {\n          \"color\": [\n            0.26,\n            0.26,\n            0.28,\n            1\n          ]\n        }\n      },\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    }\n  ]\n}\n",
+          "presets": "{\n  \"version\": 1,\n  \"presets\": [\n    {\n      \"name\": \"Dusk\",\n      \"values\": {\n        \"kernel_cyclamps\": {\n          \"left\": [\n            0.1,\n            0.25,\n            1\n          ],\n          \"right\": [\n            1,\n            0.25,\n            0.4\n          ]\n        },\n        \"light_key\": {\n          \"color\": [\n            1,\n            0.93,\n            0.82,\n            1\n          ],\n          \"intensity\": 106.81415\n        },\n        \"light_rim\": {\n          \"color\": [\n            1,\n            0.72,\n            0.5,\n            1\n          ]\n        },\n        \"light_edge\": {\n          \"color\": [\n            0.55,\n            0.75,\n            1,\n            1\n          ]\n        },\n        \"light_fill\": {\n          \"color\": [\n            0.45,\n            0.6,\n            1,\n            1\n          ]\n        },\n        \"light_cyc\": {\n          \"intensity\": 14\n        },\n        \"material_cyc\": {\n          \"color\": [\n            0.22,\n            0.22,\n            0.24,\n            1\n          ]\n        },\n        \"material_floor\": {\n          \"color\": [\n            0.17,\n            0.17,\n            0.185,\n            1\n          ]\n        }\n      },\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Ember\",\n      \"values\": {\n        \"kernel_cyclamps\": {\n          \"left\": [\n            1,\n            0.32,\n            0.06\n          ],\n          \"right\": [\n            0.9,\n            0.06,\n            0.1\n          ]\n        },\n        \"light_key\": {\n          \"color\": [\n            0.88,\n            0.94,\n            1,\n            1\n          ],\n          \"intensity\": 106.81415\n        },\n        \"light_rim\": {\n          \"color\": [\n            1,\n            0.5,\n            0.18,\n            1\n          ]\n        },\n        \"light_edge\": {\n          \"color\": [\n            0.2,\n            0.75,\n            0.9,\n            1\n          ]\n        },\n        \"light_fill\": {\n          \"color\": [\n            1,\n            0.45,\n            0.35,\n            1\n          ]\n        },\n        \"light_cyc\": {\n          \"intensity\": 14\n        },\n        \"material_cyc\": {\n          \"color\": [\n            0.22,\n            0.22,\n            0.24,\n            1\n          ]\n        },\n        \"material_floor\": {\n          \"color\": [\n            0.17,\n            0.17,\n            0.185,\n            1\n          ]\n        }\n      },\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Orchid\",\n      \"values\": {\n        \"kernel_cyclamps\": {\n          \"left\": [\n            0.5,\n            0.14,\n            1\n          ],\n          \"right\": [\n            1,\n            0.18,\n            0.55\n          ]\n        },\n        \"light_key\": {\n          \"color\": [\n            1,\n            0.9,\n            0.76,\n            1\n          ],\n          \"intensity\": 125.663706\n        },\n        \"light_rim\": {\n          \"color\": [\n            1,\n            0.55,\n            0.75,\n            1\n          ]\n        },\n        \"light_edge\": {\n          \"color\": [\n            0.7,\n            0.6,\n            1,\n            1\n          ]\n        },\n        \"light_fill\": {\n          \"color\": [\n            0.6,\n            0.4,\n            1,\n            1\n          ]\n        },\n        \"light_cyc\": {\n          \"intensity\": 14\n        },\n        \"material_cyc\": {\n          \"color\": [\n            0.22,\n            0.22,\n            0.24,\n            1\n          ]\n        },\n        \"material_floor\": {\n          \"color\": [\n            0.17,\n            0.17,\n            0.185,\n            1\n          ]\n        }\n      },\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Brass\",\n      \"values\": {\n        \"kernel_cyclamps\": {\n          \"left\": [\n            1,\n            0.45,\n            0.08\n          ],\n          \"right\": [\n            1,\n            0.72,\n            0.25\n          ]\n        },\n        \"light_key\": {\n          \"color\": [\n            0.94,\n            0.97,\n            1,\n            1\n          ],\n          \"intensity\": 106.81415\n        },\n        \"light_rim\": {\n          \"color\": [\n            1,\n            0.78,\n            0.42,\n            1\n          ]\n        },\n        \"light_edge\": {\n          \"color\": [\n            1,\n            0.88,\n            0.74,\n            1\n          ]\n        },\n        \"light_fill\": {\n          \"color\": [\n            1,\n            0.6,\n            0.3,\n            1\n          ]\n        },\n        \"light_cyc\": {\n          \"intensity\": 14\n        },\n        \"material_cyc\": {\n          \"color\": [\n            0.22,\n            0.22,\n            0.24,\n            1\n          ]\n        },\n        \"material_floor\": {\n          \"color\": [\n            0.17,\n            0.17,\n            0.185,\n            1\n          ]\n        }\n      },\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Chalk\",\n      \"values\": {\n        \"kernel_cyclamps\": {\n          \"left\": [\n            0.7,\n            0.82,\n            1\n          ],\n          \"right\": [\n            1,\n            0.86,\n            0.76\n          ]\n        },\n        \"light_key\": {\n          \"color\": [\n            1,\n            0.92,\n            0.8,\n            1\n          ],\n          \"intensity\": 106.81415\n        },\n        \"light_rim\": {\n          \"color\": [\n            1,\n            0.85,\n            0.7,\n            1\n          ]\n        },\n        \"light_edge\": {\n          \"color\": [\n            0.7,\n            0.85,\n            1,\n            1\n          ]\n        },\n        \"light_fill\": {\n          \"color\": [\n            0.6,\n            0.7,\n            1,\n            1\n          ]\n        },\n        \"light_cyc\": {\n          \"intensity\": 10\n        },\n        \"material_cyc\": {\n          \"color\": [\n            0.34,\n            0.34,\n            0.36,\n            1\n          ]\n        },\n        \"material_floor\": {\n          \"color\": [\n            0.26,\n            0.26,\n            0.28,\n            1\n          ]\n        }\n      },\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    }\n  ]\n}\n",
           "select": "",
           "targets": "kernel_cyclamps.left kernel_cyclamps.right light_key.color light_key.intensity light_rim.color light_edge.color light_fill.color light_cyc.intensity material_cyc.color material_floor.color"
         },
@@ -4529,7 +4531,7 @@
         "type": "pointKernel"
       },
       "nd_shot": {
-        "definitionVersion": 1,
+        "definitionVersion": 2,
         "id": "nd_shot",
         "label": "render_stage",
         "parameters": {
@@ -4558,7 +4560,8 @@
           "environmentTaps": 1,
           "lights": "light_key light_top light_fill light_rim light_kick light_edge light_cyc",
           "mirrorPlane": true,
-          "scenes": "geometry_floor geometry_cyc geometry_row geometry_strip geometry_bladeback geometry_blade geometry_body geometry_coat geometry_dust_body geometry_inner geometry_grains geometry_dust geometry_leaves geometry_scalea geometry_scaleb geometry_spheres geometry_voxels"
+          "scenes": "geometry_floor geometry_cyc geometry_row geometry_strip geometry_bladeback geometry_blade geometry_body geometry_coat geometry_dust_body geometry_inner geometry_grains geometry_dust geometry_leaves geometry_scalea geometry_scaleb geometry_spheres geometry_voxels",
+          "shading": "physical"
         },
         "position": {
           "x": 1280,
@@ -5439,7 +5442,7 @@
             "bindings": {
               "expression": {
                 "kind": "expression",
-                "source": "op('light_rim').par.intensity"
+                "source": "op('light_rim').par.intensity / 3.14159265"
               },
               "static": {
                 "kind": "static",
@@ -5452,7 +5455,7 @@
             "bindings": {
               "expression": {
                 "kind": "expression",
-                "source": "op('light_kick').par.intensity"
+                "source": "op('light_kick').par.intensity / 3.14159265"
               },
               "static": {
                 "kind": "static",
@@ -5465,7 +5468,7 @@
             "bindings": {
               "expression": {
                 "kind": "expression",
-                "source": "op('light_edge').par.intensity"
+                "source": "op('light_edge').par.intensity / 3.14159265"
               },
               "static": {
                 "kind": "static",
