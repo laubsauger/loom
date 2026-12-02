@@ -314,6 +314,8 @@ export const NODE_KINDS: Readonly<Record<string, string>> = {
   meshFileIn: "mesh",
   // T1891b: a live posed body from HMR Studio (`body_dancer`).
   bodyMeshIn: "body",
+  // T1955b: the signed distance field of a posed mesh (`sdf_body`).
+  meshSdf: "sdf",
 
   // points: operators
   pointKernel: "kernel",

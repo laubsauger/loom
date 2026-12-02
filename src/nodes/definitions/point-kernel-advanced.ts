@@ -22,6 +22,7 @@ import { codeParametersLast } from "../../domain/parameters/code.ts";
 import { readNumber } from "./parameter-readers.ts";
 import {
   KERNEL_LOOKUP_INPUT,
+  KERNEL_SDF_INPUT,
   kernelBodyOf,
   kernelSharedModules,
   kernelSourceMap,
@@ -31,6 +32,7 @@ import {
   legacyValueParametersFor,
   parseAttributes,
   resolveKernelLookup,
+  resolveKernelSdf,
   pointKernelNoticeDiagnostics,
   pointKernelValueParameters,
   pointKernelValueUniforms,
@@ -113,6 +115,8 @@ export const pointKernelAdvancedNode: NodeDefinition = {
        grain born on a posed body has to read where the body is now, in the kernel that
        decides the birth and in the hook that shapes the newborn. */
     KERNEL_LOOKUP_INPUT,
+    // T1955b: the same SDF input; it reaches the kernel, not the spawn hook (the field's reason, T744).
+    KERNEL_SDF_INPUT,
   ],
   outputs: [
     {
@@ -150,7 +154,7 @@ export const pointKernelAdvancedNode: NodeDefinition = {
       default: DEFAULT_POINT_KERNEL,
       compileTime: true,
       description:
-        "fn process(p: Point, ctx: PointCtx) -> Point. q.alive = 0u kills; q.spawnCount = n emits n children this frame (capped per parent). Clocks first: ctx.absTime (f32 seconds) and ctx.absFrame (u32 — a texture shader's frameU.absFrame is f32) keep counting across a timeline loop, so reach for these for anything that should simply keep going. ctx.time and ctx.frameIndex are timeline readings and reset to the in point at every lap — take them only when where you are IN the piece is the point, and write \"timeline-anchored\" in a comment when you do. ctx.pointer (vec4f: x, y, buttons) is available to a kernel that names it. YOUR OWN KNOBS (T900): the kernel this node ships with ALREADY declares a `struct Params`, with a `// @default <literal>` and a describing comment per field (T1210) — keep the block and add to it. Every field becomes a named, typed, drivable control on this node, read as ctx.params.<name> here AND in the spawn hook — a uniform write, never a rebuild. A kernel with no such block has no knobs at all. That replaces ctx.value1..value4, which still work for kernels that already read them. pointRand(pointId, salt) is available, and fieldAt(position) samples the field input when one is wired (T744) — which is what lets a kernel SPAWN where a video moves. A SECOND POINT SET (T1582b): with the Lookup input wired, declare `struct Lookup { position: vec3f }` (members are that point set's attributes, by name and type) and call lookupAt(slot) for this frame's point in that slot — a slot past the end reads the last point. ctx.lookup.count, and .cols/.rows or .triangles with lookupTriangle(t) -> vec3u where that point set has a grid, strips or a mesh. pointAt (this kernel's own points) is not offered here. SHARED CODE (T1581b): a line `// @use quat` pulls in unit-quaternion helpers for a per-instance orient — quatAxisAngle(axis, angle), quatMul(a, b) (b first, then a), quatRotate(q, v), quatFromFrame(x, y, z), quatLookAt(forward, up), quatFromTo(a, b), quatSlerp(a, b, t); right-handed, (x, y, z, w). A module that does not exist is refused by name.",
+        "fn process(p: Point, ctx: PointCtx) -> Point. q.alive = 0u kills; q.spawnCount = n emits n children this frame (capped per parent). Clocks first: ctx.absTime (f32 seconds) and ctx.absFrame (u32 — a texture shader's frameU.absFrame is f32) keep counting across a timeline loop, so reach for these for anything that should simply keep going. ctx.time and ctx.frameIndex are timeline readings and reset to the in point at every lap — take them only when where you are IN the piece is the point, and write \"timeline-anchored\" in a comment when you do. ctx.pointer (vec4f: x, y, buttons) is available to a kernel that names it. YOUR OWN KNOBS (T900): the kernel this node ships with ALREADY declares a `struct Params`, with a `// @default <literal>` and a describing comment per field (T1210) — keep the block and add to it. Every field becomes a named, typed, drivable control on this node, read as ctx.params.<name> here AND in the spawn hook — a uniform write, never a rebuild. A kernel with no such block has no knobs at all. That replaces ctx.value1..value4, which still work for kernels that already read them. pointRand(pointId, salt) is available, and fieldAt(position) samples the field input when one is wired (T744) — which is what lets a kernel SPAWN where a video moves. A SECOND POINT SET (T1582b): with the Lookup input wired, declare `struct Lookup { position: vec3f }` (members are that point set's attributes, by name and type) and call lookupAt(slot) for this frame's point in that slot — a slot past the end reads the last point. ctx.lookup.count, and .cols/.rows or .triangles with lookupTriangle(t) -> vec3u where that point set has a grid, strips or a mesh. A DISTANCE TO A MESH (T1955b): with a Mesh SDF on the SDF input, sdfAt(p) and sdfGrad(p) as in the Point Kernel (the kernel only, not the spawn hook). pointAt (this kernel's own points) is not offered here. SHARED CODE (T1581b): a line `// @use quat` pulls in unit-quaternion helpers for a per-instance orient — quatAxisAngle(axis, angle), quatMul(a, b) (b first, then a), quatRotate(q, v), quatFromFrame(x, y, z), quatLookAt(forward, up), quatFromTo(a, b), quatSlerp(a, b, t); right-handed, (x, y, z, w). A module that does not exist is refused by name.",
     },
     group: {
       type: "code",
@@ -279,6 +283,9 @@ export const pointKernelAdvancedNode: NodeDefinition = {
     // T1582b: the lookup edge against the kernel's `struct Lookup`.
     const lookup = resolveKernelLookup(nodeId, inputs["lookup"]?.pointset, kernelSource);
     if (lookup !== undefined && "refusal" in lookup) return lookup.refusal;
+    // T1955b: the sdf edge, which must be a Mesh SDF's field. The kernel reads it; the hook does not.
+    const sdf = resolveKernelSdf(nodeId, inputs["sdf"]?.pointset);
+    if (sdf !== undefined && "refusal" in sdf) return sdf.refusal;
     /* The KERNEL reads pre-frame values from the read half and writes to the write half;
        the lifecycle passes below invert that (§V231), which is why they map their own. */
     const kernelPlan = kernelStorage({ own: storage, touched: names, written: names, lookup: lookup?.refs });
@@ -297,6 +304,7 @@ export const pointKernelAdvancedNode: NodeDefinition = {
       ...(groupSource.trim() === "" ? {} : { group: groupSource }),
       ...(fieldTexture === undefined ? {} : { field: true }),
       ...(params.fields.length === 0 ? {} : { params }),
+      ...(sdf === undefined ? {} : { sdf: sdf.request }),
     });
     if (!module.ok) {
       return {
@@ -447,7 +455,7 @@ export const pointKernelAdvancedNode: NodeDefinition = {
         shader: module.wgsl,
         entryPoint: "main",
         workgroups: [Math.ceil(capacity / module.workgroupSize), 1, 1],
-        buffers: kernelBufferBindings(module.buffers, kernelPlan, counts, lookup?.indexBuffer),
+        buffers: kernelBufferBindings(module.buffers, kernelPlan, counts, lookup?.indexBuffer, undefined, sdf?.binding),
         /* T744: a texture binding, not a storage buffer — the §V588 attribute budget is
            untouched, which is why this input was always affordable. */
         ...(module.usesField && fieldTexture !== undefined

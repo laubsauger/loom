@@ -1255,7 +1255,7 @@
         },
         "position": {
           "x": -1560,
-          "y": -200
+          "y": -180
         },
         "type": "textureToAttribute"
       }

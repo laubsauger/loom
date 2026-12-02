@@ -292,6 +292,8 @@ describe("core catalogue (T70, T40)", () => {
       "pointTopology",
       "meshFileIn",
       "bodyMeshIn",
+      // T1955b: a signed distance field of a posed mesh, read by a kernel on its sdf input.
+      "meshSdf",
       "pointGather",
       "pointProximity",
       "pointRange",

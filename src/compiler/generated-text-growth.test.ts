@@ -938,6 +938,41 @@ const sprinkled = (parameters: Record<string, unknown>, attributes = 3): Fixture
     ["mesh_body", "kernel_attributes"],
   );
 
+/* T1955b: a mesh, a kernel of `attributes` attributes that keeps its triangles, a Mesh SDF, and
+   a kernel reading the field (the field has no position of its own to draw). */
+const fielded = (attributes: number, resolution = 16): Fixture =>
+  observed(
+    [
+      mk("mesh_body", "meshFileIn", MESH),
+      mk("kernel_attributes", "pointKernel", { capacity: MESH.vertices, attributes: schema(attributes), kernel: PASS_THROUGH }),
+      mk("subject", "meshSdf", { resolution, bandCells: 2 }),
+      mk("kernel_reader", "pointKernel", { capacity: 4, kernel: "fn process(p: Point, ctx: PointCtx) -> Point {\n  var q = p;\n  q.position = vec3f(sdfAt(p.position));\n  return q;\n}" }),
+    ],
+    [["mesh_body", "out", "kernel_attributes", "in"], ["kernel_attributes", "out", "subject", "mesh"], ["subject", "out", "kernel_reader", "sdf"]],
+    "kernel_reader",
+    "subject",
+    ["mesh_body", "kernel_attributes"],
+  );
+
+/* T1955b: the same chain with the field's READER as the subject. */
+const fieldRead = (type: "pointKernel" | "pointKernelAdvanced") => (attributes: number): Fixture =>
+  observed(
+    [
+      mk("mesh_body", "meshFileIn", MESH),
+      mk("kernel_attributes", "pointKernel", { capacity: MESH.vertices, attributes: schema(attributes), kernel: PASS_THROUGH }),
+      mk("sdf_body", "meshSdf", { resolution: 16, bandCells: 2 }),
+      mk("subject", type, {
+        capacity: 4,
+        ...(type === "pointKernel" ? {} : { attributes: livingSchema(3) }),
+        kernel: "fn process(p: Point, ctx: PointCtx) -> Point {\n  var q = p;\n  q.position = vec3f(sdfAt(p.position));\n  return q;\n}",
+      }),
+    ],
+    [["mesh_body", "out", "kernel_attributes", "in"], ["kernel_attributes", "out", "sdf_body", "mesh"], ["sdf_body", "out", "subject", "sdf"]],
+    "subject",
+    "subject",
+    ["mesh_body", "kernel_attributes", "sdf_body"],
+  );
+
 const LEDGER: Readonly<Record<string, Row>> = {
   /* compositing */
   "add.in2": fold("add"),
@@ -1046,6 +1081,7 @@ const LEDGER: Readonly<Record<string, Row>> = {
   /* kernels */
   "pointKernel.in": flat("it reads, by reference, the incoming attributes its own schema shares; the rest of the edge is not in its text."),
   "pointKernel.lookup": flat("T1582b: it loads the attributes its own struct Lookup names, which is author text; the rest of the edge is not in its text."),
+  "pointKernel.sdf": flat("T1955b: a Mesh SDF's field carries `distance` alone, whatever its mesh carried; the helpers read it by position.", { build: fieldRead("pointKernel") }),
   "pointKernel.capacity": literal(PACKED_OFFSETS, { counts: [64, 65, 256, 1023, 1024], build: kernelAlone("pointKernel", (count) => ({ capacity: count, attributes: schema(3), kernel: PASS_THROUGH })) }),
   "pointKernel.attributes": {
     law: "statements",
@@ -1070,6 +1106,7 @@ const LEDGER: Readonly<Record<string, Row>> = {
     build: kernelAlone("pointKernel", (count) => ({ capacity: 16, attributes: SIXTEEN, kernel: PASS_THROUGH, group: predicate(count) })),
     author: true,
   },
+  "pointKernelAdvanced.sdf": flat("T1955b: as the plain kernel's.", { build: fieldRead("pointKernelAdvanced") }),
   "pointKernelAdvanced.lookup": flat("T1582b: the kernel and the spawn hook each load the attributes their own struct Lookup names; the rest of the edge is in neither text."),
   "pointKernelAdvanced.capacity": literal(PACKED_OFFSETS, { counts: [64, 65, 256, 1023, 1024], build: kernelAlone("pointKernelAdvanced", (count) => ({ capacity: count, attributes: livingSchema(3), kernel: PASS_THROUGH })) }),
   "pointKernelAdvanced.attributes": {
@@ -1170,6 +1207,13 @@ const LEDGER: Readonly<Record<string, Row>> = {
         light: casting("directional"),
       }),
   },
+  /* T1955b: the band reaches the four build shaders as a uniform; the splat's loops are bounded by it at run time. */
+  "meshSdf.bandCells": flat("a uniform: the splat's loop bounds are worked out from it on the GPU."),
+  "meshSdf.mesh": flat("it reads position by name and the triangle list: the rest of the edge does not reach its text.", { build: (count) => fielded(count) }),
+  /* The cells a side reach the four build shaders as a uniform; the kernel READING the field
+     bakes them as literals in its sampler (the stride of a z slice and of a row), as it bakes a
+     lookup's capacity: a number in the text, never more text. */
+  "meshSdf.resolution": literal("the reader's sampler addresses cell (x, y, z) with N and N² as literals, as ctx.lookup's capacity is.", { counts: [7, 8, 16, 31, 32], build: (count) => fielded(3, count) }),
   "meshFileIn.vertices": flat(FROM_THE_FILE),
   "meshFileIn.triangles": flat(FROM_THE_FILE),
   "meshFileIn.clipFrames": flat(FROM_THE_FILE),

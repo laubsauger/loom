@@ -295,6 +295,12 @@ export const NODE_REPRODUCIBILITY: Readonly<Record<string, Reproducibility>> = {
   // order is fixed by the tree and by the loop rather than by the scheduler — no atomics
   // (§V74), same answer run to run and device to device. No clock, no RNG, no async.
   pointTransform: "pure",
+  // T1955b. PURE, and the atomics are the part that needs saying: the splat lowers each
+  // cell with atomicMin over exact f32 distances and counts crossings with atomicAdd of ±1,
+  // and a minimum and an integer sum are the same whatever order the threads arrive in, so
+  // the field is bit-identical run to run (`mesh-sdf.gpu.test.ts` asserts it). §V74 bars
+  // atomics whose ORDER shows; these cannot show it. No clock, no RNG, no async.
+  meshSdf: "pure",
   // T1586b. PURE: one invocation per strip walks its strip left to right — a running sum
   // of segment lengths and a frame carried from segment to segment. The order is the slot
   // order, fixed by the loop and never by the scheduler; strips share no slot, so no two

@@ -263,9 +263,19 @@ export function minimalGraphFor(
        in its refusal: the port's kind is a pointset, the mesh claim rides the edge. A grid
        fed to it was the refusal read as a broken node (§V886). The stand-in is a Mesh File
        In sized for one triangle, which publishes the mesh claim without a file. */
-    const wantsMesh = definition.type === "pointSprinkle" && port.id === "points";
+    const wantsMesh =
+      (definition.type === "pointSprinkle" && port.id === "points") || (definition.type === "meshSdf" && port.id === "mesh");
+    /* T1955b: a port requiring `distance: f32` is a Point Kernel's SDF input, asking for a
+       Mesh SDF's field (the lattice frame rides the edge); its stand-in is one, over the
+       one-triangle Mesh File In. */
+    const wantsField =
+      port.type.kind === "pointset" && (port.type.requires ?? []).some((entry) => entry.name === "distance");
     if (wantsMesh) {
       nodes[feedId] = mk(feedId, "meshFileIn", { vertices: 3, triangles: 1 });
+    } else if (wantsField) {
+      nodes[`${feedId}src`] = mk(`${feedId}src`, "meshFileIn", { vertices: 3, triangles: 1 });
+      nodes[feedId] = mk(feedId, "meshSdf", { resolution: 16, bandCells: 2 });
+      edges[`${feedId}link`] = mkEdge(`${feedId}link`, [`${feedId}src`, "out"], [feedId, "mesh"]);
     } else if (wantsAdjacency) {
       nodes[`${feedId}src`] = mk(`${feedId}src`, "pointGrid");
       nodes[feedId] = mk(feedId, "pointProximity", { neighbors: 2, radius: 1 });
@@ -310,7 +320,20 @@ export function minimalGraphFor(
   }
   const firstOutput = definition.outputs[0];
   if (firstOutput !== undefined) {
-    if (firstOutput.type.kind === "pointset") {
+    const provided = (firstOutput.type as { readonly requires?: ReadonlyArray<{ readonly name: string }> }).requires ?? [];
+    const carriesPosition = firstOutput.type.kind === "pointset" && provided.some((entry) => entry.name === "position");
+    if (firstOutput.type.kind === "pointset" && !carriesPosition) {
+      /* T1955b: a field (a Mesh SDF's lattice) has no position to draw: it is observed the way
+         it is used, by a Point Kernel that reads it on its SDF input, drawn. */
+      nodes["observeread"] = mk("observeread", "pointKernel", {
+        capacity: 4,
+        kernel: "fn process(p: Point, ctx: PointCtx) -> Point {\n  var q = p;\n  q.position = vec3f(sdfAt(p.position), 0.0, 0.0);\n  return q;\n}",
+      });
+      nodes["observe"] = mk("observe", "renderPoints");
+      edges["observe-field"] = mkEdge("observe-field", ["subject", firstOutput.id], ["observeread", "sdf"]);
+      edges["observe-in"] = mkEdge("observe-in", ["observeread", "out"], ["observe", "points"]);
+      edges["sink"] = mkEdge("sink", ["observe", "out"], ["sink", "input"]);
+    } else if (firstOutput.type.kind === "pointset") {
       nodes["observe"] = mk("observe", "renderPoints");
       edges["observe-in"] = mkEdge("observe-in", ["subject", firstOutput.id], ["observe", "points"]);
       edges["sink"] = mkEdge("sink", ["observe", "out"], ["sink", "input"]);

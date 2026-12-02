@@ -1317,6 +1317,8 @@ export function compileGraphRetaining(request: CompileRequest): CompileGraphResu
   const passes: Array<Record<string, unknown>> = [];
   /** BufferPair scratch ids emitted this compile; each gets a swap after all consumers (§V22). */
   const scratchPairIds: string[] = [];
+  /** T1955b: which node declared each bufferPair, for kernel steps (a node steps its OWN pair). */
+  const pairOwners = new Map<string, NodeId>();
   /** Ring scratch ids (T237); each gets its rotation placed after its last reader. */
   const scratchRingIds: string[] = [];
   /** T1894b: every storage buffer a node declared, for the one byte budget below. */
@@ -1641,6 +1643,18 @@ export function compileGraphRetaining(request: CompileRequest): CompileGraphResu
           typeof radius === "number" && Number.isFinite(radius) && radius >= 0
             ? { center: [center[0], center[1], center[2]] as [number, number, number], radius }
             : undefined;
+        /* T1955b: a lattice frame names its words exactly; a malformed one is DROPPED, and a
+           reader that needs one refuses the edge by name rather than read a guessed frame. */
+        const latticeRaw = rawInfo["lattice"];
+        const latticeBuffer = isRecord(latticeRaw) ? latticeRaw["buffer"] : undefined;
+        const latticeHalf = isRecord(latticeRaw) ? latticeRaw["half"] : undefined;
+        const latticeOffset = isRecord(latticeRaw) ? latticeRaw["offset"] : undefined;
+        const lattice =
+          typeof latticeBuffer === "string" && latticeBuffer.length > 0 &&
+          (latticeHalf === "read" || latticeHalf === "write") &&
+          Number.isInteger(latticeOffset) && (latticeOffset as number) >= 0
+            ? { buffer: latticeBuffer, half: latticeHalf as "read" | "write", offset: latticeOffset as number }
+            : undefined;
         for (const [attribute, pair] of Object.entries(pairs)) {
           ownRegions.push({ buffer: pair.buffer, name: attribute, stride: pair.bytes / (capacity as number), offset: pair.offset });
         }
@@ -1652,6 +1666,7 @@ export function compileGraphRetaining(request: CompileRequest): CompileGraphResu
             ? { count: { buffer: countBuffer } }
             : {}),
           ...(bounds === undefined ? {} : { bounds }),
+          ...(lattice === undefined ? {} : { lattice }),
         });
       }
     }
@@ -1713,6 +1728,7 @@ export function compileGraphRetaining(request: CompileRequest): CompileGraphResu
           seenScratch.add(key);
           const pairId = scratchResourceId(nodeId, key);
           resources.push({ kind: "bufferPair", id: pairId, stride, capacity: bufferCapacity, label: `${nodeId} points ${key}` });
+          pairOwners.set(pairId, nodeId);
           {
             // The schema, in packing order and once per attribute (two outputs may publish one region).
             const regions = new Map(ownRegions.filter((region) => region.buffer === pairId).map((region) => [region.name, region]));
@@ -2831,11 +2847,7 @@ export function compileGraphRetaining(request: CompileRequest): CompileGraphResu
     passes,
     {
       nodes: validated.nodes,
-      pairs: new Set(
-        resources.flatMap((resource) =>
-          resource["kind"] === "bufferPair" && typeof resource["id"] === "string" ? [resource["id"]] : [],
-        ),
-      ),
+      pairs: pairOwners,
       // T1585b: a rate-driven count is stated for the frame this compile was asked at.
       deltaSeconds: request.resolution?.frame?.deltaSeconds ?? 0,
       // A slot in any mode but static can read the frame; a morph fades a plain value.

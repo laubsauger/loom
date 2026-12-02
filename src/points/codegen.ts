@@ -9,6 +9,8 @@ import { remember } from "../nodes/definitions/params-reflection.ts";
 import { MAX_SPAWN_PER_PARENT } from "./lifecycle.ts";
 import { meshRingLayout } from "./mesh-ring.ts";
 import { regionAccessorWgsl, regionStoreWgsl } from "./packing.ts";
+import { SDF_NOW_REFERENCE, SDF_PREV_REFERENCE, meshSdfQueryWgsl } from "./mesh-sdf.ts";
+import type { KernelSdfRequest } from "./mesh-sdf.ts";
 import type { EmittedWgsl } from "../runtime/backend/wgsl.ts";
 import { generatedOnce, wgsl } from "../runtime/backend/wgsl.ts";
 import type { WgslPosition } from "../runtime/backend/wgsl-source-map.ts";
@@ -132,9 +134,10 @@ export interface PointBufferBinding {
    * "storage" = a packed point group; "live" = the lifecycle count buffer (T322);
    * "indices" = the triangle list of the lookup input's mesh (T1582b); "ring" = the one-ring
    * table of the mesh the kernel runs over and "ringIndices" = that mesh's triangle list
-   * (T1930b, `KernelModuleRequest.mesh`).
+   * (T1930b, `KernelModuleRequest.mesh`); "sdf" / "sdfPrev" = this frame's and last frame's
+   * half of a Mesh SDF's field (T1955b).
    */
-  readonly role: "storage" | "live" | "indices" | "ring" | "ringIndices";
+  readonly role: "storage" | "live" | "indices" | "ring" | "ringIndices" | "sdf" | "sdfPrev";
   /** The group key the emitting node supplied. Absent on "live". */
   readonly group?: string;
 }
@@ -229,6 +232,14 @@ export interface KernelModuleRequest {
    * that calls none of them binds nothing (§V309).
    */
   readonly mesh?: { readonly vertices: number; readonly triangles: number; readonly ring: boolean };
+  /**
+   * T1955b: a Mesh SDF's field is wired to the kernel node's `sdf` input. When the kernel
+   * calls `sdfAt`/`sdfGrad`/`sdfBand` the module binds this frame's half of the field and
+   * writes the helpers; `sdfPrevAt`/`sdfPrevGrad` bind last frame's half too. A kernel that
+   * calls them with nothing wired is refused by name (§V288); a wired field an incurious
+   * kernel never reads binds nothing (§V309).
+   */
+  readonly sdf?: KernelSdfRequest;
 }
 
 /**
@@ -1156,6 +1167,18 @@ function buildGenerateKernelModule(request: KernelModuleRequest): KernelModuleRe
     );
   }
 
+  /* T1955b: the kernel reads a distance field nothing supplies. Refused by name: a helper
+     that read zeros would put every point ON the surface, which pushes nothing, which looks
+     like a collider that works (§V288). */
+  const usesSdfPrev = SDF_PREV_REFERENCE.test(kernelCode) || SDF_PREV_REFERENCE.test(groupCode);
+  const usesSdf = usesSdfPrev || SDF_NOW_REFERENCE.test(kernelCode) || SDF_NOW_REFERENCE.test(groupCode);
+  if (usesSdf && request.sdf === undefined) {
+    errors.push(
+      "kernel calls sdfAt(...), sdfGrad(...), sdfBand() or sdfPrevAt/sdfPrevGrad, but nothing is wired to the sdf input — " +
+        "they read the signed distance field a Mesh SDF node builds of a posed mesh (T1955b). Wire a Mesh SDF to the sdf input.",
+    );
+  }
+
   /* T1070: `pointAt` on a LIFECYCLE kernel is refused BY NAME (§V288), and the reason is
      the flags word rather than the population: `alive`/`spawnCount` are WRITE-ONLY by
      construction (they have no `in_` binding — that saved binding is what keeps the default
@@ -1298,6 +1321,17 @@ function buildGenerateKernelModule(request: KernelModuleRequest): KernelModuleRe
     bindings.push({ variable: "ringIndices", binding: nextBinding, access: "read", role: "ringIndices" });
     nextBinding += 1;
   }
+  /* T1955b: the field's halves, after the lookup's triangles and the ring, before the live count, so a
+     kernel that does not read the field keeps every binding number it had. */
+  const sdfRead = usesSdf && request.sdf !== undefined ? request.sdf : undefined;
+  if (sdfRead !== undefined) {
+    bindings.push({ variable: "sdfNow", binding: nextBinding, access: "read", role: "sdf" });
+    nextBinding += 1;
+    if (usesSdfPrev) {
+      bindings.push({ variable: "sdfPrev", binding: nextBinding, access: "read", role: "sdfPrev" });
+      nextBinding += 1;
+    }
+  }
   if (lifecycle !== undefined) {
     bindings.push({
       variable: "liveCount",
@@ -1324,7 +1358,8 @@ function buildGenerateKernelModule(request: KernelModuleRequest): KernelModuleRe
         `this kernel binds ${bindings.length} storage buffers — ${producers} packed point ` +
           `${producers === 1 ? "buffer" : "buffers"}${lifecycle === undefined ? "" : " plus the live count"}` +
           `${lookupTriangles === undefined ? "" : " plus the lookup's triangle list"}` +
-          `${readsRing(ringRead) ? ` plus the mesh's one-ring${ringRead.triangle ? " and its triangle list" : ""}` : ""} — ` +
+          `${readsRing(ringRead) ? ` plus the mesh's one-ring${ringRead.triangle ? " and its triangle list" : ""}` : ""}` +
+          `${sdfRead === undefined ? "" : usesSdfPrev ? " plus both halves of the sdf field" : " plus the sdf field"} — ` +
           `and the WebGPU baseline maxStorageBuffersPerShaderStage is ${MAX_KERNEL_STORAGE_BINDINGS} (§V588). ` +
           `Attribute COUNT is no longer the limit (T1076); this many buffers means the attributes ` +
           `arrive from ${producers} different upstream producers by reference${lookupFields.length === 0 ? "" : ", the lookup input's included"}. Collapse the chain — ` +
@@ -1370,6 +1405,9 @@ fn fieldAt(position: vec3f) -> vec4f {
         `@group(0) @binding(${binding.binding}) var<storage, ${binding.access}> ${binding.variable}: array<u32>;`,
     )
     .join("\n");
+  /* T1955b: the field's helpers, written over the bindings declared above (`sdfNow`, and
+     `sdfPrev` when last frame's field is read). */
+  const sdfDeclarations = sdfRead === undefined ? "" : `${meshSdfQueryWgsl(sdfRead, usesSdfPrev)}\n`;
 
   /* One accessor per attribute per direction, generated off the SAME region table the
      bindings came from — so `p`, `pointAt` and the stores cannot come to disagree about
@@ -1623,7 +1661,7 @@ ${dimStruct}${lookupText.struct}struct PointCtx {
 
 ${RNG_WGSL}
 
-${fieldDeclarations}${neighborDeclaration}${lookupText.functions}${ringWgsl(request.mesh, ringRead)}`;
+${fieldDeclarations}${sdfDeclarations}${neighborDeclaration}${lookupText.functions}${ringWgsl(request.mesh, ringRead)}`;
   const text = wgsl`${head}${kernel}
 ${groupFunction}
 @compute @workgroup_size(${workgroupSize})
@@ -1754,6 +1792,15 @@ function buildGenerateSpawnHookModule(request: SpawnHookRequest): KernelModuleRe
       "spawn hook calls fieldAt(...), but the field input reaches the kernel only (T744) — " +
         "sample it in the kernel that decides the birth and stash what the child needs in an " +
         "attribute; the child arrives as its parent's copy.",
+    );
+  }
+  /* T1955b: the distance field reaches the KERNEL, for the field's reason (T744): the kernel
+     that decides a birth is where a child's place against the body is decided. */
+  if (SDF_NOW_REFERENCE.test(hookCode) || SDF_PREV_REFERENCE.test(hookCode)) {
+    errors.push(
+      "spawn hook calls sdfAt(...) or another sdf helper, but the sdf input reaches the kernel only (T1955b) — " +
+        "read the field in the kernel that decides the birth and stash what the child needs in an attribute; " +
+        "the child arrives as its parent's copy.",
     );
   }
   /* T1582b: the lookup input DOES reach the hook, unlike the two reads refused above, and

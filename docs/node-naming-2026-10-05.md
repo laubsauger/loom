@@ -631,6 +631,7 @@ Generated from `NODE_KINDS`. The code is the source; this is a snapshot of 2026-
 | `renderSurface` | Render Surface | `surface` | `surface1` | `rendersurface1` |  |
 | `pointTopology` | Topology | `topology` | `topology1` | `pointtopology1` |  |
 | `meshFileIn` | Mesh File In | `mesh` | `mesh1` | `meshfilein1` |  |
+| `meshSdf` | Mesh SDF | `sdf` | `sdf1` | `meshsdf1` |  |
 | `pointGather` | Gather | `gather` | `gather1` | `pointgather1` |  |
 | `pointProximity` | Proximity | `proximity` | `proximity1` | `pointproximity1` |  |
 | `pointRange` | Range | `range` | `range1` | `pointrange1` | family |

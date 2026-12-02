@@ -677,7 +677,7 @@ export const lidarDocument = document(
       node("ricochet", "pointKernel", [-1920, 520], {
         capacity: 240, attributes: LIDAR_RICOCHET_ATTRIBUTES, kernel: LIDAR_RICOCHET_KERNEL,
       }, { label: "kernel_ricochet" }),
-      node("rebound", "pointRay", [-1280, 520], {
+      node("rebound", "pointRay", [-1280, 540], {
         steps: 48, maxDistance: LIDAR_RANGE, direction: [0, -1, 0],
         extent: LIDAR_EXTENT, heightScale: LIDAR_HEIGHT_SCALE, heightOffset: LIDAR_HEIGHT_OFFSET,
       }, { label: "ray_rebound" }),
