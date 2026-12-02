@@ -235,8 +235,16 @@ export function kernelBufferBindings(
   plan: KernelStoragePlan,
   liveResourceId?: string,
   indicesResourceId?: string,
+  /** T1930b: the one-ring table this node feeds and the triangle list of the mesh it runs over. */
+  mesh?: { readonly ring: string; readonly indices: string },
 ): BufferBindingDescriptor[] {
   return buffers.map((binding) => {
+    if (binding.role === "ring" || binding.role === "ringIndices") {
+      if (mesh === undefined) {
+        throw new Error(`point kernel binding "${binding.variable}" needs the one-ring of the mesh on Points In.`);
+      }
+      return { binding: binding.variable, resourceId: binding.role === "ring" ? mesh.ring : mesh.indices };
+    }
     if (binding.role === "indices") {
       // T1582b: the lookup mesh's triangle list, a plain fed buffer the producer owns.
       if (indicesResourceId === undefined) {

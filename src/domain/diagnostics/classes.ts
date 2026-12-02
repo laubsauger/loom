@@ -507,6 +507,7 @@ export const DIAGNOSTIC_CLASSES: Readonly<Record<string, DiagnosticClassRow>> = 
   "node.scene.maps": { class: "never" },
   "node.scene.material": { class: "never" },
   "node.scene.mirror": { class: "advice" },
+  "node.scene.normals": { class: "notYet" },
   "node.scene.override": { class: "never" },
   "node.scene.reference": { class: "never" },
   "node.scene.shadowCasters": { class: "advice" },
