@@ -145,7 +145,8 @@ root placement differs.
 | depth plane | root vs the real-depth run, horizontal, median / p95 | torso Z error, median / p95 | root jitter, depth axis | travel in 60 s | planted-foot slide, mean / p95 per frame | feet locked | HMR ms a frame |
 |---|---|---|---|---|---|---|---|
 | real ToF (reference) | 0 | 0 | 8.3 mm | 22.6 m | 2.1 / 8.3 mm | 76 % | 11.7 |
-| **zeros (shipped)** | 182 / 422 mm | 219 / 502 mm | 6.4 mm | 11.4 m | 6.2 / 23.2 mm | 55 % | 12.0 |
+| zeros, before hmr-studio d64f2a1 | 182 / 422 mm | 219 / 502 mm | 6.4 mm | 11.4 m | 6.2 / 23.2 mm | 55 % | 12.0 |
+| **zeros, since hmr-studio d64f2a1 (shipped)** | 59 / 131 mm | 116 / 189 mm | 8.6 mm | 21.4 m | 3.4 / 15.2 mm | 77 % | - |
 | Depth Pro 2 S, GPU, every frame | 49 / 183 mm | 48 / 190 mm | 19.3 mm | 24.3 m | 13.7 / 38.3 mm | 24 % | 18.6 |
 | the same, smoothed (0.25 a run, gated at edges) | 49 / 184 mm | 49 / 178 mm | 15.4 mm | 23.7 m | 10.1 / 32.7 mm | 40 % | 11.2 |
 | Depth Pro 2 S on the Neural Engine | 48 / 183 mm | 49 / 187 mm | 19.6 mm | 24.2 m | 14.2 / 38.2 mm | 23 % | 64.7 |
@@ -164,13 +165,84 @@ only from 19 to 15 mm. Core ML's predict also holds Python's GIL for its whole r
 live in its own process. The fx-0 row is not an option: HMR Studio then assumes a focal of 1.05 times the
 picture's diagonal (45 degrees across 1280x720), and every distance is about twice too far.
 
-### What is off: HMR Studio reads zeros as a depth dropout
+### Fixed 2026-12-02: HMR Studio read zeros as a depth dropout
 
-With a zero depth plane and a focal length, `DepthMHRAligner.align` (hmr_studio/fusion.py) counts the
-frame as having depth, finds no valid torso sample, and takes the ToF-dropout branch on every frame:
-the root holds and adds HALF of each monocular step (clipped at 8 cm), with no velocity. The body moves
-half as far as the person (11.4 m against 22.6 m above). The RGB-only branch, a Kalman filter on the
-monocular root, is reached only with no depth array or fx 0, and the ring reader skips any slot without
-depth. The fix belongs in HMR Studio: treat a depth plane with no valid pixel as no depth (or let the ring
-reader pass colour-only slots as `depth=None`). `webcam-live.py` needs no change for it; rerun the table
-with `webcam-depth-eval.py` once it lands, since the model is then compared with true monocular placement.
+With a zero depth plane and a focal length, `DepthMHRAligner.align` (hmr_studio/fusion.py) used to count
+the frame as having depth, find no valid torso sample and take the ToF-dropout branch on every frame,
+adding only half of each monocular step: the body moved half as far as the person (11.4 m against
+22.6 m). hmr-studio PR #1 (`d64f2a1`) treats a plane with no valid pixel anywhere as RGB-only, using the
+given intrinsics (so the webcam's own field of view), while an empty plane within 0.5 s of a valid one is
+still a dropout (`depth_stale_s`); a scan of all 12 Femto recordings (18,141 frames) found no real
+dropout that empties the whole plane. Zeros now travel 21.4 m of 22.6 and keep feet locked 77 % of the
+time (table above). Pull hmr-studio to get it.
+
+## When it glitches
+
+A glitch seen in the studio can only be found afterwards if the stream was recorded while it happened.
+Run all four of these for the whole session, from the Loom checkout on the machine that runs Loom.
+
+1. **Record what Loom receives, in two-minute takes.** A take stays in memory until it is written, and
+   the report reads a file whole (Node reads at most 2 GB), so record in a loop:
+
+   ```
+   mkdir -p public/media/pom-pom-mirror/takes/studio
+   while true; do pnpm body:record public/media/pom-pom-mirror/takes/studio/studio-$(date +%Y%m%d-%H%M%S).loomtake --seconds 120 || sleep 1; done
+   ```
+
+   Add `--url ws://<host>:8785/bridge` when HMR Studio runs on another machine. Each take is about
+   0.45 GB with the camera pictures (14 GB an hour); keep the pictures, because `pnpm body:frames`
+   turns them into the camera's view of the glitch. A second or so is lost between takes. The recorder
+   is a second client pulling meshes. One client took HMR's compute from about 7 to 12 ms a frame; two
+   were not measured, so check `latencyMs` in the health log below.
+
+2. **Save HMR Studio's health once a second:**
+
+   ```
+   while true; do echo "$(date +%H:%M:%S) $(curl -s -m 1 http://localhost:8785/healthz)"; sleep 1; done >> hmr-healthz-$(date +%Y%m%d-%H%M%S).log
+   ```
+
+   It records `fps`, `computeFps`, `latencyMs`, `persons`, `peers` and `depthEnabled` once a second.
+
+3. **When you see a glitch, write down:** the wall-clock time to the second (`date +%H:%M:%S` in a spare
+   terminal), the look recalled on `presets_looks`, what the figure did (a pop, a freeze, jitter, a limb
+   flicking, the coat starting over, the body sinking or floating) and what the performer was doing. In
+   Loom's Performance tab, set the timeline to 60 s, press Pause and take a screenshot. Then note the
+   Frame row: `gpu time`, `frames`, `held ticks` and `timing lost` when it shows. A spike tick or a
+   recompile line at that time means Loom's rendering hitched. Without one, the cause is in the stream,
+   and the take shows it.
+
+4. **If you can, record the depth camera for the same minutes,** so the same input can be replayed
+   through HMR Studio here. On the depthcam-studio box:
+
+   ```
+   curl -X POST http://<box>:8777/api/record/start -H 'content-type: application/json' -d '{"seconds": 1800}'
+   curl http://<box>:8777/api/record            # frames and dropped while it runs
+   curl -X POST http://<box>:8777/api/record/stop
+   ```
+
+   The viewer's Record button does the same. The recording goes to
+   `~/.depthcam-studio/recordings/take-<date>-<time>/` (or `--record-dir`), about 1 GB a minute at
+   1280x720, 30 fps. Bring the folder. Here it plays with `./hmr-studio --replay <name>`.
+
+**Afterwards:**
+
+```
+node --import ./src/tooling/alias-hooks.ts tools/pom-pom-mirror/take-report.ts <take>.loomtake --csv <take>.csv
+pnpm body:frames <take>.loomtake <outdir> --fps 30 --from <S> --seconds 4 --keypoints
+```
+
+The report replays the take through Body Mesh In's own session and playout, `body_live`'s
+settings. Per second and in total, it shows:
+
+- arrival gaps
+- HMR frame-number skips
+- jitter against HMR's clock
+- persons and the shown track
+- generation rises with the rule that raised them
+- frames without the person
+- rendered freezes
+- hip, vertex and floor jumps against the previous samples' velocity
+
+It ends with a VERDICT that ranks the worst moments with their times. Times are seconds into the take.
+The report also prints the take's start as the file's time minus its duration, accurate to about a
+second. Match that against the written-down times and the health log.
