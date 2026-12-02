@@ -187,10 +187,13 @@ describe("a take of HMR Studio's stream (T1922b)", () => {
 
 describe("a take played back (T1922b)", () => {
   const period = 31.25;
-  /** Some arrivals: a run of track 1 taken up to 5 ms late, then track 2 (a discontinuity). */
+  /**
+   * Some arrivals: a run of track 1 taken up to 5 ms late, then track 2 in its stead, 3 m away:
+   * shown, a discontinuity, from frame 10, when track 1 has been gone longer than four periods (T1949b).
+   */
   const arrivals = (): Array<{ at: number; persons: FakePerson[] }> => [
     ...Array.from({ length: 6 }, (_, index) => ({ at: index * period + (index % 2) * 5, persons: [{ trackId: 1, joints: JOINTS, vertices: quad(0, index / 2) }] })),
-    ...Array.from({ length: 3 }, (_, offset) => ({ at: (offset + 6) * period, persons: [{ trackId: 2, joints: JOINTS, vertices: quad(3, (offset + 6) / 2) }] })),
+    ...Array.from({ length: 8 }, (_, offset) => ({ at: (offset + 6) * period, persons: [{ trackId: 2, joints: JOINTS, vertices: quad(3, (offset + 6) / 2) }] })),
   ];
   const recorded = (): { take: BodyTake } => {
     const recorder = createTakeRecorder({ startedAt: 0, source: "test", ready: READY });
@@ -228,8 +231,8 @@ describe("a take played back (T1922b)", () => {
       player.session().present(at);
       return player.channels().generation;
     };
-    const before = generationAt(0, 6 * period + 62.5 - 1);
-    const after = generationAt(0, 6 * period + 62.5);
+    const before = generationAt(0, 10 * period + 62.5 - 1);
+    const after = generationAt(0, 10 * period + 62.5);
     expect(after).toBe(before + 1);
     // The next lap: a fresh session, and a generation that is higher than any of the last lap's.
     expect(generationAt(1, 10)).toBeGreaterThan(after);
@@ -282,10 +285,11 @@ describe("a take played back (T1922b)", () => {
 
   it("keeps generation across a two-frame dropout of the same track; a 70 cm jump, a new track and the loop raise it (T1942b)", () => {
     // 32 samples a second with HMR Studio's frame numbers: track 21 rising, missing from frames 6
-    // and 7, back at 8; missing from 13 and 14, back at 15 70 cm along x; track 22 from 18 on.
+    // and 7, back at 8; missing from 13 and 14, back at 15 70 cm along x; track 22, 2 m away,
+    // from 18 on: shown from 22, when 21 has been gone longer than four frame numbers (T1949b).
     const recorder = createTakeRecorder({ startedAt: 0, source: "test", ready: READY });
     const along = (dx: number, dy: number): FakePerson => ({ trackId: 21, joints: JOINTS.map(([x, y, z]) => [x + dx, y + dy, z] as const), vertices: quad(dx, dy) });
-    for (let index = 0; index < 24; index += 1) {
+    for (let index = 0; index < 28; index += 1) {
       const persons: FakePerson[] =
         index === 6 || index === 7 || index === 13 || index === 14 ? []
         : index >= 18 ? [{ trackId: 22, joints: JOINTS, vertices: quad(-2, 0) }]
@@ -293,36 +297,69 @@ describe("a take played back (T1922b)", () => {
       recorder.add({ kind: "frame", at: index * period, frame: frameOf(persons, undefined, { frameId: 500 + index }) });
     }
     const take = readTake(recorder.finish());
-    expect(take.header.durationMs).toBe(23 * period);
+    expect(take.header.durationMs).toBe(27 * period);
     const player = createTakePlayer(take);
     const timing = { speed: 1, offsetSeconds: 0, loop: true };
     // Every 64th of a second over two laps: where the generation the frame reads changes.
     const changes: Array<[number, number]> = [];
     let last: number | undefined;
-    for (let step = 0; step < 92; step += 1) {
+    for (let step = 0; step < 106; step += 1) {
       const ms = step * (period / 2);
       const generation = player.channelsFor({ absTimeSeconds: ms / 1000 }, timing).generation;
       if (generation !== last) changes.push([ms, generation]);
       last = generation;
     }
-    const lap = 23 * period;
+    const lap = 27 * period;
     const perLap = take.header.events + 1;
     // The default delay is two periods (62.5 ms): a sample is shown 62.5 ms after it arrived.
     // Nothing at the first dropout (frame 8 is shown from 312.5); the jump shown from 531.25,
-    // track 22 from 625; the loop at 718.75, and the same again a lap higher.
+    // track 22 from 750; the loop at 843.75, and the same again a lap higher.
     expect(changes).toEqual([
       [0, 1],
       [15 * period + 62.5, 2],
-      [18 * period + 62.5, 3],
+      [22 * period + 62.5, 3],
       [lap, 1 + perLap],
       [lap + 15 * period + 62.5, 2 + perLap],
-      [lap + 18 * period + 62.5, 3 + perLap],
+      [lap + 22 * period + 62.5, 3 + perLap],
     ]);
     // Across the first gap the playout mixed the held sample and the return: shown at 203.125
     // (presented at 265.625), half way from frame 5's sample (156.25) to frame 8's (250).
     player.channelsFor({ absTimeSeconds: 0.265625 }, timing);
     const shown = player.session().present(265.625)!;
     expect([shown.from.stamp, shown.to.stamp, shown.weight]).toEqual([5 * period, 8 * period, 0.5]);
+  });
+
+  it("keeps one body and one generation through a second detection that scores first and through ids that flip (T1949b)", () => {
+    // The two patterns recorded from HMR Studio's replay: a fragment of the person (track 25,
+    // 46 cm off) scoring 0.68 over the person's 0.59 for three frames (the 20 s take at 15.49 s);
+    // one body flipping between two ids every frame or two, then keeping the new one (the 95 s
+    // take at 75.8 s and 93.7 s). 32 frames a second with HMR Studio's frame numbers.
+    const recorder = createTakeRecorder({ startedAt: 0, source: "test", ready: READY });
+    const body = (trackId: number, dy: number, score = 0.6, dx = 0): FakePerson => ({ trackId, score, joints: JOINTS.map(([x, y, z]) => [x + dx, y + dy, z] as const), vertices: quad(dx, dy) });
+    for (let index = 0; index < 30; index += 1) {
+      const dy = index / 64;
+      const persons: FakePerson[] =
+        index >= 8 && index < 11 ? [body(25, dy, 0.68, 0.46), body(21, dy, 0.59)]
+        : index >= 16 && index < 24 ? [body(index % 3 === 0 ? 21 : 22, dy)]
+        : index >= 24 ? [body(22, dy)]
+        : [body(21, dy)];
+      recorder.add({ kind: "frame", at: index * period, frame: frameOf(persons, undefined, { frameId: 900 + index }) });
+    }
+    const take = readTake(recorder.finish());
+    const player = createTakePlayer(take);
+    const timing = { speed: 1, offsetSeconds: 0, loop: false };
+    // Every 64th of a second to the last sample's showing (29 periods and the 62.5 ms delay).
+    for (let step = 0; step < 64; step += 1) {
+      const ms = step * (period / 2);
+      const channels = player.channelsFor({ absTimeSeconds: ms / 1000 }, timing);
+      expect(channels.generation, `generation at ${ms} ms`).toBe(1);
+      expect(channels.tracked, `tracked at ${ms} ms`).toBe(1);
+      // The body drawn is the person's: both samples the frame mixes stand at x = 0, not 0.46.
+      const shown = player.session().present(ms)!;
+      for (const sample of [shown.from, shown.to]) {
+        expect(new DataView(sample.bytes.buffer, sample.bytes.byteOffset).getFloat32(64 + 9 * 4, true), `x at ${ms} ms`).toBe(0);
+      }
+    }
   });
 
   it("reads the frames and stalls in order, closing and opening the session as recorded", () => {

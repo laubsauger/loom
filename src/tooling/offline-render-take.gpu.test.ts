@@ -21,9 +21,10 @@ import { outputNodeOf, prepareProject, renderFrames, type OutputFrame } from "./
  * absolute clock through the live body's playout.
  *
  * The take: a square body (track 1) on the left, x = −1.5, rising a 16th of a metre a sample at
- * 16 samples a second; at sample 8 another person (track 2) on the right, x = +1.5. Rendered at
- * 32 fps with the default delay (two periods: 125 ms), so the right square is due at
- * 500 + 125 ms, frame 20.
+ * 16 samples a second; from sample 4 another person (track 2) on the right, x = +1.5, in its
+ * stead, taken at sample 8, when track 1 has been gone longer than four periods (T1949b).
+ * Rendered at 32 fps with the default delay (two periods: 125 ms), so the right square is due
+ * at 500 + 125 ms, frame 20.
  *
  *  - the left square is lit while track 1 is shown, the right one from frame 20, never both
  *    (a discontinuity is not mixed across);
@@ -47,7 +48,7 @@ const JOINTS: Vec3[] = [[0, 0, 0]];
 function takeBytes(): Uint8Array {
   const recorder = createTakeRecorder({ startedAt: 0, source: "test", ready: { faces: new Uint32Array(FACES), family: "test", coordinates: "studio-y-up" } });
   for (let index = 0; index < 16; index += 1) {
-    const left = index < 8;
+    const left = index < 4;
     const person: FakePerson = { trackId: left ? 1 : 2, joints: JOINTS, vertices: square(left ? -1.5 : 1.5, index / 16) };
     const bytes = encodeFakeMeshFrame([person]);
     recorder.add({ kind: "frame", at: index * PERIOD, frame: parseHmrMeshFrame(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer) });
@@ -111,7 +112,7 @@ function texelOf(world: Vec3): number {
   return (y * SIZE + x) * 4;
 }
 
-/** The middle of each square at the height it has from sample 4 on (well inside it). */
+/** The middle of each square at the height it has from sample 3 on (well inside it). */
 const LEFT = texelOf([-1.5, 0.5, 0]);
 const RIGHT = texelOf([1.5, 0.75, 0]);
 const litAt = (frame: OutputFrame, at: number): boolean => frame.rgba[at]! > 0;
@@ -155,8 +156,8 @@ describe("pnpm render plays a Body Mesh In take (T1922b)", () => {
     const [first, again, alone] = [await render("once", 0, 21), await render("once", 0, 21), await render("once", 20, 1)];
     expect(Buffer.from(again[20]!.rgba.buffer).equals(Buffer.from(first[20]!.rgba.buffer))).toBe(true);
     expect(Buffer.from(alone[0]!.rgba.buffer).equals(Buffer.from(first[20]!.rgba.buffer))).toBe(true);
-    // Frame 12 is a body between two samples, not a held one: it differs from frame 11.
-    expect(Buffer.from(first[12]!.rgba.buffer).equals(Buffer.from(first[11]!.rgba.buffer))).toBe(false);
+    // Frame 9 is a body between two samples, not a held one: it differs from frame 8.
+    expect(Buffer.from(first[9]!.rgba.buffer).equals(Buffer.from(first[8]!.rgba.buffer))).toBe(false);
   });
 
   it("resolves the node's channels in the render's value graph, directly and through Info, changing on the frame the body does (T1927b)", async () => {

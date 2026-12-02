@@ -92,32 +92,38 @@ describe("HMR Studio client (T1891b)", () => {
     const clock = { t: 0 };
     const on = await connected(clock);
     const person = (trackId: number, lift = 0): FakePerson => ({ trackId, joints: JOINTS, vertices: quad(lift) });
-    await deliver(on, [person(1)]);
-    await deliver(on, [person(1, 0.5)]);
+    let frameId = 0;
+    const next = (persons: FakePerson[]) => deliverWith(on, persons, { frameId: (frameId += 1) });
+    await next([person(1)]);
+    await next([person(1, 0.5)]);
     expect(header(on.client.session.newest()!.bytes)).toMatchObject({ seq: 2, motion: 1, generation: 1 });
 
-    await deliver(on, [person(2)]);
+    // Track 2 in track 1's stead, a metre away: shown once track 1 has been gone longer than four
+    // frame numbers (T1949b), on frame 7.
+    for (let index = 0; index < 4; index += 1) await next([person(2, 1.5)]);
+    expect(header(on.client.session.newest()!.bytes)).toMatchObject({ seq: 2, motion: 1, generation: 1 });
+    await next([person(2, 1.5)]);
     expect(header(on.client.session.newest()!.bytes)).toMatchObject({ seq: 3, motion: 2, generation: 2 });
 
     // Nobody: the sample is HELD (same bytes, same id) and the channel says stale.
-    await deliver(on, []);
+    await next([]);
     expect(on.client.session.newest()?.frameId).toBe(3);
     expect(on.client.session.channels()).toMatchObject({ tracked: 0, persons: 0, trackId: 2 });
     // Found again a metre and a half from where they were: not one motion (T1942b).
-    await deliver(on, [person(2, 1.5)]);
+    await next([person(2)]);
     expect(header(on.client.session.newest()!.bytes)).toMatchObject({ seq: 4, motion: 3, generation: 3 });
 
     // A depth-empty is a stall: held, and found again is a discontinuity, even where they were.
     await on.fake.sendEmpty();
     await until(() => on.client.session.channels().tracked === 0, "the stall");
-    await deliver(on, [person(2, 1.5)]);
+    await next([person(2)]);
     expect(header(on.client.session.newest()!.bytes)).toMatchObject({ seq: 5, motion: 4, generation: 4 });
 
     on.client.session.capture();
-    await deliver(on, [person(2, 1.75)]);
+    await next([person(2, 0.25)]);
     expect(header(on.client.session.newest()!.bytes)).toMatchObject({ seq: 6, motion: 4, generation: 5 });
     expect(on.client.session.reference()?.frameId).toBe(2);
-    expect(payload(on.client.session.reference()!.bytes)).toEqual([...JOINTS.flat(), ...quad(1.75).flat()]);
+    expect(payload(on.client.session.reference()!.bytes)).toEqual([...JOINTS.flat(), ...quad(0.25).flat()]);
   });
 
   it("glides across a short dropout of the same track: motion and generation stay, tracked reads 0 while they are missing (T1942b)", async () => {
@@ -147,7 +153,7 @@ describe("HMR Studio client (T1891b)", () => {
     expect(on.client.session.channels().generation).toBe(1);
   });
 
-  it("still raises at a new track, a stall, a reconnect, a change of person, a frame number that went back, more than three frames lost or 40 cm moved (T1942b)", () => {
+  it("still raises at a stall, a reconnect, a change of person, a frame number that went back, more than three frames lost or 40 cm moved (T1942b)", () => {
     const frameOf = (persons: FakePerson[], frameId?: number) => {
       const bytes = encodeFakeMeshFrame(persons, frameId === undefined ? {} : { frameId });
       return parseHmrMeshFrame(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
@@ -177,8 +183,10 @@ describe("HMR Studio client (T1891b)", () => {
     expect(motionAfter(body(21), { lost: 3 })).toBe(1);
     expect(motionAfter(body(21, 0.375))).toBe(1);
     expect(motionAfter(body(21), { lost: 3, numbered: false })).toBe(1);
+    // T1949b: another id at the held pose is the same body under a new id, one motion too (a new
+    // person is covered by the Person By Index tests below).
+    expect(motionAfter(body(22))).toBe(1);
     // And what is still a cut.
-    expect(motionAfter(body(22))).toBe(2); // a new track
     expect(motionAfter(body(21), { lost: 4 })).toBe(2); // four frames lost: five frame numbers on
     expect(motionAfter(body(21), { lost: 4, numbered: false })).toBe(2); // five periods on, by the arrivals
     expect(motionAfter(body(21, 0.7))).toBe(2); // 70 cm from the held pose
@@ -266,5 +274,119 @@ describe("HMR Studio client (T1891b)", () => {
     expect(MHR70_JOINT_NAMES[9]).toBe("left_hip");
     expect(MHR70_JOINT_NAMES[69]).toBe("neck");
     expect(formatHmrJointTable(MHR70_JOINT_NAMES, 70).split(" ")[41]).toBe("41:right_wrist");
+  });
+});
+
+/**
+ * T1949b — Person By Index follows the track it shows. Every switch of person draws another body
+ * and raises generation, and every look of the pom-pom show reseats on a rise: so the shown track
+ * and generation must hold while that person is in view, and change once when they are gone.
+ */
+describe("Person By Index follows the track it shows (T1949b)", () => {
+  /** Track `trackId` standing `dx` metres along x. */
+  const standing = (trackId: number, dx: number, score = 0.5): FakePerson => ({
+    trackId,
+    score,
+    joints: JOINTS.map(([x, y, z]) => [x + dx, y, z] as const),
+    vertices: quad().map(([x, y, z]) => [x + dx, y, z] as const),
+  });
+
+  /** A session fed one frame per call, HMR Studio's frame numbers from 100, 32 a second. */
+  const sessionOf = () => {
+    const session = createHmrBodySession({ now: () => 0 });
+    session.ready({ faces: new Uint32Array(QUAD_FACES), family: "test", coordinates: "studio-y-up" });
+    let index = 0;
+    const step = (persons: FakePerson[]): void => {
+      const bytes = encodeFakeMeshFrame(persons, { frameId: 100 + index });
+      session.frame(parseHmrMeshFrame(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer), index * 31.25);
+      index += 1;
+    };
+    /** What a network sees: the shown sample's number, motion and generation, the track and whether it is fresh. */
+    const shown = () => {
+      const sample = header(session.newest()!.bytes);
+      const { trackId, tracked } = session.channels();
+      return { seq: sample.seq, motion: sample.motion, generation: sample.generation, trackId, tracked };
+    };
+    return { step, shown, x: () => payload(session.newest()!.bytes)[9] };
+  };
+
+  it("keeps the track it shows while it stays in the frame, whatever the order: the body and generation never change", async () => {
+    const clock = { t: 0 };
+    const on = await connected(clock);
+    // A second detection 2 m away trades first place with the shown person every frame, the
+    // higher score first as HMR Studio orders them (the 95 s replay take at 75.8 s; the 20 s
+    // take at 15.49 s, where track 25 scored 0.68 over the person's 0.59).
+    for (let frame = 0; frame < 12; frame += 1) {
+      clock.t = frame * 33;
+      const person = standing(1119, 0, frame % 2 === 0 ? 0.8 : 0.7);
+      const other = standing(1124, 2, frame % 2 === 0 ? 0.7 : 0.8);
+      await deliverWith(on, frame % 2 === 0 ? [person, other] : [other, person], { frameId: 500 + frame });
+      const sample = on.client.session.newest()!;
+      expect(header(sample.bytes)).toMatchObject({ seq: frame + 1, motion: 1, generation: 1 });
+      expect(payload(sample.bytes).slice(9)).toEqual(standing(1119, 0).vertices.flat());
+      expect(on.client.session.channels()).toMatchObject({ tracked: 1, trackId: 1119, generation: 1 });
+    }
+  });
+
+  it("switches once the shown track has been gone longer than the dropout bound: one switch, one rise", () => {
+    const { step, shown } = sessionOf();
+    const a = standing(1, 0);
+    const b = standing(2, 2);
+    for (let index = 0; index < 4; index += 1) step([a, b]);
+    expect(shown()).toEqual({ seq: 4, motion: 1, generation: 1, trackId: 1, tracked: 1 });
+    // Gone three frames with b first, then back second: held, then the same person, no rise.
+    for (let index = 0; index < 3; index += 1) step([b]);
+    expect(shown()).toEqual({ seq: 4, motion: 1, generation: 1, trackId: 1, tracked: 0 });
+    step([b, a]);
+    expect(shown()).toEqual({ seq: 5, motion: 1, generation: 1, trackId: 1, tracked: 1 });
+    // Gone for good: held for four frame numbers, then b, once.
+    for (let index = 0; index < 4; index += 1) {
+      step([b]);
+      expect(shown()).toEqual({ seq: 5, motion: 1, generation: 1, trackId: 1, tracked: 0 });
+    }
+    step([b]);
+    expect(shown()).toEqual({ seq: 6, motion: 2, generation: 2, trackId: 2, tracked: 1 });
+    // a comes back first in the frame: b is the one shown now, and stays.
+    for (let index = 0; index < 6; index += 1) step([a, b]);
+    expect(shown()).toEqual({ seq: 12, motion: 2, generation: 2, trackId: 2, tracked: 1 });
+  });
+
+  it("takes a detection into a free slot only when it has been seen in four frames; the session's first frame counts as seen", () => {
+    const { step, shown, x } = sessionOf();
+    // The first frame: shown at once (they were in view before the session looked).
+    step([standing(1, 0)]);
+    expect(shown()).toEqual({ seq: 1, motion: 1, generation: 1, trackId: 1, tracked: 1 });
+    // They leave for good; nobody is followed after four frame numbers.
+    for (let index = 0; index < 5; index += 1) step([]);
+    // A one-frame detection, then one that lives three frames (as long as any fragment on the
+    // recorded takes lived): neither is shown, the held pose and generation stay.
+    step([standing(7, 2)]);
+    for (let index = 0; index < 5; index += 1) step([]);
+    for (let index = 0; index < 3; index += 1) step([standing(8, 3)]);
+    step([]);
+    expect(shown()).toEqual({ seq: 1, motion: 1, generation: 1, trackId: 1, tracked: 0 });
+    expect(x()).toBe(0);
+    // Someone who stays is shown on their fourth frame, with one rise.
+    for (let index = 0; index < 3; index += 1) step([standing(9, 4)]);
+    expect(shown()).toMatchObject({ seq: 1, generation: 1 });
+    step([standing(9, 4)]);
+    expect(shown()).toEqual({ seq: 2, motion: 2, generation: 2, trackId: 9, tracked: 1 });
+    expect(x()).toBe(4);
+  });
+
+  it("follows the same body under a new id as one motion while the shown id is missing; another body there is not it", () => {
+    const { step, shown, x } = sessionOf();
+    for (let index = 0; index < 4; index += 1) step([standing(1119, 0)]);
+    // ByteTrack hands the body a new id for a frame, then the old one back (the 95 s take at
+    // 75.9 s flipped 1119 and 1124 thirty times in a second, 2 to 8 cm apart): one motion, and
+    // a sample every frame.
+    step([standing(1124, 0.05)]);
+    expect(shown()).toEqual({ seq: 5, motion: 1, generation: 1, trackId: 1124, tracked: 1 });
+    step([standing(1119, 0.1)]);
+    expect(shown()).toEqual({ seq: 6, motion: 1, generation: 1, trackId: 1119, tracked: 1 });
+    // A new id 70 cm from the held pose while the shown one is missing is another body: held.
+    step([standing(1130, 0.8)]);
+    expect(shown()).toEqual({ seq: 6, motion: 1, generation: 1, trackId: 1119, tracked: 0 });
+    expect(x()).toBeCloseTo(0.1, 6);
   });
 });
