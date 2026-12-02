@@ -9,6 +9,12 @@ sends, for every surface (wall, mirror, gold, book, couch, frames), where the ne
   /eye/<surface>/present  0 or 1
   /eye/<surface>/near     0..1, 1 = at the screen, 0 = far (6 m and beyond)
 
+and, for the watch mode (an eye that is shut until somebody stands in front of it), the same
+for the nearest person INSIDE the screen's view cone (--cone, --reach):
+
+  /eye/<surface>/sx, /sy  where that person stands, as x and y above
+  /eye/<surface>/seen     0 or 1
+
 Python standard library only. Loom's OSC In listens on 127.0.0.1, so run this on the
 Mac that runs Loom.
 
@@ -35,6 +41,8 @@ ap.add_argument("--flip", default="", help="comma list of surfaces whose left an
 ap.add_argument("--span", type=float, default=70, help="degrees off the screen axis that reach the edge of the gaze range")
 ap.add_argument("--smooth", type=float, default=0.35, help="seconds of smoothing on each gaze (0 = raw)")
 ap.add_argument("--hold", type=float, default=1.5, help="seconds a gaze is held after its person drops out of the data")
+ap.add_argument("--cone", type=float, default=38, help="watch mode: degrees off the screen axis inside which a person is seen")
+ap.add_argument("--reach", type=float, default=5.0, help="watch mode: metres from the screen up to which a person is seen")
 ap.add_argument("--fake", action="store_true", help="one invented person walking a circle in the room")
 ap.add_argument("--print", action="store_true")
 a = ap.parse_args()
@@ -94,7 +102,7 @@ while True:
     for s in screens:
         sx, sy, sz = s["pos"]            # plan x, height, plan z
         nx, nz = s["normal"][0], s["normal"][2]
-        best = None
+        best = seen = None
         for p in people:
             dx, dz = p["at"][0] - sx, p["at"][1] - sz
             forward = dx * nx + dz * nz
@@ -102,32 +110,39 @@ while True:
                 continue
             right = dx * nz - dz * nx    # to the viewer's right when facing the screen
             dist = math.hypot(dx, dz)
+            found = (dist, forward, right, p.get("heightM", 1.7))
             if best is None or dist < best[0]:
-                best = (dist, forward, right, p.get("heightM", 1.7))
+                best = found
+            inside = dist <= a.reach and abs(math.degrees(math.atan2(right, forward))) <= a.cone
+            if inside and (seen is None or dist < seen[0]):
+                seen = found
         base = "/eye/" + s["id"]
-        st = state.setdefault(s["id"], {"x": 0.5, "y": 0.5, "near": 0.0, "seen": 0.0, "at": started})
-        dt, st["at"] = started - st["at"], started
-        if best is None:
-            # Tracking data comes in bursts: keep looking where the person was for a moment.
-            if started - st["seen"] > a.hold:
-                sock.sendto(osc(base + "/present", 0), (host, int(port)))
-                continue
-        else:
-            dist, forward, right, height = best
-            if s["id"] in flip:
-                right = -right
-            yaw = math.degrees(math.atan2(right, forward))
-            pitch = math.degrees(math.atan2(0.93 * height - sy, dist))
-            x = min(1, max(0, 0.5 + 0.5 * yaw / a.span))
-            y = min(1, max(0, 0.5 - 0.5 * pitch / 35))
-            near = min(1, max(0, 1 - dist / 6))
-            # A new person starts where they are; after that every value eases toward the newest reading.
-            k = 1.0 if started - st["seen"] > a.hold or a.smooth <= 0 else 1 - math.exp(-dt / a.smooth)
-            st["x"] += (x - st["x"]) * k; st["y"] += (y - st["y"]) * k; st["near"] += (near - st["near"]) * k
-            st["seen"] = started
-        for name, value in (("x", st["x"]), ("y", st["y"]), ("present", 1), ("near", st["near"])):
-            sock.sendto(osc(f"{base}/{name}", value), (host, int(port)))
-        line.append(f'{s["id"]} x{st["x"]:.2f} y{st["y"]:.2f}')
+        # Two gazes per surface: the nearest person, and the nearest person inside the view cone.
+        for kind, who, out in (("", best, ("x", "y", "present", "near")), ("seen", seen, ("sx", "sy", "seen", None))):
+            st = state.setdefault(s["id"] + kind, {"x": 0.5, "y": 0.5, "near": 0.0, "seen": 0.0, "at": started})
+            dt, st["at"] = started - st["at"], started
+            if who is None:
+                # Tracking data comes in bursts: keep looking where the person was for a moment.
+                if started - st["seen"] > a.hold:
+                    sock.sendto(osc(f"{base}/{out[2]}", 0), (host, int(port)))
+                    continue
+            else:
+                dist, forward, right, height = who
+                if s["id"] in flip:
+                    right = -right
+                yaw = math.degrees(math.atan2(right, forward))
+                pitch = math.degrees(math.atan2(0.93 * height - sy, dist))
+                x = min(1, max(0, 0.5 + 0.5 * yaw / a.span))
+                y = min(1, max(0, 0.5 - 0.5 * pitch / 35))
+                near = min(1, max(0, 1 - dist / 6))
+                # A new person starts where they are; after that every value eases toward the newest reading.
+                k = 1.0 if started - st["seen"] > a.hold or a.smooth <= 0 else 1 - math.exp(-dt / a.smooth)
+                st["x"] += (x - st["x"]) * k; st["y"] += (y - st["y"]) * k; st["near"] += (near - st["near"]) * k
+                st["seen"] = started
+            for name, value in zip(out, (st["x"], st["y"], 1, st["near"])):
+                if name:
+                    sock.sendto(osc(f"{base}/{name}", value), (host, int(port)))
+            line.append(f'{s["id"]}{"*" if kind else ""} x{st["x"]:.2f} y{st["y"]:.2f}')
     if a.print:
         print(" | ".join(line) or "nobody")
     time.sleep(max(0, 1 / a.hz - (time.time() - started)))

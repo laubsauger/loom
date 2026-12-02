@@ -72,6 +72,23 @@ an eye stream, delete the leftover relay on the studio node
 - `slider_sheet`: sheet on or off. Every cut reads it and moves from its centre crop to its tile.
 - `wgsl_cut_<surface>` -> WHIP out, as in the table.
 
+## Watch mode (SPEC.md T1944b)
+
+`slider_watch` at 1: an eye is shut until a person stands inside its own view cone. Then it rips
+open (lids past their rest opening, small pupil, no blink, gaze locked), calms down over about
+1.4 s and stays nervous: it keeps darting off the person and back. When the person leaves, it
+shuts. At 0 the room mode above is unchanged.
+
+- The bridge sends a second gaze per surface for the nearest person inside the cone:
+  `/eye/<surface>/sx`, `/sy`, `/seen`. `--cone 38` is the half angle in degrees, `--reach 5` the
+  distance in metres.
+- `lag_roomseen` eases `seen` fast, `lag_roomcalm` slowly. The gap between the two is the startle,
+  so the length of the reaction is `lag_roomcalm`'s lag and the opening speed is `lag_roomseen`'s.
+- The dart size and rhythm are in `dartTarget` and `nervousDart`, in both `wgsl_hero` and `wgsl_lashcurves`.
+- Works with the sheet on or off. With the sheet off the single eye uses the wall's channels.
+- Never run live yet: timings, cone and reach are first guesses.
+- Sound for the reactions is a to-do: SPEC.md T1945b.
+
 ## Things to know
 
 - A lid shape change in `wgsl_hero` must be repeated in `wgsl_lashcurves`: it carries its own copy
