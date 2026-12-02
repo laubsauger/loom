@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { describe, expect, it } from "vitest";
 
 import { compileGraph } from "../../compiler/index.ts";
@@ -378,6 +380,103 @@ describe("custom instance attributes on a mesh-instancing Geometry (T1581b)", ()
     expect(boxes({ instanceAttributes: "glow = tint.y" })).toEqual(boxes({}));
   });
 });
+
+/**
+ * T1929b — SIZE PER AXIS, at the definition: a whole vec3f attribute on Size's map sizes a
+ * mesh instance along its own three axes, and where nothing maps one every pass a Render
+ * draws mesh instances in is the text it was. The pixels are `mesh-instances.gpu.test.ts`'s.
+ */
+describe("Size per axis on mesh instances (T1929b)", () => {
+  /** Every pass a mesh instance is drawn in: the lit draw, the G-buffer layers, Depth, the AO
+      prepass, a sweep of each kind of casting light, the mirror picture and (with a material
+      that cuts) the coverage sweeps. */
+  const everyPass = (geometry: Record<string, unknown>, material?: Options["material"]): GraphDocument => {
+    const document = graph({
+      geometry,
+      ...(material === undefined ? {} : { material }),
+      render: {
+        lights: "light_key light_lamp light_spot",
+        depthOutput: true,
+        albedoOutput: true,
+        shadowOutput: true,
+        ambientOcclusion: true,
+        mirrorPlane: true,
+        mirrorOutput: true,
+      },
+    });
+    const nodes = {
+      ...document.nodes,
+      lamp: node("lamp", "light", { kind: "point", position: [0, 3, 2], shadows: true }, "light_lamp"),
+      spot: node("spot", "light", { kind: "spot", position: [0, 4, 0], direction: [0, -1, 0], cone: 60, shadows: true }, "light_spot"),
+    } as Record<string, GraphNode>;
+    return { ...document, nodes } as never;
+  };
+  const PORTS = ["out", "depth", "normal", "albedo", "shadow", "mirror"];
+  const compiledAll = (document: GraphDocument) =>
+    compileGraph({ graph: document, settings: SETTINGS, registry, capabilities: CAPABILITIES, sinks: PORTS.map((portId) => ({ nodeId: "shot0", portId, kind: "preview" as const })) } as never);
+  const digest = (document: GraphDocument): string => {
+    const compiled = compiledAll(document);
+    expect(errors(compiled)).toEqual([]);
+    return createHash("sha256")
+      .update(passesOf(compiled).map((pass) => `${pass.id}\u0001${String(pass.shader)}`).join("\u0000"))
+      .digest("hex")
+      .slice(0, 16);
+  };
+  const CUTS = { type: "materialWgsl", parameters: { model: "lambert", source: "fn coverage(s: SurfaceIn, p: Params) -> f32 {\n  return select(0.0, 1.0, s.local.x >= 0.0);\n}\nfn surface(s: SurfaceIn, p: Params) -> SurfaceOut {\n  return surfaceDefaults(s);\n}" } };
+
+  it("leaves the text of every pass as it was where no attribute sizes per axis", () => {
+    // The passes this compares, so a digest cannot pass by having lost one.
+    const ids = passesOf(compiledAll(everyPass({ scale: mapped("size", 1) }))).map((pass) => pass.id);
+    for (const expected of ["geo:instances:resolve", "shot0:scene:0", "shot0:gbuffer:0", "shot0:gbuffer:albedo:0", "shot0:gbuffer:shadow:0", "shot0:depthOut:0", "shot0:ao:depth:0", "shot0:shadow:0:0", "shot0:shadow:1:face5:0", "shot0:shadow:2:0", "shot0:mirror:scene:0"]) {
+      expect([expected, ids.includes(expected)]).toEqual([expected, true]);
+    }
+    expect({
+      unmapped: digest(everyPass({})),
+      f32: digest(everyPass({ scale: mapped("size", 1) })),
+      channel: digest(everyPass({ scale: mapped("place", 1, { channel: "y" }) })),
+      turned: digest(everyPass({ scale: mapped("size", 2), orient: mapped("orient", [0, 0, 0, 1]), group: "p.keep > 0.5" })),
+      cuts: digest(everyPass({ scale: mapped("size", 1) }, CUTS)),
+    }).toEqual(TEXT_WITHOUT_PER_AXIS);
+  });
+
+  it("sizes per axis in the resolve pass alone: every draw reads the record it always read", () => {
+    const texts = (geometry: Record<string, unknown>) => new Map(passesOf(compiledAll(everyPass(geometry))).map((pass) => [pass.id, String(pass.shader)]));
+    const uniform = texts({ scale: mapped("size", 1), orient: mapped("orient", [0, 0, 0, 1]) });
+    const perAxis = texts({ scale: mapped("place", 1), orient: mapped("orient", [0, 0, 0, 1]) });
+    expect([...perAxis.keys()]).toEqual([...uniform.keys()]);
+    expect([...perAxis.keys()].filter((id) => perAxis.get(id) !== uniform.get(id))).toEqual(["geo:instances:resolve"]);
+    // Size's value times the whole vec3f, one component to each of the shape's own axes, before the turn.
+    const resolve = perAxis.get("geo:instances:resolve") ?? "";
+    expect(resolve).toContain("fn scaleAt(slot: u32) -> vec3f");
+    expect(resolve).toContain("let size = params.scale.x * scaleAt(slot);");
+    expect(resolve).toContain("let cx = turn(q, vec3f(size.x, 0.0, 0.0));\n  let cy = turn(q, vec3f(0.0, size.y, 0.0));\n  let cz = turn(q, vec3f(0.0, 0.0, size.z));");
+    // Unturned, the stretched axes are the record's columns as they stand.
+    expect(texts({ scale: mapped("place", 1) }).get("geo:instances:resolve")).toContain("let cx = vec3f(size.x, 0.0, 0.0);\n  let cy = vec3f(0.0, size.y, 0.0);\n  let cz = vec3f(0.0, 0.0, size.z);");
+  });
+
+  it("refuses a whole vector where a size is one number (§V288)", () => {
+    const said = (options: Options): string => errors(compile(graph(options))).filter((d) => d.code === "node.parameter.map").map((d) => d.message).join(" ");
+    // Per axis is the mesh instances' own: a primitive and a billboard take one number a point.
+    expect(said({ shape: "none", geometry: { shape: "box", scale: mapped("place", 1) } })).toContain(
+      'scale maps the whole vec3f attribute "place", which sizes per axis only on mesh instances (Mode: Instances, Shape: Mesh); this geometry draws box instances and takes one number a point.',
+    );
+    expect(said({ shape: "none", geometry: { mode: "points", scale: mapped("place", 1) } })).toContain("this geometry draws points and takes one number a point.");
+    // A whole vec4f or vec2f is neither one number nor three.
+    expect(said({ geometry: { scale: mapped("orient", 1) } })).toContain('scale maps vec4f attribute "orient" and needs a channel (x/y/z/w).');
+    // One channel of a vec3f is one number, on a mesh instance as on a box.
+    expect(errors(compile(graph({ geometry: { scale: mapped("place", 1, { channel: "y" }) } })))).toEqual([]);
+    expect(errors(compile(graph({ shape: "none", geometry: { shape: "box", scale: mapped("place", 1, { channel: "y" }) } })))).toEqual([]);
+  });
+});
+
+/** The digests of `everyPass`'s texts as main emitted them before T1929b. */
+const TEXT_WITHOUT_PER_AXIS = {
+  unmapped: "2fe5dcc6801612f3",
+  f32: "67ad7f9bab9b0796",
+  channel: "bc16bad23471ac29",
+  turned: "c9d11428e6b524d0",
+  cuts: "cf4ef34d87be0a79",
+};
 
 describe("the frame a Mesh File In decodes in (T1581b)", () => {
   it("is a choice on the node, and the loader reports the frame it found", () => {
