@@ -2,7 +2,7 @@ import type { GraphDocument, GraphNode } from "../types/graph.ts";
 import type { NodeId } from "../types/ids.ts";
 import { isParameterSlot } from "../parameters/slots.ts";
 import { sourceReferenceTokens, sourceReferencesOf } from "./source-references.ts";
-import { parsePresetBank, serializePresetBank, type Preset, type PresetValues } from "../presets/bank.ts";
+import { PRESET_SCOPE_KEY, parsePresetBank, presetScopeName, serializePresetBank, type Preset, type PresetValues } from "../presets/bank.ts";
 import { PAGE_TARGET, PRESET_MORPHS_KEY, isPresetsNode } from "../presets/bank-view.ts";
 import { isComponentNodeType } from "../components/component-type.ts";
 import { parseMorphRecords, serializeMorphRecords, type MorphRecord } from "../presets/morph.ts";
@@ -250,7 +250,8 @@ function renamedKey<T>(record: Readonly<Record<string, T>>, name: string, rename
  * Kind 5 (T1496b, §V320): a PRESET BANK names its targets by node name, in two places —
  * `targets` (`glow` or `glow.radius`, token-wise like kind 4; only the part before the
  * first dot is a name) and the bank's JSON, whose `values` and `on` records are keyed by
- * node name and whose `recalls` name other banks. The slots a preset holds are stored
+ * node name and whose `recalls` name other banks. T1959b: and a third, its `scope`, the
+ * bank it is a mode of. The slots a preset holds are stored
  * references too (ruling 2 keeps expressions whole), so kinds 1 and 2 run over each of
  * them as they would over a node's own parameters. Without this, pasting a bank beside
  * its targets makes the copy recall into the ORIGINALS — §V320's first-wins misbind.
@@ -317,6 +318,12 @@ const presetBankClause: ReferenceClause = (node, name, rename, paths) => {
       if (rename !== null) node.parameters["targets"] = pieces.join("");
       touched += 1;
     }
+  }
+
+  // T1959b: a bank's Scope names the bank it is a mode of — one whole name.
+  if (typeof node.parameters[PRESET_SCOPE_KEY] === "string" && presetScopeName(node.parameters) === name) {
+    if (rename !== null) node.parameters[PRESET_SCOPE_KEY] = rename;
+    touched += 1;
   }
 
   const parsed = parsePresetBank(node.parameters["presets"]);

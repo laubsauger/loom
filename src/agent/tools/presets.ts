@@ -5,6 +5,7 @@ import { nodeByName } from "@domain/graph/names.ts";
 import {
   parsePresetBank,
   parsePresetTargets,
+  presetScopeName,
   type MorphCurve,
   type MorphSpec,
   type PresetValues,
@@ -15,6 +16,7 @@ import type { PresetDeleteOutput } from "@domain/presets/delete-command.ts";
 import type { PresetEditOutput, PresetSetTargetsOutput } from "@domain/presets/edit-commands.ts";
 import { morphProgress, morphRunning, type MorphRecord } from "@domain/presets/morph.ts";
 import { PAGE_TARGET, bankViewOf, heldMorphRecords, presetCatalogueHolderFor, type BankView } from "@domain/presets/bank-view.ts";
+import { bankScopeState } from "@domain/presets/bank-scope.ts";
 
 import {
   cueNamedInput,
@@ -134,6 +136,13 @@ export interface PresetBankView {
   readonly current: string;
   /** The preset a recall with no name recalls. */
   readonly select: string;
+  /**
+   * T1959b: the bank this one is a mode of (its Scope, as written), or `null`. Its presets
+   * then switch a node on only where that bank's current preset does.
+   */
+  readonly scope: string | null;
+  /** T1959b: the nodes this bank's current preset switches on that its scope holds off now (the mode is armed, not shown). */
+  readonly held: readonly string[];
   /** Why the bank's Presets field does not parse, or `null`. A malformed bank lists no presets. */
   readonly malformed: string | null;
   readonly presets: readonly PresetView[];
@@ -267,6 +276,8 @@ function bankView(view: BankView, runtime: ToolRuntime, clock: FrameClock | unde
     ),
     current: text(current),
     select: text(settings["select"]),
+    scope: view.kind === "node" && presetScopeName(node.parameters) !== "" ? presetScopeName(node.parameters) : null,
+    held: view.kind === "node" ? (bankScopeState(graph, node.id)?.held ?? []) : [],
     malformed: parsed.ok ? null : parsed.reason,
     presets: (parsed.ok ? parsed.bank.presets : []).map((preset) => ({
       name: preset.name,
@@ -291,7 +302,7 @@ export const listPresets: AgentTool<ListPresetsInput, PresetListing> = {
   name: "list_presets",
   title: "List presets",
   description:
-    "Every Presets bank: its targets, the preset recalled last (current), and each preset with how many values it holds (keyCount), the nodes it switches on or off (on: a Layer, or any node or component instance; off is its bypass, so a source goes silent and an instance's interior stops costing anything), the other banks' presets it recalls and the morph a plain recall of it uses. morphs lists the fades running right now with their progress (0 to 1) on this surface's transport clock. clockSeconds null means this surface has no transport (the headless server): nothing fades there and morphs is always empty. For one preset's stored values pass nodeId and preset: that preset then carries values {node: {key: stored}}. Change them with update_preset, never by rewriting the bank's presets parameter. A component instance whose component holds a preset bank targeting parent is a bank too (component names it): its presets live in the component, and store_preset on it writes the component for every instance; current and morphs are that instance's own.",
+    "Every Presets bank: its targets, the preset recalled last (current), and each preset with how many values it holds (keyCount), the nodes it switches on or off (on: a Layer, or any node or component instance; off is its bypass, so a source goes silent and an instance's interior stops costing anything), the other banks' presets it recalls and the morph a plain recall of it uses. scope names the bank this one is a mode of: its presets switch a node on only where that bank's current preset does, so recalled while another look is shown they switch nothing on and are remembered (held lists the nodes held off right now). morphs lists the fades running right now with their progress (0 to 1) on this surface's transport clock. clockSeconds null means this surface has no transport (the headless server): nothing fades there and morphs is always empty. For one preset's stored values pass nodeId and preset: that preset then carries values {node: {key: stored}}. Change them with update_preset, never by rewriting the bank's presets parameter. A component instance whose component holds a preset bank targeting parent is a bank too (component names it): its presets live in the component, and store_preset on it writes the component for every instance; current and morphs are that instance's own.",
   kind: "read",
   inputSchema: listPresetsInput,
   requires: { queries: ["graph.get"] },

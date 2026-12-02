@@ -819,3 +819,63 @@ describe("T1541b — a look's instance joins a Panel", () => {
     expect(strip()).toEqual(["wide", "dark", "warm", "cold", "bright"]);
   });
 });
+
+describe("T1959b — a mode bank held by its Scope", () => {
+  const bank = (presets: Array<{ name: string; on: Record<string, boolean> }>) =>
+    serializePresetBank({ version: 1, presets: presets.map((preset) => ({ name: preset.name, values: {}, on: preset.on })) });
+
+  it("a mode pressed while another look is up lights held, switches nothing, and is shown live once its look comes up", async () => {
+    const runtime = createAppRuntime({ identityStorage: null, actor: { kind: "human", id: "tester", label: "Tester" } });
+    const made = await runtime.bus.execute(
+      "graph.applyPatch",
+      {
+        baseRevision: runtime.bus.store.getRevision(),
+        label: "setup",
+        operations: [
+          add("leaves", "layer", "layer_leaves"),
+          add("hanging", "layer", "layer_hanging"),
+          add("tethered", "layer", "layer_tethered"),
+          add("looks", "presets", "presets_looks", {
+            presets: bank([
+              { name: "Leaves", on: { layer_leaves: true, layer_hanging: false, layer_tethered: false } },
+              { name: "Cables", on: { layer_leaves: false, layer_hanging: true, layer_tethered: true } },
+            ]),
+          }),
+          add("cables", "presets", "presets_cables", {
+            scope: "presets_looks",
+            presets: bank([
+              { name: "Hanging", on: { layer_hanging: true, layer_tethered: false } },
+              { name: "Tethered", on: { layer_hanging: false, layer_tethered: true } },
+            ]),
+          }),
+          add("panel", "panel", "panel1", { title: "Desk", board: serializePanelBoard({ columns: 8, items: [{ member: "presets_cables", rect: { x: 0, y: 0, w: 4, h: 1 } }] }) }),
+        ],
+      },
+      runtime.invocation,
+    );
+    expect(made.output.status).toBe("applied");
+    const ids = made.output.createdIds as Record<string, NodeId>;
+    await act(async () => {
+      await runtime.bus.execute("preset.recall", { nodeId: ids["$looks"]!, name: "Leaves" }, runtime.invocation);
+    });
+    render(<Tab runtime={runtime} />);
+    const button = () => within(tabItem("member:presets_cables")).getByRole("button", { name: "Tethered" });
+
+    await click(button());
+    // The press landed (lit) and moved nothing: the branch stays off under Leaves.
+    expect(button().getAttribute("aria-pressed")).toBe("true");
+    expect(button().getAttribute("data-scope-held")).toBe("presets_looks");
+    expect(button().title).toContain("presets_looks is on Leaves");
+    expect(nodeOf(runtime, ids["$tethered"]!).ui?.bypassed).toBe(true);
+
+    await act(async () => {
+      await runtime.bus.execute("preset.recall", { nodeId: ids["$looks"]!, name: "Cables" }, runtime.invocation);
+      await settle();
+    });
+    // Its look is up: the mode it was left in is on screen, and the button is plainly lit.
+    expect(nodeOf(runtime, ids["$tethered"]!).ui?.bypassed).toBe(false);
+    expect(nodeOf(runtime, ids["$hanging"]!).ui?.bypassed).toBe(true);
+    expect(button().getAttribute("aria-pressed")).toBe("true");
+    expect(button().getAttribute("data-scope-held")).toBeNull();
+  });
+});

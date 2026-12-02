@@ -81,6 +81,14 @@
 .lit .fade {
   background-color: var(--bg-void);
 }
+/* T1959b: the preset recalled last, held off by its bank's Scope — armed, not on screen. */
+.held,
+.held:hover {
+  color: var(--signal);
+  border-color: var(--signal);
+  border-style: dashed;
+  box-shadow: none;
+}
 .empty {
   align-self: center;
   min-width: 0;

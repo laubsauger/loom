@@ -11,7 +11,10 @@ import {
   PRESETS_NODE_TYPE,
   PRESET_RECALL_COMMAND,
   PRESET_STORE_COMMAND,
+  bankScopeState,
   bankViewOf,
+  presetScopeName,
+  type BankScopeState,
   type BankView,
   morphProgress,
   morphRunning,
@@ -158,6 +161,18 @@ function useMorphFade(bus: LoomBus, morphs: unknown): { readonly preset: string;
 }
 
 /**
+ * T1959b: a MODE bank whose look is not shown (its Scope holds the current preset's switches
+ * off). Its lit button is drawn as HELD — armed, not on screen — so a performer who pressed
+ * Tethered while Leaves is up sees the press landed and why nothing moved. A bank with no
+ * Scope reads nothing here.
+ */
+function useScopeHold(bus: LoomBus, node: GraphNode, view: BankView | undefined): BankScopeState | null {
+  const graph = useStore(bus.store, (state) => state.graph);
+  const scoped = view === undefined && presetScopeName(node.parameters) !== "";
+  return useMemo(() => (scoped ? bankScopeState(graph, node.id) : null), [scoped, graph, node.id]);
+}
+
+/**
  * T1505b: `view` is set for a look's INSTANCE on the board — its presets are its
  * component's, its `current` and fades its own. No Store on that strip: a Store there
  * writes the component for every instance with no undo, which is the inspector's to do
@@ -168,6 +183,7 @@ function PresetStrip({ node, rect, cells, bus, invocation, view, name }: BoardMe
   const presets = parsed.ok ? parsed.bank.presets : [];
   const current = text(node.parameters[view?.currentKey ?? "current"]);
   const fade = useMorphFade(bus, node.parameters[view?.morphsKey ?? "morphs"]);
+  const scope = useScopeHold(bus, node, view);
   const storable = view?.kind !== "instance";
   const { refusal, press } = usePress(bus);
   if (!parsed.ok) {
@@ -204,14 +220,23 @@ function PresetStrip({ node, rect, cells, bus, invocation, view, name }: BoardMe
       >
         {presets.map((preset) => {
           const fading = fade !== null && fade.preset === preset.name;
+          const lit = current === preset.name;
+          const held = lit && scope !== null && scope.held.length > 0;
           return (
             <button
               key={preset.name}
               type="button"
-              className={`${styles.press} ${current === preset.name ? styles.lit : ""}`}
-              aria-pressed={current === preset.name}
-              title={fading ? `${preset.name} — fading in` : preset.name}
+              className={`${styles.press} ${lit ? (held ? styles.held : styles.lit) : ""}`}
+              aria-pressed={lit}
+              title={
+                held
+                  ? `${preset.name} — held: ${scope.scope} is on ${scope.shows ?? "no preset"}, which does not show it. It comes on with a look of ${scope.scope} that does.`
+                  : fading
+                    ? `${preset.name} — fading in`
+                    : preset.name
+              }
               data-preset={preset.name}
+              {...(held ? { "data-scope-held": scope.scope } : {})}
               onClick={() => press(() => bus.execute(PRESET_RECALL_COMMAND, { nodeId: node.id, name: preset.name }, invocation))}
             >
               <span className={styles.name}>{preset.name}</span>

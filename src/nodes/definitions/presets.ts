@@ -43,6 +43,18 @@ export const presetsNode: NodeDefinition = {
       description:
         "What Store captures: node names (every parameter of that node), node.key (one parameter), or node.@on (whether that node is switched on, so a recall switches it), separated by spaces or commas. Names, so a rename or a paste keeps them pointed at the right node.",
     },
+    /*
+     * T1959b — A MODE BANK'S LOOK BANK (`src/domain/presets/bank-scope.ts`). Added with a
+     * default that means "unscoped", so no migration and no version bump, as `morph` was: a
+     * document without it recalls exactly as before.
+     */
+    scope: {
+      type: "string",
+      label: "Scope",
+      default: "",
+      description:
+        "Makes this bank a mode inside the looks of another bank: name that bank (presets_looks). This bank then switches a node on only while the look that bank is on switches it on too. Recalled while another look is shown, it switches nothing on and is remembered; recalling a look brings each of its modes back as last recalled. Values are not held back: they reach nodes that draw nothing while their look is off. Empty: the bank switches on its own, as any bank.",
+    },
     select: {
       type: "string",
       label: "Select",

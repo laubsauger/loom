@@ -298,6 +298,18 @@ export function planTimelineCues(document: GraphDocument, registry: NodeRegistry
         warnings.push({ list: listNode.id, cue: cue.name, diagnostic: { ...said, message: `${where}: ${said.message}`, nodeId: listNode.id } });
       }
       if (end.refused) continue;
+      if (end.scoped.length > 0) {
+        // T1959b: a scoped bank's switches are composed with its scope's CURRENT preset — the
+        // document's, built once per revision — not the preset the timeline has reached there.
+        warn(
+          cue.name,
+          "cue.timeline.scope",
+          `${where} switches through ${end.scoped.map((name) => `"${name}"`).join(", ")}, a mode inside a look (its Scope); the timeline composes ${
+            end.scoped.length === 1 ? "its switches" : "their switches"
+          } with the look the document is on, not the one the timeline has reached at the cue.`,
+          "Fire the cue from a live list (GO), or recall the preset from a Panel.",
+        );
+      }
       /*
        * §T1559b (2): this cue's fade is the BANK's (neither it nor its preset carries a
        * morph), read stored above, and the setting is driven — so GO and a Recall, which
