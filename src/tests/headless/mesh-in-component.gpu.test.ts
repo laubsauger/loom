@@ -124,9 +124,10 @@ async function measure({ runtime, flatA, flatB }: Awaited<ReturnType<typeof stag
     return useMeshSources(runtime, backend, compiled.flatGraph);
   });
   try {
-    await waitFor(() => expect([...live.keys()].sort()).toEqual([
-      meshSourceIdsFor(flatA).points, meshSourceIdsFor(flatA).indices, meshSourceIdsFor(flatB).points, meshSourceIdsFor(flatB).indices,
-    ].sort()), { timeout: 5000 });
+    // T1930b: each instance's points, indices and one-ring.
+    await waitFor(() => expect([...live.keys()].sort()).toEqual(
+      [flatA, flatB].flatMap((id) => [meshSourceIdsFor(id).points, meshSourceIdsFor(id).indices, meshSourceIdsFor(id).ring]).sort(),
+    ), { timeout: 5000 });
     for (const [id, bytes] of [[flatA, ONE], [flatB, TWO]] as const) {
       const prepared = prepareMesh(bytes, "");
       if (prepared === null) throw new Error("Fixture must contain a mesh");
@@ -134,6 +135,7 @@ async function measure({ runtime, flatA, flatB }: Awaited<ReturnType<typeof stag
       const sources = meshSourceIdsFor(id);
       expect(live.get(sources.points)).toEqual(prepared.points);
       expect(live.get(sources.indices)).toEqual(prepared.indices);
+      expect(live.get(sources.ring)).toEqual(prepared.ring());
     }
     expect(hook.result.current.diagnostics).toEqual([]);
     expect(JSON.stringify(runtime.components.all())).toBe(definitionsBefore);

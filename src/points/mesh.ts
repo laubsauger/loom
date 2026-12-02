@@ -1,6 +1,7 @@
 import type { PointAttributeSchema } from "./attributes.ts";
 import { packAttributes, type PackedLayout, type PackedLayoutResult } from "./packing.ts";
 import { decodeGlb, type DecodedJoint, type DecodedMesh, type MeshFrame } from "../domain/mesh/glb.ts";
+import { buildMeshRing } from "./mesh-ring.ts";
 
 /**
  * T1353b — a decoded mesh AS A POINTSET: the vertex attributes a `meshFileIn` publishes,
@@ -44,9 +45,13 @@ export const MESH_SKIN_ATTRIBUTES: ReadonlyArray<PointAttributeSchema> = [
  */
 export const MESH_LAMP_ATTRIBUTE: PointAttributeSchema = { name: "lamp", type: "f32", default: [0] };
 
-/** The registry keys a mesh node's buffers are fed from (§V135: keys, never bytes). T1410b: `pose`, a clip's baked joint poses. */
-export function meshSourceIdsFor(nodeId: string): { readonly points: string; readonly indices: string; readonly pose: string } {
-  return { points: `mesh:${nodeId}:points`, indices: `mesh:${nodeId}:indices`, pose: `mesh:${nodeId}:pose` };
+/**
+ * The registry keys a mesh node's buffers are fed from (§V135: keys, never bytes). T1410b: `pose`, a clip's baked joint poses.
+ * T1930b: `ring`, the one-ring table (`points/mesh-ring.ts`). The node allocates no buffer for it: its `mesh:` claim names
+ * this key, and whoever reads the ring feeds its own buffer from it.
+ */
+export function meshSourceIdsFor(nodeId: string): { readonly points: string; readonly indices: string; readonly pose: string; readonly ring: string } {
+  return { points: `mesh:${nodeId}:points`, indices: `mesh:${nodeId}:indices`, pose: `mesh:${nodeId}:pose`, ring: `mesh:${nodeId}:ring` };
 }
 
 export function meshLayout(vertexCount: number, skinned = false, lamps = false): PackedLayoutResult {
@@ -194,6 +199,11 @@ export interface PreparedMesh {
   readonly indices: Uint8Array;
   /** T1410b: the chosen clip's pose table as bytes (`DecodedPose.table`); absent without one. */
   readonly pose?: Uint8Array;
+  /**
+   * T1930b: the one-ring table as bytes, built on the first call and kept. A function so a mesh
+   * nobody rings never builds it: the feed calls it only when a plan binds the ring.
+   */
+  ring(): Uint8Array;
   readonly mesh: DecodedMesh;
 }
 
@@ -220,11 +230,19 @@ export function prepareMesh(
   const layout = meshLayout(mesh.vertexCount, mesh.skin !== undefined, mesh.lamps !== undefined);
   if (!layout.ok) throw new Error(layout.errors.join("; "));
   const table = mesh.skin?.pose?.table;
+  let ring: Uint8Array | undefined;
   return {
     facts: meshFacts(mesh),
     points: packMeshAttributes(mesh, layout),
     indices: packMeshIndices(mesh),
     ...(table === undefined ? {} : { pose: new Uint8Array(table.buffer, table.byteOffset, table.byteLength) }),
+    ring: () => {
+      if (ring === undefined) {
+        const built = buildMeshRing(mesh.indices, mesh.vertexCount);
+        ring = new Uint8Array(built.buffer, built.byteOffset, built.byteLength);
+      }
+      return ring;
+    },
     mesh,
   };
 }

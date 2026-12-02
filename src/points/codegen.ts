@@ -7,6 +7,7 @@ import {
 } from "./attributes.ts";
 import { remember } from "../nodes/definitions/params-reflection.ts";
 import { MAX_SPAWN_PER_PARENT } from "./lifecycle.ts";
+import { meshRingLayout } from "./mesh-ring.ts";
 import { regionAccessorWgsl, regionStoreWgsl } from "./packing.ts";
 import { SDF_NOW_REFERENCE, SDF_PREV_REFERENCE, meshSdfQueryWgsl } from "./mesh-sdf.ts";
 import type { KernelSdfRequest } from "./mesh-sdf.ts";
@@ -131,10 +132,12 @@ export interface PointBufferBinding {
   readonly access: "read" | "read_write";
   /**
    * "storage" = a packed point group; "live" = the lifecycle count buffer (T322);
-   * "indices" = the triangle list of the lookup input's mesh (T1582b);
-   * "sdf" / "sdfPrev" = this frame's and last frame's half of a Mesh SDF's field (T1955b).
+   * "indices" = the triangle list of the lookup input's mesh (T1582b); "ring" = the one-ring
+   * table of the mesh the kernel runs over and "ringIndices" = that mesh's triangle list
+   * (T1930b, `KernelModuleRequest.mesh`); "sdf" / "sdfPrev" = this frame's and last frame's
+   * half of a Mesh SDF's field (T1955b).
    */
-  readonly role: "storage" | "live" | "indices" | "sdf" | "sdfPrev";
+  readonly role: "storage" | "live" | "indices" | "ring" | "ringIndices" | "sdf" | "sdfPrev";
   /** The group key the emitting node supplied. Absent on "live". */
   readonly group?: string;
 }
@@ -221,6 +224,14 @@ export interface KernelModuleRequest {
    * emitting node from the EDGE, already checked against it. See `KernelLookupRequest`.
    */
   readonly lookup?: KernelLookupRequest;
+  /**
+   * T1930b: the MESH this kernel runs over, when the pointset on its processor input claims
+   * one: its vertex count (the kernel's capacity), its triangle count, and whether its claim
+   * names a one-ring. Supplied by the emitting node from the EDGE, as `dim` is. A kernel that
+   * calls `ringAt` and its kin with no mesh, or a mesh without a ring, is refused by name; one
+   * that calls none of them binds nothing (§V309).
+   */
+  readonly mesh?: { readonly vertices: number; readonly triangles: number; readonly ring: boolean };
   /**
    * T1955b: a Mesh SDF's field is wired to the kernel node's `sdf` input. When the kernel
    * calls `sdfAt`/`sdfGrad`/`sdfBand` the module binds this frame's half of the field and
@@ -592,6 +603,133 @@ fn lookupTriangle(triangle: u32) -> vec3u {
     ctxMember: "\n  /* T1582b: the point set on the lookup input. */\n  lookup: PointLookup,",
     ctxArgument: `, PointLookup(${lookup.capacity}u${lookup.dim === undefined ? "" : `, ${lookup.dim.cols}u, ${lookup.dim.rows}u`}${lookup.triangles === undefined ? "" : `, ${lookup.triangles}u`})`,
   };
+}
+
+/**
+ * T1930b — THE ONE-RING of the mesh the kernel runs over: for vertex `v` (a slot of this
+ * kernel's own points, which ARE the mesh's vertices when Points In carries a mesh), the
+ * vertices it shares an edge with and the triangles round it, both in fan order
+ * (`points/mesh-ring.ts`). Houdini's `neighbours()`/`neighbourcount()` and `pointprims()`, read
+ * per slot like `pointAt`, so a shell solver finds its edges without searching the triangles.
+ *
+ *  - `ringCount(v)` neighbours; `ringAt(v, k)` the k-th, a slot (k past the last reads the
+ *    last; a vertex with none reads itself). Read its position with `pointAt(ringAt(v, k))`.
+ *  - `ringTriangleCount(v)` triangles round v; `ringTriangle(v, k)` the k-th as three slots,
+ *    v first, then the triangle's other two corners in its own winding — so
+ *    cross(p1 - p0, p2 - p0) points out of a surface wound counter-clockwise from outside.
+ *    On an interior vertex of a closed surface fan triangle k is (v, ringAt(v, k),
+ *    ringAt(v, (k + 1) % ringCount(v))); on a boundary vertex there is one neighbour more
+ *    than triangles.
+ *
+ * The table is a buffer this node feeds from the source the claim names, the triangle list
+ * is the producer's index buffer; each is bound only when a function that reads it is called
+ * (§V309). The vertex and triangle counts are baked, as `ctx.dim` is (T472).
+ */
+const RING_COUNT_REFERENCE = /\bringCount\s*\(/;
+const RING_AT_REFERENCE = /\bringAt\s*\(/;
+const RING_TRIANGLE_COUNT_REFERENCE = /\bringTriangleCount\s*\(/;
+const RING_TRIANGLE_REFERENCE = /\bringTriangle\s*\(/;
+
+/** Which ring functions one module calls, and what the edge could not answer. */
+interface RingUse {
+  readonly errors: ReadonlyArray<string>;
+  readonly count: boolean;
+  readonly at: boolean;
+  readonly triangleCount: boolean;
+  readonly triangle: boolean;
+}
+
+function ringUse(mesh: KernelModuleRequest["mesh"], uses: (pattern: RegExp) => boolean, subject: string): RingUse {
+  const use = {
+    count: uses(RING_COUNT_REFERENCE),
+    at: uses(RING_AT_REFERENCE),
+    triangleCount: uses(RING_TRIANGLE_COUNT_REFERENCE),
+    triangle: uses(RING_TRIANGLE_REFERENCE),
+  };
+  const errors: string[] = [];
+  if (use.count || use.at || use.triangleCount || use.triangle) {
+    if (mesh === undefined) {
+      errors.push(
+        `${subject} calls ringCount, ringAt, ringTriangleCount or ringTriangle, which read the one-ring of the MESH ` +
+          "the kernel runs over, and the point set on Points In claims no mesh (T1930b). Wire a Mesh File In or a " +
+          "Body Mesh In, or a node that keeps their triangles, to Points In.",
+      );
+    } else if (!mesh.ring) {
+      errors.push(
+        `${subject} calls ringCount, ringAt, ringTriangleCount or ringTriangle, and the mesh on Points In publishes ` +
+          "no one-ring: its producer builds none (T1930b). Mesh File In and Body Mesh In do.",
+      );
+    } else if (!Number.isInteger(mesh.vertices) || mesh.vertices < 1 || !Number.isInteger(mesh.triangles) || mesh.triangles < 1) {
+      errors.push(`the mesh on Points In needs whole positive counts; the edge published ${mesh.vertices} vertices and ${mesh.triangles} triangles`);
+    }
+  }
+  return { errors, ...use };
+}
+
+/** True when the module reads the ring table at all, which is what binds it. */
+function readsRing(use: RingUse): boolean {
+  return use.count || use.at || use.triangleCount || use.triangle;
+}
+
+/** The functions the module calls, and nothing else (§V309). `ringTable` and `ringIndices` are its bindings. */
+function ringWgsl(mesh: KernelModuleRequest["mesh"], use: RingUse): string {
+  if (mesh === undefined || !readsRing(use)) return "";
+  const layout = meshRingLayout(mesh.vertices, mesh.triangles);
+  const last = `${mesh.vertices - 1}u`;
+  const parts: string[] = [];
+  if (use.count) {
+    parts.push(`/* T1930b: how many vertices share an edge with vertex v of the mesh this kernel runs over. */
+fn ringCount(v: u32) -> u32 {
+  return ringTable[${layout.valence}u + min(v, ${last})];
+}
+`);
+  }
+  if (use.at) {
+    parts.push(`/* T1930b: the k-th of them, in fan order: a slot of this kernel's own points. k past the
+   last reads the last; a vertex with none reads itself. */
+fn ringAt(v: u32, k: u32) -> u32 {
+  let s = min(v, ${last});
+  let n = ringTable[${layout.valence}u + s];
+  if (n == 0u) {
+    return s;
+  }
+  return ringTable[${layout.neighbours}u + 2u * ringTable[s] + min(k, n - 1u)];
+}
+`);
+  }
+  if (use.triangleCount) {
+    parts.push(`/* T1930b: how many triangles have vertex v as a corner. */
+fn ringTriangleCount(v: u32) -> u32 {
+  let s = min(v, ${last});
+  return ringTable[s + 1u] - ringTable[s];
+}
+`);
+  }
+  if (use.triangle) {
+    parts.push(`/* T1930b: the k-th of them in fan order, as three slots: v, then its other two corners in
+   the triangle's own winding. k past the last reads the last; a vertex with none reads (v, v, v). */
+fn ringTriangle(v: u32, k: u32) -> vec3u {
+  let s = min(v, ${last});
+  let first = ringTable[s];
+  let count = ringTable[s + 1u] - first;
+  if (count == 0u) {
+    return vec3u(s, s, s);
+  }
+  let o = ringTable[${layout.triangles}u + first + min(k, count - 1u)] * 3u;
+  let a = ringIndices[o];
+  let b = ringIndices[o + 1u];
+  let c = ringIndices[o + 2u];
+  if (b == s) {
+    return vec3u(b, c, a);
+  }
+  if (c == s) {
+    return vec3u(c, a, b);
+  }
+  return vec3u(a, b, c);
+}
+`);
+  }
+  return `${parts.join("\n")}\n`;
 }
 
 /**
@@ -1077,6 +1215,9 @@ function buildGenerateKernelModule(request: KernelModuleRequest): KernelModuleRe
   const lookup = request.lookup;
   const lookupRead = lookupUse(lookup, (pattern) => pattern.test(kernelCode) || pattern.test(groupCode), "kernel");
   errors.push(...lookupRead.errors);
+  /* T1930b: what this module reads of its own mesh's one-ring, refused by name likewise. */
+  const ringRead = ringUse(request.mesh, (pattern) => pattern.test(kernelCode) || pattern.test(groupCode), "kernel");
+  errors.push(...ringRead.errors);
 
   /* T479: an ordinal outside the declared slots is refused BY NAME here rather than left
      to arrive as Dawn's "struct PointCtx has no member named 'value9'" (§V288). */
@@ -1170,7 +1311,17 @@ function buildGenerateKernelModule(request: KernelModuleRequest): KernelModuleRe
     bindings.push({ variable: "lookupIndices", binding: nextBinding, access: "read", role: "indices" });
     nextBinding += 1;
   }
-  /* T1955b: the field's halves, after the lookup's triangles and before the live count, so a
+  /* T1930b: the one-ring table, and the mesh's own triangle list for `ringTriangle`, each only
+     when read — after the lookup's, so a kernel that reads no ring keeps its numbering. */
+  if (readsRing(ringRead)) {
+    bindings.push({ variable: "ringTable", binding: nextBinding, access: "read", role: "ring" });
+    nextBinding += 1;
+  }
+  if (ringRead.triangle) {
+    bindings.push({ variable: "ringIndices", binding: nextBinding, access: "read", role: "ringIndices" });
+    nextBinding += 1;
+  }
+  /* T1955b: the field's halves, after the lookup's triangles and the ring, before the live count, so a
      kernel that does not read the field keeps every binding number it had. */
   const sdfRead = usesSdf && request.sdf !== undefined ? request.sdf : undefined;
   if (sdfRead !== undefined) {
@@ -1207,6 +1358,7 @@ function buildGenerateKernelModule(request: KernelModuleRequest): KernelModuleRe
         `this kernel binds ${bindings.length} storage buffers — ${producers} packed point ` +
           `${producers === 1 ? "buffer" : "buffers"}${lifecycle === undefined ? "" : " plus the live count"}` +
           `${lookupTriangles === undefined ? "" : " plus the lookup's triangle list"}` +
+          `${readsRing(ringRead) ? ` plus the mesh's one-ring${ringRead.triangle ? " and its triangle list" : ""}` : ""}` +
           `${sdfRead === undefined ? "" : usesSdfPrev ? " plus both halves of the sdf field" : " plus the sdf field"} — ` +
           `and the WebGPU baseline maxStorageBuffersPerShaderStage is ${MAX_KERNEL_STORAGE_BINDINGS} (§V588). ` +
           `Attribute COUNT is no longer the limit (T1076); this many buffers means the attributes ` +
@@ -1509,7 +1661,7 @@ ${dimStruct}${lookupText.struct}struct PointCtx {
 
 ${RNG_WGSL}
 
-${fieldDeclarations}${sdfDeclarations}${neighborDeclaration}${lookupText.functions}`;
+${fieldDeclarations}${sdfDeclarations}${neighborDeclaration}${lookupText.functions}${ringWgsl(request.mesh, ringRead)}`;
   const text = wgsl`${head}${kernel}
 ${groupFunction}
 @compute @workgroup_size(${workgroupSize})

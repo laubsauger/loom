@@ -235,9 +235,18 @@ export function kernelBufferBindings(
   plan: KernelStoragePlan,
   liveResourceId?: string,
   indicesResourceId?: string,
+  /** T1930b: the one-ring table this node feeds and the triangle list of the mesh it runs over. */
+  mesh?: { readonly ring: string; readonly indices: string },
+  /** T1955b: a Mesh SDF's pair and the half holding this frame's field. */
   sdf?: { readonly resourceId: string; readonly half: "read" | "write" },
 ): BufferBindingDescriptor[] {
   return buffers.map((binding) => {
+    if (binding.role === "ring" || binding.role === "ringIndices") {
+      if (mesh === undefined) {
+        throw new Error(`point kernel binding "${binding.variable}" needs the one-ring of the mesh on Points In.`);
+      }
+      return { binding: binding.variable, resourceId: binding.role === "ring" ? mesh.ring : mesh.indices };
+    }
     if (binding.role === "sdf" || binding.role === "sdfPrev") {
       // T1955b: a Mesh SDF's pair. This frame's half is the one its edge names; the other
       // half holds last frame's field until the swap after the last reader.

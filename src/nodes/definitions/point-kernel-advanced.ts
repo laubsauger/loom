@@ -455,7 +455,7 @@ export const pointKernelAdvancedNode: NodeDefinition = {
         shader: module.wgsl,
         entryPoint: "main",
         workgroups: [Math.ceil(capacity / module.workgroupSize), 1, 1],
-        buffers: kernelBufferBindings(module.buffers, kernelPlan, counts, lookup?.indexBuffer, sdf?.binding),
+        buffers: kernelBufferBindings(module.buffers, kernelPlan, counts, lookup?.indexBuffer, undefined, sdf?.binding),
         /* T744: a texture binding, not a storage buffer — the §V588 attribute budget is
            untouched, which is why this input was always affordable. */
         ...(module.usesField && fieldTexture !== undefined

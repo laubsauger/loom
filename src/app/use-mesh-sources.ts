@@ -98,7 +98,7 @@ export function useMeshSources(runtime: AppRuntime, backend: LoomBackend | null,
           return result.status !== "applied" ? result.diagnostics : [];
         },
         register: (sourceId, bytes) => {
-          unregisters.push(backend.registerMediaSource(sourceId, { currentFrame: () => ({ frameId: 1, bytes }) }));
+          unregisters.push(backend.registerMediaSource(sourceId, { currentFrame: () => ({ frameId: 1, bytes: typeof bytes === "function" ? bytes() : bytes }) }));
         },
         cancelled: () => cancelled,
       });

@@ -80,8 +80,12 @@ export interface MeshLoadHost {
   storedNode(nodeId: NodeId): GraphNode | undefined;
   /** Applies one "Measure mesh" patch through the bus (§V29); the diagnostics of one that did not apply. */
   applyPatch(operation: GraphPatchOperation): Promise<readonly RuntimeDiagnostic[]>;
-  /** Registers one fed buffer. The caller keeps what it needs to take it back. */
-  register(sourceId: string, bytes: Uint8Array): void;
+  /**
+   * Registers one fed buffer. The caller keeps what it needs to take it back. T1930b: `bytes`
+   * may be a function, called when a plan first asks for the source (the one-ring, built only
+   * for a mesh something reads it from).
+   */
+  register(sourceId: string, bytes: Uint8Array | (() => Uint8Array)): void;
   /** True once this run's results are no longer wanted. */
   cancelled(): boolean;
 }
@@ -178,6 +182,8 @@ export async function loadMeshes(requests: readonly MeshRequest[], host: MeshLoa
     host.register(ids.indices, prepared.indices);
     // T1410b: the chosen clip's baked poses.
     if (prepared.pose !== undefined) host.register(ids.pose, prepared.pose);
+    // T1930b: the one-ring, built on the first frame a plan binds it.
+    host.register(ids.ring, prepared.ring);
   }
   return host.cancelled() ? null : found;
 }
