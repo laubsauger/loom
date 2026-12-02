@@ -183,3 +183,11 @@ is the first below.
 - The leaves are dark against Orchid even with the key at 40: their own albedo, not the stage.
 - Reflections stop at the bottom of the frame, and a raised arm's reflection is missing where the
   arm is out of the mirrored ray's reach (gap 7).
+
+## Update 2026-12-02: physical shading and set materials
+
+The show renders with the Render's Physical shading (T1940b): lights x pi, the fur's Specular, Secondary and
+Backlit divided by pi, the haze powers divided by pi. `set.glb` now carries white dielectric materials
+(B310; before, glTF's default made the cove and riser rough metal), and the stage was rebalanced for it:
+`light_cyc` 8 (Chalk 12), `material_cyc` 0.08 (Chalk 0.1236), cove lamps at 0.3 m, `material_flag` 0.12,
+`light_kick` 1.1. Values above this section that disagree are the Loom-era ones.

@@ -80,7 +80,8 @@ $B --background --factory-startup --python tools/blender/pom-pom-mirror/set.py -
    --out public/media/pom-pom-mirror/set.glb
 ```
 
-Writes `set.glb` (78 KB, about 1,000 triangles, no inputs, no random numbers): the set pieces of the
+Writes `set.glb` (80 KB, about 1,000 triangles, no inputs, no random numbers; every object a white
+dielectric material with its network material's roughness, see `MATERIALS` in `set.py`): the set pieces of the
 three stage designs in `projects/pom-pom-mirror/STAGE.md`, one object each, picked by a Mesh File
 In's Select. `a_cove`, `a_row`, `a_blade`, `a_bladeback` (the cove, its ground row, the light
 blade's face and housing); `b_wall`, `b_fins`; `c_drape`, `c_plinth`, `c_ring`. Metres, +Y up, the

@@ -18,7 +18,12 @@ Select takes them):
   c_plinth     design C: a round plinth, top at y = 0, standing in a floor 0.16 m lower
   c_ring       design C: the light ring under the plinth's lip (the network makes it emissive)
 
-No UVs, no materials. Deterministic: the same script gives the same bytes.
+No UVs. Every object carries a white dielectric material (metallic 0) with the roughness its
+material in the network asks for (MATERIALS below): a glTF primitive with no material takes the
+format's default, metallic 1 and roughness 1, and Mesh File In's per-vertex roughness and
+metallic win over the Geometry's material, so a set without materials rendered as rough metal
+whatever the network said (B310). The base colour is white: the network's material colour
+multiplies it. Deterministic: the same script gives the same bytes.
 """
 import math
 import sys
@@ -26,6 +31,39 @@ import sys
 import bpy
 import bmesh
 from mathutils import Matrix, Vector
+
+
+# Each object's material: its name in the file and its roughness, from the network material it
+# wears (stage-a: material_cyc 0.92, material_flag 0.4, the lamp faces' Material · WGSL 0.6;
+# stage-b: material_wall 0.9, material_fins 0.5; stage-c: material_drape 0.8, material_plinth
+# 0.34). The names start with set_ so that no object's Select glob takes them.
+MATERIALS = {
+    "a_cove": ("set_cove", 0.92),
+    "a_row": ("set_flag", 0.4),
+    "a_bladeback": ("set_flag", 0.4),
+    "a_strip": ("set_lamp", 0.6),
+    "a_blade": ("set_lamp", 0.6),
+    "b_wall": ("set_wall", 0.9),
+    "b_fins": ("set_fins", 0.5),
+    "c_drape": ("set_drape", 0.8),
+    "c_plinth": ("set_plinth", 0.34),
+    "c_ring": ("set_lamp", 0.6),
+}
+
+
+def dress(objects):
+    """Gives every object its white dielectric material (one per name, shared)."""
+    made = {}
+    for obj in objects:
+        name, roughness = MATERIALS[obj.name]
+        if name not in made:
+            material = bpy.data.materials.new(name)
+            bsdf = material.node_tree.nodes["Principled BSDF"]
+            bsdf.inputs["Base Color"].default_value = (1.0, 1.0, 1.0, 1.0)
+            bsdf.inputs["Metallic"].default_value = 0.0
+            bsdf.inputs["Roughness"].default_value = roughness
+            made[name] = material
+        obj.data.materials.append(made[name])
 
 
 # Blender is Z up and the exporter turns it: stage (x, y, z) is Blender (x, -z, y).
@@ -205,7 +243,10 @@ def main():
     out = argv[argv.index("--out") + 1] if "--out" in argv else "public/media/pom-pom-mirror/set.glb"
     for obj in list(bpy.data.objects):
         bpy.data.objects.remove(obj, do_unlink=True)
+    for material in list(bpy.data.materials):
+        bpy.data.materials.remove(material)
     objects = build()
+    dress(objects)
     bpy.ops.object.select_all(action="DESELECT")
     for obj in objects:
         obj.select_set(True)
@@ -213,7 +254,7 @@ def main():
     bpy.ops.export_scene.gltf(
         filepath=out, export_format="GLB", use_selection=True, export_yup=True,
         export_apply=False, export_texcoords=False, export_normals=True, export_tangents=False,
-        export_materials="NONE", export_morph=False, export_cameras=False, export_lights=False,
+        export_materials="EXPORT", export_morph=False, export_cameras=False, export_lights=False,
         export_extras=False, export_animations=False, export_skins=False,
     )
     print(f"wrote {out}: " + ", ".join(f"{o.name} {len(o.data.polygons)}" for o in objects))
