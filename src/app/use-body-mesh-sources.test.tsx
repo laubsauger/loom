@@ -1,0 +1,148 @@
+// @vitest-environment jsdom
+import { cleanup, renderHook, waitFor } from "@testing-library/react";
+import { useSyncExternalStore } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { graphOf, node } from "@domain/components/test-support.ts";
+import { testDocument, testSettings } from "@domain/project/test-support.ts";
+import type { CompiledExecutionPlan, FrameInputs } from "@domain/types/backend.ts";
+import type { LoomBackend, MediaSource } from "@runtime/backend/index.ts";
+import { createFrameDriver } from "@runtime/execution/frame-driver.ts";
+import { offlineTransport } from "@runtime/execution/offline-transport.ts";
+import { createPointerSource } from "@runtime/execution/pointer.ts";
+import { BODY_HEADER, bodySourceIdsFor } from "@/points/body-stream.ts";
+import { encodeFakeMeshFrame, type FakePerson } from "@devices/hmr-studio.fixture.ts";
+import { parseHmrMeshFrame } from "@devices/hmr-studio-protocol.ts";
+import { TIER_B_CAPABILITIES } from "@/examples/runner.ts";
+import { createAppRuntime } from "./app-runtime.ts";
+import { bodyMeshSessionsFor } from "./body-mesh-sessions.ts";
+import { useBodyMeshSources } from "./use-body-mesh-sources.ts";
+import { useGraphCompile } from "./use-graph-compile.ts";
+import { useValueGraph } from "./use-value-graph.ts";
+
+/**
+ * T1943b — A LIVE BODY'S CHANNELS AND ITS PICTURE ARE ONE FRAME, through the app's own pieces in
+ * the app's own order: the Body Mesh In hook and the session its client opens, the value graph
+ * reading `body_live`'s Info port through an Expression node (the looks' reset patch reads
+ * generation that way), and a frame driver whose backend asks every body buffer for the frame
+ * being rendered, as `uploadExternalBuffers` does. The driver runs `onBeforeFrame` (the value
+ * graph, `use-frame-loop`'s advanceChannels) before `backend.render`, so the value graph asks
+ * first. What the frame draws is read from the bytes the backend was handed: the selector's
+ * `to` slot and that sample's generation word.
+ *
+ * The bridge's frames are handed to the client's session as its socket handler hands them
+ * (`session.frame(frame, at)`, the bytes `encodeFakeMeshFrame` writes for the fake bridge): this
+ * environment's WebSocket cannot run under jsdom's events, so the socket is a stand-in that
+ * never opens.
+ */
+
+const FACES = [0, 1, 2, 0, 2, 3];
+const JOINTS: FakePerson["joints"] = [[0.5, 0.5, 0.25], [0, 2, 0], [1, 2, 0]];
+const quad = (dx: number, dy: number): FakePerson["vertices"] => [[dx, dy, 0], [1 + dx, dy, 0], [1 + dx, 1 + dy, 0], [dx, 1 + dy, 0]];
+
+/** A socket that never opens: the session is fed by the test. */
+class SilentSocket {
+  readonly OPEN = 1;
+  readyState = 0;
+  binaryType = "";
+  onopen: unknown = null;
+  onmessage: unknown = null;
+  onerror: unknown = null;
+  onclose: unknown = null;
+  send(): void {}
+  close(): void {}
+}
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe("a live Body Mesh In's channels in the app (T1943b)", () => {
+  it("describe the pose the same frame draws: generation and playout change on the frame the picture does", async () => {
+    vi.stubGlobal("WebSocket", SilentSocket);
+    const clock = { t: 0 };
+    vi.spyOn(performance, "now").mockImplementation(() => clock.t);
+    const graph = graphOf(
+      [
+        node("body", "bodyMeshIn", { vertices: 4, triangles: 2, joints: "0:joint0 1:joint1 2:joint2", recenter: "off", delay: 0.0625 }, { label: "body_live" }),
+        node("geo", "geometry", { mode: "surface" }, { label: "geometry_body" }),
+        node("cam", "camera", { eye: [0, 0, 6], lookAt: [0, 0, 0] }, { label: "camera_front" }),
+        node("shot", "render", { scenes: "geometry_body", camera: "camera_front" }, { label: "render_shot" }),
+        node("out", "output", {}, { label: "output_main" }),
+        node("expr", "valueExpression", { defaults: "generation = -1; playout = -1", expressions: "generation = generation; playout = playout" }, { label: "expression_generation" }),
+      ],
+      {
+        e1: { id: "e1", source: { nodeId: "body", portId: "out" }, target: { nodeId: "geo", portId: "points" } },
+        e2: { id: "e2", source: { nodeId: "shot", portId: "out" }, target: { nodeId: "out", portId: "input" } },
+        e3: { id: "e3", source: { nodeId: "body", portId: "info" }, target: { nodeId: "expr", portId: "in" } },
+      },
+    );
+    const runtime = createAppRuntime({ identityStorage: null, document: testDocument({ name: "body-live", graph, settings: testSettings({ outputResolution: { width: 4, height: 4 } }) }) });
+
+    // The backend: every body buffer asked for the frame being rendered, as uploadExternalBuffers asks.
+    const sources = new Map<string, MediaSource>();
+    const ids = bodySourceIdsFor("body");
+    const drawn: number[] = [];
+    const backend = {
+      registerMediaSource: (id: string, source: MediaSource) => {
+        sources.set(id, source);
+        return () => sources.delete(id);
+      },
+      render: (_plan: CompiledExecutionPlan, inputs: FrameInputs) => {
+        const answers = Object.fromEntries((Object.keys(ids) as Array<keyof typeof ids>).map((key) => [key, sources.get(ids[key])?.currentFrame(inputs.frame)]));
+        const selector = new DataView(answers["selector"]!.bytes!.buffer, answers["selector"]!.bytes!.byteOffset);
+        const to = selector.getUint32(4, true) === 0 ? answers["slot0"] : answers["slot1"];
+        drawn.push(new DataView(to!.bytes!.buffer, to!.bytes!.byteOffset).getUint32(BODY_HEADER.generation * 4, true));
+      },
+    } as unknown as LoomBackend;
+
+    try {
+      const hook = renderHook(() => {
+        useSyncExternalStore(runtime.bus.store.subscribe, runtime.bus.store.getGraph);
+        const compile = useGraphCompile(runtime, TIER_B_CAPABILITIES);
+        const bodies = useBodyMeshSources(runtime, backend, compile.flatGraph, compile.compiled);
+        return { bodies, values: useValueGraph(runtime, bodies.resolver) };
+      });
+      await waitFor(() => expect(sources.size).toBe(6));
+      const session = bodyMeshSessionsFor(runtime.bus).clients.get("body")!.session;
+      session.ready({ faces: new Uint32Array(FACES), family: "test", coordinates: "studio-y-up" });
+
+      // Track 1 rising a 16th of a metre a period (31.25 ms), then track 2 at 125 ms: a new person.
+      const send = (at: number, persons: FakePerson[]): void => {
+        clock.t = at;
+        const bytes = encodeFakeMeshFrame(persons);
+        session.frame(parseHmrMeshFrame(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer), at);
+      };
+      for (const [index, at] of [0, 31.25, 62.5, 93.75].entries()) send(at, [{ trackId: 1, joints: JOINTS, vertices: quad(0, index / 16) }]);
+      send(125, [{ trackId: 2, joints: JOINTS, vertices: quad(3, 0) }]);
+
+      const driver = createFrameDriver({
+        backend,
+        transport: offlineTransport({ fps: 60, seed: 1, mode: "fixed-step" }),
+        pointer: createPointerSource(),
+        resolution: () => [4, 4],
+        onBeforeFrame: (inputs) => hook.result.current.values.evaluate(inputs),
+      });
+      driver.setPlan({} as CompiledExecutionPlan);
+      const read: Array<{ generation: number | undefined; playout: number | undefined; shown: number }> = [];
+      // Presented at 150 and 170 the body is track 1's (shown at 87.5, 107.5); from 187.5 the
+      // body shown is track 2's (at 125), held: generation 2, playout 3 (holding).
+      for (const at of [150, 170, 187.5, 200]) {
+        clock.t = at;
+        driver.step();
+        const bag = hook.result.current.values.channels().get("expr");
+        read.push({ generation: bag?.["generation"], playout: bag?.["playout"], shown: hook.result.current.bodies.resolver("body_live:playout", {} as never) as number });
+      }
+      expect(drawn).toEqual([1, 1, 2, 2]);
+      // What the value graph read on each frame is the generation that frame drew, and the
+      // playout mode the frame's own presentation chose (read back after it, with no frame).
+      expect(read.map((entry) => entry.generation)).toEqual(drawn);
+      expect(read.map((entry) => entry.playout)).toEqual(read.map((entry) => entry.shown));
+      expect(read.map((entry) => entry.playout)).toEqual([1, 1, 3, 3]);
+      hook.unmount();
+    } finally {
+      runtime.dispose();
+    }
+  });
+});

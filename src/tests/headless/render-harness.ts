@@ -35,8 +35,8 @@ import { offlineTransport } from "../../runtime/execution/offline-transport.ts";
 import { documentTempo } from "../../domain/tempo/project-tempo.ts";
 import { createPointerSource, type PointerState } from "../../runtime/execution/pointer.ts";
 import { OUTPUT_NODE_ID, paritySettings } from "../fixtures/parity-graphs.ts";
-import { bodyTakeRequests, createTakePlayer, readTake, takeFacts, type BodyTake } from "../../devices/body-take.ts";
-import type { BodySourceKey } from "../../devices/hmr-studio.ts";
+import { bodyTakeRequests, createTakePlayer, readTake, takeFacts, type BodyTake, type TakePlayer, type TakeTiming } from "../../devices/body-take.ts";
+import { BODY_CHANNEL_NAMES, type BodyChannels, type BodySourceKey } from "../../devices/hmr-studio.ts";
 import { bodySourceIdsFor } from "../../points/body-stream.ts";
 
 /**
@@ -289,7 +289,8 @@ export interface HeadlessRenderRequest {
    * first compile as the app's measurement writes them (a node inside a component must carry
    * them already, or this throws), and its six sources are fed by a take player at each
    * rendered frame's absolute clock (`devices/body-take.ts`): the same playout the live body
-   * runs. A take node absent from this map draws nothing.
+   * runs. A take node absent from this map draws nothing. T1927b: under `animate` its channels
+   * (`op('body_x').chan.generation`, the Info port) are the take's at each frame, as the app's.
    */
   readonly bodyTakes?: Readonly<Record<string, Uint8Array>>;
   /**
@@ -1276,6 +1277,8 @@ export async function renderHeadless(unmeasured: HeadlessRenderRequest): Promise
       if (pose !== undefined) backend.registerMediaSource(ids.pose, { currentFrame: () => ({ frameId: 1, bytes: pose }) });
     }
     // T1922b: a take's six sources, played at each rendered frame's absolute clock.
+    /** T1927b: each take's player by its node's name, for its channels. */
+    const bodyPlayers = new Map<string, { readonly player: TakePlayer; readonly timing: TakeTiming }>();
     for (const [nodeId, take] of bodyTakes) {
       const node = logicalGraph.nodes[nodeId as keyof typeof logicalGraph.nodes];
       if (node?.type !== "bodyMeshIn") throw new Error(`bodyTakes: "${nodeId}" is not a Body Mesh In node.`);
@@ -1285,12 +1288,29 @@ export async function renderHeadless(unmeasured: HeadlessRenderRequest): Promise
       }
       const asked = bodyTakeRequests({ [nodeId]: node })[0];
       if (asked === undefined) throw new Error(`bodyTakes: "${nodeId}" is fed a take and its Source is not Take.`);
-      const feeds = createTakePlayer(take, { selection: asked.selection, playout: asked.playout }).feeds(() => asked.timing);
+      const player = createTakePlayer(take, { selection: asked.selection, playout: asked.playout });
+      const feeds = player.feeds(() => asked.timing);
       const ids = bodySourceIdsFor(nodeId);
       for (const key of Object.keys(feeds) as BodySourceKey[]) {
         backend.registerMediaSource(ids[key], { currentFrame: (frame) => feeds[key](frame) });
       }
+      bodyPlayers.set(asked.label, { player, timing: asked.timing });
     }
+    /**
+     * T1927b — `<name>:<channel>` of a take's Body Mesh In, the app's body resolver offline: the
+     * take at the frame's absolute clock, so the value graph (which reads first) and the buffers
+     * the frame renders describe one moment. A colon, a take's node name and one of its channel
+     * names, so it shadows nothing.
+     */
+    const bodyChannels: ChannelResolver | null =
+      bodyPlayers.size === 0
+        ? null
+        : (name, context) => {
+            const at = name.lastIndexOf(":");
+            const field = name.slice(at + 1) as keyof BodyChannels;
+            const entry = at <= 0 || !BODY_CHANNEL_NAMES.includes(field) ? undefined : bodyPlayers.get(name.slice(0, at));
+            return entry?.player.channelsFor(context.frame, entry.timing)[field];
+          };
     // T715: the inference feed, beside the media one and claiming a different prefix.
     const registerInference = (segmentPlan: CompiledGraph): void =>
       registerInferenceSources(
@@ -1445,12 +1465,14 @@ export async function renderHeadless(unmeasured: HeadlessRenderRequest): Promise
                 flattening: { morphs, instanceChannels: flattened?.instanceChannels ?? NO_INSTANCES, instancePages: flattened?.instancePages ?? NO_PAGES },
                 // T655/T654: analyze readbacks enter the value graph here — the same
                 // extras.channels seam `useValueGraph` threads live, number-narrowed
-                // the same way.
-                ...(analyze === null
+                // the same way. T1927b: and a take's body channels, as the app's chain
+                // carries them after analyze.
+                ...(analyze === null && bodyChannels === null
                   ? {}
                   : {
                       channels: (name: string): number | undefined => {
-                        const value = analyze.resolver(name, { frame: inputs.frame } as never);
+                        const context = { frame: inputs.frame } as never;
+                        const value = analyze?.resolver(name, context) ?? bodyChannels?.(name, context);
                         return typeof value === "number" ? value : undefined;
                       },
                     }),
@@ -1472,11 +1494,12 @@ export async function renderHeadless(unmeasured: HeadlessRenderRequest): Promise
                 }
               }
               // Analyze FIRST, exactly as the app merges its resolvers: a measured
-              // channel outranks a value-graph channel of the same name.
+              // channel outranks a value-graph channel of the same name. T1927b: a take's
+              // body channels sit where the app's sit, after analyze, before the value graph.
               const channels: ChannelResolver =
-                analyze === null
+                analyze === null && bodyChannels === null
                   ? evaluated.resolver
-                  : (name, context) => analyze.resolver(name, context) ?? evaluated.resolver(name, context);
+                  : (name, context) => analyze?.resolver(name, context) ?? bodyChannels?.(name, context) ?? evaluated.resolver(name, context);
               if (analyze !== null) {
                 // T1530b: Operation AT THIS FRAME, before the sample that reads its reduction.
                 let changed = false;

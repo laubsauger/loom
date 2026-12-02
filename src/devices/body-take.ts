@@ -513,7 +513,19 @@ export interface TakePlayer {
   pictureAt(absTimeSeconds: number, timing: TakeTiming): number | undefined;
   /** The channels at the time last sought, generation and frames counted across laps. */
   channels(): BodyChannels;
+  /**
+   * T1927b — the channels of a rendered frame: the take sought to the frame's absolute clock and
+   * presented there, as the feeds answer that frame, so a value graph that reads them before the
+   * frame renders reads the pose the frame draws. With no frame, as last sought.
+   */
+  channelsFor(frame: object | undefined, timing: TakeTiming): BodyChannels;
 }
+
+/** The absolute clock (s) a take's feeds and channels read off a rendered frame. */
+const frameSeconds = (frame: object): number => {
+  const clock = frame as { absTimeSeconds?: number; timeSeconds?: number };
+  return clock.absTimeSeconds ?? clock.timeSeconds ?? 0;
+};
 
 /**
  * Plays a take through a body session (`hmr-studio.ts`), the session the socket feeds live.
@@ -615,8 +627,7 @@ export function createTakePlayer(take: BodyTake, options: { readonly selection?:
       const present = (frame: object | undefined): void => {
         if (frame !== undefined && frame === shownFor) return;
         shownFor = frame;
-        const abs = (frame as { absTimeSeconds?: number; timeSeconds?: number } | undefined);
-        const time = takeTimeAt(abs?.absTimeSeconds ?? abs?.timeSeconds ?? 0, timing(), take.header.durationMs);
+        const time = takeTimeAt(frame === undefined ? 0 : frameSeconds(frame), timing(), take.header.durationMs);
         seek(time.lap, time.ms);
         session.present(time.ms);
       };
@@ -635,11 +646,21 @@ export function createTakePlayer(take: BodyTake, options: { readonly selection?:
         adjacency: (frame) => (present(frame), adjacency()),
       };
     },
-    channels() {
-      const live = session.channels();
-      // A lap counts on from the last: a network that resets on generation resets at the loop.
-      const perLap = take.header.events + 1;
-      return { ...live, generation: live.generation + lap * perLap, frames: live.frames + lap * take.header.frames };
+    channels,
+    channelsFor(frame, timing) {
+      if (frame !== undefined) {
+        const time = takeTimeAt(frameSeconds(frame), timing, take.header.durationMs);
+        seek(time.lap, time.ms);
+        session.present(time.ms);
+      }
+      return channels();
     },
   };
+
+  function channels(): BodyChannels {
+    const live = session.channels();
+    // A lap counts on from the last: a network that resets on generation resets at the loop.
+    const perLap = take.header.events + 1;
+    return { ...live, generation: live.generation + lap * perLap, frames: live.frames + lap * take.header.frames };
+  }
 }

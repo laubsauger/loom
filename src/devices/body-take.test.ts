@@ -280,6 +280,51 @@ describe("a take played back (T1922b)", () => {
     expect(pictureNumber(-0.01)).toBeUndefined();
   });
 
+  it("keeps generation across a two-frame dropout of the same track; a 70 cm jump, a new track and the loop raise it (T1942b)", () => {
+    // 32 samples a second with HMR Studio's frame numbers: track 21 rising, missing from frames 6
+    // and 7, back at 8; missing from 13 and 14, back at 15 70 cm along x; track 22 from 18 on.
+    const recorder = createTakeRecorder({ startedAt: 0, source: "test", ready: READY });
+    const along = (dx: number, dy: number): FakePerson => ({ trackId: 21, joints: JOINTS.map(([x, y, z]) => [x + dx, y + dy, z] as const), vertices: quad(dx, dy) });
+    for (let index = 0; index < 24; index += 1) {
+      const persons: FakePerson[] =
+        index === 6 || index === 7 || index === 13 || index === 14 ? []
+        : index >= 18 ? [{ trackId: 22, joints: JOINTS, vertices: quad(-2, 0) }]
+        : [along(index >= 15 ? 0.7 : 0, index / 32)];
+      recorder.add({ kind: "frame", at: index * period, frame: frameOf(persons, undefined, { frameId: 500 + index }) });
+    }
+    const take = readTake(recorder.finish());
+    expect(take.header.durationMs).toBe(23 * period);
+    const player = createTakePlayer(take);
+    const timing = { speed: 1, offsetSeconds: 0, loop: true };
+    // Every 64th of a second over two laps: where the generation the frame reads changes.
+    const changes: Array<[number, number]> = [];
+    let last: number | undefined;
+    for (let step = 0; step < 92; step += 1) {
+      const ms = step * (period / 2);
+      const generation = player.channelsFor({ absTimeSeconds: ms / 1000 }, timing).generation;
+      if (generation !== last) changes.push([ms, generation]);
+      last = generation;
+    }
+    const lap = 23 * period;
+    const perLap = take.header.events + 1;
+    // The default delay is two periods (62.5 ms): a sample is shown 62.5 ms after it arrived.
+    // Nothing at the first dropout (frame 8 is shown from 312.5); the jump shown from 531.25,
+    // track 22 from 625; the loop at 718.75, and the same again a lap higher.
+    expect(changes).toEqual([
+      [0, 1],
+      [15 * period + 62.5, 2],
+      [18 * period + 62.5, 3],
+      [lap, 1 + perLap],
+      [lap + 15 * period + 62.5, 2 + perLap],
+      [lap + 18 * period + 62.5, 3 + perLap],
+    ]);
+    // Across the first gap the playout mixed the held sample and the return: shown at 203.125
+    // (presented at 265.625), half way from frame 5's sample (156.25) to frame 8's (250).
+    player.channelsFor({ absTimeSeconds: 0.265625 }, timing);
+    const shown = player.session().present(265.625)!;
+    expect([shown.from.stamp, shown.to.stamp, shown.weight]).toEqual([5 * period, 8 * period, 0.5]);
+  });
+
   it("reads the frames and stalls in order, closing and opening the session as recorded", () => {
     const recorder = createTakeRecorder({ startedAt: 0, source: "test", ready: READY });
     recorder.add({ kind: "open", at: 0 });

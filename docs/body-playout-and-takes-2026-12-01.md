@@ -83,6 +83,23 @@ RTP jitter buffer): render the past at a fixed delay, between the two samples th
   is a function of its selector and slots.
 - **The generation channel** follows the sample SHOWN, so a network resetting on it resets on the
   frame the picture changes.
+- **Short dropouts (T1942b, 2026-12-02).** The same track id found again within four frame numbers
+  of its last sample (at most three frames lost; without frame numbers, four fitted periods of
+  arrival time), with no stall, close or change of person between, and no joint or vertex more than
+  40 cm from the held pose, is one motion: the playout mixes the held sample and the return, and
+  neither `motion` nor `generation` rises. Measured on two takes of HMR Studio's replay (20 s and
+  90 s, 22 such returns): the largest move at a return was 18.8 cm; the person's own largest move
+  over four frame numbers is 40.7 cm at the 99th percentile; the 20 s take's loop cut moves 97.6 cm
+  (HMR Studio's own replay loop moved 30.9 cm and is caught by its frame number going back). At the
+  default delay the glide's one catch-up step is at most half of 40 cm, the stream's own
+  99.9th-percentile step in a frame (21.3 cm). On the 20 s take this removes the rises at 0.6 and
+  8.4 s; 13.3 s (seven frames lost), 15.57 and 15.70 s (a second detection, track 25, took person
+  index 0 for three frames) and the loop still rise.
+- **The channels' frame (T1943b, T1927b).** The value graph reads the channels before the backend
+  asks for the buffers, so a live node's channels present the frame first, on the same per-frame
+  clock the buffers read (`bodyFrameChannels`, `liveFrameClock` keyed by the frame object): a
+  frame's `generation`, `tracked` and `playout` describe the pose it draws. A take's channels
+  (`TakePlayer.channelsFor`) resolve in `pnpm render`'s and the harness's value graph too.
 
 Not changed: the paced frame gate. In the lane, 95 % of presented frames came 33.3 ms apart and the
 rest 25 or 41.7 ms, where the lane's own rAF ticks jitter (7.6 to 9.3 ms, 120.4/s); callback lag was
