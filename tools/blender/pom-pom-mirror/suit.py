@@ -734,4 +734,5 @@ def main():
     print("SUIT " + json.dumps(report))
 
 
-main()
+if __name__ == "__main__":
+    main()

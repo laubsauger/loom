@@ -136,6 +136,17 @@ $B --background --factory-startup --python tools/blender/pom-pom-mirror/suit_pin
    --spacing 0.011 --along 0.009 --skip-hidden --out public/media/pom-pom-mirror/suit-rod-tips.glb
 ```
 
+Where the rods stand ON THE SKIN (`suit-rod-roots.glb`, object `pin_rows`, 43,253 roots): rows along the
+whorl flow on the fixture's rest skin, denser where the shell stands far out (a root every
+Spacing x sqrt(r / (r + L)), r the limb's radius, L the inflation) so the tips land evenly on the outer
+shell; each written as a seat on the pieces shell whose rest anchors meet at the root, with its way out
+at rest (the skin's normal smoothed over 4 cm) as NORMAL:
+
+```bash
+$B --background --factory-startup --python tools/blender/pom-pom-mirror/suit_roots.py -- \
+   --spacing 0.0095 --along 0.0078 --out public/media/pom-pom-mirror/suit-rod-roots.glb
+```
+
 The earlier one-skin inflated suit (`suit-inflated.glb`) is still built by the same script with
 `--profile suit --cell 0.012 --smooth 20 --smooth-final 10 --voxel 0.02 --cleft 0.05`.
 

@@ -350,4 +350,5 @@ def main():
     print("PINS " + json.dumps({"file": args.out, "pins": len(seeds), "per_piece": report}))
 
 
-main()
+if __name__ == "__main__":
+    main()
