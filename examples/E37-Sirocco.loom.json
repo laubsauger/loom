@@ -485,7 +485,7 @@
         "type": "output"
       },
       "shot": {
-        "definitionVersion": 1,
+        "definitionVersion": 2,
         "id": "shot",
         "label": "render_shot",
         "parameters": {
@@ -507,6 +507,7 @@
           "environmentIntensity": 1,
           "lights": "",
           "scenes": "geometry_body geometry_fast geometry_heads",
+          "shading": "loom",
           "showEnvironment": false
         },
         "position": {

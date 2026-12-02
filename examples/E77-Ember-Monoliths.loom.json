@@ -3889,7 +3889,7 @@
         "type": "customWgsl"
       },
       "lightShot": {
-        "definitionVersion": 1,
+        "definitionVersion": 2,
         "id": "lightShot",
         "label": "render_lightshot",
         "parameters": {
@@ -3902,7 +3902,8 @@
           ],
           "camera": "camera1",
           "depthOutput": true,
-          "scenes": "geometry_lightoccluder_slab0mesh geometry_lightoccluder_slab0reflection geometry_lightoccluder_slab1mesh geometry_lightoccluder_slab1reflection geometry_lightoccluder_slab2mesh geometry_lightoccluder_slab2reflection geometry_lightoccluder_slab3mesh geometry_lightoccluder_slab3reflection geometry_lightoccluder_slab4mesh geometry_lightoccluder_slab4reflection geometry_lightoccluder_slab5mesh geometry_lightoccluder_slab5reflection geometry_lightoccluder_slab6mesh geometry_lightoccluder_slab6reflection geometry_lightoccluder_slab7mesh geometry_lightoccluder_slab7reflection geometry_lightoccluder_slab8mesh geometry_lightoccluder_slab8reflection geometry_slab0glow geometry_slab1glow geometry_slab2glow geometry_slab3glow geometry_slab4glow geometry_slab5glow geometry_slab6glow geometry_slab7glow geometry_slab8glow"
+          "scenes": "geometry_lightoccluder_slab0mesh geometry_lightoccluder_slab0reflection geometry_lightoccluder_slab1mesh geometry_lightoccluder_slab1reflection geometry_lightoccluder_slab2mesh geometry_lightoccluder_slab2reflection geometry_lightoccluder_slab3mesh geometry_lightoccluder_slab3reflection geometry_lightoccluder_slab4mesh geometry_lightoccluder_slab4reflection geometry_lightoccluder_slab5mesh geometry_lightoccluder_slab5reflection geometry_lightoccluder_slab6mesh geometry_lightoccluder_slab6reflection geometry_lightoccluder_slab7mesh geometry_lightoccluder_slab7reflection geometry_lightoccluder_slab8mesh geometry_lightoccluder_slab8reflection geometry_slab0glow geometry_slab1glow geometry_slab2glow geometry_slab3glow geometry_slab4glow geometry_slab5glow geometry_slab6glow geometry_slab7glow geometry_slab8glow",
+          "shading": "loom"
         },
         "position": {
           "x": -100,
@@ -4319,7 +4320,7 @@
         "type": "customWgsl"
       },
       "shot": {
-        "definitionVersion": 1,
+        "definitionVersion": 2,
         "id": "shot",
         "label": "render_shot",
         "parameters": {
@@ -4342,7 +4343,8 @@
           "environmentIntensity": 0.16,
           "environmentTaps": 16,
           "lights": "light_emberkey light_emberrim light_fill",
-          "scenes": "geometry_slab0mesh geometry_slab0reflection geometry_slab1mesh geometry_slab1reflection geometry_slab2mesh geometry_slab2reflection geometry_slab3mesh geometry_slab3reflection geometry_slab4mesh geometry_slab4reflection geometry_slab5mesh geometry_slab5reflection geometry_slab6mesh geometry_slab6reflection geometry_slab7mesh geometry_slab7reflection geometry_slab8mesh geometry_slab8reflection"
+          "scenes": "geometry_slab0mesh geometry_slab0reflection geometry_slab1mesh geometry_slab1reflection geometry_slab2mesh geometry_slab2reflection geometry_slab3mesh geometry_slab3reflection geometry_slab4mesh geometry_slab4reflection geometry_slab5mesh geometry_slab5reflection geometry_slab6mesh geometry_slab6reflection geometry_slab7mesh geometry_slab7reflection geometry_slab8mesh geometry_slab8reflection",
+          "shading": "loom"
         },
         "position": {
           "x": -100,

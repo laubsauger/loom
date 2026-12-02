@@ -171,6 +171,7 @@ export const naveDocument = document(
         },
       }),
       node("shot", "render", [-180, 160], {
+        shading: "loom",
         scenes: "geometry_ribs", camera: "camera_eye", lights: "",
         ambientColor: [1, 1, 1, 1], ambientIntensity: 0,
         background: [0.004, 0.005, 0.014, 1],

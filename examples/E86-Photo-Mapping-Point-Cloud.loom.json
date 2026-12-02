@@ -523,7 +523,7 @@
         "type": "camera"
       },
       "nd_e86-photo-mapping-point-cloud12": {
-        "definitionVersion": 1,
+        "definitionVersion": 2,
         "id": "nd_e86-photo-mapping-point-cloud12",
         "label": "render_photo_cloud1",
         "parameters": {
@@ -573,6 +573,7 @@
           "normalOutput": false,
           "projectors": "",
           "scenes": "geometry_photo_points1",
+          "shading": "physical",
           "shadowOutput": false,
           "showEnvironment": false
         },

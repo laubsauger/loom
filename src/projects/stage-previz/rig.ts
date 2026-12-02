@@ -397,7 +397,7 @@ export function applyRig(saved: ProjectDocument, facts: StageFacts, options: { r
   const atmosphereNode = nodes["atmosphere"];
   if (drapeDepths.length > 0 && atmosphereNode !== undefined) {
     put(node("drapeDepth", "render", DRAPE_POSITIONS.depth, {
-      scenes: drapeDepths.join(" "), camera: "view", lights: "", ambientIntensity: 0, background: [0, 0, 0, 1], depthOutput: true,
+      shading: "loom", scenes: drapeDepths.join(" "), camera: "view", lights: "", ambientIntensity: 0, background: [0, 0, 0, 1], depthOutput: true,
     }, { label: "drapeDepth", resolution: { mode: "fixed", width: 960, height: 540 } }));
     const wire = edge("e-drapeDepth-atmosphere", ["drapeDepth", "depth"], ["atmosphere", "more"], 2);
     edges[wire.id] = wire;

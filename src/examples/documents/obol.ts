@@ -873,6 +873,7 @@ export const obolDocument = document(
         "shot",
         "render", [-800, 200],
         {
+          shading: "loom",
           scenes: "geometry_cyc geometry_body geometry_shards",
           camera: "camera_eye",
           lights: "light_key light_fill light_crown",

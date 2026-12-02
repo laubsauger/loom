@@ -533,7 +533,7 @@
         "type": "output"
       },
       "shot": {
-        "definitionVersion": 1,
+        "definitionVersion": 2,
         "id": "shot",
         "label": "render_shot",
         "parameters": {
@@ -552,7 +552,8 @@
           ],
           "camera": "camera_eye",
           "lights": "",
-          "scenes": "geometry_dots"
+          "scenes": "geometry_dots",
+          "shading": "loom"
         },
         "position": {
           "x": 520,

@@ -1268,6 +1268,7 @@ export function handsDocument(facts: OnNothingFacts, options: HandsOptions): Pro
   const move = teleHandheld(take.eye, take.aim, take.camera.size, take.camera.jolt, take.camera.roll, take.camera.drift);
   chain.add("cam", "camera", [-2700, -900], { eye: vec3(take.eye), lookAt: vec3(take.aim), fov, near: 0.02, far: 200, ...move }, { label: "camera1" });
   chain.add("shot", "render", [-2400, 0], {
+    shading: "loom",
     scenes: scenes.join(" "),
     camera: "camera1",
     lights: lights.join(" "),
@@ -1293,6 +1294,7 @@ export function handsDocument(facts: OnNothingFacts, options: HandsOptions): Pro
       const moveL = teleHandheld(eye, aim, take.camera.size, take.camera.jolt, { ...take.camera.roll, start: take.camera.roll.start + layer.roll });
       chain.add(`cam${id}`, "camera", [-2700, -1100 - i * 150], { eye: vec3(eye), lookAt: vec3(aim), fov, near: 0.02, far: 200, ...moveL }, { label: `camera_${id.toLowerCase()}` });
       chain.add(`shot${id}`, "render", [-2400, -300 - i * 150], {
+        shading: "loom",
         scenes: scenes.join(" "), camera: `camera_${id.toLowerCase()}`, lights: lights.join(" "), projectors: "",
         ambientColor: [1, 1, 1, 1], ambientIntensity: 0, background: [0, 0, 0, 1], antialias: "msaa",
         environmentIntensity: take.environment ?? 0.4, environmentTaps: 16,

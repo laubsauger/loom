@@ -4023,7 +4023,7 @@
         "type": "customWgsl"
       },
       "lightShot": {
-        "definitionVersion": 1,
+        "definitionVersion": 2,
         "id": "lightShot",
         "label": "render_lightshot",
         "parameters": {
@@ -4036,7 +4036,8 @@
           ],
           "camera": "camera1",
           "depthOutput": true,
-          "scenes": "geometry_lightoccluder_shell geometry_lightoccluder_reflected geometry_lightoccluder_chips geometry_lightoccluder_chipsmirror geometry_lightoccluder_innershell geometry_lightoccluder_innerreflected geometry_coreblock geometry_coremirrorblock geometry_dust geometry_seamlight geometry_seamreflection geometry_innerseamlight geometry_innerseamreflection"
+          "scenes": "geometry_lightoccluder_shell geometry_lightoccluder_reflected geometry_lightoccluder_chips geometry_lightoccluder_chipsmirror geometry_lightoccluder_innershell geometry_lightoccluder_innerreflected geometry_coreblock geometry_coremirrorblock geometry_dust geometry_seamlight geometry_seamreflection geometry_innerseamlight geometry_innerseamreflection",
+          "shading": "loom"
         },
         "position": {
           "x": -100,
@@ -4825,7 +4826,7 @@
         "type": "geometry"
       },
       "shot": {
-        "definitionVersion": 1,
+        "definitionVersion": 2,
         "id": "shot",
         "label": "render_shot",
         "parameters": {
@@ -4848,7 +4849,8 @@
           "environmentIntensity": 0.5,
           "environmentTaps": 16,
           "lights": "light_key light_rim light_fill light_back",
-          "scenes": "geometry_shell geometry_reflected geometry_chips geometry_chipsmirror geometry_innershell geometry_innerreflected"
+          "scenes": "geometry_shell geometry_reflected geometry_chips geometry_chipsmirror geometry_innershell geometry_innerreflected",
+          "shading": "loom"
         },
         "position": {
           "x": -100,

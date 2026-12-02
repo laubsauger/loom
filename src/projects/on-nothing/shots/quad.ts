@@ -364,6 +364,7 @@ export function quadDocument(facts: OnNothingFacts, options: QuadOptions): Proje
   const shadowRange = 8;
   g.node("backShadow", "light", [-2600, 1100], { kind: "point", color: [...lightColor, 1], intensity: 0, position: light, shadows: true, shadowExtent: shadowRange, shadowSoftness: 0 }, { label: "light_backshadow" });
   g.node("backView", "render", [-2400, 300], {
+    shading: "loom",
     scenes: figure.scene,
     camera: "camera1",
     lights: "light_backshadow",
@@ -373,6 +374,7 @@ export function quadDocument(facts: OnNothingFacts, options: QuadOptions): Proje
     lightDepthOutput: true,
   }, { label: "render_backview", resolution: { mode: "fixed", width: 1536, height: 1024 } });
   g.node("shot", "render", [-2400, 0], {
+    shading: "loom",
     scenes: figure.scene,
     camera: "camera1",
     lights: "light_back",

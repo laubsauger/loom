@@ -206,6 +206,7 @@ export function ringDocument(facts: OnNothingFacts, options: RingOptions): Proje
   const operator = handheld(EYE, AIM, { tiltIn: -2.2, tilt: 0.6, settle: 0.9, shake: 0.35, creep: 0.04 });
   chain.add("cam", "camera", [-2700, -900], { eye: vec3(EYE), lookAt: vec3(AIM), fov: FOV, near: 0.05, far: 200, ...operator }, { label: "camera1" });
   chain.add("shot", "render", [-2400, 0], {
+    shading: "loom",
     scenes: "geometry_fig",
     camera: "camera1",
     lights: lights.join(" "),

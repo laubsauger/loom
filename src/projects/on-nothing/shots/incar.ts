@@ -595,6 +595,7 @@ function cabinPlate(facts: OnNothingFacts, build: Builder, options: IncarOptions
   }
   const envPort = plate.feederOf("shot", "environment").source;
   plate.add("paneShot", "render", {
+    shading: "loom",
     scenes: `geometry_panes geometry_occcabin geometry_occfig${take.passenger === undefined ? "" : " geometry_occfig2"}`,
     camera: "camera1",
     lights: "",

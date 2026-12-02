@@ -943,7 +943,7 @@
         "type": "pointGrid"
       },
       "shot": {
-        "definitionVersion": 1,
+        "definitionVersion": 2,
         "id": "shot",
         "label": "render_shot",
         "parameters": {
@@ -962,7 +962,8 @@
           ],
           "camera": "camera_eye",
           "lights": "",
-          "scenes": "geometry_body"
+          "scenes": "geometry_body",
+          "shading": "loom"
         },
         "position": {
           "x": 720,

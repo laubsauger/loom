@@ -1272,6 +1272,7 @@ export function sentinelDocument(facts: KitFacts, options: SentinelDocumentOptio
       }, { label: `light_lamp${index}` }),
     ),
     node("render_shot", "render", [-1200, 0], {
+      shading: "loom",
       // The dust is last: additive geometry is light, drawn over what it glows on (and out of the Depth output since B256).
       scenes: [...pieces.map((piece) => `geometry_${piece.role}`), "geometry_bore", "geometry_towers", "geometry_bolts", "geometry_hall", "geometry_bridges", "geometry_cave", "geometry_formations", "geometry_beams", "geometry_flames", "geometry_fireglow", "geometry_search", "geometry_motes"].join(" "),
       camera: "camera_rig",

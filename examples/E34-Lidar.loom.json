@@ -1201,7 +1201,7 @@
         "type": "pointGrid"
       },
       "shot": {
-        "definitionVersion": 1,
+        "definitionVersion": 2,
         "id": "shot",
         "label": "render_shot",
         "parameters": {
@@ -1222,6 +1222,7 @@
           "environmentIntensity": 1.15,
           "lights": "light_moon light_lamp",
           "scenes": "geometry_ground geometry_impacts geometry_echoes geometry_rays geometry_bounce",
+          "shading": "loom",
           "showEnvironment": true
         },
         "position": {

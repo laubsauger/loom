@@ -351,7 +351,7 @@
         "type": "projector"
       },
       "shot": {
-        "definitionVersion": 1,
+        "definitionVersion": 2,
         "id": "shot",
         "label": "render_shot",
         "parameters": {
@@ -371,7 +371,8 @@
           "camera": "camera_view",
           "lights": "light_moon",
           "projectors": "projector_left projector_right",
-          "scenes": "geometry_wall geometry_ground geometry_cornice"
+          "scenes": "geometry_wall geometry_ground geometry_cornice",
+          "shading": "loom"
         },
         "position": {
           "x": -320,

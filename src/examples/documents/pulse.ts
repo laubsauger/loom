@@ -230,6 +230,7 @@ export const pulseDocument = document(
         parameters: { "eye.x": drivenSlot("lfo_orbAx", 0), "eye.z": drivenSlot("lfo_orbAz", 2.9) },
       }),
       node("shotA", "render", [-1400, -346], {
+        shading: "loom",
         scenes: "geometry_dots geometry_links", camera: "camera_A", lights: "",
       }, { label: "render_shotA" }),
 
@@ -272,6 +273,7 @@ export const pulseDocument = document(
       }),
       node("camB", "camera", [-1400, 140], { eye: [0, 1.1, 3.4], lookAt: [0, 0.1, 0] }, { label: "camera_B" }),
       node("shotB", "render", [-1100, 460], {
+        shading: "loom",
         scenes: "geometry_impactsB geometry_raysB", camera: "camera_B", lights: "",
       }, { label: "render_shotB" }),
 

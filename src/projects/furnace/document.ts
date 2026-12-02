@@ -377,11 +377,12 @@ export function furnaceDocument(facts: FurnaceSceneFacts, options: FurnaceDocume
     node("sunMat", "materialUnlit", [-3300, 1100], { color: [1, 1, 1, 1] }, { label: "material_sun" }),
     node("plantSun", "geometry", [-3000, 900], { mode: "surface", material: "material_sun" }, { label: "geometry_plantsun" }),
     node("machineSun", "geometry", [-3000, 1050], { mode: "surface", material: "material_sun" }, { label: "geometry_machinesun" }),
-    node("sunShot", "render", [-2400, 900], { scenes: "geometry_plantsun geometry_machinesun", camera: "camera_sun", lights: "", depthOutput: true }, {
+    node("sunShot", "render", [-2400, 900], { shading: "loom", scenes: "geometry_plantsun geometry_machinesun", camera: "camera_sun", lights: "", depthOutput: true }, {
       label: "render_sunshot",
       resolution: { mode: "fixed", width: SUN_MAP, height: Math.max(64, Math.round((SUN_MAP * sun.height) / sun.width)) },
     }),
     node("shot", "render", [-2400, 0], {
+      shading: "loom",
       scenes: "geometry_plant geometry_sky geometry_machine geometry_spark",
       camera: "camera1",
       lights: ["light_key", ...lightLabels].join(" "),

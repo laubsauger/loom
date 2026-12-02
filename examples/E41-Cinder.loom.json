@@ -565,7 +565,7 @@
         "type": "switch"
       },
       "shot": {
-        "definitionVersion": 1,
+        "definitionVersion": 2,
         "id": "shot",
         "label": "render_shot",
         "parameters": {
@@ -584,7 +584,8 @@
           ],
           "camera": "camera_view",
           "lights": "",
-          "scenes": "geometry_motes"
+          "scenes": "geometry_motes",
+          "shading": "loom"
         },
         "position": {
           "x": 180,

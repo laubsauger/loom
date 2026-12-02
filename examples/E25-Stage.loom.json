@@ -473,7 +473,7 @@
         "type": "materialUnlit"
       },
       "shotA": {
-        "definitionVersion": 1,
+        "definitionVersion": 2,
         "id": "shotA",
         "label": "render_shota",
         "parameters": {
@@ -492,7 +492,8 @@
           ],
           "camera": "camera_a",
           "lights": "light_keya",
-          "scenes": "geometry_a"
+          "scenes": "geometry_a",
+          "shading": "loom"
         },
         "position": {
           "x": -880,
@@ -501,7 +502,7 @@
         "type": "render"
       },
       "shotB": {
-        "definitionVersion": 1,
+        "definitionVersion": 2,
         "id": "shotB",
         "label": "render_shotb",
         "parameters": {
@@ -520,7 +521,8 @@
           ],
           "camera": "camera_b",
           "lights": "light_keyb",
-          "scenes": "geometry_screen geometry_floor"
+          "scenes": "geometry_screen geometry_floor",
+          "shading": "loom"
         },
         "position": {
           "x": 280,

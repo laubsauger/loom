@@ -171,6 +171,7 @@ export function stageDocument(facts: StageFacts): ProjectDocument {
 
   const surfaces = "geoStage geoGrid geoCurtain geoKabuki geoTalent";
   add(labelled("stage", "render", [COL.render, 900], {
+    shading: "loom",
     scenes: `${surfaces} geoLed`, camera: "view", lights: "workKey workRim", projectors: "projSR projSL projDS",
     ambientColor: [0.6, 0.66, 0.8, 1], ambientIntensity: 0.04, background: [0, 0, 0, 1],
     depthOutput: true, antialias: "msaa",
@@ -193,6 +194,7 @@ export function stageDocument(facts: StageFacts): ProjectDocument {
       },
     }));
     add(labelled(renderId, "render", [COL.render, y], {
+      shading: "loom",
       scenes: surfaces, camera: camId, lights: "workKey", ambientIntensity: 0, depthOutput: true,
     }, { resolution: { mode: "fixed", width: 512, height: 288 } }));
   }

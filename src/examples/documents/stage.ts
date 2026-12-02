@@ -46,6 +46,7 @@ export const stageDocument = document(
         kind: "directional", color: [1, 0.85, 0.95, 1], intensity: 1.1, direction: [-0.3, -0.8, -0.5],
       }, { label: "light_keya" }),
       node("shotA", "render", [-880, -184], {
+        shading: "loom",
         scenes: "geometry_a", camera: "camera_a", lights: "light_keya",
         ambientColor: [0.3, 0.2, 0.5, 1], ambientIntensity: 0.3,
         background: [0.14, 0.05, 0.2, 1],
@@ -86,6 +87,7 @@ export const stageDocument = document(
         parameters: { intensity: drivenSlot("lfo_breathe", 1.1) },
       }),
       node("shotB", "render", [280, 56], {
+        shading: "loom",
         scenes: "geometry_screen geometry_floor", camera: "camera_b", lights: "light_keyb",
         ambientColor: [0.5, 0.55, 0.8, 1], ambientIntensity: 0.25,
         background: [0.03, 0.04, 0.08, 1],

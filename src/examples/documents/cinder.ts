@@ -107,6 +107,7 @@ export const cinderDocument = document(
         eye: [0, 0, 4], lookAt: [0, 0, 0], fov: 40, near: 0.1, far: 40, ortho: true, orthoHeight: 2,
       }, { label: "camera_view" }),
       node("shot", "render", [180, -60], {
+        shading: "loom",
         scenes: "geometry_motes", camera: "camera_view", lights: "",
         ambientColor: [0, 0, 0, 1], ambientIntensity: 0, background: [0, 0, 0, 1],
       }, { label: "render_shot" }),

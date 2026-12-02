@@ -6435,7 +6435,7 @@
         "type": "panel"
       },
       "drapeDepth": {
-        "definitionVersion": 1,
+        "definitionVersion": 2,
         "id": "drapeDepth",
         "label": "render_drapeDepth",
         "parameters": {
@@ -6449,7 +6449,8 @@
           "camera": "camera_view",
           "depthOutput": true,
           "lights": "",
-          "scenes": "geometry_curtainDepth geometry_kabukiDepth"
+          "scenes": "geometry_curtainDepth geometry_kabukiDepth",
+          "shading": "loom"
         },
         "position": {
           "x": -3800,
@@ -8369,7 +8370,7 @@
         "type": "camera"
       },
       "shadowDS": {
-        "definitionVersion": 1,
+        "definitionVersion": 2,
         "id": "shadowDS",
         "label": "render_shadowDS",
         "parameters": {
@@ -8377,7 +8378,8 @@
           "camera": "camera_shadowCamDS",
           "depthOutput": true,
           "lights": "light_workKey",
-          "scenes": "geometry_stage geometry_grid geometry_curtain geometry_kabuki geometry_talent geometry_deck"
+          "scenes": "geometry_stage geometry_grid geometry_curtain geometry_kabuki geometry_talent geometry_deck",
+          "shading": "loom"
         },
         "position": {
           "x": -2900,
@@ -8391,7 +8393,7 @@
         "type": "render"
       },
       "shadowSL": {
-        "definitionVersion": 1,
+        "definitionVersion": 2,
         "id": "shadowSL",
         "label": "render_shadowSL",
         "parameters": {
@@ -8399,7 +8401,8 @@
           "camera": "camera_shadowCamSL",
           "depthOutput": true,
           "lights": "light_workKey",
-          "scenes": "geometry_stage geometry_grid geometry_curtain geometry_kabuki geometry_talent geometry_deck"
+          "scenes": "geometry_stage geometry_grid geometry_curtain geometry_kabuki geometry_talent geometry_deck",
+          "shading": "loom"
         },
         "position": {
           "x": -2900,
@@ -8413,7 +8416,7 @@
         "type": "render"
       },
       "shadowSR": {
-        "definitionVersion": 1,
+        "definitionVersion": 2,
         "id": "shadowSR",
         "label": "render_shadowSR",
         "parameters": {
@@ -8421,7 +8424,8 @@
           "camera": "camera_shadowCamSR",
           "depthOutput": true,
           "lights": "light_workKey",
-          "scenes": "geometry_stage geometry_grid geometry_curtain geometry_kabuki geometry_talent geometry_deck"
+          "scenes": "geometry_stage geometry_grid geometry_curtain geometry_kabuki geometry_talent geometry_deck",
+          "shading": "loom"
         },
         "position": {
           "x": -2900,
@@ -8568,7 +8572,7 @@
         "type": "slider"
       },
       "stage": {
-        "definitionVersion": 1,
+        "definitionVersion": 2,
         "id": "stage",
         "label": "render_stage",
         "parameters": {
@@ -8590,7 +8594,8 @@
           "depthOutput": true,
           "lights": "light_workKey light_workRim",
           "projectors": "projector_SR projector_SL projector_DS",
-          "scenes": "geometry_stage geometry_grid geometry_curtain geometry_kabuki geometry_talent geometry_led geometry_rig geometry_deck geometry_strobe"
+          "scenes": "geometry_stage geometry_grid geometry_curtain geometry_kabuki geometry_talent geometry_led geometry_rig geometry_deck geometry_strobe",
+          "shading": "loom"
         },
         "position": {
           "x": -2900,

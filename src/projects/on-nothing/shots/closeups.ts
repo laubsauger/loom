@@ -425,6 +425,7 @@ export function closeupDocument(facts: OnNothingFacts, options: CloseupOptions):
     roll: cameraRef("roll", 0),
   };
   nodes.push(node("shot", "render", [-2400, 0], {
+    shading: "loom",
     scenes: scenes.join(" "),
     camera: "camera1",
     lights: lights.join(" "),

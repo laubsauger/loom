@@ -515,6 +515,7 @@ function shotDocument(facts: OnNothingFacts, options: OnNothingOptions): Project
               : {};
   nodes.push(node("cam", "camera", [-2700, -900], { eye: vec(eye), lookAt: aim, fov: camera.fovDeg, near: 0.05, far: 200, ...cameraMove }, { label: "camera1" }));
   nodes.push(node("shot", "render", [-2400, 0], {
+    shading: "loom",
     scenes: scenes.join(" "),
     camera: "camera1",
     lights: lights.join(" "),

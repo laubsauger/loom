@@ -169,7 +169,7 @@ function crucibleDocumentBuild(): ProjectDocument {
     node("heartForm", "pointKernel", [-1900, 2850], { capacity: HEART_CAPACITY, attributes: INSTALLATION_ATTRIBUTES, kernel: HEART_KERNEL, radius: 2.7, flow: 0.12, heat: expressionSlot(PUNCH, 0.1) }, { label: "kernel_heartform" }),
     node("heartMesh", "geometry", [-1600, 2850], { mode: "surface", material: "material_heart", tint: mappedTint }, { label: "geometry_heartmesh" }),
     // ── Post: depth-packed haze, bloom, FXAA ──
-    node("shot", "render", [-700, 0], { scenes: "", camera: "camera1", lights: "light_halo light_accent light_amber light_flash light_cyan light_key light_rim", background: [0, 0, 0, 1], environmentIntensity: 0, environmentTaps: 4, ambientColor: [0.5, 0.55, 0.7, 1], ambientIntensity: 0.012, antialias: "msaa", depthOutput: true }, { label: "render_shot" }),
+    node("shot", "render", [-700, 0], { shading: "loom", scenes: "", camera: "camera1", lights: "light_halo light_accent light_amber light_flash light_cyan light_key light_rim", background: [0, 0, 0, 1], environmentIntensity: 0, environmentTaps: 4, ambientColor: [0.5, 0.55, 0.7, 1], ambientIntensity: 0.012, antialias: "msaa", depthOutput: true }, { label: "render_shot" }),
     node("opaqueAlpha", "reorder", [-400, 0], { outa: "one" }, { label: "reorder_opaquealpha" }),
     node("depthPack", "mask", [-100, 0], { channel: "red", apply: "alpha", invert: 0 }, { label: "mask_depthpack" }),
     node("haze", "customWgsl", [200, 0], {
