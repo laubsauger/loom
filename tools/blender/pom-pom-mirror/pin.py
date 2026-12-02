@@ -52,6 +52,32 @@ def build(sides, rings, height):
     return np.array(positions, "<f4"), np.array(normals, "<f4"), np.array(triangles, "<u4")
 
 
+def build_rod(sides):
+    """A ROD: a cylinder of diameter 1 from its root at y = 0 to a flat top at y = 1, open at the root
+    (an instance scales it per axis: its diameter across, its length along), smooth sides, the top a
+    fan whose own normal is the axis (the material rounds it into a dome)."""
+    positions, normals = [], []
+    for y in (0.0, 1.0):
+        for k in range(sides):
+            a = 2.0 * math.pi * k / sides
+            positions.append((0.5 * math.cos(a), y, 0.5 * math.sin(a)))
+            normals.append((math.cos(a), 0.0, math.sin(a)))
+    top = len(positions)
+    for k in range(sides):
+        a = 2.0 * math.pi * k / sides
+        positions.append((0.5 * math.cos(a), 1.0, 0.5 * math.sin(a)))
+        normals.append((0.0, 1.0, 0.0))
+    centre = len(positions)
+    positions.append((0.0, 1.0, 0.0))
+    normals.append((0.0, 1.0, 0.0))
+    triangles = []
+    for k in range(sides):
+        a, b = k, (k + 1) % sides
+        triangles += [(a, a + sides, b), (b, a + sides, b + sides)]
+        triangles.append((top + k, centre, top + (k + 1) % sides))
+    return np.array(positions, "<f4"), np.array(normals, "<f4"), np.array(triangles, "<u4")
+
+
 def write_glb(path, name, pos, nor, tri):
     uv = np.zeros((len(pos), 2), "<f4")
     idx = tri.reshape(-1)
@@ -89,9 +115,10 @@ def main():
     ap.add_argument("--sides", type=int, default=10)
     ap.add_argument("--rings", type=int, default=3)
     ap.add_argument("--height", type=float, default=2.2)
+    ap.add_argument("--rod", action="store_true", help="a flat-topped unit rod (object rod) instead of the capped pin")
     args = ap.parse_args(argv)
-    pos, nor, tri = build(args.sides, args.rings, args.height)
-    write_glb(args.out, "pin", pos, nor, tri)
+    pos, nor, tri = build_rod(args.sides) if args.rod else build(args.sides, args.rings, args.height)
+    write_glb(args.out, "rod" if args.rod else "pin", pos, nor, tri)
     print("PIN " + json.dumps({"file": args.out, "vertices": len(pos), "triangles": len(tri), "height": args.height}))
 
 

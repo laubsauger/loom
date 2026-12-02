@@ -299,6 +299,7 @@ def main():
     ap.add_argument("--fill", type=float, default=0.75)
     ap.add_argument("--seed", type=float, default=0.9)
     ap.add_argument("--seed-every", type=float, default=0.5)
+    ap.add_argument("--skip-hidden", action="store_true", help="no pin where the piece lies inside another at rest")
     ap.add_argument("--measure", default="", help="report the coverage of this rows file instead of writing one")
     args = ap.parse_args(argv)
     glb = Glb(args.shell)
@@ -323,6 +324,11 @@ def main():
             pins = [(int(t) - mine[0], w1, w2) for t, w1, w2 in measured if mine[0] <= t <= mine[-1]]
         else:
             pins = piece_pins(surface, order, args)
+            if args.skip_hidden:
+                # Not where this piece lies inside another at rest (the file's v + 0.25: a joint's
+                # overlap, the thighs pressed together): a rod there would cross the other's.
+                hidden = (uv[a:b, 1] - np.floor(uv[a:b, 1])) > 0.1
+                pins = [(t, w1, w2) for t, w1, w2 in pins if hidden[surface.t[t]].sum() < 2]
         seeds += [(float(mine[t]), w1, w2) for t, w1, w2 in pins]
         # Coverage: the widest bare place on the piece, as the distance from a point of the shell (its
         # vertices and triangle middles) to the nearest pin, doubled, in pin spacings (Along).

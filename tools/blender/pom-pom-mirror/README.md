@@ -123,6 +123,19 @@ $B --background --factory-startup --python tools/blender/pom-pom-mirror/suit_pin
    --spacing 0.011 --along 0.009 --out public/media/pom-pom-mirror/suit-pin-rows.glb
 ```
 
+The suit as RODS (2026-12-02, the owner: "made up of cylinders ... poking up from the skin"): the pieces
+above are the invisible envelope; each rod runs from the skin to it. The rod (`suit-rod.glb`, object `rod`,
+24 triangles: a unit cylinder, root at y = 0, flat top at y = 1, scaled per axis by its instance) and where
+the rods' tips sit on the envelope (`suit-rod-tips.glb`, object `pin_rows`, 36,960 tips, as above but none
+where a piece lies inside another at rest):
+
+```bash
+$B --background --factory-startup --python tools/blender/pom-pom-mirror/pin.py -- \
+   --rod --sides 8 --out public/media/pom-pom-mirror/suit-rod.glb
+$B --background --factory-startup --python tools/blender/pom-pom-mirror/suit_pins.py -- \
+   --spacing 0.011 --along 0.009 --skip-hidden --out public/media/pom-pom-mirror/suit-rod-tips.glb
+```
+
 The earlier one-skin inflated suit (`suit-inflated.glb`) is still built by the same script with
 `--profile suit --cell 0.012 --smooth 20 --smooth-final 10 --voxel 0.02 --cleft 0.05`.
 
