@@ -130,6 +130,7 @@ import type { ParameterMorphs } from "../domain/parameters/resolve.ts";
 import type { InstanceChannelSources, InstancePages } from "../domain/parameters/node-references.ts";
 import { buildMorphIndex } from "../domain/presets/morph-index.ts";
 import { timelineCueProblems } from "../domain/presets/timeline-cues.ts";
+import { bankSwitchedNodes } from "../domain/presets/bank-switches.ts";
 import { outputPixelScale } from "../domain/types/graph.ts";
 import { orderNodes } from "./topology.ts";
 import { isTemporalOutput, validateGraph, validateRequiredInputs } from "./validate.ts";
@@ -707,6 +708,8 @@ function splicePassthroughNodes(
   morphing: (nodeId: NodeId, key: string) => boolean = () => false,
   /** `CompileRequest.everySwitchInput`: no Switch is narrowed to the input it shows. */
   everySwitchInput = false,
+  /** T1979b: whether a Presets bank switches this node on and off (`bankSwitchedNodes`). */
+  switchedByBank: (nodeId: NodeId) => boolean = () => false,
 ): PassthroughSplice {
   // T250 (B16): a MUTED node is silence — it, and every edge touching it, leaves the
   // compile graph. Its consumers see a disconnected input, which is the honest signal;
@@ -749,7 +752,12 @@ function splicePassthroughNodes(
         wires.set(nodeId, pairs);
       } else {
         muted.add(nodeId);
-        if (resolved.definition.inputs.length > 0 && output !== undefined) {
+        // T1979b: said only where the author could have expected a wire. A node a Presets
+        // bank switches on and off (§T1770b ruling 9) is OFF when bypassed, and silence is
+        // what off means for a node with nothing of its output's kind to pass (a geometry a
+        // look switches off, like a source). The canvas shows that node as any bypass (B
+        // pressed, dimmed) and says nothing more; a hand-set bypass still warns, as before.
+        if (resolved.definition.inputs.length > 0 && output !== undefined && !switchedByBank(nodeId)) {
           bypassDiagnostics.push(
             compilerDiagnostic(
               "warning",
@@ -1107,10 +1115,13 @@ export function compileGraphRetaining(request: CompileRequest): CompileGraphResu
   // the producer feeding it, the node emits nothing, and everything downstream of this
   // point — pruning, ordering, resources, passes — never sees it. Its output stays
   // addressable through the alias map, so previewing a Null costs exactly nothing.
+  // T1979b: read only when a bypass passes nothing, so a document without one parses no bank.
+  let switched: ReadonlySet<NodeId> | undefined;
   const splice = splicePassthroughNodes(
     validatedRaw,
     (nodeId, key) => morphs.keysOf(nodeId)?.has(key) === true,
     request.everySwitchInput === true,
+    (nodeId) => (switched ??= bankSwitchedNodes(request.graph)).has(nodeId),
   );
   diagnostics.push(...splice.diagnostics);
   const validated = { nodes: splice.nodes, edges: splice.edges };

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { compileGraph, compileGraphRetaining, flattenComponents } from "@compiler/index.ts";
 import { testCapabilities, testSettings } from "@compiler/test-support.ts";
 import { createValueGraphSession } from "@domain/channels/value-graph.ts";
+import { presetBankNode, presetSession } from "@domain/presets/test-support.ts";
 import { componentNodeType, createComponentSystem } from "@domain/components/index.ts";
 import { bypassPassesKind, bypassPassthroughPairs } from "@domain/graph/bypass.ts";
 import type { FrameEvaluationInput } from "@domain/types/frame.ts";
@@ -438,5 +439,88 @@ describe("T1779b — the surfaces that ask the rule of ONE port", () => {
     const graph = { revision: 1, groups: {}, nodes: host.nodes, edges: host.edges } as never as GraphDocument;
     // Bypassed, output 1 is input 1: the pin on the SECOND picture, placed exactly.
     expect(mappingTargetsOf(graph, registry, "win")).toEqual([expect.objectContaining({ nodeId: "pinB", kind: "cornerPin", refusal: null })]);
+  });
+});
+
+/* ------------------------------------------------- off from a bank is not an incoherent bypass (T1979b) */
+
+describe("T1979b — a node a Presets bank switches off is OFF, and only a hand-set bypass warns that it passes nothing", () => {
+  /*
+   * The pom-pom show's shape: a look bank switches whole geometries with `name.@on`, and a
+   * geometry (points, mesh and material in, a scene out) has no input of its output's kind, so
+   * its bypass passes nothing. That is what the bank asked for. Before this row the compiler
+   * warned `bypass-incoherent` on every one of them on every look (17 on the show), which buried
+   * the one warning that matters: a node bypassed by hand whose author expected a wire.
+   */
+  const WARNING = (nodeId: string): string =>
+    `Node "${nodeId}" (geometry) is bypassed, but no input matches its "scene" output — it is muted instead of wired through.`;
+
+  function stage(extra: { readonly bank?: GraphNode; readonly loose?: GraphNode["ui"] } = {}): GraphDocument {
+    const host = new Wiring();
+    for (const id of ["a", "b", "c"]) {
+      host.add(node(`grid_${id}`, "pointGrid", { cols: 4, rows: 4 }));
+      host.add(node(`geometry_${id}`, "geometry", { mode: "surface" }, id === "c" ? extra.loose : undefined));
+      host.wire(`grid_${id}`, `geometry_${id}`, P);
+    }
+    host.add(node("camera_lens", "camera"));
+    host.add(node("render_shot", "render", { scenes: "geometry_a geometry_b geometry_c", camera: "camera_lens" }));
+    host.add(node("out", "output"));
+    host.wire("render_shot", "out", T);
+    if (extra.bank !== undefined) host.add(extra.bank);
+    return { revision: 1, groups: {}, nodes: host.nodes, edges: host.edges } as never;
+  }
+
+  const looks = (targets = "geometry_a.@on geometry_b.@on"): GraphNode =>
+    presetBankNode("presets_looks", "presets_looks", targets, [
+      { name: "A", values: {}, on: { geometry_a: true, geometry_b: false } },
+      { name: "B", values: {}, on: { geometry_a: false, geometry_b: true } },
+    ]);
+
+  function compiled(graph: GraphDocument) {
+    const plan = compileGraph({ graph, settings: testSettings(), registry, capabilities: testCapabilities(), components: system.components.view() });
+    return {
+      warnings: plan.diagnostics
+        .filter((each) => each.code === "compiler/bypass-incoherent")
+        .map((each) => ({ nodeId: each.nodeId, message: each.message, suggestion: each.suggestion })),
+      /** The point grids the plan runs passes for: an off geometry's grid feeds nothing and is pruned. */
+      built: ["grid_a", "grid_b", "grid_c"].filter((id) => plan.passes.some((pass) => (pass as { nodeId?: string }).nodeId === id)),
+      errors: plan.diagnostics.filter((each) => each.severity === "error").map((each) => each.code),
+    };
+  }
+
+  async function recalled(graph: GraphDocument, preset: string): Promise<GraphDocument> {
+    const run = presetSession(graph, registry);
+    await run.recall("presets_looks", preset);
+    return run.graph();
+  }
+
+  it("a look recalled through the real bus switches a geometry off: no warning, and its branch costs nothing", async () => {
+    const graph = await recalled(stage({ bank: looks() }), "A");
+    expect(graph.nodes["geometry_b"]?.ui?.bypassed).toBe(true);
+    expect(compiled(graph)).toEqual({ warnings: [], built: ["grid_a", "grid_c"], errors: [] });
+    // And the other look: the other geometry off, still nothing said.
+    expect(compiled(await recalled(graph, "B"))).toEqual({ warnings: [], built: ["grid_b", "grid_c"], errors: [] });
+  });
+
+  it("a hand-set bypass on a geometry no bank switches still warns, word for word as before", async () => {
+    const graph = await recalled(stage({ bank: looks(), loose: { bypassed: true } }), "A");
+    expect(compiled(graph)).toEqual({
+      warnings: [{ nodeId: "geometry_c", message: WARNING("geometry_c"), suggestion: "Un-bypass it, or disconnect it while you work." }],
+      built: ["grid_a"],
+      errors: [],
+    });
+    // With no bank in the document at all, the same.
+    expect(compiled(stage({ loose: { bypassed: true } })).warnings.map((each) => each.message)).toEqual([WARNING("geometry_c")]);
+  });
+
+  it("a bank that names the geometry only for its VALUES does not make its bypass an off", () => {
+    const valuesOnly = presetBankNode("presets_looks", "presets_looks", "geometry_c.scale", [{ name: "A", values: { geometry_c: { scale: 2 } } }]);
+    expect(compiled(stage({ bank: valuesOnly, loose: { bypassed: true } })).warnings.map((each) => each.nodeId)).toEqual(["geometry_c"]);
+  });
+
+  it("an `on` row the recall writes is an off even where the bank's targets do not name it (update_preset writes one)", async () => {
+    const graph = await recalled(stage({ bank: looks("") }), "A");
+    expect(graph.nodes["geometry_b"]?.ui?.bypassed).toBe(true);
+    expect(compiled(graph).warnings).toEqual([]);
   });
 });
