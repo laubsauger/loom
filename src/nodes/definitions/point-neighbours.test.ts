@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { compileGraph } from "../../compiler/index.ts";
+import { classifyEdit, compileGraph } from "../../compiler/index.ts";
 import type { CompiledGraph } from "../../compiler/index.ts";
 import { prepareFrameCompiler } from "../../compiler/frame-compile.ts";
 import { scratchResourceId } from "../../compiler/resources.ts";
@@ -172,15 +172,15 @@ describe("Point Kernel neighbour grid at the compiler (T1946b)", () => {
     }
   });
 
-  it("shows its three parameters on a kernel that calls the helpers, or that stored one, and on no other", () => {
+  it("shows its parameters on a kernel that calls the helpers, or that stored one, and on no other", () => {
     const keys = (stored: Record<string, unknown>): string[] =>
       Object.keys(effectiveParameterSchema(pointKernelNode, stored)).filter((key) => key.startsWith("neighbour")).sort();
     expect(keys({ kernel: PLAIN })).toEqual([]);
     expect(keys({ kernel: `// nbrQuery(p, r) in a comment asks for nothing\n${PLAIN}` })).toEqual([]);
-    expect(keys({ kernel: QUERYING })).toEqual(["neighbourCell", "neighbourGrid", "neighbourMask"]);
+    expect(keys({ kernel: QUERYING })).toEqual(["neighbourCell", "neighbourGrid", "neighbourMask", "neighbours"]);
     expect(keys({ kernel: PLAIN, neighbourMask: "alive" })).toEqual(["neighbourMask"]);
     // In the group predicate too: it compiles into the same module.
-    expect(keys({ kernel: PLAIN, group: "nbrCount() > 0u" })).toEqual(["neighbourCell", "neighbourGrid", "neighbourMask"]);
+    expect(keys({ kernel: PLAIN, group: "nbrCount() > 0u" })).toEqual(["neighbourCell", "neighbourGrid", "neighbourMask", "neighbours"]);
   });
 
   it("Neighbour Mask binds the attribute it names, where the kernel reads it", () => {
@@ -254,5 +254,77 @@ describe("Point Kernel neighbour grid at the compiler (T1946b)", () => {
     expect(spliced?.passes).toEqual(full.passes);
     const count = (spliced?.passes ?? []).find((pass) => pass.id === "subject#subject:nbr:count") as DispatchPassDescriptor;
     expect(count.uniforms).toEqual({ count: 1000, grid: 32, cell: 0.1, inverse: 10 });
+  });
+});
+
+/**
+ * T1980b — NEIGHBOURS OFF. Use is detected from the kernel's text, so a kernel whose queries
+ * sit behind one of its own values at 0 (cable contact a look switches off) built the grid
+ * every frame all the same: seven passes and two buffers for nothing. Off is STRUCTURE, as a
+ * Mesh SDF's Build Once is: the passes and buffers leave the plan, and the helpers, still
+ * called, walk nothing (what they hand back is asserted on Dawn, `neighbours.gpu.test.ts`).
+ */
+describe("Point Kernel Neighbours Off (T1980b)", () => {
+  /** The cable shape: the search is gated by a value, so the text calls the helpers either way. */
+  const GATED = QUERYING.replace("var n = 0u;", "var n = 0u;\n  if (ctx.params.contact == 0.0) { q.near = 0u; return q; }").replace(
+    "fn process",
+    "struct Params {\n  contact: f32, // @default 0  Contact on (1) or off (0).\n}\n\nfn process",
+  );
+  const index = scratchResourceId("subject" as never, "neighbours");
+  const work = scratchResourceId("subject" as never, "neighboursWork");
+
+  it("off: the plan is the kernel without the helpers, pass for pass, with no grid buffer and no binding", () => {
+    const off = compile({ kernel: GATED, neighbours: false });
+    expect(errorsOf(off)).toEqual([]);
+    expect(subjectPasses(off).map((pass) => pass.id)).toEqual(["subject#subject:kernel"]);
+    expect(off.passes.length).toBe(compile({ kernel: PLAIN }).passes.length);
+    expect(off.resources.some((resource) => resource.id === index || resource.id === work)).toBe(false);
+    const kernel = subjectPasses(off)[0] as DispatchPassDescriptor;
+    expect(kernel.buffers?.map((buffer) => buffer.binding)).toEqual(subjectPasses(compile({ kernel: PLAIN }))[0]?.buffers?.map((buffer) => buffer.binding));
+    // The helpers are still there for the kernel's calls, over no binding: every walk ends at once.
+    expect(String(kernel.shader)).toContain("fn nbrNext(q: ptr<function, NbrQuery>) -> bool { return false; }");
+    expect(String(kernel.shader)).not.toContain("nbrGrid");
+  });
+
+  it("off reads none of the grid's other parameters: a mask it would not use is not refused", () => {
+    expect(errorsOf(compile({ kernel: GATED, neighbours: false, neighbourMask: "ghost" }))).toEqual([]);
+    // On, the same values are refused by name as before.
+    expect(errorsOf(compile({ kernel: GATED, neighbourMask: "ghost" }))).toHaveLength(1);
+  });
+
+  it("on: exactly the plan the kernel had before the switch existed, stored or left at its default", () => {
+    const before = compile({ kernel: GATED });
+    expect(compile({ kernel: GATED, neighbours: true }).passes).toEqual(before.passes);
+    expect(subjectPasses(before).map((pass) => pass.id.split(":").at(-1))).toEqual(["clear", "count", "blocks", "top", "add", "scatter", "rank", "kernel"]);
+  });
+
+  it("the Neighbours parameter is shown with the others, and greys them while off", () => {
+    const schema = effectiveParameterSchema(pointKernelNode, { kernel: GATED, neighbours: false });
+    expect(schema["neighbours"]).toMatchObject({ type: "boolean", default: true, compileTime: true });
+    for (const key of ["neighbourCell", "neighbourGrid", "neighbourMask"]) {
+      expect(schema[key]?.inactiveWhen?.({ neighbours: false }), key).toBe("Neighbours is Off: no grid is built.");
+      expect(schema[key]?.inactiveWhen?.({ neighbours: true }), key).toBeNull();
+    }
+  });
+
+  it("flipping it rebuilds the plan: an edit is a recompile, never a uniform write", () => {
+    const document = documentOf(kernelNode({ kernel: GATED, neighbours: true }));
+    expect(classifyEdit({ kind: "parameter", nodeId: "subject" as never, parameters: ["neighbours"] }, { graph: document, registry }).work).toBe("recompile-region");
+    // Neighbour Cell, beside it, stays a value.
+    expect(classifyEdit({ kind: "parameter", nodeId: "subject" as never, parameters: ["neighbourCell"] }, { graph: document, registry }).work).toBe("uniform-update");
+  });
+
+  it("driven by an expression it is still structure: every frame compiles in full, and the plan follows the value", () => {
+    const driven = {
+      mode: "expression",
+      bindings: { expression: { kind: "expression", source: "frame >= 1" }, static: { kind: "static", value: false } },
+    };
+    const document = documentOf(kernelNode({ kernel: GATED, neighbours: driven }));
+    const prepared = prepareFrameCompiler(requestFor(document));
+    expect(prepared.uniformOnly).toBe(false);
+    expect(prepared.reason).toContain('animates "neighbours", which is structural');
+    const frameAt = (frameIndex: number) => ({ frame: { timeSeconds: frameIndex / 60, deltaSeconds: 1 / 60, frameIndex, mode: "offline" as const, randomSeed: 7 } });
+    const at = (frameIndex: number): number => subjectPasses(compileGraph(requestFor(document, { resolution: frameAt(frameIndex) }))).length;
+    expect([at(0), at(1)]).toEqual([1, 8]);
   });
 });
