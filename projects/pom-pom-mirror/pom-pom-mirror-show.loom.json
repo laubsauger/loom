@@ -935,6 +935,127 @@
           "nodeId": "nd_source_body",
           "portId": "live"
         }
+      },
+      "ed_spheres_00_body_sprinkle": {
+        "id": "ed_spheres_00_body_sprinkle",
+        "source": {
+          "nodeId": "nd_source_body",
+          "portId": "body"
+        },
+        "target": {
+          "nodeId": "nd_sprinkle_spheres_anchors",
+          "portId": "points"
+        }
+      },
+      "ed_spheres_01_sprinkle_anchors": {
+        "id": "ed_spheres_01_sprinkle_anchors",
+        "source": {
+          "nodeId": "nd_sprinkle_spheres_anchors",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_kernel_spheres_anchors",
+          "portId": "in"
+        }
+      },
+      "ed_spheres_02_body_anchors": {
+        "id": "ed_spheres_02_body_anchors",
+        "source": {
+          "nodeId": "nd_source_body",
+          "portId": "body"
+        },
+        "target": {
+          "nodeId": "nd_kernel_spheres_anchors",
+          "portId": "lookup"
+        }
+      },
+      "ed_spheres_03_anchors_solver": {
+        "id": "ed_spheres_03_anchors_solver",
+        "source": {
+          "nodeId": "nd_kernel_spheres_anchors",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_kernel_spheres",
+          "portId": "lookup"
+        }
+      },
+      "ed_spheres_04_solver_geometry": {
+        "id": "ed_spheres_04_solver_geometry",
+        "source": {
+          "nodeId": "nd_kernel_spheres",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_geometry_spheres",
+          "portId": "points"
+        }
+      },
+      "ed_spheres_05_mesh_geometry": {
+        "id": "ed_spheres_05_mesh_geometry",
+        "source": {
+          "nodeId": "nd_mesh_spheres",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_geometry_spheres",
+          "portId": "mesh"
+        }
+      },
+      "ed_spheres_06_shadow_geometry": {
+        "id": "ed_spheres_06_shadow_geometry",
+        "source": {
+          "nodeId": "nd_mesh_spheres_shadow",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_geometry_spheres",
+          "portId": "shadowMesh"
+        }
+      },
+      "ed_p_spheres_0_size": {
+        "id": "ed_p_spheres_0_size",
+        "source": {
+          "nodeId": "nd_slider_spheres_size",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_panel_operator",
+          "portId": "controls"
+        }
+      },
+      "ed_p_spheres_1_spring": {
+        "id": "ed_p_spheres_1_spring",
+        "source": {
+          "nodeId": "nd_slider_spheres_spring",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_panel_operator",
+          "portId": "controls"
+        }
+      },
+      "ed_p_spheres_2_bounce": {
+        "id": "ed_p_spheres_2_bounce",
+        "source": {
+          "nodeId": "nd_slider_spheres_bounce",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_panel_operator",
+          "portId": "controls"
+        }
+      },
+      "ed_p_spheres_3_sag": {
+        "id": "ed_p_spheres_3_sag",
+        "source": {
+          "nodeId": "nd_slider_spheres_sag",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_panel_operator",
+          "portId": "controls"
+        }
       }
     },
     "groups": {},
@@ -1081,7 +1202,7 @@
         "id": "nd_cuelist_looks",
         "label": "cuelist_looks",
         "parameters": {
-          "cues": "{\n  \"version\": 1,\n  \"cues\": [\n    {\n      \"name\": \"1 Long PomPom\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Long_PomPom\"\n    },\n    {\n      \"name\": \"2 Combed Fur\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Combed_Fur\"\n    },\n    {\n      \"name\": \"3 Velvet Pile\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Velvet_Pile\"\n    },\n    {\n      \"name\": \"4 Leaves\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Leaves\"\n    },\n    {\n      \"name\": \"5 Scales\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Scales\"\n    },\n    {\n      \"name\": \"6 Dust\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Dust\"\n    }\n  ]\n}\n",
+          "cues": "{\n  \"version\": 1,\n  \"cues\": [\n    {\n      \"name\": \"1 Long PomPom\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Long_PomPom\"\n    },\n    {\n      \"name\": \"2 Combed Fur\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Combed_Fur\"\n    },\n    {\n      \"name\": \"3 Velvet Pile\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Velvet_Pile\"\n    },\n    {\n      \"name\": \"4 Leaves\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Leaves\"\n    },\n    {\n      \"name\": \"5 Scales\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Scales\"\n    },\n    {\n      \"name\": \"6 Dust\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Dust\"\n    },\n    {\n      \"name\": \"7 Spheres\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Spheres\"\n    }\n  ]\n}\n",
           "current": "1 Long PomPom",
           "follow": "live",
           "keys": true,
@@ -3404,7 +3525,7 @@
         "id": "nd_panel_operator",
         "label": "panel_operator",
         "parameters": {
-          "board": "{\n  \"columns\": 24,\n  \"items\": [\n    {\"group\": \"Look\", \"rect\": {\"x\": 0, \"y\": 0, \"w\": 12, \"h\": 5}},\n    {\"member\": \"cuelist_looks\", \"rect\": {\"x\": 0, \"y\": 1, \"w\": 4, \"h\": 4}},\n    {\"member\": \"presets_looks\", \"rect\": {\"x\": 4, \"y\": 1, \"w\": 8, \"h\": 4}},\n    {\"group\": \"Colour\", \"rect\": {\"x\": 12, \"y\": 0, \"w\": 12, \"h\": 3}},\n    {\"member\": \"presets_colour\", \"rect\": {\"x\": 12, \"y\": 1, \"w\": 12, \"h\": 2}},\n    {\"group\": \"Fur\", \"rect\": {\"x\": 0, \"y\": 5, \"w\": 12, \"h\": 5}},\n    {\"member\": \"slider_fur_length\", \"rect\": {\"x\": 0, \"y\": 6, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_fur_stiffness\", \"rect\": {\"x\": 6, \"y\": 6, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_fur_damping\", \"rect\": {\"x\": 0, \"y\": 7, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_fur_gravity\", \"rect\": {\"x\": 6, \"y\": 7, \"w\": 6, \"h\": 1}},\n    {\"member\": \"presets_density\", \"rect\": {\"x\": 0, \"y\": 8, \"w\": 6, \"h\": 2}},\n    {\"group\": \"Dust\", \"rect\": {\"x\": 12, \"y\": 3, \"w\": 12, \"h\": 9}},\n    {\"member\": \"toggle_crumble\", \"rect\": {\"x\": 12, \"y\": 4, \"w\": 5, \"h\": 2}},\n    {\"member\": \"button_clear\", \"rect\": {\"x\": 17, \"y\": 4, \"w\": 3, \"h\": 2}},\n    {\"member\": \"slider_progress\", \"rect\": {\"x\": 20, \"y\": 4, \"w\": 4, \"h\": 2}},\n    {\"member\": \"presets_crumble\", \"rect\": {\"x\": 12, \"y\": 6, \"w\": 12, \"h\": 2}},\n    {\"member\": \"slider_collapse\", \"rect\": {\"x\": 12, \"y\": 8, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_reform\", \"rect\": {\"x\": 18, \"y\": 8, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_width\", \"rect\": {\"x\": 12, \"y\": 9, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_band\", \"rect\": {\"x\": 18, \"y\": 9, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_fling\", \"rect\": {\"x\": 12, \"y\": 10, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_wind\", \"rect\": {\"x\": 18, \"y\": 10, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_thickness\", \"rect\": {\"x\": 12, \"y\": 11, \"w\": 6, \"h\": 1}},\n    {\"group\": \"Body\", \"rect\": {\"x\": 0, \"y\": 10, \"w\": 12, \"h\": 3}},\n    {\"member\": \"presets_source\", \"rect\": {\"x\": 0, \"y\": 11, \"w\": 12, \"h\": 2}}\n  ]\n}",
+          "board": "{\n  \"columns\": 24,\n  \"items\": [\n    {\"group\": \"Look\", \"rect\": {\"x\": 0, \"y\": 0, \"w\": 12, \"h\": 5}},\n    {\"member\": \"cuelist_looks\", \"rect\": {\"x\": 0, \"y\": 1, \"w\": 4, \"h\": 4}},\n    {\"member\": \"presets_looks\", \"rect\": {\"x\": 4, \"y\": 1, \"w\": 8, \"h\": 4}},\n    {\"group\": \"Colour\", \"rect\": {\"x\": 12, \"y\": 0, \"w\": 12, \"h\": 3}},\n    {\"member\": \"presets_colour\", \"rect\": {\"x\": 12, \"y\": 1, \"w\": 12, \"h\": 2}},\n    {\"group\": \"Fur\", \"rect\": {\"x\": 0, \"y\": 5, \"w\": 12, \"h\": 5}},\n    {\"member\": \"slider_fur_length\", \"rect\": {\"x\": 0, \"y\": 6, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_fur_stiffness\", \"rect\": {\"x\": 6, \"y\": 6, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_fur_damping\", \"rect\": {\"x\": 0, \"y\": 7, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_fur_gravity\", \"rect\": {\"x\": 6, \"y\": 7, \"w\": 6, \"h\": 1}},\n    {\"member\": \"presets_density\", \"rect\": {\"x\": 0, \"y\": 8, \"w\": 6, \"h\": 2}},\n    {\"group\": \"Dust\", \"rect\": {\"x\": 12, \"y\": 3, \"w\": 12, \"h\": 9}},\n    {\"member\": \"toggle_crumble\", \"rect\": {\"x\": 12, \"y\": 4, \"w\": 5, \"h\": 2}},\n    {\"member\": \"button_clear\", \"rect\": {\"x\": 17, \"y\": 4, \"w\": 3, \"h\": 2}},\n    {\"member\": \"slider_progress\", \"rect\": {\"x\": 20, \"y\": 4, \"w\": 4, \"h\": 2}},\n    {\"member\": \"presets_crumble\", \"rect\": {\"x\": 12, \"y\": 6, \"w\": 12, \"h\": 2}},\n    {\"member\": \"slider_collapse\", \"rect\": {\"x\": 12, \"y\": 8, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_reform\", \"rect\": {\"x\": 18, \"y\": 8, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_width\", \"rect\": {\"x\": 12, \"y\": 9, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_band\", \"rect\": {\"x\": 18, \"y\": 9, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_fling\", \"rect\": {\"x\": 12, \"y\": 10, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_wind\", \"rect\": {\"x\": 18, \"y\": 10, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_thickness\", \"rect\": {\"x\": 12, \"y\": 11, \"w\": 6, \"h\": 1}},\n    {\"group\": \"Body\", \"rect\": {\"x\": 0, \"y\": 10, \"w\": 12, \"h\": 3}},\n    {\"member\": \"presets_source\", \"rect\": {\"x\": 0, \"y\": 11, \"w\": 12, \"h\": 2}},\n    {\"group\": \"Spheres\", \"rect\": {\"x\": 12, \"y\": 12, \"w\": 12, \"h\": 3}},\n    {\"member\": \"slider_spheres_size\", \"rect\": {\"x\": 12, \"y\": 13, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_spheres_spring\", \"rect\": {\"x\": 18, \"y\": 13, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_spheres_bounce\", \"rect\": {\"x\": 12, \"y\": 14, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_spheres_sag\", \"rect\": {\"x\": 18, \"y\": 14, \"w\": 6, \"h\": 1}}\n  ]\n}",
           "layout": "",
           "remote": true,
           "title": "Pom-pom mirror"
@@ -3481,9 +3602,9 @@
           "curve": "smooth",
           "morph": 0,
           "morphs": "{\n  \"version\": 1,\n  \"records\": []\n}\n",
-          "presets": "{\n  \"version\": 1,\n  \"presets\": [\n    {\n      \"name\": \"Long_PomPom\",\n      \"values\": {\n        \"slider_fur_length\": {\n          \"value\": 0.28\n        },\n        \"slider_fur_stiffness\": {\n          \"value\": 1\n        },\n        \"slider_fur_damping\": {\n          \"value\": 4.8\n        },\n        \"slider_fur_gravity\": {\n          \"value\": 9.81\n        },\n        \"kernel_guides\": {\n          \"lift\": 0.5,\n          \"openLift\": 0.75,\n          \"droop\": 1.1,\n          \"hold\": {\n            \"mode\": \"expression\",\n            \"bindings\": {\n              \"expression\": {\n                \"kind\": \"expression\",\n                \"source\": \"50 * op('slider_fur_stiffness').chan.stiffness\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 50\n              }\n            }\n          },\n          \"holdReach\": 0.25,\n          \"bend\": {\n            \"mode\": \"expression\",\n            \"bindings\": {\n              \"expression\": {\n                \"kind\": \"expression\",\n                \"source\": \"2.5 * op('slider_fur_stiffness').chan.stiffness\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 2.5\n              }\n            }\n          }\n        },\n        \"kernel_hairs\": {\n          \"colorful\": 1,\n          \"tipColor\": [\n            0.42,\n            0.43,\n            0.47\n          ],\n          \"rootColor\": [\n            0.25,\n            0.06,\n            0.2\n          ],\n          \"clump\": 0.2,\n          \"frizz\": 0.008,\n          \"under\": 0.4,\n          \"underDark\": 0.8,\n          \"radius\": 2.2,\n          \"strays\": 0.2,\n          \"lengthVary\": 0.3\n        },\n        \"material_skin\": {\n          \"color\": [\n            0.25,\n            0.06,\n            0.2,\n            1\n          ]\n        },\n        \"geometry_coat\": {\n          \"scale\": {\n            \"bindings\": {\n              \"map\": {\n                \"attribute\": \"width\",\n                \"kind\": \"map\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 0.0022\n              }\n            },\n            \"mode\": \"map\"\n          }\n        }\n      },\n      \"on\": {\n        \"geometry_body\": true,\n        \"geometry_coat\": true,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Dusk\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Combed_Fur\",\n      \"values\": {\n        \"slider_fur_length\": {\n          \"value\": 0.11\n        },\n        \"slider_fur_stiffness\": {\n          \"value\": 1\n        },\n        \"slider_fur_damping\": {\n          \"value\": 4.8\n        },\n        \"slider_fur_gravity\": {\n          \"value\": 9.81\n        },\n        \"kernel_guides\": {\n          \"lift\": 0.3,\n          \"openLift\": 0.5,\n          \"droop\": 0.7,\n          \"hold\": {\n            \"mode\": \"expression\",\n            \"bindings\": {\n              \"expression\": {\n                \"kind\": \"expression\",\n                \"source\": \"140 * op('slider_fur_stiffness').chan.stiffness\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 140\n              }\n            }\n          },\n          \"holdReach\": 0.25,\n          \"bend\": {\n            \"mode\": \"expression\",\n            \"bindings\": {\n              \"expression\": {\n                \"kind\": \"expression\",\n                \"source\": \"40 * op('slider_fur_stiffness').chan.stiffness\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 40\n              }\n            }\n          }\n        },\n        \"kernel_hairs\": {\n          \"colorful\": 0,\n          \"tipColor\": [\n            0.5,\n            0.51,\n            0.55\n          ],\n          \"rootColor\": [\n            0.2,\n            0.2,\n            0.22\n          ],\n          \"clump\": 0.45,\n          \"frizz\": 0.004,\n          \"under\": 0.4,\n          \"underDark\": 0.85,\n          \"radius\": 2.2,\n          \"strays\": 0.2,\n          \"lengthVary\": 0.3\n        },\n        \"material_skin\": {\n          \"color\": [\n            0.3,\n            0.3,\n            0.33,\n            1\n          ]\n        },\n        \"geometry_coat\": {\n          \"scale\": {\n            \"bindings\": {\n              \"map\": {\n                \"attribute\": \"width\",\n                \"kind\": \"map\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 0.0022\n              }\n            },\n            \"mode\": \"map\"\n          }\n        }\n      },\n      \"on\": {\n        \"geometry_body\": true,\n        \"geometry_coat\": true,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Ember\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Velvet_Pile\",\n      \"values\": {\n        \"slider_fur_length\": {\n          \"value\": 0.045\n        },\n        \"slider_fur_stiffness\": {\n          \"value\": 1\n        },\n        \"slider_fur_damping\": {\n          \"value\": 4.8\n        },\n        \"slider_fur_gravity\": {\n          \"value\": 9.81\n        },\n        \"kernel_guides\": {\n          \"lift\": 0.6,\n          \"openLift\": 0.8,\n          \"droop\": 0.3,\n          \"hold\": {\n            \"mode\": \"expression\",\n            \"bindings\": {\n              \"expression\": {\n                \"kind\": \"expression\",\n                \"source\": \"300 * op('slider_fur_stiffness').chan.stiffness\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 300\n              }\n            }\n          },\n          \"holdReach\": 1,\n          \"bend\": {\n            \"mode\": \"expression\",\n            \"bindings\": {\n              \"expression\": {\n                \"kind\": \"expression\",\n                \"source\": \"120 * op('slider_fur_stiffness').chan.stiffness\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 120\n              }\n            }\n          }\n        },\n        \"kernel_hairs\": {\n          \"colorful\": 0,\n          \"tipColor\": [\n            0.22,\n            0.19,\n            0.78\n          ],\n          \"rootColor\": [\n            0.1,\n            0.08,\n            0.45\n          ],\n          \"clump\": 0,\n          \"frizz\": 0.004,\n          \"under\": 0,\n          \"underDark\": 0.8,\n          \"radius\": 2.6,\n          \"strays\": 1,\n          \"lengthVary\": 0.25\n        },\n        \"material_skin\": {\n          \"color\": [\n            0.13,\n            0.11,\n            0.5,\n            1\n          ]\n        },\n        \"geometry_coat\": {\n          \"scale\": {\n            \"mode\": \"map\",\n            \"bindings\": {\n              \"map\": {\n                \"attribute\": \"width\",\n                \"kind\": \"map\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 0.00248\n              }\n            }\n          }\n        }\n      },\n      \"on\": {\n        \"geometry_body\": true,\n        \"geometry_coat\": true,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Brass\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Leaves\",\n      \"values\": {\n        \"material_skin\": {\n          \"color\": [\n            0.03,\n            0.07,\n            0.02,\n            1\n          ]\n        }\n      },\n      \"on\": {\n        \"geometry_body\": true,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": true,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Chalk\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Scales\",\n      \"values\": {\n        \"material_skin\": {\n          \"color\": [\n            0.02,\n            0.06,\n            0.2,\n            1\n          ]\n        }\n      },\n      \"on\": {\n        \"geometry_body\": true,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": true,\n        \"geometry_scaleb\": true\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Brass\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Dust\",\n      \"values\": {\n        \"toggle_crumble\": {\n          \"on\": false\n        },\n        \"toggle_take\": {\n          \"on\": false\n        },\n        \"slider_progress\": {\n          \"value\": 0\n        }\n      },\n      \"on\": {\n        \"geometry_body\": false,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": true,\n        \"geometry_inner\": true,\n        \"geometry_grains\": true,\n        \"geometry_dust\": true,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Chalk\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    }\n  ]\n}\n",
+          "presets": "{\n  \"version\": 1,\n  \"presets\": [\n    {\n      \"name\": \"Long_PomPom\",\n      \"values\": {\n        \"slider_fur_length\": {\n          \"value\": 0.28\n        },\n        \"slider_fur_stiffness\": {\n          \"value\": 1\n        },\n        \"slider_fur_damping\": {\n          \"value\": 4.8\n        },\n        \"slider_fur_gravity\": {\n          \"value\": 9.81\n        },\n        \"kernel_guides\": {\n          \"lift\": 0.5,\n          \"openLift\": 0.75,\n          \"droop\": 1.1,\n          \"hold\": {\n            \"mode\": \"expression\",\n            \"bindings\": {\n              \"expression\": {\n                \"kind\": \"expression\",\n                \"source\": \"50 * op('slider_fur_stiffness').chan.stiffness\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 50\n              }\n            }\n          },\n          \"holdReach\": 0.25,\n          \"bend\": {\n            \"mode\": \"expression\",\n            \"bindings\": {\n              \"expression\": {\n                \"kind\": \"expression\",\n                \"source\": \"2.5 * op('slider_fur_stiffness').chan.stiffness\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 2.5\n              }\n            }\n          }\n        },\n        \"kernel_hairs\": {\n          \"colorful\": 1,\n          \"tipColor\": [\n            0.42,\n            0.43,\n            0.47\n          ],\n          \"rootColor\": [\n            0.25,\n            0.06,\n            0.2\n          ],\n          \"clump\": 0.2,\n          \"frizz\": 0.008,\n          \"under\": 0.4,\n          \"underDark\": 0.8,\n          \"radius\": 2.2,\n          \"strays\": 0.2,\n          \"lengthVary\": 0.3\n        },\n        \"material_skin\": {\n          \"color\": [\n            0.25,\n            0.06,\n            0.2,\n            1\n          ]\n        },\n        \"geometry_coat\": {\n          \"scale\": {\n            \"bindings\": {\n              \"map\": {\n                \"attribute\": \"width\",\n                \"kind\": \"map\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 0.0022\n              }\n            },\n            \"mode\": \"map\"\n          }\n        }\n      },\n      \"on\": {\n        \"geometry_body\": true,\n        \"geometry_coat\": true,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Dusk\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Combed_Fur\",\n      \"values\": {\n        \"slider_fur_length\": {\n          \"value\": 0.11\n        },\n        \"slider_fur_stiffness\": {\n          \"value\": 1\n        },\n        \"slider_fur_damping\": {\n          \"value\": 4.8\n        },\n        \"slider_fur_gravity\": {\n          \"value\": 9.81\n        },\n        \"kernel_guides\": {\n          \"lift\": 0.3,\n          \"openLift\": 0.5,\n          \"droop\": 0.7,\n          \"hold\": {\n            \"mode\": \"expression\",\n            \"bindings\": {\n              \"expression\": {\n                \"kind\": \"expression\",\n                \"source\": \"140 * op('slider_fur_stiffness').chan.stiffness\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 140\n              }\n            }\n          },\n          \"holdReach\": 0.25,\n          \"bend\": {\n            \"mode\": \"expression\",\n            \"bindings\": {\n              \"expression\": {\n                \"kind\": \"expression\",\n                \"source\": \"40 * op('slider_fur_stiffness').chan.stiffness\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 40\n              }\n            }\n          }\n        },\n        \"kernel_hairs\": {\n          \"colorful\": 0,\n          \"tipColor\": [\n            0.5,\n            0.51,\n            0.55\n          ],\n          \"rootColor\": [\n            0.2,\n            0.2,\n            0.22\n          ],\n          \"clump\": 0.45,\n          \"frizz\": 0.004,\n          \"under\": 0.4,\n          \"underDark\": 0.85,\n          \"radius\": 2.2,\n          \"strays\": 0.2,\n          \"lengthVary\": 0.3\n        },\n        \"material_skin\": {\n          \"color\": [\n            0.3,\n            0.3,\n            0.33,\n            1\n          ]\n        },\n        \"geometry_coat\": {\n          \"scale\": {\n            \"bindings\": {\n              \"map\": {\n                \"attribute\": \"width\",\n                \"kind\": \"map\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 0.0022\n              }\n            },\n            \"mode\": \"map\"\n          }\n        }\n      },\n      \"on\": {\n        \"geometry_body\": true,\n        \"geometry_coat\": true,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Ember\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Velvet_Pile\",\n      \"values\": {\n        \"slider_fur_length\": {\n          \"value\": 0.045\n        },\n        \"slider_fur_stiffness\": {\n          \"value\": 1\n        },\n        \"slider_fur_damping\": {\n          \"value\": 4.8\n        },\n        \"slider_fur_gravity\": {\n          \"value\": 9.81\n        },\n        \"kernel_guides\": {\n          \"lift\": 0.6,\n          \"openLift\": 0.8,\n          \"droop\": 0.3,\n          \"hold\": {\n            \"mode\": \"expression\",\n            \"bindings\": {\n              \"expression\": {\n                \"kind\": \"expression\",\n                \"source\": \"300 * op('slider_fur_stiffness').chan.stiffness\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 300\n              }\n            }\n          },\n          \"holdReach\": 1,\n          \"bend\": {\n            \"mode\": \"expression\",\n            \"bindings\": {\n              \"expression\": {\n                \"kind\": \"expression\",\n                \"source\": \"120 * op('slider_fur_stiffness').chan.stiffness\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 120\n              }\n            }\n          }\n        },\n        \"kernel_hairs\": {\n          \"colorful\": 0,\n          \"tipColor\": [\n            0.22,\n            0.19,\n            0.78\n          ],\n          \"rootColor\": [\n            0.1,\n            0.08,\n            0.45\n          ],\n          \"clump\": 0,\n          \"frizz\": 0.004,\n          \"under\": 0,\n          \"underDark\": 0.8,\n          \"radius\": 2.6,\n          \"strays\": 1,\n          \"lengthVary\": 0.25\n        },\n        \"material_skin\": {\n          \"color\": [\n            0.13,\n            0.11,\n            0.5,\n            1\n          ]\n        },\n        \"geometry_coat\": {\n          \"scale\": {\n            \"mode\": \"map\",\n            \"bindings\": {\n              \"map\": {\n                \"attribute\": \"width\",\n                \"kind\": \"map\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 0.00248\n              }\n            }\n          }\n        }\n      },\n      \"on\": {\n        \"geometry_body\": true,\n        \"geometry_coat\": true,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Brass\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Leaves\",\n      \"values\": {\n        \"material_skin\": {\n          \"color\": [\n            0.03,\n            0.07,\n            0.02,\n            1\n          ]\n        }\n      },\n      \"on\": {\n        \"geometry_body\": true,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": true,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Chalk\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Scales\",\n      \"values\": {\n        \"material_skin\": {\n          \"color\": [\n            0.02,\n            0.06,\n            0.2,\n            1\n          ]\n        }\n      },\n      \"on\": {\n        \"geometry_body\": true,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": true,\n        \"geometry_scaleb\": true,\n        \"geometry_spheres\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Brass\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Dust\",\n      \"values\": {\n        \"toggle_crumble\": {\n          \"on\": false\n        },\n        \"toggle_take\": {\n          \"on\": false\n        },\n        \"slider_progress\": {\n          \"value\": 0\n        }\n      },\n      \"on\": {\n        \"geometry_body\": false,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": true,\n        \"geometry_inner\": true,\n        \"geometry_grains\": true,\n        \"geometry_dust\": true,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Chalk\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Spheres\",\n      \"values\": {\n        \"material_skin\": {\n          \"color\": [\n            0.012,\n            0.012,\n            0.016,\n            1\n          ]\n        }\n      },\n      \"on\": {\n        \"geometry_body\": true,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": true\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Dusk\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    }\n  ]\n}\n",
           "select": "",
-          "targets": "slider_fur_length.value slider_fur_stiffness.value slider_fur_damping.value slider_fur_gravity.value kernel_guides.lift kernel_guides.openLift kernel_guides.droop kernel_guides.hold kernel_guides.holdReach kernel_guides.bend kernel_hairs.colorful kernel_hairs.tipColor kernel_hairs.rootColor kernel_hairs.clump kernel_hairs.frizz kernel_hairs.under kernel_hairs.underDark kernel_hairs.radius kernel_hairs.strays kernel_hairs.lengthVary material_skin.color geometry_coat.scale toggle_crumble.on toggle_take.on slider_progress.value geometry_body.@on geometry_coat.@on geometry_dust_body.@on geometry_inner.@on geometry_grains.@on geometry_dust.@on geometry_leaves.@on geometry_scalea.@on geometry_scaleb.@on"
+          "targets": "slider_fur_length.value slider_fur_stiffness.value slider_fur_damping.value slider_fur_gravity.value kernel_guides.lift kernel_guides.openLift kernel_guides.droop kernel_guides.hold kernel_guides.holdReach kernel_guides.bend kernel_hairs.colorful kernel_hairs.tipColor kernel_hairs.rootColor kernel_hairs.clump kernel_hairs.frizz kernel_hairs.under kernel_hairs.underDark kernel_hairs.radius kernel_hairs.strays kernel_hairs.lengthVary material_skin.color geometry_coat.scale toggle_crumble.on toggle_take.on slider_progress.value geometry_body.@on geometry_coat.@on geometry_dust_body.@on geometry_inner.@on geometry_grains.@on geometry_dust.@on geometry_leaves.@on geometry_scalea.@on geometry_scaleb.@on geometry_spheres.@on"
         },
         "position": {
           "x": -960,
@@ -3729,7 +3850,7 @@
           "environmentTaps": 1,
           "lights": "light_key light_top light_fill light_rim light_kick light_edge light_cyc",
           "mirrorPlane": true,
-          "scenes": "geometry_floor geometry_cyc geometry_row geometry_strip geometry_bladeback geometry_blade geometry_body geometry_coat geometry_dust_body geometry_inner geometry_grains geometry_dust geometry_leaves geometry_scalea geometry_scaleb"
+          "scenes": "geometry_floor geometry_cyc geometry_row geometry_strip geometry_bladeback geometry_blade geometry_body geometry_coat geometry_dust_body geometry_inner geometry_grains geometry_dust geometry_leaves geometry_scalea geometry_scaleb geometry_spheres"
         },
         "position": {
           "x": 1280,
@@ -4558,6 +4679,312 @@
           "y": 1420
         },
         "type": "valueExpression"
+      },
+      "nd_sprinkle_spheres_anchors": {
+        "definitionVersion": 1,
+        "id": "nd_sprinkle_spheres_anchors",
+        "label": "sprinkle_spheres_anchors",
+        "parameters": {
+          "count": 12000,
+          "seed": 23
+        },
+        "position": {
+          "x": 160,
+          "y": 6400
+        },
+        "type": "pointSprinkle"
+      },
+      "nd_kernel_spheres_anchors": {
+        "definitionVersion": 1,
+        "id": "nd_kernel_spheres_anchors",
+        "label": "kernel_spheres_anchors",
+        "parameters": {
+          "attributes": "[{\"name\":\"position\",\"type\":\"vec3f\",\"default\":[0,0,0],\"semantic\":\"position\"},{\"name\":\"normal\",\"type\":\"vec3f\",\"default\":[0,1,0]},{\"name\":\"primuv\",\"type\":\"vec3f\",\"default\":[1,0,0]},{\"name\":\"prim\",\"type\":\"vec4u\",\"default\":[0,0,0,0]},{\"name\":\"rest\",\"type\":\"vec3f\",\"default\":[0,0,0]},{\"name\":\"restNormal\",\"type\":\"vec3f\",\"default\":[0,1,0]},{\"name\":\"seatRest\",\"type\":\"vec3f\",\"default\":[0,0,0]},{\"name\":\"landmark\",\"type\":\"vec3f\",\"default\":[0,0,0]},{\"name\":\"radius\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"rise\",\"type\":\"f32\",\"default\":[0.65]},{\"name\":\"prio\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"part\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"state\",\"type\":\"f32\",\"default\":[3]},{\"name\":\"stage\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"gen\",\"type\":\"f32\",\"default\":[-1]}]",
+          "capacity": 12000,
+          "iterations": 12,
+          "kernel": "// SEATS FOR THE SPHERES. The Sprinkle upstream scatters candidates over the skin by triangle\n// area (prim = three vertex slots, primuv = their weights); each reads those vertices every\n// frame, so it rides the posed body. On the first frame the candidates are PACKED, once, in\n// the GROOM FRAME (the fixture's rest pose in metres, `canon`, whatever body is wired), so the\n// packing is the same for the fixture and the live body and never moves while the body does:\n//   - every candidate is given a radius: log-uniform between Small and Big on the torso, back\n//     and hips, a share of that on the thighs, arms and shins, and much smaller on the head,\n//     hands and feet, so a gesture and the floor contact stay readable;\n//   - its seat is its skin point lifted along the skin's normal by the radius times (1 - Sink);\n//   - OUTER layer: of two candidates whose seats are closer than the sum of their radii less\n//     Overlap times the smaller radius, the one of higher priority (the larger, with Chance\n//     mixed in) stays. Three rounds of \"keep the local best, drop what it overlaps\";\n//   - INNER layer: a dropped candidate whose skin point no outer sphere covers (its line of\n//     sight along the skin's normal passes outside Cover times every outer sphere's radius)\n//     becomes a sphere as large as the gap it is in (Inner Fit), sunk deeper (Inner Sink): the\n//     dark undercoat that fills the gaps. Three rounds among themselves, the bigger gaps first.\n// One stage per run, 12 stages: the node runs its kernel Iterations (12) times a frame, each run\n// reading what the run before wrote (pointAt), so the whole packing happens on the frame the\n// look is switched in (a one-frame hitch, about 40 ms at 12,000 candidates). After that every\n// run only rides the body.\n// `rise` is how far a sphere's centre stands off the skin, as a share of its radius.\n// `state`: 0 undecided, 1 outer, 2 dropped, 3 not a seat (a sole, a surface inside the body),\n// 4 inner candidate, 5 inner. The solver (kernel_spheres) takes states 1 and 5.\n// The first 14 slots also carry the body's landmarks (posed joint centres), so the solver,\n// which reads only this node, has every limb as a collider.\nstruct Params {\n  big: f32,       // @default 0.06  Largest radius on the torso, back and hips, in metres.\n  small: f32,     // @default 0.02  Smallest radius there, in metres.\n  least: f32,     // @default 0.008  No radius anywhere is smaller, in metres.\n  thighs: f32,    // @default 0.8  Radii on the thighs, as a share of the torso's.\n  arms: f32,      // @default 0.55  Radii on the upper arms and shins, as a share of the torso's.\n  forearms: f32,  // @default 0.42  Radii on the forearms.\n  head: f32,      // @default 0.36  Radii on the head and neck; the face takes 0.7 of it.\n  hands: f32,     // @default 0.22  Radii on the hands.\n  feet: f32,      // @default 0.28  Radii on the feet.\n  chance: f32,    // @default 0.5  How much chance rather than size decides which of two overlapping candidates stays: 0 is always the larger.\n  overlap: f32,   // @default 0.25  Most two outer spheres overlap at rest, as a share of the smaller radius.\n  sink: f32,      // @default 0.35  How far an outer sphere sits into the skin, as a share of its radius.\n  inner: f32,     // @default 1  Largest radius of an inner sphere, as a share of its candidate's.\n  innerFit: f32,  // @default 1.4  Radius of an inner sphere for each metre between its skin point and the nearest outer footprint.\n  innerSink: f32, // @default 0.6  How far an inner sphere sits into the skin.\n  innerOverlap: f32, // @default 0.5  Most two inner spheres overlap, as a share of the smaller radius.\n  generation: f32, // @default -1  The body's generation: a change packs again (the first-run path). Static until the reset route (SPEC T1942b) binds it to op('expression_generation').chan.generation.\n  cover: f32,     // @default 0.75  A skin point whose outward line of sight passes closer than this share of an outer sphere's radius to its centre is under it.\n}\n\nstruct Lookup {\n  position: vec3f,\n  normal: vec3f,\n  canon: vec3f,\n  landmark: vec3f,\n}\n\nconst STAGES: f32 = 12.0;\n\nfn hash1(n: u32) -> f32 {\n  var h = (n + 1u) * 2654435761u;\n  h = (h ^ (h >> 15u)) * 2246822519u;\n  h = (h ^ (h >> 13u)) * 3266489917u;\n  return f32((h ^ (h >> 16u)) >> 8u) * (1.0 / 16777216.0);\n}\n\nfn toSegment(p: vec3f, a: vec3f, b: vec3f) -> f32 {\n  let ab = b - a;\n  let t = clamp(dot(p - a, ab) / dot(ab, ab), 0.0, 1.0);\n  return length(p - (a + ab * t));\n}\n\nfn axisOf(p: vec3f, a: vec3f, b: vec3f) -> vec3f {\n  let ab = b - a;\n  let t = clamp(dot(p - a, ab) / dot(ab, ab), 0.0, 1.0);\n  return a + ab * t;\n}\n\n// Do two outer seats overlap by more than Overlap of the smaller radius?\nfn clash(a: Point, b: Point, overlap: f32) -> bool {\n  let reach = a.radius + b.radius - overlap * min(a.radius, b.radius);\n  let d = a.seatRest - b.seatRest;\n  return dot(d, d) < reach * reach;\n}\n\nfn process(p: Point, ctx: PointCtx) -> Point {\n  var q = p;\n  let i = ctx.index;\n  let a = lookupAt(p.prim.x);\n  let b = lookupAt(p.prim.y);\n  let c = lookupAt(p.prim.z);\n  let w = p.primuv;\n  // Every run: ride the posed body.\n  q.position = a.position * w.x + b.position * w.y + c.position * w.z;\n  q.normal = normalize(a.normal * w.x + b.normal * w.y + c.normal * w.z + vec3f(0.0, 1e-6, 0.0));\n  q.landmark = vec3f(0.0);\n  if (i < 14u) { q.landmark = lookupAt(i).landmark; }\n  // Cold: a new generation of the body (a new track, a reconnect, a reference capture, a new\n  // topology) packs again from the first stage, on this frame (the first-run path; `gen` keeps\n  // the generation last seen). The packing is in the groom frame, so on the same topology it\n  // comes out the same.\n  let cold = p.gen != ctx.params.generation;\n  q.gen = ctx.params.generation;\n  let stageNow = select(p.stage, 0.0, cold);\n  if (stageNow >= STAGES) { return q; }\n\n  let stage = u32(stageNow + 0.5);\n  if (stage == 0u) {\n    // The candidate in the groom frame: place, normal, body part, radius, priority, seat.\n    let here = (w.x * a.canon + w.y * b.canon) + w.z * c.canon;\n    let restNormal = normalize(cross(b.canon - a.canon, c.canon - a.canon) + vec3f(0.0, 1e-9, 0.0));\n    let m = vec3f(abs(here.x), here.y, here.z);\n    let shoulder = vec3f(0.187, 1.401, 0.019);\n    let elbow = vec3f(0.355, 1.207, 0.018);\n    let wrist = vec3f(0.49, 1.08, 0.21);\n    let hip = vec3f(0.109, 0.936, -0.006);\n    let knee = vec3f(0.152, 0.506, 0.028);\n    let ankle = vec3f(0.197, 0.072, 0.015);\n    // Parts: 0 torso, 1 head and neck, 2 upper arm, 3 forearm, 4 hand, 5 thigh, 6 shin, 7 foot.\n    var d = array<f32, 8>(\n      toSegment(m, vec3f(0.0, 1.4, 0.02), vec3f(0.0, 0.94, 0.0)) - 0.15,\n      min(toSegment(m, vec3f(0.0, 1.61, 0.035), vec3f(0.0, 1.66, 0.04)) - 0.1, toSegment(m, vec3f(0.0, 1.47, 0.0), vec3f(0.0, 1.56, 0.01)) - 0.065),\n      toSegment(m, shoulder, elbow) - 0.055,\n      toSegment(m, elbow, wrist) - 0.045,\n      toSegment(m, wrist, vec3f(0.53, 1.0, 0.36)) - 0.04,\n      toSegment(m, hip, knee) - 0.085,\n      toSegment(m, knee, ankle) - 0.055,\n      select(1.0, toSegment(m, vec3f(0.197, 0.05, -0.03), vec3f(0.2, 0.03, 0.17)) - 0.05, m.y < 0.13));\n    let share = array<f32, 8>(1.0, ctx.params.head, ctx.params.arms, ctx.params.forearms, ctx.params.hands, ctx.params.thighs, ctx.params.arms, ctx.params.feet);\n    var best = 0u;\n    var second = 1u;\n    if (d[1] < d[0]) { best = 1u; second = 0u; }\n    for (var k = 2u; k < 8u; k += 1u) {\n      if (d[k] < d[best]) { second = best; best = k; } else if (d[k] < d[second]) { second = k; }\n    }\n    // Blend the share across a part's border, so no cuff or collar of sizes shows.\n    var s = mix(0.5 * (share[best] + share[second]), share[best], smoothstep(0.0, 0.05, d[second] - d[best]));\n    // The face: smaller still.\n    if (best == 1u && m.y < 1.71 && restNormal.z > 0.35) { s *= 0.7; }\n    let u = hash1(i * 7u + 1u);\n    let lo = max(s * ctx.params.small, ctx.params.least);\n    let hi = max(s * ctx.params.big, lo * 1.2);\n    let radius = exp(mix(log(lo), log(hi), u));\n    // Not a seat: a sole (it would stand in the floor), or a surface inside the body (mouth,\n    // eyes, folds whose normal faces the part's axis).\n    var axisPoint = vec3f(0.0, clamp(m.y, 0.94, 1.4), 0.0);\n    if (best == 1u) { axisPoint = vec3f(0.0, clamp(m.y, 1.47, 1.64), 0.02); }\n    if (best == 2u) { axisPoint = axisOf(m, shoulder, elbow); }\n    if (best == 3u) { axisPoint = axisOf(m, elbow, wrist); }\n    if (best == 4u) { axisPoint = axisOf(m, wrist, vec3f(0.53, 1.0, 0.36)); }\n    if (best == 5u) { axisPoint = axisOf(m, hip, knee); }\n    if (best == 6u) { axisPoint = axisOf(m, knee, ankle); }\n    if (best == 7u) { axisPoint = axisOf(m, vec3f(0.197, 0.05, -0.03), vec3f(0.2, 0.03, 0.17)); }\n    let outward = normalize(m - axisPoint + vec3f(0.0, 1e-6, 0.0));\n    let n2 = vec3f(restNormal.x * select(-1.0, 1.0, here.x >= 0.0), restNormal.y, restNormal.z);\n    let inside = dot(n2, outward) < -0.2;\n    let sole = best == 7u && restNormal.y < -0.5;\n    q.rest = here;\n    q.restNormal = restNormal;\n    q.radius = radius;\n    q.part = f32(best);\n    q.prio = log(radius) + ctx.params.chance * 1.1 * hash1(i * 7u + 2u);\n    q.rise = 1.0 - ctx.params.sink;\n    q.seatRest = here + restNormal * (radius * q.rise);\n    q.state = select(0.0, 3.0, inside || sole);\n    q.stage = 1.0;\n    return q;\n  }\n\n  let state = u32(p.state + 0.5);\n  let n = ctx.count;\n  if (stage == 1u || stage == 3u || stage == 5u) {\n    // Keep the local best: undecided, and no undecided candidate it clashes with ranks higher.\n    if (state == 0u) {\n      var beaten = false;\n      for (var k = 0u; k < n; k += 1u) {\n        let o = pointAt(k);\n        if (k == i || o.state > 0.5 || o.prio < p.prio || (o.prio == p.prio && k > i)) { continue; }\n        if (clash(p, o, ctx.params.overlap)) { beaten = true; break; }\n      }\n      if (!beaten) { q.state = 1.0; }\n    }\n  } else if (stage == 2u || stage == 4u) {\n    // Drop what a kept one clashes with.\n    if (state == 0u) {\n      for (var k = 0u; k < n; k += 1u) {\n        let o = pointAt(k);\n        if (k == i || o.state < 0.5 || o.state > 1.5) { continue; }\n        if (clash(p, o, ctx.params.overlap)) { q.state = 2.0; break; }\n      }\n    }\n  } else if (stage == 6u) {\n    // The outer layer is final. A candidate whose skin point, seen straight from outside,\n    // passes further than Cover of its radius from every outer sphere is in a gap: it becomes an inner candidate, as large\n    // as the gap (Inner Fit times its distance to the nearest outer footprint), no larger than\n    // its own radius, sunk Inner Sink.\n    if (state == 0u || state == 2u) {\n      var gap = 1e9;\n      for (var k = 0u; k < n; k += 1u) {\n        let o = pointAt(k);\n        if (o.state < 0.5 || o.state > 1.5) { continue; }\n        // Looking at the skin point straight from outside (along its own normal): how far the\n        // line of sight passes from that sphere's centre, less Cover of its radius.\n        let toCentre = o.seatRest - p.rest;\n        let ahead = dot(toCentre, p.restNormal);\n        if (ahead < -o.radius) { continue; }\n        gap = min(gap, length(toCentre - p.restNormal * max(ahead, 0.0)) - o.radius * ctx.params.cover);\n      }\n      q.state = select(2.0, 4.0, gap > ctx.params.least * 0.25);\n      let r = clamp(gap * ctx.params.innerFit, ctx.params.least, p.radius * ctx.params.inner);\n      q.radius = r;\n      q.rise = 1.0 - ctx.params.innerSink;\n      q.seatRest = p.rest + p.restNormal * (r * q.rise);\n      // The bigger gap is filled first.\n      q.prio = log(r) + 0.1 * hash1(i * 7u + 3u);\n    }\n  } else if (stage == 7u || stage == 9u || stage == 11u) {\n    // Inner candidates: keep the local best among themselves; on the last round drop the rest.\n    if (state == 4u) {\n      var beaten = false;\n      for (var k = 0u; k < n; k += 1u) {\n        let o = pointAt(k);\n        if (k == i || o.state < 3.5 || o.state > 4.5 || o.prio < p.prio || (o.prio == p.prio && k > i)) { continue; }\n        if (clash(p, o, ctx.params.innerOverlap)) { beaten = true; break; }\n      }\n      if (!beaten) { q.state = 5.0; } else if (stage == 11u) { q.state = 2.0; }\n    }\n  } else if (stage == 8u || stage == 10u) {\n    if (state == 4u) {\n      for (var k = 0u; k < n; k += 1u) {\n        let o = pointAt(k);\n        if (k == i || o.state < 4.5) { continue; }\n        if (clash(p, o, ctx.params.innerOverlap)) { q.state = 2.0; break; }\n      }\n    }\n  }\n  q.stage = stageNow + 1.0;\n  return q;\n}\n",
+          "generation": -1
+        },
+        "position": {
+          "x": 320,
+          "y": 6400
+        },
+        "type": "pointKernel"
+      },
+      "nd_kernel_spheres": {
+        "definitionVersion": 1,
+        "id": "nd_kernel_spheres",
+        "label": "kernel_spheres",
+        "parameters": {
+          "attributes": "[{\"name\":\"position\",\"type\":\"vec3f\",\"default\":[0,0,0],\"semantic\":\"position\"},{\"name\":\"vel\",\"type\":\"vec3f\",\"default\":[0,0,0]},{\"name\":\"seat\",\"type\":\"vec3f\",\"default\":[0,0,0]},{\"name\":\"seatLast\",\"type\":\"vec3f\",\"default\":[0,0,0]},{\"name\":\"tint\",\"type\":\"vec4f\",\"default\":[1,1,1,1]},{\"name\":\"near\",\"type\":\"vec4u\",\"default\":[0,0,0,0]},{\"name\":\"near2\",\"type\":\"vec4u\",\"default\":[0,0,0,0]},{\"name\":\"near3\",\"type\":\"vec4u\",\"default\":[0,0,0,0]},{\"name\":\"src\",\"type\":\"u32\",\"default\":[0]},{\"name\":\"size\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"radius\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"layer\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"rough\",\"type\":\"f32\",\"default\":[0.28]},{\"name\":\"metal\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"gen\",\"type\":\"f32\",\"default\":[-1]},{\"name\":\"stage\",\"type\":\"f32\",\"default\":[0]}]",
+          "capacity": 3072,
+          "iterations": 3,
+          "substeps": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "clamp(ceil(delta * 120 - 0.01), 1, 12)"
+              },
+              "static": {
+                "kind": "static",
+                "value": 4
+              }
+            },
+            "mode": "expression"
+          },
+          "kernel": "// THE SPHERES (NEXT-LOOKS.md section 6, motion M1 Jostle). One sphere per slot, taken from the\n// seats kernel_spheres_anchors packed in the groom frame: its outer layer first, then its\n// inner layer, then nothing (a slot past the last sphere draws nothing). Each sphere is held\n// to its SEAT (its skin point, posed, lifted along the skin's normal by its radius less what\n// it sinks in) by a damped spring:\n//   - natural frequency from its size: Big Hz at Big At metres of radius, Small Hz at Small At,\n//     log-interpolated between, times Spring (the panel), so a big sphere swings slower than a\n//     small one; damping ratio Damping (the panel's Bounce: low rings longer), a little\n//     different per sphere so neighbours do not move in step;\n//   - Lag is the share of its seat's travel a sphere of radius Big At has to catch up on its\n//     spring (a smaller one in proportion to its radius; the rest it is given at once), so a\n//     fast move leaves the big ones behind, a stop throws them on past the seat and the spring\n//     brings them back with an overshoot or two, while the small ones on hands, feet and face\n//     stay on and keep a gesture readable;\n//   - Gravity times Sag pulls on it at rest too: a slight sag, more on the big, softer ones.\n// After the spring (run 0 of each substep) two Jacobi runs (Iterations 3) settle what it ran into:\n//   - its up to 12 nearest of its own layer, found every frame among all the spheres (so a\n//     forearm's spheres meet the chest's when the arms cross), push it out to touching but\n//     never further than their seats were apart in the rest pose (the packing allows a little\n//     overlap there, so nothing pushes at rest), shared by mass (radius cubed);\n//   - then every limb but its own and the ones next to it, a capsule round the body's\n//     landmarks (kernel_roots' radii times Limbs, kept inside the body), which it may sink into\n//     no deeper than into its own skin; the limb has the last word;\n//   - it moves out of its neighbours no faster than Pop Speed, so a look switched in on a\n//     squeezing pose (arms down at the sides) eases apart, never flings (a limb pushes at once);\n//   - the floor: centre at least its radius up, with Friction.\n// Places and speeds are settled apart (split impulses): a push moves a sphere but gives it no\n// speed; closing speed into a neighbour, a limb or the floor is taken away, and a hit faster\n// than Bounce Speed comes back with Restitution of it. Two pressed spheres lose Rub of their\n// speed against each other, and a sphere that touched anything loses Stick of its speed, so a\n// crowd squeezed between two limbs settles instead of rattling, while spheres flung together\n// keep their swing.\n// Reseeds at the seat, with no speed, holding still for that frame: on its first run, when\n// Generation changes (the first-run path: a new track, a reconnect, a reference capture; `gen`\n// keeps the last seen), and, one sphere, when its seat jumps further than Snap in one frame.\n// Capacity must hold every seat the packing keeps (1,847 on the fixture and 1,945 on the\n// recorded live take at the defaults, of 3,072 slots); a seat past it is not drawn.\n// @use lot\nstruct Params {\n  size: f32,        // @default 1  Every radius, as a share (the panel's Size).\n  spring: f32,      // @default 1  Every natural frequency, as a share (the panel's Spring).\n  damping: f32,     // @default 0.25  Damping ratio (the panel's Bounce): 1 settles without overshoot, low rings longer.\n  dampVary: f32,    // @default 0.17  How much the damping ratio differs from sphere to sphere, as a share.\n  sag: f32,         // @default 0.35  Share of gravity the spring does not hold at rest (the panel's Sag).\n  bigHz: f32,       // @default 3  Natural frequency of a sphere of radius Big At.\n  bigAt: f32,       // @default 0.05  That radius, in metres.\n  smallHz: f32,     // @default 6  Natural frequency of a sphere of radius Small At.\n  smallAt: f32,     // @default 0.015  That radius, in metres.\n  lag: f32,         // @default 0.5  Share of its seat's travel a sphere of radius Big At catches up on its spring; a smaller one in proportion to its radius.\n  gravity: f32,     // @default 9.81  Gravity, metres per second squared.\n  restitution: f32, // @default 0.3  Share of its approach speed a sphere keeps when it hits another, the floor or a limb.\n  bounceSpeed: f32, // @default 0.25  Slowest approach, in metres per second, that bounces at all.\n  friction: f32,    // @default 0.15  Share of its sideways speed a sphere on the floor loses, each substep.\n  rub: f32,         // @default 0.3  Share of the speed of two pressed spheres against each other lost on each run that presses them.\n  stick: f32,       // @default 0.04  Share of its speed a sphere that touches another, a limb or the floor loses each substep.\n  limbs: f32,       // @default 0.75  The limbs' collider radii (kernel_roots' radii) as a share: kept inside the body, so a crossed arm rests on the chest's spheres, not on a capsule wider than the chest.\n  popSpeed: f32,    // @default 0.4  Fastest a sphere is pushed out of its neighbours, in metres per second.\n  margin: f32,      // @default 0.05  How far apart two spheres may be, beyond touching, and still be neighbours this frame, in metres.\n  snap: f32,        // @default 0.35  A seat that jumps further than this in one frame reseeds its sphere, in metres.\n  generation: f32,  // @default -1  The body's generation: a change takes the first-run path (every sphere onto its seat, no speed). Static until the reset route (SPEC T1942b) binds it to op('expression_generation').chan.generation.\n  colorA: vec3f,    // @default [0.85, 0.08, 0.25]  The first of five colours dealt in patches over the body.\n  colorB: vec3f,    // @default [0.12, 0.25, 0.9]\n  colorC: vec3f,    // @default [0.95, 0.55, 0.05]\n  colorD: vec3f,    // @default [0.5, 0.1, 0.75]\n  colorE: vec3f,    // @default [0.92, 0.8, 0.66]\n  lotSize: f32,     // @default 0.16  Size of a colour patch, in metres of the groom frame.\n  stray: f32,       // @default 0.2  Share of spheres that take another patch's colour.\n  valueVary: f32,   // @default 0.25  How much spheres differ in value.\n  metalShare: f32,  // @default 0.1  Share of outer spheres that are metal (accents).\n  roughLo: f32,     // @default 0.2  Roughness range, dealt per sphere.\n  roughHi: f32,     // @default 0.35\n  innerDark: f32,   // @default 0.3  Value of an inner sphere, as a share of its colour.\n}\n\nstruct Lookup {\n  position: vec3f,\n  normal: vec3f,\n  rest: vec3f,\n  restNormal: vec3f,\n  landmark: vec3f,\n  radius: f32,\n  rise: f32,\n  part: f32,\n  state: f32,\n}\n\nfn hash1(n: u32) -> f32 {\n  var h = (n + 1u) * 2654435761u;\n  h = (h ^ (h >> 15u)) * 2246822519u;\n  h = (h ^ (h >> 13u)) * 3266489917u;\n  return f32((h ^ (h >> 16u)) >> 8u) * (1.0 / 16777216.0);\n}\n\nfn closest(p: vec3f, a: vec3f, b: vec3f) -> vec3f {\n  let ab = b - a;\n  let t = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-8), 0.0, 1.0);\n  return a + ab * t;\n}\n\n// Capsules round the body's landmarks (slots: shoulder L, R, hip L, R, neck, crown, elbow L,\n// R, wrist L, R, knee L, R, ankle L, R): 0 torso, 1 head, 2 3 upper arms, 4 5 forearms with\n// the hands, 6 7 thighs, 8 9 shins, 10 11 feet. The radii are kernel_roots'.\nconst RADII = array<f32, 12>(0.15, 0.105, 0.055, 0.055, 0.047, 0.047, 0.085, 0.085, 0.058, 0.058, 0.06, 0.06);\n// The capsules a sphere on each capsule's part does not collide with: its own and the next.\nconst NEXT = array<u32, 12>(0xCFu, 0x3u, 0x15u, 0x29u, 0x14u, 0x28u, 0x1C1u, 0x2C1u, 0x540u, 0xA80u, 0x500u, 0xA00u);\n\nfn landmark(slot: u32) -> vec3f {\n  return lookupAt(slot).landmark;\n}\n\nfn capsule(c: u32) -> array<vec3f, 2> {\n  if (c == 0u) { return array<vec3f, 2>((landmark(0u) + landmark(1u)) * 0.5, (landmark(2u) + landmark(3u)) * 0.5); }\n  if (c == 1u) { return array<vec3f, 2>(mix(landmark(4u), landmark(5u), 0.45), mix(landmark(4u), landmark(5u), 0.62)); }\n  if (c == 2u || c == 3u) { return array<vec3f, 2>(landmark(c - 2u), landmark(c + 4u)); }\n  if (c == 4u || c == 5u) {\n    let e = landmark(c + 2u);\n    let w = landmark(c + 4u);\n    return array<vec3f, 2>(e, w + (w - e) * 0.35);\n  }\n  if (c == 6u || c == 7u) { return array<vec3f, 2>(landmark(c - 4u), landmark(c + 4u)); }\n  if (c == 8u || c == 9u) { return array<vec3f, 2>(landmark(c + 2u), landmark(c + 4u)); }\n  let ankle = landmark(c + 2u);\n  return array<vec3f, 2>(ankle, ankle);\n}\n\nfn process(p: Point, ctx: PointCtx) -> Point {\n  var q = p;\n  let i = ctx.index;\n\n  // A new generation of the body (a new track, a reconnect, a reference capture, a new\n  // topology) takes the first-run path: the seats are taken again (kernel_spheres_anchors packs\n  // again on the same frame), every sphere goes onto its seat with no speed and keeps its\n  // neighbours, and nothing moves until the next frame.\n  let renewed = p.gen != ctx.params.generation;\n  q.gen = ctx.params.generation;\n  // First run: which seat this slot holds (outer seats in order, then inner ones).\n  if (p.stage < 0.5 || renewed) {\n    var outer = 0u;\n    var found = 0xffffffffu;\n    var layer = 0.0;\n    for (var k = 0u; k < ctx.lookup.count; k += 1u) {\n      if (abs(lookupAt(k).state - 1.0) < 0.5) {\n        if (outer == i) { found = k; layer = 1.0; break; }\n        outer += 1u;\n      }\n    }\n    if (found == 0xffffffffu) {\n      var inner = outer;\n      for (var k = 0u; k < ctx.lookup.count; k += 1u) {\n        if (abs(lookupAt(k).state - 5.0) < 0.5) {\n          if (inner == i) { found = k; layer = 2.0; break; }\n          inner += 1u;\n        }\n      }\n    }\n    q.src = found;\n    q.layer = layer;\n    if (p.stage < 0.5) {\n      q.near = vec4u(i);\n      q.near2 = vec4u(i);\n      q.near3 = vec4u(i);\n    }\n    q.stage = 1.0;\n  }\n  if (q.layer < 0.5) {\n    q.size = 0.0;\n    q.radius = 0.0;\n    q.position = vec3f(0.0, 0.5, 0.0);\n    return q;\n  }\n\n  let a = lookupAt(q.src);\n  let r = a.radius * ctx.params.size;\n  let rise = a.rise;\n  let seatNow = a.position + a.normal * (r * rise);\n  q.radius = r;\n\n  // Onto the seat with no speed: every sphere on its first run and on a new generation, this\n  // one when its seat jumped further than Snap in one frame. Stage 1.5 holds it there for the\n  // rest of the frame; the next frame it moves again.\n  let frameStart = ctx.substep == 0u && ctx.iteration == 0u;\n  let jumped = frameStart && length(seatNow - p.seat) > ctx.params.snap;\n  if (q.stage < 1.25 || jumped) {\n    q.position = seatNow;\n    q.vel = vec3f(0.0);\n    q.seat = seatNow;\n    q.seatLast = seatNow;\n    q.stage = 1.5;\n  } else if (q.stage < 1.75 && frameStart) {\n    q.stage = 2.0;\n  }\n\n  let dt = ctx.delta;\n  if (dt > 0.0 && q.stage > 1.75) {\n    let steps = f32(max(ctx.substeps, 1u));\n    if (ctx.iteration == 0u) {\n      if (ctx.substep == 0u) {\n        q.seatLast = q.seat;\n        // This frame's neighbours: the 12 of its own layer nearest to touching, among all.\n        var gapOf = array<f32, 12>(1e9, 1e9, 1e9, 1e9, 1e9, 1e9, 1e9, 1e9, 1e9, 1e9, 1e9, 1e9);\n        var slotOf = array<u32, 12>(i, i, i, i, i, i, i, i, i, i, i, i);\n        for (var k = 0u; k < ctx.count; k += 1u) {\n          let o = pointAt(k);\n          if (o.layer < 0.5) { break; }\n          if (k == i || abs(o.layer - q.layer) > 0.5) { continue; }\n          let g = length(o.position - q.position) - (o.radius + r);\n          if (g > ctx.params.margin || g >= gapOf[11]) { continue; }\n          var j = 11u;\n          while (j > 0u && gapOf[j - 1u] > g) {\n            gapOf[j] = gapOf[j - 1u];\n            slotOf[j] = slotOf[j - 1u];\n            j -= 1u;\n          }\n          gapOf[j] = g;\n          slotOf[j] = k;\n        }\n        q.near = vec4u(slotOf[0], slotOf[1], slotOf[2], slotOf[3]);\n        q.near2 = vec4u(slotOf[4], slotOf[5], slotOf[6], slotOf[7]);\n        q.near3 = vec4u(slotOf[8], slotOf[9], slotOf[10], slotOf[11]);\n      }\n      // The spring, toward where the seat is at the end of this substep.\n      let f0 = f32(ctx.substep) / steps;\n      let f1 = f32(ctx.substep + 1u) / steps;\n      let seatFrom = mix(q.seatLast, seatNow, f0);\n      let seatTo = mix(q.seatLast, seatNow, f1);\n      let seatVel = (seatTo - seatFrom) / dt;\n      let lagShare = clamp(ctx.params.lag * r / ctx.params.bigAt, 0.0, 1.0);\n      var x = q.position + (seatTo - seatFrom) * (1.0 - lagShare);\n      let t = clamp(log(r / ctx.params.smallAt) / log(ctx.params.bigAt / ctx.params.smallAt), -0.5, 1.5);\n      let hz = exp(mix(log(ctx.params.smallHz), log(ctx.params.bigHz), t)) * ctx.params.spring;\n      let omega = 6.2831853 * hz;\n      let zeta = max(ctx.params.damping * (1.0 + ctx.params.dampVary * (hash1(q.src * 3u + 1u) * 2.0 - 1.0)), 0.02);\n      let acc = (seatTo - x) * (omega * omega) - (q.vel - seatVel * lagShare) * (2.0 * zeta * omega) - vec3f(0.0, ctx.params.gravity * ctx.params.sag, 0.0);\n      let v = q.vel + acc * dt;\n      q.vel = v;\n      q.position = x + v * dt;\n      q.seat = seatTo;\n    } else {\n      // Contacts with this frame's neighbours, Jacobi: every sphere reads where the others\n      // were after the spring, and moves by the average of its pushes. Places and speeds are\n      // settled apart (split impulses): a push moves a sphere but gives it no speed, so a sphere\n      // squeezed out of an overlap is not thrown; a sphere closing on another loses that\n      // closing speed, shared by mass, and keeps Restitution of it if it hit faster than\n      // Bounce Speed.\n      let restSeat = a.rest + a.restNormal * (r * rise);\n      var push = vec3f(0.0);\n      var kick = vec3f(0.0);\n      var count = 0.0;\n      for (var k = 0u; k < 12u; k += 1u) {\n        var j = q.near[k & 3u];\n        if (k > 7u) { j = q.near3[k & 3u]; } else if (k > 3u) { j = q.near2[k & 3u]; }\n        if (j == i) { continue; }\n        let o = pointAt(j);\n        if (o.layer < 0.5) { continue; }\n        let b = lookupAt(o.src);\n        let restGap = length(restSeat - (b.rest + b.restNormal * (o.radius * b.rise)));\n        let want = min(restGap, r + o.radius);\n        let d = q.position - o.position;\n        let dist = length(d);\n        if (dist >= want || dist < 1e-6) { continue; }\n        let normal = d / dist;\n        let mine = r * r * r;\n        let theirs = o.radius * o.radius * o.radius;\n        let share = theirs / (mine + theirs);\n        push += normal * ((want - dist) * share);\n        let closing = dot(q.vel - o.vel, normal);\n        if (closing < 0.0) {\n          let back = select(0.0, ctx.params.restitution, closing < -ctx.params.bounceSpeed);\n          kick -= normal * (closing * share * (1.0 + back));\n        }\n        // Spheres pressed together rub: Rub of their speed against each other is lost, so a\n        // crowd squeezed between two limbs settles, while spheres flung out together keep going.\n        kick -= (q.vel - o.vel) * (share * ctx.params.rub);\n        count += 1.0;\n      }\n      // A sphere is pushed out of its neighbours no faster than Pop Speed: a look switched in on\n      // a pose that squeezes spheres together (arms down beside the body) eases them apart.\n      var shove = push / max(count, 1.0);\n      let shoveBy = length(shove);\n      if (shoveBy > ctx.params.popSpeed * dt) { shove *= ctx.params.popSpeed * dt / shoveBy; }\n      var x = q.position + shove;\n      var v = q.vel + kick / max(count, 1.0);\n      // Every limb but its own and the next: no deeper into it than into its own skin. The limb\n      // has the last word: a sphere caught between a limb and its neighbours (a hand on the other\n      // arm, the inner thighs in a crouch) rests on the limb and overlaps them.\n      let rest = a.rest;\n      let side = select(1u, 0u, rest.x >= 0.0);\n      let parts = array<u32, 8>(0u, 1u, 2u, 4u, 4u, 6u, 8u, 10u);\n      var own = parts[u32(a.part + 0.5)];\n      if (own >= 2u) { own += side; }\n      let skip = NEXT[own];\n      let deep = r * rise;\n      var hit = false;\n      for (var c = 0u; c < 12u; c += 1u) {\n        if (((skip >> c) & 1u) == 1u) { continue; }\n        let ends = capsule(c);\n        let least = RADII[c] * ctx.params.limbs + deep;\n        let onAxis = closest(x, ends[0], ends[1]);\n        let away = x - onAxis;\n        let far = length(away);\n        if (far < least) {\n          let out = select(vec3f(0.0, 1.0, 0.0), away / far, far > 1e-6);\n          x = onAxis + out * least;\n          v -= out * min(dot(v, out), 0.0);\n          hit = true;\n        }\n      }\n      // The floor: centre at least its radius up, with friction.\n      var floored = false;\n      if (x.y < r) {\n        x.y = r;\n        if (v.y < -ctx.params.bounceSpeed) { v.y = -v.y * ctx.params.restitution; } else { v.y = max(v.y, 0.0); }\n        v.x *= 1.0 - ctx.params.friction;\n        v.z *= 1.0 - ctx.params.friction;\n        floored = true;\n      }\n      // A sphere that touched anything this substep rubs: Stick of its speed is lost (once a\n      // substep, on its last run), so a sphere pressed between others settles instead of rattling.\n      if ((count > 0.0 || hit || floored) && ctx.iteration + 1u == ctx.iterations) { v *= 1.0 - ctx.params.stick; }\n      q.position = x;\n      q.vel = v;\n    }\n  }\n\n  // What is drawn: the radius, and a colour and finish fixed by its place in the groom frame.\n  q.size = r;\n  let here = a.rest;\n  let lot = max(ctx.params.lotSize, 0.01);\n  let bent = here + vec3f(sin(here.y * 9.0 + here.z * 5.0), sin(here.z * 8.0 + here.x * 6.0), sin(here.x * 7.0 + here.y * 4.0)) * (lot * 0.45);\n  let cell = vec3u(vec3i(floor(bent / lot)) + vec3i(512));\n  var h = (cell.x * 73856093u) ^ (cell.y * 19349663u) ^ (cell.z * 83492791u);\n  h = (h ^ (h >> 15u)) * 2246822519u;\n  h = (h ^ (h >> 13u)) * 3266489917u;\n  var pick = hashLot(h, 5u);\n  if (hash1(q.src * 3u + 2u) < ctx.params.stray) { pick = u32(hash1(q.src * 3u + 3u) * 4.999); }\n  let palette = array<vec3f, 5>(ctx.params.colorA, ctx.params.colorB, ctx.params.colorC, ctx.params.colorD, ctx.params.colorE);\n  var colour = palette[pick] * (1.0 - ctx.params.valueVary * 0.5 + ctx.params.valueVary * hash1(q.src * 3u + 4u));\n  let metal = q.layer < 1.5 && hash1(q.src * 5u + 7u) < ctx.params.metalShare;\n  q.metal = select(0.0, 1.0, metal);\n  if (q.layer > 1.5) { colour *= ctx.params.innerDark; }\n  q.tint = vec4f(colour, 1.0);\n  q.rough = mix(ctx.params.roughLo, ctx.params.roughHi, hash1(q.src * 5u + 8u));\n  return q;\n}\n",
+          "size": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('slider_spheres_size').chan.size"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1
+              }
+            },
+            "mode": "expression"
+          },
+          "spring": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('slider_spheres_spring').chan.spring"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1
+              }
+            },
+            "mode": "expression"
+          },
+          "damping": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('slider_spheres_bounce').chan.bounce"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.25
+              }
+            },
+            "mode": "expression"
+          },
+          "sag": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('slider_spheres_sag').chan.sag"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.35
+              }
+            },
+            "mode": "expression"
+          },
+          "generation": -1
+        },
+        "position": {
+          "x": 320,
+          "y": 6600
+        },
+        "type": "pointKernel"
+      },
+      "nd_mesh_spheres": {
+        "definitionVersion": 1,
+        "id": "nd_mesh_spheres",
+        "label": "mesh_spheres",
+        "parameters": {
+          "bounds": "0,0,0,1.0001",
+          "clipFrames": 0,
+          "clips": "",
+          "file": "media/pom-pom-mirror/spheres.glb",
+          "frame": "object",
+          "frameOrigin": "sphere@0,0,0",
+          "joints": "",
+          "parts": "",
+          "select": "sphere",
+          "triangles": 320,
+          "vertices": 162
+        },
+        "position": {
+          "x": 320,
+          "y": 6000
+        },
+        "type": "meshFileIn"
+      },
+      "nd_mesh_spheres_shadow": {
+        "definitionVersion": 1,
+        "id": "nd_mesh_spheres_shadow",
+        "label": "mesh_spheres_shadow",
+        "parameters": {
+          "bounds": "0,0,0,1.0001",
+          "clipFrames": 0,
+          "clips": "",
+          "file": "media/pom-pom-mirror/spheres.glb",
+          "frame": "object",
+          "frameOrigin": "sphere_shadow@0,0,0",
+          "joints": "",
+          "parts": "",
+          "select": "sphere_shadow",
+          "triangles": 80,
+          "vertices": 42
+        },
+        "position": {
+          "x": 320,
+          "y": 6200
+        },
+        "type": "meshFileIn"
+      },
+      "nd_material_spheres": {
+        "definitionVersion": 1,
+        "id": "nd_material_spheres",
+        "label": "material_spheres",
+        "parameters": {
+          "color": [
+            1,
+            1,
+            1,
+            1
+          ],
+          "metallic": 0,
+          "model": "pbr",
+          "roughness": 0.3,
+          "source": "// A sphere: glossy plastic (a pigment under a clear finish), or, for the metal accents, a\n// coloured metal like a glass bauble's silvering. The colour arrives as the tint, the finish\n// per sphere from kernel_spheres (rough, metal). Nothing is painted as shade: the dark\n// between spheres is the lights' own shadow and the inner layer's darker colour.\nstruct Params {\n  metalLift: f32,  // @default 1.4  How much brighter a metal accent's colour is than its pigment (a metal shows its colour only in its reflections).\n  metalRough: f32, // @default 0.18  Roughness of a metal accent.\n};\n\nstruct Instance {\n  rough: f32,  // @default 0.28\n  metal: f32,  // @default 0\n};\n\nfn surface(s: SurfaceIn, p: Params) -> SurfaceOut {\n  var o = surfaceDefaults(s);\n  let metal = s.instance.metal;\n  let c = s.albedo.rgb * mix(1.0, p.metalLift, metal);\n  o.albedo = vec4f(min(c, vec3f(1.0)), 1.0);\n  o.metallic = metal;\n  o.roughness = mix(s.instance.rough, p.metalRough, metal);\n  return o;\n}\n"
+        },
+        "position": {
+          "x": 640,
+          "y": 6200
+        },
+        "type": "materialWgsl"
+      },
+      "nd_geometry_spheres": {
+        "definitionVersion": 1,
+        "id": "nd_geometry_spheres",
+        "label": "geometry_spheres",
+        "parameters": {
+          "material": "material_spheres",
+          "mode": "instances",
+          "shape": "mesh",
+          "scale": {
+            "bindings": {
+              "map": {
+                "attribute": "size",
+                "kind": "map"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1
+              }
+            },
+            "mode": "map"
+          },
+          "tint": {
+            "bindings": {
+              "map": {
+                "attribute": "tint",
+                "kind": "map"
+              },
+              "static": {
+                "kind": "static",
+                "value": [
+                  1,
+                  1,
+                  1,
+                  1
+                ]
+              }
+            },
+            "mode": "map"
+          }
+        },
+        "position": {
+          "x": 640,
+          "y": 6600
+        },
+        "type": "geometry",
+        "ui": {
+          "bypassed": true
+        }
+      },
+      "nd_slider_spheres_size": {
+        "definitionVersion": 2,
+        "id": "nd_slider_spheres_size",
+        "label": "slider_spheres_size",
+        "parameters": {
+          "caption": "Spheres size (x)",
+          "channel": "size",
+          "defaultValue": 1,
+          "max": 1.4,
+          "min": 0.7,
+          "step": 0,
+          "value": 1
+        },
+        "position": {
+          "x": -640,
+          "y": 1400
+        },
+        "type": "slider"
+      },
+      "nd_slider_spheres_spring": {
+        "definitionVersion": 2,
+        "id": "nd_slider_spheres_spring",
+        "label": "slider_spheres_spring",
+        "parameters": {
+          "caption": "Spheres spring (x Hz)",
+          "channel": "spring",
+          "defaultValue": 1,
+          "max": 2,
+          "min": 0.4,
+          "step": 0,
+          "value": 1
+        },
+        "position": {
+          "x": -640,
+          "y": 1540
+        },
+        "type": "slider"
+      },
+      "nd_slider_spheres_bounce": {
+        "definitionVersion": 2,
+        "id": "nd_slider_spheres_bounce",
+        "label": "slider_spheres_bounce",
+        "parameters": {
+          "caption": "Spheres settle (damping ratio: low bounces)",
+          "channel": "bounce",
+          "defaultValue": 0.25,
+          "max": 1,
+          "min": 0.08,
+          "step": 0,
+          "value": 0.25
+        },
+        "position": {
+          "x": -640,
+          "y": 1680
+        },
+        "type": "slider"
+      },
+      "nd_slider_spheres_sag": {
+        "definitionVersion": 2,
+        "id": "nd_slider_spheres_sag",
+        "label": "slider_spheres_sag",
+        "parameters": {
+          "caption": "Spheres sag (share of gravity)",
+          "channel": "sag",
+          "defaultValue": 0.35,
+          "max": 1,
+          "min": 0,
+          "step": 0,
+          "value": 0.35
+        },
+        "position": {
+          "x": -640,
+          "y": 1820
+        },
+        "type": "slider"
       }
     },
     "revision": 0
