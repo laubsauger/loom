@@ -65,7 +65,7 @@ function graph(boxShadowOnly: boolean): GraphDocument {
     node("boxGeo", "geometry", { mode: "surface", shadowOnly: boxShadowOnly }, "boxgeo1"),
     node("cam", "camera", { eye: [...EYE], lookAt: [0, 0, 0] }, "cam1"),
     node("sun", "light", { kind: "directional", direction: [1, -1, 0], intensity: 1, shadows: true, shadowExtent: 4, shadowSoftness: 0 }, "sun1"),
-    node("shot", "render", { scenes: "floorgeo1 boxgeo1", camera: "cam1", lights: "sun1", ambientColor: [1, 1, 1, 1], ambientIntensity: 0.12, shadowOutput: true, depthOutput: true }, "shot1"),
+    node("shot", "render", { shading: "loom", scenes: "floorgeo1 boxgeo1", camera: "cam1", lights: "sun1", ambientColor: [1, 1, 1, 1], ambientIntensity: 0.12, shadowOutput: true, depthOutput: true }, "shot1"),
     node("out", "output", {}, "out1"),
   ];
   return {

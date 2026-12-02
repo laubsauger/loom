@@ -23,7 +23,7 @@ Consumers: the pom-pom looks in `projects/pom-pom-mirror/NEXT-LOOKS.md` (Satin R
   diffuse and a backlit lobe, on Lines only.
 
 House conventions this keeps: the diffuse carries no 1/π (a white Lambert under a light of
-intensity 1 returns N·L), the GGX lobe is `D·V·F·N·L` per unit intensity, and the environment
+intensity 1 returns N·L; this is the Render's Loom shading, and Physical has it since T1940b, §6), the GGX lobe is `D·V·F·N·L` per unit intensity, and the environment
 terms are physical (diffuse = albedo × average radiance, specular = F × radiance). So under a
 direct light a microfacet lobe is 1/π of what a physical renderer pairs with the same diffuse;
 the new lobes follow GGX's convention, not the diffuse's (recorded, not changed: §6).
@@ -156,8 +156,17 @@ The leaves' two draws (the picture and the mirror picture) 1.31 ms against 1.31 
 ratios 0.87 to 1.10, median 1.02: the timer's step), the frame 5.90 ms against 5.96 ms. The
 transmission costs what the fake cost.
 
-## 6. Recorded, not changed
+## 6. Recorded, then changed (T1940b)
 
 Under direct lights the diffuse is π times what a physical renderer pairs with the GGX lobe (§1).
 The lobes take GGX's side so a sheen sits on a GGX highlight as it does elsewhere; whether the
 house diffuse or the house specular should move is a separate question for the whole PBR model.
+
+T1940b answered it on the Render: Shading, Physical (the default for a new Render) or Loom (§1's
+convention; a document saved before the choice opens as Loom). Physical puts 1/π on every term
+a direct light lights the way a matte surface is lit: the diffuse of every model, Wrap,
+Transmission (KHR's BTDF is color/π), the Hair model's scatter, a projector's throw, and a Phong
+highlight with its diffuse. GGX, sheen, fibre, the Hair model's glints, the ambient and the
+environment are unchanged. So the white-furnace bound of §D2 holds in both shadings (it is the
+environment's), and under Physical a light and an environment that deliver the same irradiance
+light a matte surface the same.

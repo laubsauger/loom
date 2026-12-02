@@ -53,7 +53,7 @@ export async function kernelPoints(kernel: string, attributes: string, capacity:
         node("material_dot", "materialUnlit", [0, 0], {}, { label: "material_dot" }),
         node("geometry_read", "geometry", [0, 0], { mode: "points", material: "material_dot" }, { label: "geometry_read" }),
         node("camera_any", "camera", [0, 0], {}, { label: "camera_any" }),
-        node("render_shot", "render", [0, 0], { scenes: "geometry_read", camera: "camera_any", lights: "" }, { label: "render_shot" }),
+        node("render_shot", "render", [0, 0], { shading: "loom", scenes: "geometry_read", camera: "camera_any", lights: "" }, { label: "render_shot" }),
         node("output_frame", "output", [0, 0], {}, { label: "output_frame" }),
       ],
       [...(grid === undefined ? [] : [edge("grid-read", ["grid_read", "out"], ["kernel_read", "in"])]), ...(fed === undefined ? [] : [edge("source-read", ["kernel_source", "out"], ["kernel_read", "in"])]), edge("read-geo", ["kernel_read", "out"], ["geometry_read", "points"]), edge("shot-out", ["render_shot", "out"], ["output_frame", "input"])],

@@ -1054,13 +1054,14 @@
         "type": "pointSphere"
       },
       "shotA": {
-        "definitionVersion": 1,
+        "definitionVersion": 2,
         "id": "shotA",
         "label": "render_shotA",
         "parameters": {
           "camera": "camera_A",
           "lights": "",
-          "scenes": "geometry_dots geometry_links"
+          "scenes": "geometry_dots geometry_links",
+          "shading": "loom"
         },
         "position": {
           "x": -1400,
@@ -1069,13 +1070,14 @@
         "type": "render"
       },
       "shotB": {
-        "definitionVersion": 1,
+        "definitionVersion": 2,
         "id": "shotB",
         "label": "render_shotB",
         "parameters": {
           "camera": "camera_B",
           "lights": "",
-          "scenes": "geometry_impactsB geometry_raysB"
+          "scenes": "geometry_impactsB geometry_raysB",
+          "shading": "loom"
         },
         "position": {
           "x": -1100,

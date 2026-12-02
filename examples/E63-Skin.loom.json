@@ -485,7 +485,7 @@
         "type": "pointTopology"
       },
       "shot": {
-        "definitionVersion": 1,
+        "definitionVersion": 2,
         "id": "shot",
         "label": "render_shot",
         "parameters": {
@@ -505,7 +505,8 @@
           ],
           "camera": "camera1",
           "lights": "light_key light_rim",
-          "scenes": "geometry_dots geometry_open geometry_closed"
+          "scenes": "geometry_dots geometry_open geometry_closed",
+          "shading": "loom"
         },
         "position": {
           "x": -220,

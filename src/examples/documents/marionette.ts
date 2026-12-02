@@ -204,6 +204,7 @@ export const marionetteDocument = document(
         eye: [0, 0, 2.6], lookAt: [0, 0, 0], fov: 45, near: 0.1, far: 20, ortho: false,
       }, { label: "camera_eye" }),
       node("shot", "render", [-720, -160], {
+        shading: "loom",
         scenes: "geometry_marks", camera: "camera_eye", lights: "",
         ambientColor: [0, 0, 0, 1], ambientIntensity: 0,
         background: [0, 0, 0, 1],

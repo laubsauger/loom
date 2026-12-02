@@ -2359,7 +2359,7 @@
         "type": "materialUnlit"
       },
       "shot": {
-        "definitionVersion": 1,
+        "definitionVersion": 2,
         "id": "shot",
         "label": "render_shot",
         "parameters": {
@@ -2382,7 +2382,8 @@
           "environmentIntensity": 0,
           "environmentTaps": 4,
           "lights": "light_halo light_accent light_amber light_flash light_cyan light_key light_rim",
-          "scenes": "geometry_halomesh geometry_coremesh geometry_heartmesh geometry_swarm0mesh geometry_swarm0glow geometry_swarm1mesh geometry_swarm1glow geometry_swarm2mesh geometry_swarm2glow geometry_swarm3mesh geometry_swarm3glow geometry_swarm4mesh geometry_swarm4glow geometry_swarm5mesh geometry_swarm5glow geometry_dustmesh"
+          "scenes": "geometry_halomesh geometry_coremesh geometry_heartmesh geometry_swarm0mesh geometry_swarm0glow geometry_swarm1mesh geometry_swarm1glow geometry_swarm2mesh geometry_swarm2glow geometry_swarm3mesh geometry_swarm3glow geometry_swarm4mesh geometry_swarm4glow geometry_swarm5mesh geometry_swarm5glow geometry_dustmesh",
+          "shading": "loom"
         },
         "position": {
           "x": -700,

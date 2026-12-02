@@ -324,7 +324,7 @@
         "type": "ramp"
       },
       "shot": {
-        "definitionVersion": 1,
+        "definitionVersion": 2,
         "id": "shot",
         "label": "render_shot",
         "parameters": {
@@ -344,7 +344,8 @@
           ],
           "camera": "camera_eye",
           "lights": "",
-          "scenes": "geometry_marks"
+          "scenes": "geometry_marks",
+          "shading": "loom"
         },
         "position": {
           "x": -720,

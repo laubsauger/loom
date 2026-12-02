@@ -87,6 +87,7 @@ export const currentDocument = document(
         eye: [0, 0, 4], lookAt: [0, 0, 0], fov: 40, near: 0.1, far: 40, ortho: true, orthoHeight: 2,
       }, { label: "camera_view" }),
       node("shot", "render", [-120, -60], {
+        shading: "loom",
         scenes: "geometry_tiles", camera: "camera_view", lights: "light_rake",
         ambientColor: [1, 1, 1, 1], ambientIntensity: 0.34, background: [0.012, 0.012, 0.016, 1],
       }, { label: "render_shot" }),

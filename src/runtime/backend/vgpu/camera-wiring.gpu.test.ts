@@ -178,7 +178,7 @@ function graphFor(consumer: string, cameraParams: Record<string, unknown>): Grap
           ...shared,
           node("geo", "geometry", { mode: "surface" }, "geo1"),
           node("sun", "light", { kind: "directional", direction: [0, 0, -1], intensity: 1 }, "sun1"),
-          node("shot", "render", { scenes: "geo1", camera: "cam1", lights: "sun1" }, "shot1"),
+          node("shot", "render", { shading: "loom", scenes: "geo1", camera: "cam1", lights: "sun1" }, "shot1"),
         ]
       : [...shared, node("shot", consumer, { camera: "cam1" }, "shot1")];
   edges["e1"] =

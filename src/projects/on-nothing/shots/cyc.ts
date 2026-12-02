@@ -407,6 +407,7 @@ export function cycDocument(facts: OnNothingFacts, options: CycOptions): Project
   };
 
   nodes.push(node("shot", "render", [-2400, 0], {
+    shading: "loom",
     scenes: scenes.join(" "),
     camera: "camera1",
     lights: lights.join(" "),

@@ -209,6 +209,7 @@ export function prismDocument(facts: OnNothingFacts, options: PrismOptions): Pro
   g.node("env", "customWgsl", [-2700, 500], { source: ENVIRONMENT_WGSL, white: 1 }, { label: "wgsl_env", resolution: { mode: "fixed", width: 1024, height: 512 } });
   g.edge("seed-env", ["envSeed", "out"], ["env", "input"]);
   g.node("shot", "render", [-2400, 0], {
+    shading: "loom",
     scenes: figure.scene,
     camera: "camera1",
     lights: "light_key1 light_fill1",
@@ -235,6 +236,7 @@ export function prismDocument(facts: OnNothingFacts, options: PrismOptions): Pro
   g.edge("wallplace-geo", ["wallPlace", "out"], ["wallGeo", "points"]);
   g.node("keyShadow", "light", [-2600, 1200], { kind: "point", color: [1, 0.98, 0.95, 1], intensity: 16, position: key, shadows: true, shadowExtent: 6, shadowSoftness: 2 }, { label: "light_keyshadow" });
   g.node("wallShot", "render", [-2400, 300], {
+    shading: "loom",
     scenes: "geometry_figcast geometry_wall",
     camera: "camera1",
     lights: "light_keyshadow",

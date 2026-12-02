@@ -256,6 +256,7 @@ function photo(chain: Chain, facts: OnNothingFacts, id: string, y: number, spec:
   // the flash: at the lens, a little above
   chain.add(`${id}Flash`, "light", [-3000, y + 50], { kind: "point", position: [spec.eye[0] + 0.1, spec.eye[1] + 0.15, spec.eye[2]], color: [1, 0.97, 0.94, 1], intensity: 3 });
   chain.add(`${id}Shot`, "render", [-2800, y], {
+    shading: "loom",
     scenes: scenes.join(" "),
     camera: `camera_${id.toLowerCase()}`,
     lights: `light_${id.toLowerCase()}flash`,
@@ -304,6 +305,7 @@ export function cardsDocument(facts: OnNothingFacts, options: CardsOptions): Pro
   chain.add("typeEnv", "customWgsl", [-2800, 300], { source: ENVIRONMENT_WGSL, bars: 0, roof: 0, floor: 0 }, { resolution: { mode: "fixed", width: 64, height: 32 } });
   chain.link(["envSeed", "out"], ["typeEnv", "input"]);
   chain.add("type", "render", [-2600, 0], {
+    shading: "loom",
     scenes: "geometry_card",
     camera: "camera1",
     lights: "",

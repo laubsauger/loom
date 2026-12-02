@@ -513,7 +513,7 @@
         "type": "geometry"
       },
       "shot": {
-        "definitionVersion": 1,
+        "definitionVersion": 2,
         "id": "shot",
         "label": "render_shot",
         "parameters": {
@@ -535,7 +535,8 @@
           "environmentIntensity": 1,
           "environmentTaps": 8,
           "lights": "light_key",
-          "scenes": "geometry_plate geometry_mirror geometry_brushed geometry_rough geometry_glass"
+          "scenes": "geometry_plate geometry_mirror geometry_brushed geometry_rough geometry_glass",
+          "shading": "loom"
         },
         "position": {
           "x": -60,

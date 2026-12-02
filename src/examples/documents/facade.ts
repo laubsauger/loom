@@ -125,6 +125,7 @@ export const facadeDocument = document(
       }, { label: "camera_view", parameters: { "eye.x": drivenSlot("lfo_drift", 3.4) } }),
 
       node("shot", "render", [-320, 340], {
+        shading: "loom",
         scenes: "geometry_wall geometry_ground geometry_cornice", camera: "camera_view", lights: "light_moon",
         projectors: "projector_left projector_right",
         ambientColor: [0.55, 0.65, 1, 1], ambientIntensity: 0.07,

@@ -271,7 +271,34 @@ export interface SceneShadingOptions {
    * emits the text without them, byte for byte.
    */
   readonly lobes?: SurfaceLobesOption;
+  /**
+   * T1940b: the Render's Shading is Physical (`PHYSICAL_DIFFUSE`). Absent: Loom's, the text
+   * byte for byte.
+   */
+  readonly physical?: boolean;
 }
+
+/**
+ * T1940b — THE RENDER'S SHADING: where a direct light's Lambertian terms stand against its
+ * specular lobes.
+ *
+ * Loom (the text every Render had): a white Lambert under a light of intensity E returns
+ * E · N·L, with no 1/π, while GGX, the sheen and the fibre lobe carry the standard
+ * normalisation. So under a direct light a microfacet highlight is 1/π of what Blender,
+ * Unreal and glTF pair with the same diffuse.
+ *
+ * Physical: every term a direct light (a Light, a row of the light table, a projector) lights
+ * the way a Lambertian surface is lit carries its 1/π: the diffuse of every model, Wrap (the
+ * same integral as Lambert), Transmission (a Lambertian BTDF), the Hair model's scatter (Karis'
+ * diffuse, which carries it in Unreal). The lobes that are already normalised (GGX, sheen,
+ * fibre, the Hair model's three paths) are unchanged, and so are the ambient and the
+ * environment, which were physical already (a white Lambert under a uniform radiance L returns
+ * L). The Phong model's highlight is no microfacet lobe and has no normalisation to keep: it
+ * takes the 1/π with its diffuse, so a Phong material keeps its balance, and lights × π
+ * gives back its picture exactly.
+ */
+const PHYSICAL_DIFFUSE = " * 0.318309886";
+const lambertian = (physical: boolean): string => (physical ? PHYSICAL_DIFFUSE : "");
 
 /** T1928b: which lobes a draw lights, and where a fibre's tangent comes from. */
 export interface SurfaceLobesOption {
@@ -608,6 +635,8 @@ export interface SceneProjectorOption {
 function projectorBlocks(
   projectors: ReadonlyArray<SceneProjectorOption>,
   baseBinding: number,
+  /** T1940b: a projector lights a surface as a lamp does: Physical gives it its 1/π. */
+  physical = false,
 ): { fields: string; bindings: string; term: string; bindingCount: number } {
   let binding = baseBinding;
   const fields = projectors
@@ -652,7 +681,7 @@ function projectorBlocks(
 ${occlusionBlock}        let nominal = max(params.projector${p}Meta.x, 1e-4);
         let pfalloff = select(1.0, (nominal * nominal) / (pdist * pdist), params.projector${p}Color.w > 0.5);
         let cookie = ${cookieExpr};
-        lit += albedo.rgb * cookie * params.projector${p}Color.rgb * params.projector${p}Pos.w * pfalloff * plambert * beam;
+        lit += albedo.rgb * cookie * params.projector${p}Color.rgb * params.projector${p}Pos.w * pfalloff * plambert * beam${lambertian(physical)};
       }
     }
   }
@@ -800,7 +829,8 @@ export const ggxSpecularWgsl = (roughnessExpr: string, weight?: string): string 
  * body under it does) and a third Kajiya's (a fiber across the light is bright, a fiber
  * along it dark).
  *
- * House convention, as the other models have it: the diffuse term carries no 1 ÷ π.
+ * House convention, as the other models have it: the diffuse term carries no 1 ÷ π. Under a
+ * Render whose Shading is Physical it does (T1940b, `PHYSICAL_DIFFUSE`), as Karis' does.
  */
 const HAIR_PARAM_FIELDS = `  hairRoot: vec4f,          // T1889b: rgb = root colour (multiplies), a = root extent
   hairTip: vec4f,           // rgb = tip colour (multiplies), a = tip from
@@ -881,12 +911,12 @@ ${
 `;
 }
 /** Per light, in the one light block: `toLight`, `viewDir`, `lambert` (the wrapped body-form term) and `radiance` are in scope. */
-const hairLightWgsl = (lobes: "secondary" | "full" | undefined, casts: boolean): string =>
+const hairLightWgsl = (lobes: "secondary" | "full" | undefined, casts: boolean, physical: boolean): string =>
   lobes === undefined
-    ? HAIR_LIGHT_WGSL
+    ? hairLightAloneWgsl(physical)
     : `${HAIR_LIGHT_HEAD_WGSL}    var hairGlint = vec3f(hairPrimary);
     var hairShadeTint = vec3f(1.0);
-${hairLobesWgsl(lobes, casts)}    lit += radiance * hairRootShade * (hairGlint + hairAlbedo * hairShadeTint * (params.hairLobe.w * mix(lambert, hairKajiya, 0.33)));
+${hairLobesWgsl(lobes, casts)}    lit += radiance * hairRootShade * (hairGlint + hairAlbedo * hairShadeTint * (params.hairLobe.w * mix(lambert, hairKajiya, 0.33)${lambertian(physical)}));
 `;
 /**
  * T1889b's primary lobe, ONE emitter for its two users (§V349): the Hair model on a line
@@ -907,8 +937,8 @@ const fibrePrimaryWgsl = (prefix: string, tangent: string, shift: string, width:
 `;
 const HAIR_LIGHT_HEAD_WGSL = `${fibrePrimaryWgsl("hair", "hairT", "hairShift", "hairWidth", "params.hairLobe.z")}    let hairKajiya = 1.0 - abs(hairSinL);
 `;
-/** The primary lobe and the diffuse term alone: the text the model had before it had other lobes. */
-const HAIR_LIGHT_WGSL = `${HAIR_LIGHT_HEAD_WGSL}    lit += radiance * hairRootShade * (vec3f(hairPrimary) + hairAlbedo * (params.hairLobe.w * mix(lambert, hairKajiya, 0.33)));
+/** The primary lobe and the diffuse term alone: the text the model had before it had other lobes. T1940b: the scatter takes Physical's 1/π. */
+const hairLightAloneWgsl = (physical: boolean): string => `${HAIR_LIGHT_HEAD_WGSL}    lit += radiance * hairRootShade * (vec3f(hairPrimary) + hairAlbedo * (params.hairLobe.w * mix(lambert, hairKajiya, 0.33)${lambertian(physical)}));
 `;
 
 /** The models that carry a specular response, and so an environment (T1284 added pbr). */
@@ -1999,6 +2029,8 @@ function buildSceneSurfaceModule(asked: SceneShadingOptions): SceneSurfaceModule
   /* T1889b: Hair lights lines. On any other draw it is lambert (the Render refuses the pairing by name). */
   const options: SceneShadingOptions = asked.model === "hair" && (asked.lines === undefined || asked.mesh !== undefined) ? { ...asked, model: "lambert" } : asked;
   const hair = options.model === "hair";
+  /* T1940b: the Render's Shading (`PHYSICAL_DIFFUSE`). */
+  const diffuseScale = lambertian(options.physical === true);
   /* T1928b: the surface lobes, terms of the PBR model's light, on a Surface or mesh instances.
      `lobesLit`: this variant lights (a layer or a sweep has the rows and the fields, and no
      light). `sided`: wrap and transmission give a grid a front, the side the viewer sees. */
@@ -2076,6 +2108,7 @@ function buildSceneSurfaceModule(asked: SceneShadingOptions): SceneSurfaceModule
   const projectors = projectorBlocks(
     options.model === "unlit" ? [] : options.projectors ?? [],
     aoBinding + (ambientOcclusion ? 1 : 0),
+    options.physical === true,
   );
   /* T1915b: a draw in the mirror picture reads no mirror, and nor does a layer or a sweep. */
   const mirrorPass = options.mirrorPass === true && options.gbuffer === undefined && options.depth === undefined;
@@ -2197,7 +2230,7 @@ ${prefiltered ? IRRADIANCE_PREFILTERED_WGSL : IRRADIANCE_WGSL}  lit += irradianc
       wrap
         ? "    /* T1928b: the Hair model's wrap: the same light over the sphere as Lambert, moved round the terminator. */\n    let wrapLambert = clamp((facing + wrapAmount) / ((1.0 + wrapAmount) * (1.0 + wrapAmount)), 0.0, 1.0);\n"
         : ""
-    }    lit += albedo.rgb * radiance * ${wrap ? "wrapLambert" : sided ? "max(facing, 0.0)" : "lambert"} * (vec3f(1.0) - fresnel) * (1.0 - params.material.x);
+    }    lit += albedo.rgb * radiance * ${wrap ? "wrapLambert" : sided ? "max(facing, 0.0)" : "lambert"} * (vec3f(1.0) - fresnel) * (1.0 - params.material.x)${diffuseScale};
 ${
   fibre === undefined
     ? ""
@@ -2208,7 +2241,7 @@ ${
     ? `    sheenLit += radiance${gated} * sheenColor * (sheenCharlie(sheenAlpha, NoH) / ((1.0 + sheenLambdaV + sheenLambda(NoL, sheenAlpha)) * 4.0 * NoV) * sheenNorm);
 `
     : ""
-}${transmission ? "    /* T1935b: a light behind the sheet lights its front through it. */\n    lit += transmission * radiance * max(-facing, 0.0);\n" : ""}`;
+}${transmission ? `    /* T1935b: a light behind the sheet lights its front through it. */\n    lit += transmission * radiance * max(-facing, 0.0)${diffuseScale};\n` : ""}`;
   };
 
   const lightGuard = lightGrid ? LIGHT_GUARD : lightGuardWgsl(lightCount);
@@ -2258,7 +2291,7 @@ ${
 }${shadowFactor(index)}    let radiance = lightColor.rgb * lightMeta.y * attenuation${shadowSlotOf(index) >= 0 ? " * shadow" : ""}${!oneSided || hair || (lobesLit && sided) ? "" : " * sign(lambert)"}${lines === undefined ? "" : " * lineLight"};
 ${
   hair
-    ? hairLightWgsl(options.hair?.lobes, shadowSlotOf(index) >= 0)
+    ? hairLightWgsl(options.hair?.lobes, shadowSlotOf(index) >= 0, options.physical === true)
     : lobesLit
     ? lobeLightWgsl()
     : options.model === "pbr"
@@ -2267,15 +2300,15 @@ ${
          back specularly is not available to the body of the material, and a metal has no
          diffuse lobe at all. This is the line that makes `metallic` a physical quantity
          per light rather than a tint (T1284). */
-      `    lit += albedo.rgb * radiance * lambert * (vec3f(1.0) - fresnel) * (1.0 - params.material.x);
+      `    lit += albedo.rgb * radiance * lambert * (vec3f(1.0) - fresnel) * (1.0 - params.material.x)${diffuseScale};
 `
-    : `    lit += albedo.rgb * radiance * lambert;
+    : `    lit += albedo.rgb * radiance * lambert${diffuseScale};
 ` +
       (options.model === "phong"
         ? `    let halfway = normalize(toLight + viewDir);
     let gloss = max(2.0, params.specular.w * (1.0 - roughness));
     let highlight = pow(abs(dot(normal, halfway)), gloss);
-    lit += params.specular.rgb * radiance * highlight;
+    lit += params.specular.rgb * radiance * highlight${diffuseScale};
 `
         : "")
 }${guard.close}  }
@@ -2875,7 +2908,10 @@ function buildSceneInstancesWgsl(options: {
    * byte changes (§V309).
    */
   sphericalPoints?: boolean;
+  /** T1940b: the Render's Shading is Physical (`PHYSICAL_DIFFUSE`). Absent: the text byte for byte. */
+  physical?: boolean;
 }): EmittedWgsl {
+  const diffuseScale = lambertian(options.physical === true);
   const pointColor = options.pointColor === true;
   const billboard = options.billboard === true;
   const spherical = options.sphericalPoints === true && billboard;
@@ -2936,6 +2972,7 @@ function buildSceneInstancesWgsl(options: {
   const projectors = projectorBlocks(
     options.model === "unlit" ? [] : options.projectors ?? [],
     aoBinding + (ambientOcclusion ? 1 : 0),
+    options.physical === true,
   );
   /* T642: the group binds come last in the numbering, after every optional texture. */
   const groupBinding = aoBinding + (ambientOcclusion ? 1 : 0) + projectors.bindingCount;
@@ -3011,15 +3048,15 @@ ${
          back specularly is not available to the body of the material, and a metal has no
          diffuse lobe at all. This is the line that makes `metallic` a physical quantity
          per light rather than a tint (T1284). */
-      `    lit += albedo.rgb * radiance * lambert * (vec3f(1.0) - fresnel) * (1.0 - params.material.x);
+      `    lit += albedo.rgb * radiance * lambert * (vec3f(1.0) - fresnel) * (1.0 - params.material.x)${diffuseScale};
 `
-    : `    lit += albedo.rgb * radiance * lambert;
+    : `    lit += albedo.rgb * radiance * lambert${diffuseScale};
 ` +
       (options.model === "phong"
         ? `    let halfway = normalize(toLight + viewDir);
     let gloss = max(2.0, params.specular.w * (1.0 - params.material.y));
     let highlight = pow(abs(dot(normal, halfway)), gloss);
-    lit += params.specular.rgb * radiance * highlight;
+    lit += params.specular.rgb * radiance * highlight${diffuseScale};
 `
         : "")
 }${lightGuard.close}  }

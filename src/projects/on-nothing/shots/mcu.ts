@@ -1132,6 +1132,7 @@ export function mcuDocument(facts: OnNothingFacts, options: McuOptions): Project
   const cameraParams = cameraRefs("camera1", eyes[0]!, aims[0]!, fovs[0]!, 200);
 
   g.node("shot", "render", [-2400, 0], {
+    shading: "loom",
     scenes: scenes.join(" "),
     camera: "camera1",
     lights: lights.join(" "),

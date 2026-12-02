@@ -374,7 +374,7 @@ describe("T546 — the camera preview follows the renderer that names it", () =>
         node("cam", "camera", {}, "cam1"),
         node("sun", "light", {}, "sun1"),
         ...renderers.map((entry) =>
-          node(entry.id, "render", { scenes: "geo1", camera: "cam1", lights: "sun1" }, entry.label),
+          node(entry.id, "render", { shading: "loom", scenes: "geo1", camera: "cam1", lights: "sun1" }, entry.label),
         ),
       ],
       {
@@ -604,7 +604,7 @@ describe("a pbr material's preview and its render agree (T1292)", () => {
         // Lights are rows of a table and its text is the same under any number of them.
         node("key", "light", { kind: "directional", direction: [0, 0, -1] }, "key1"),
         node("fill", "light", { kind: "directional", direction: [1, -0.4, 0] }, "fill1"),
-        node("shot", "render", { scenes: "geo1", camera: "cam1", lights: "key1 fill1" }, "shot1"),
+        node("shot", "render", { shading: "loom", scenes: "geo1", camera: "cam1", lights: "key1 fill1" }, "shot1"),
         node("out", "output", {}, "out1"),
       ],
       {

@@ -496,6 +496,7 @@ export function titleDocument(facts: OnNothingFacts, options: TitleOptions): Pro
     roll: slot(path.roll, 0),
   }, { label: "camera1" });
   chain.add("shot", "render", [-2400, 0], {
+    shading: "loom",
     scenes: scenes.join(" "),
     camera: "camera1",
     lights: lights.join(" "),
@@ -519,7 +520,7 @@ export function titleDocument(facts: OnNothingFacts, options: TitleOptions): Pro
   chain.pass("reflections", GLOSSY_SSR_WGSL, { ...cam, strength: 1.1, maxDistance: 30, roughnessCutoff: 0.55, thickness: 0.4, blur: 1.6, stretch: 4, keepBright: 4, dimShare: 0.1 }, [depth, normal], [-2100, 0]);
   chain.pass("occlusion", GTAO_WGSL, { ...cam, radius: 1.3, strength: 0.95, power: 1.6 }, [depth, normal], [-1900, 0]);
   if (glassScenes.length > 0) {
-    chain.add("glassShot", "render", [-2400, 700], { scenes: glassScenes.join(" "), camera: "camera1", lights: "", ambientIntensity: 0, background: [0, 0, 0, 1], antialias: "msaa", normalOutput: true }, { label: "render_glassshot" });
+    chain.add("glassShot", "render", [-2400, 700], { shading: "loom", scenes: glassScenes.join(" "), camera: "camera1", lights: "", ambientIntensity: 0, background: [0, 0, 0, 1], antialias: "msaa", normalOutput: true }, { label: "render_glassshot" });
     chain.pass("glass", GLASS_COMPOSITE_WGSL, {}, [["glassShot", "out"], ["glassShot", "normal"]], [-1800, 0]);
   }
   // The haze sees the hero's lamps and the moved cars' lamps where the title put them.

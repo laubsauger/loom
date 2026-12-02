@@ -803,6 +803,7 @@ export const lidarDocument = document(
         },
       }),
       node("shot", "render", [-320, -140], {
+        shading: "loom",
         scenes: "geometry_ground geometry_impacts geometry_echoes geometry_rays geometry_bounce",
         camera: "camera_eye",
         lights: "light_moon light_lamp",

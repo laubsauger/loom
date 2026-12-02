@@ -53,7 +53,7 @@ function graph(material: { type: string; parameters: Record<string, unknown> }, 
     ...(second === undefined ? [] : [node("geo2", "geometry", { mode, material: "mat1", materialOverrides: second.overrides }, "geo2")]),
     node("cam", "camera", { eye: [0, 0, 3], lookAt: [0, 0, 0] }, "cam1"),
     node("sun", "light", { kind: "directional", direction: [0, 0, -1], intensity: 1 }, "sun1"),
-    node("shot", "render", { scenes: second?.drawn ?? "geo1", camera: "cam1", lights: "sun1", ambientColor: [1, 1, 1, 1], ambientIntensity: 0.12 }, "shot1"),
+    node("shot", "render", { shading: "loom", scenes: second?.drawn ?? "geo1", camera: "cam1", lights: "sun1", ambientColor: [1, 1, 1, 1], ambientIntensity: 0.12 }, "shot1"),
     node("out", "output", {}, "out1"),
   ];
   return {

@@ -179,6 +179,7 @@ export const gooeyballDocument = document(
         },
       }),
       node("skin", "render", [340, -188], {
+        shading: "loom",
         scenes: "geometry_body", camera: "camera1", lights: "light_key light_fill",
         ambientColor: [0.4, 0.45, 0.6, 1], ambientIntensity: 0.22,
       }, { label: "render_shot" }),

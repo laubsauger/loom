@@ -3179,7 +3179,7 @@
         "type": "customWgsl"
       },
       "lightShot": {
-        "definitionVersion": 1,
+        "definitionVersion": 2,
         "id": "lightShot",
         "label": "render_lightshot",
         "parameters": {
@@ -3192,7 +3192,8 @@
           ],
           "camera": "camera1",
           "depthOutput": true,
-          "scenes": "geometry_lightoccluder_platemesh geometry_lightoccluder_outermesh geometry_lightoccluder_outerreflection geometry_lightoccluder_middlemesh geometry_lightoccluder_middlereflection geometry_lightoccluder_crownmesh geometry_lightoccluder_crownreflection geometry_lightoccluder_lotuscoremesh geometry_lightoccluder_lotuscorereflection"
+          "scenes": "geometry_lightoccluder_platemesh geometry_lightoccluder_outermesh geometry_lightoccluder_outerreflection geometry_lightoccluder_middlemesh geometry_lightoccluder_middlereflection geometry_lightoccluder_crownmesh geometry_lightoccluder_crownreflection geometry_lightoccluder_lotuscoremesh geometry_lightoccluder_lotuscorereflection",
+          "shading": "loom"
         },
         "position": {
           "x": -100,
@@ -4380,7 +4381,7 @@
         "type": "customWgsl"
       },
       "shot": {
-        "definitionVersion": 1,
+        "definitionVersion": 2,
         "id": "shot",
         "label": "render_shot",
         "parameters": {
@@ -4403,7 +4404,8 @@
           "environmentIntensity": 0.48,
           "environmentTaps": 16,
           "lights": "light_lotuskey light_lotusrim light_fill",
-          "scenes": "geometry_platemesh geometry_outermesh geometry_outerreflection geometry_middlemesh geometry_middlereflection geometry_crownmesh geometry_crownreflection geometry_lotuscoremesh geometry_lotuscorereflection"
+          "scenes": "geometry_platemesh geometry_outermesh geometry_outerreflection geometry_middlemesh geometry_middlereflection geometry_crownmesh geometry_crownreflection geometry_lotuscoremesh geometry_lotuscorereflection",
+          "shading": "loom"
         },
         "position": {
           "x": -100,

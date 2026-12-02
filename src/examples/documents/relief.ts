@@ -495,6 +495,7 @@ export const reliefDocument = document(
         shape: "sine", frequency: 0.024, amplitude: 1.15, offset: 0, phase: 0,
       }, { label: "lfo_sway" }),
       node("shot", "render", [720, 140], {
+        shading: "loom",
         scenes: "geometry_body", camera: "camera_eye", lights: "",
         ambientColor: [1, 1, 1, 1], ambientIntensity: 0,
         background: [0.002, 0.004, 0.011, 1],

@@ -587,9 +587,11 @@ const depthPointsHost: ProjectDocument = {
       shot: {
         id: "shot",
         type: "render",
-        definitionVersion: 1,
+        // T1940b: version 2 states its Shading; Loom, as it rendered (it lights nothing, so either reads the same).
+        definitionVersion: 2,
         position: { x: 520, y: 0 },
         parameters: {
+          shading: "loom",
           scenes: "geometry_dots",
           camera: "camera_eye",
           lights: "",

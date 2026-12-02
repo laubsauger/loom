@@ -954,7 +954,7 @@
         "type": "pointTube"
       },
       "shot": {
-        "definitionVersion": 1,
+        "definitionVersion": 2,
         "id": "shot",
         "label": "render_shot",
         "parameters": {
@@ -1002,7 +1002,8 @@
             "mode": "expression"
           },
           "lights": "light_key light_fill light_crown",
-          "scenes": "geometry_cyc geometry_body geometry_shards"
+          "scenes": "geometry_cyc geometry_body geometry_shards",
+          "shading": "loom"
         },
         "position": {
           "x": -800,

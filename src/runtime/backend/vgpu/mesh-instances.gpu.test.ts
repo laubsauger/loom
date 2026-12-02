@@ -142,7 +142,7 @@ function scene(options: Scene = {}): GraphDocument {
     node("geo", "geometry", { mode: "instances", shape: "mesh", material: "material_surface", ...options.geometry }, "geometry_instances"),
     node("cam", "camera", { eye: [0, 0, 5], lookAt: [0, 0, 0], ortho: true, orthoHeight: SIZE / UNIT, near: 0.1, far: 100 }, "camera_lens"),
     ...(options.extra?.nodes ?? []),
-    node("shot", "render", { scenes: "geometry_instances", camera: "camera_lens", lights: options.extra?.lights ?? "", background: [0, 0, 0, 1], ...options.render }, "render_shot"),
+    node("shot", "render", { shading: "loom", scenes: "geometry_instances", camera: "camera_lens", lights: options.extra?.lights ?? "", background: [0, 0, 0, 1], ...options.render }, "render_shot"),
     node("out", "output", {}, "output_main"),
   ];
   const edges = [

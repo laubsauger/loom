@@ -650,9 +650,11 @@ export const quorumDocument = document(
          both would smear the web's filaments over the coloured nodes and the bed would come
          out grey. */
       node("webs", "render", [-1060, -176], {
+        shading: "loom",
         scenes: "geometry_links", camera: "camera1", lights: "", ambientIntensity: 0, background: [0, 0, 0, 1],
       }, { label: "render_webs" }),
       node("nodes", "render", [-1060, -456], {
+        shading: "loom",
         scenes: "geometry_dots geometry_frontdots", camera: "camera1", lights: "", ambientIntensity: 0, background: [0, 0, 0, 1],
       }, { label: "render_nodes" }),
 

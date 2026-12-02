@@ -56,7 +56,7 @@ function sceneGraph(lights: string): GraphDocument {
         node(
           "shot",
           "render",
-          { scenes: "geo1", camera: "cam1", lights, ambientColor: [1, 1, 1, 1], ambientIntensity: 0.12 },
+          { shading: "loom", scenes: "geo1", camera: "cam1", lights, ambientColor: [1, 1, 1, 1], ambientIntensity: 0.12 },
           "shot1",
         ),
         node("out", "output", {}, "out1"),
@@ -323,7 +323,7 @@ describe("shadows land exactly (T481, §V147, §V361)", () => {
             node(
               "shot",
               "render",
-              { scenes: "ground1 box1", camera: "cam1", lights: "sun1", ambientColor: [1, 1, 1, 1], ambientIntensity: 0.12 },
+              { shading: "loom", scenes: "ground1 box1", camera: "cam1", lights: "sun1", ambientColor: [1, 1, 1, 1], ambientIntensity: 0.12 },
               "shot1",
             ),
             node("out", "output", {}, "out1"),
@@ -560,7 +560,7 @@ describe("the environment reflection is VIEW-DEPENDENT for a dielectric and not 
           node(
             "shot",
             "render",
-            { scenes: "geo1", camera: "cam1", lights: "", ambientColor: [1, 1, 1, 1], ambientIntensity: 0 },
+            { shading: "loom", scenes: "geo1", camera: "cam1", lights: "", ambientColor: [1, 1, 1, 1], ambientIntensity: 0 },
             "shot1",
           ),
           node("out", "output", {}, "out1"),
@@ -698,7 +698,7 @@ describe("the environment lights a dielectric's body and never a metal's (T636, 
           node(
             "shot",
             "render",
-            { scenes: "geo1", camera: "cam1", lights: "", ambientColor: [1, 1, 1, 1], ambientIntensity: 0 },
+            { shading: "loom", scenes: "geo1", camera: "cam1", lights: "", ambientColor: [1, 1, 1, 1], ambientIntensity: 0 },
             "shot1",
           ),
           node("out", "output", {}, "out1"),

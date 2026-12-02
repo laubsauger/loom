@@ -280,6 +280,7 @@ export const skinDocument = document(
          2.52 at 720p and about 1.4 ms at 1080p. MSAA stays: the seam is eight pixels wide
          and it is the subject. */
       node("shot", "render", [-220, 12], {
+        shading: "loom",
         scenes: "geometry_dots geometry_open geometry_closed", camera: "camera1", lights: "light_key light_rim",
         ambientColor: [0.38, 0.46, 0.68, 1], ambientIntensity: 0.055,
         background: [0, 0, 0, 0], antialias: "msaa",

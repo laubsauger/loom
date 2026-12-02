@@ -89,7 +89,7 @@ function scene(options: Scene = {}): GraphDocument {
     node(
       "shot",
       "render",
-      { scenes: `${options.extra?.scenes ?? ""} geometry_object`.trim(), camera: "camera_lens", lights: options.extra?.lights ?? "", background: [0, 0, 0, 1], ...options.render },
+      { shading: "loom", scenes: `${options.extra?.scenes ?? ""} geometry_object`.trim(), camera: "camera_lens", lights: options.extra?.lights ?? "", background: [0, 0, 0, 1], ...options.render },
       "render_shot",
     ),
     node("out", "output", {}, "output_main"),

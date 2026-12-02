@@ -912,7 +912,7 @@
         "type": "geometry"
       },
       "shot": {
-        "definitionVersion": 1,
+        "definitionVersion": 2,
         "id": "shot",
         "label": "render_shot",
         "parameters": {
@@ -934,6 +934,7 @@
           "environmentIntensity": 0.7,
           "lights": "light_key",
           "scenes": "geometry_wall geometry_solid geometry_core geometry_fan geometry_shaft geometry_motes",
+          "shading": "loom",
           "showEnvironment": false
         },
         "position": {

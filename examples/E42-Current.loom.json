@@ -471,7 +471,7 @@
         "type": "light"
       },
       "shot": {
-        "definitionVersion": 1,
+        "definitionVersion": 2,
         "id": "shot",
         "label": "render_shot",
         "parameters": {
@@ -490,7 +490,8 @@
           ],
           "camera": "camera_view",
           "lights": "light_rake",
-          "scenes": "geometry_tiles"
+          "scenes": "geometry_tiles",
+          "shading": "loom"
         },
         "position": {
           "x": -120,

@@ -1,4 +1,5 @@
 import type { GraphDocument } from "../../domain/types/graph.ts";
+import { renderNode } from "./scene.ts";
 
 /**
  * T1589b — the scenes the light-table tests share (no GPU here; `light-points.test.ts` and
@@ -135,15 +136,21 @@ export function lampsScene(options: LampsScene = {}): GraphDocument {
       : node("kernel_lamps", "pointKernel", { capacity: count, attributes: JSON.stringify(LAMP_ATTRIBUTES), kernel: options.kernel ?? THREE_LAMPS, ...options.kernelParameters }),
     node("light_lamps", "light", { mode: "points", kind: "point", falloff: "inverseSquare", intensity: LAMP_INTENSITY, range: LAMP_RANGE, ...options.light }),
     node("camera_shot", "camera", { ...TOP_CAMERA, ...options.camera }),
-    node("render_shot", "render", {
-      scenes: options.scenes ?? "geometry_floor",
-      camera: "camera_shot",
-      lights: options.lights ?? "light_lamps",
-      ambientColor: [1, 1, 1, 1],
-      ambientIntensity: 0,
-      background: [0, 0, 0, 1],
-      ...options.render,
-    }),
+    /* T1940b: the Render at its own version (a version-1 Render is said by the compile), and
+       shaded the Loom way: the pictures' tests read a lamp's light as albedo × its light × N·L. */
+    {
+      ...node("render_shot", "render", {
+        shading: "loom",
+        scenes: options.scenes ?? "geometry_floor",
+        camera: "camera_shot",
+        lights: options.lights ?? "light_lamps",
+        ambientColor: [1, 1, 1, 1],
+        ambientIntensity: 0,
+        background: [0, 0, 0, 1],
+        ...options.render,
+      }),
+      definitionVersion: renderNode.version,
+    },
     node("output_frame", "output", {}),
     ...(options.nodes ?? []).map((entry) => node(entry.id, entry.type, entry.parameters)),
   ];

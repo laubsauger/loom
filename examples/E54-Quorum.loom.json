@@ -1012,7 +1012,7 @@
         "type": "noise"
       },
       "nodes": {
-        "definitionVersion": 1,
+        "definitionVersion": 2,
         "id": "nodes",
         "label": "render_nodes",
         "parameters": {
@@ -1025,7 +1025,8 @@
           ],
           "camera": "camera1",
           "lights": "",
-          "scenes": "geometry_dots geometry_frontdots"
+          "scenes": "geometry_dots geometry_frontdots",
+          "shading": "loom"
         },
         "position": {
           "x": -1060,
@@ -1258,7 +1259,7 @@
         "type": "pointProximity"
       },
       "webs": {
-        "definitionVersion": 1,
+        "definitionVersion": 2,
         "id": "webs",
         "label": "render_webs",
         "parameters": {
@@ -1271,7 +1272,8 @@
           ],
           "camera": "camera1",
           "lights": "",
-          "scenes": "geometry_links"
+          "scenes": "geometry_links",
+          "shading": "loom"
         },
         "position": {
           "x": -1060,

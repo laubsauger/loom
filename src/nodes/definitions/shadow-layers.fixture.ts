@@ -89,6 +89,7 @@ export function shadowLayersScene(lights: ReadonlyArray<Parameters>, render: Par
     node("camera_shot", "camera", { ...SHADOW_LAYERS_CAMERA }),
     ...lights.map((parameters, index) => node(`light_c${index}`, "light", parameters)),
     node("render_shot", "render", {
+      shading: "loom",
       scenes: "geometry_floor geometry_box",
       camera: "camera_shot",
       lights: lights.map((_, index) => `light_c${index}`).join(" "),

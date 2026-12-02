@@ -71,7 +71,7 @@ function meshGraph(options: SceneOptions): GraphDocument {
     node(
       "shot",
       "render",
-      { scenes: "geo1", camera: "cam1", lights: options.light === undefined ? "" : "sun1", ambientColor: [1, 1, 1, 1], ambientIntensity: 0.12 },
+      { shading: "loom", scenes: "geo1", camera: "cam1", lights: options.light === undefined ? "" : "sun1", ambientColor: [1, 1, 1, 1], ambientIntensity: 0.12 },
       "shot1",
     ),
     node("out", "output", {}, "out1"),

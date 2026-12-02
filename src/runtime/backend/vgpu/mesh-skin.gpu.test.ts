@@ -117,7 +117,7 @@ function graph(kernel: string, glb: Uint8Array = GLB): GraphDocument {
     node("geo", "geometry", { mode: "surface" }, "geo1"),
     node("cam", "camera", { eye: [...EYE], lookAt: [0, 0, 0] }, "cam1"),
     node("sun", "light", { kind: "directional", direction: [0, 0, -1], intensity: 1 }, "sun1"),
-    node("shot", "render", { scenes: "geo1", camera: "cam1", lights: "sun1", ambientColor: [1, 1, 1, 1], ambientIntensity: 0.12 }, "shot1"),
+    node("shot", "render", { shading: "loom", scenes: "geo1", camera: "cam1", lights: "sun1", ambientColor: [1, 1, 1, 1], ambientIntensity: 0.12 }, "shot1"),
     node("out", "output", {}, "out1"),
   ];
   return {
@@ -237,7 +237,7 @@ describe("a skinned GLB posed by a Point Kernel on Dawn (T1401b, §V147)", () =>
         node("geo", "geometry", { mode: "surface" }, "geo1"),
         node("cam", "camera", { eye: [...EYE], lookAt: [0, 0, 0] }, "cam1"),
         node("sun", "light", { kind: "directional", direction: [0, 0, -1], intensity: 1 }, "sun1"),
-        node("shot", "render", { scenes: "geo1", camera: "cam1", lights: "sun1", ambientColor: [1, 1, 1, 1], ambientIntensity: 0.12 }, "shot1"),
+        node("shot", "render", { shading: "loom", scenes: "geo1", camera: "cam1", lights: "sun1", ambientColor: [1, 1, 1, 1], ambientIntensity: 0.12 }, "shot1"),
         node("out", "output", {}, "out1"),
       ];
       return {

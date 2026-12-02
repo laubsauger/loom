@@ -450,6 +450,7 @@ export const hologramDocument = document(
       }, { label: "camera_eye", parameters: { "eye.x": drivenSlot("lfo_orbit", 0) } }),
       node("orbit", "lfo", [-420, 420], { shape: "sine", frequency: 0.03, amplitude: 0.9, offset: 0, phase: 0 }, { label: "lfo_orbit" }),
       node("shot", "render", [-120, -60], {
+        shading: "loom",
         scenes: "geometry_dots geometry_wdots", camera: "camera_eye", lights: "",
         ambientColor: [0, 0, 0, 1], ambientIntensity: 0,
         background: [0.008, 0.01, 0.016, 1],

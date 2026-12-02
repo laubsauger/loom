@@ -405,6 +405,7 @@ export const siroccoDocument = document(
         parameters: { "eye.x": drivenSlot("lfo_orbx", SIROCCO_ORBIT), "eye.z": drivenSlot("lfo_orbz", 0) },
       }),
       node("shot", "render", [-220, 0], {
+        shading: "loom",
         scenes: "geometry_body geometry_fast geometry_heads",
         camera: "camera_eye",
         lights: "",

@@ -92,6 +92,7 @@ function hairGraph(options: HairCase): GraphDocument {
     curveNode("camera_shot", "camera", { eye: [...EYE], lookAt: [0, 0, 0], ortho: true, orthoHeight: 2, near: 0.1, far: 20 }),
     curveNode("light_key", "light", { kind: "directional", intensity: INTENSITY, color: [1, 1, 1, 1], ...options.light }),
     curveNode("render_shot", "render", {
+      shading: "loom",
       scenes: ["geometry_lines", ...(options.screen === undefined ? [] : ["geometry_screen"])].join(", "),
       camera: "camera_shot",
       lights: "light_key",

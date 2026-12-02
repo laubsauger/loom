@@ -4207,7 +4207,7 @@
         "type": "customWgsl"
       },
       "lightShot": {
-        "definitionVersion": 1,
+        "definitionVersion": 2,
         "id": "lightShot",
         "label": "render_lightshot",
         "parameters": {
@@ -4220,7 +4220,8 @@
           ],
           "camera": "camera1",
           "depthOutput": true,
-          "scenes": "geometry_lightoccluder_ring0mesh geometry_lightoccluder_ring0reflection geometry_lightoccluder_ring0insetmesh geometry_lightoccluder_ring0insetreflection geometry_lightoccluder_ring1mesh geometry_lightoccluder_ring1reflection geometry_lightoccluder_ring1insetmesh geometry_lightoccluder_ring1insetreflection geometry_lightoccluder_ring2mesh geometry_lightoccluder_ring2reflection geometry_lightoccluder_ring2insetmesh geometry_lightoccluder_ring2insetreflection geometry_lightoccluder_ring3mesh geometry_lightoccluder_ring3reflection geometry_lightoccluder_ring3insetmesh geometry_lightoccluder_ring3insetreflection geometry_lightoccluder_ring4mesh geometry_lightoccluder_ring4reflection geometry_lightoccluder_ring4insetmesh geometry_lightoccluder_ring4insetreflection geometry_lightoccluder_coremesh geometry_lightoccluder_corereflection geometry_plasmamesh geometry_plasmareflection"
+          "scenes": "geometry_lightoccluder_ring0mesh geometry_lightoccluder_ring0reflection geometry_lightoccluder_ring0insetmesh geometry_lightoccluder_ring0insetreflection geometry_lightoccluder_ring1mesh geometry_lightoccluder_ring1reflection geometry_lightoccluder_ring1insetmesh geometry_lightoccluder_ring1insetreflection geometry_lightoccluder_ring2mesh geometry_lightoccluder_ring2reflection geometry_lightoccluder_ring2insetmesh geometry_lightoccluder_ring2insetreflection geometry_lightoccluder_ring3mesh geometry_lightoccluder_ring3reflection geometry_lightoccluder_ring3insetmesh geometry_lightoccluder_ring3insetreflection geometry_lightoccluder_ring4mesh geometry_lightoccluder_ring4reflection geometry_lightoccluder_ring4insetmesh geometry_lightoccluder_ring4insetreflection geometry_lightoccluder_coremesh geometry_lightoccluder_corereflection geometry_plasmamesh geometry_plasmareflection",
+          "shading": "loom"
         },
         "position": {
           "x": -100,
@@ -6224,7 +6225,7 @@
         "type": "customWgsl"
       },
       "shot": {
-        "definitionVersion": 1,
+        "definitionVersion": 2,
         "id": "shot",
         "label": "render_shot",
         "parameters": {
@@ -6247,7 +6248,8 @@
           "environmentIntensity": 0.65,
           "environmentTaps": 16,
           "lights": "light_aetherkey light_aetherrim light_fill",
-          "scenes": "geometry_ring0mesh geometry_ring0reflection geometry_ring0Insetmesh geometry_ring0Insetreflection geometry_ring1mesh geometry_ring1reflection geometry_ring1Insetmesh geometry_ring1Insetreflection geometry_ring2mesh geometry_ring2reflection geometry_ring2Insetmesh geometry_ring2Insetreflection geometry_ring3mesh geometry_ring3reflection geometry_ring3Insetmesh geometry_ring3Insetreflection geometry_ring4mesh geometry_ring4reflection geometry_ring4Insetmesh geometry_ring4Insetreflection geometry_coremesh geometry_corereflection"
+          "scenes": "geometry_ring0mesh geometry_ring0reflection geometry_ring0Insetmesh geometry_ring0Insetreflection geometry_ring1mesh geometry_ring1reflection geometry_ring1Insetmesh geometry_ring1Insetreflection geometry_ring2mesh geometry_ring2reflection geometry_ring2Insetmesh geometry_ring2Insetreflection geometry_ring3mesh geometry_ring3reflection geometry_ring3Insetmesh geometry_ring3Insetreflection geometry_ring4mesh geometry_ring4reflection geometry_ring4Insetmesh geometry_ring4Insetreflection geometry_coremesh geometry_corereflection",
+          "shading": "loom"
         },
         "position": {
           "x": -100,

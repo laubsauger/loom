@@ -185,6 +185,7 @@ fn process(p: Point, ctx: PointCtx) -> Point {
         shadows: true, shadowExtent: 7,
       }, { label: "light_key" }),
       node("shot", "render", [-60, 40], {
+        shading: "loom",
         scenes: "geometry_plate geometry_mirror geometry_brushed geometry_rough geometry_glass",
         camera: "camera1",
         lights: "light_key",

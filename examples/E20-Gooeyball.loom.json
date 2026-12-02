@@ -454,7 +454,7 @@
         "type": "pointGrid"
       },
       "skin": {
-        "definitionVersion": 1,
+        "definitionVersion": 2,
         "id": "skin",
         "label": "render_shot",
         "parameters": {
@@ -467,7 +467,8 @@
           "ambientIntensity": 0.22,
           "camera": "camera1",
           "lights": "light_key light_fill",
-          "scenes": "geometry_body"
+          "scenes": "geometry_body",
+          "shading": "loom"
         },
         "position": {
           "x": 340,

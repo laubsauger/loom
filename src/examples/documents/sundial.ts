@@ -137,6 +137,7 @@ export const sundialDocument = document(
         shadows: true, shadowExtent: 3.6,
       }, { label: "light_key" }),
       node("shot", "render", [0, 40], {
+        shading: "loom",
         scenes: "geometry_ground geometry_stones geometry_sun", camera: "camera1", lights: "light_key",
         ambientColor: [0.4, 0.5, 0.95, 1], ambientIntensity: 0.3,
         background: [0.05, 0.06, 0.12, 1],
