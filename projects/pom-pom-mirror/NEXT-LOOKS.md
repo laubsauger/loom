@@ -915,3 +915,29 @@ the skin; seats stop at the coverage edge and the bare body shows below. Materia
 (low roughness, ice-blue silver) and a darker, rougher back; the skin of the bare parts is a separate
 material. Shares the Scales' hinge solver and the skin collision; one more look on `presets_looks`,
 structurally off when not shown.
+
+## Fourth sprint: shedding and fog (owner, 2026-12-02)
+
+The owner: "another variant that is a bit more dynamic and loses bits and pieces. I think dropping some
+leaves on very fast movements could be fun too. Walking fog machine or something."
+
+### Leaves: Shed mode
+
+A mode of the Leaves look (`presets_leaves`, scoped to `presets_looks` like the other mode banks): on a very
+fast movement the leaves at the moving parts let go: a leaf whose hinge is jerked past a threshold
+(acceleration, not just speed, so a smooth walk sheds nothing) detaches, keeps its momentum, tumbles and
+flutters down under air drag (a falling leaf rocks side to side, it does not drop like a stone), lands and
+lies on the floor, sliding a little, and fades after a while; the coat regrows the gap slowly (a new leaf
+unfurls from the hinge over a second or two), so the figure never goes bald and a sequence of fast moves
+leaves a trail of leaves on the floor around the performer. Hold mode stays as today.
+
+### Fog Walker (a new look)
+
+A figure made of fog: the body itself is barely there (a dark or glassy silhouette, or nothing), and it
+continuously breathes out soft fog from its surface, more where it moves fast and from the hands, head and
+shoulders, so movement draws trails of smoke that drift, curl and slowly rise or sink and spread over the
+floor; at rest the fog thins to a low steady exhale and the shape still reads. Soft, lit fog: many soft
+particles advected by a curl-noise flow plus the body's velocity, lit by the stage lights with forward
+scattering (bright when backlit) and self-shadowed if the engine allows, no hard particle edges. Budget like
+the other looks (30 fps with the full stack). One more look on `presets_looks`, structurally off when not
+shown.
