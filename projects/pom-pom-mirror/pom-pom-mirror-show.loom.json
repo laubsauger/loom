@@ -2695,6 +2695,17 @@
           "nodeId": "nd_kernel_suit_pins",
           "portId": "in"
         }
+      },
+      "ed_dust_mesh_grains_out_ggrains_mesh": {
+        "id": "ed_dust_mesh_grains_out_ggrains_mesh",
+        "source": {
+          "nodeId": "nd_mesh_grains",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_ggrains",
+          "portId": "mesh"
+        }
       }
     },
     "groups": {},
@@ -3489,7 +3500,7 @@
             },
             "mode": "map"
           },
-          "shape": "octahedron",
+          "shape": "mesh",
           "tint": {
             "bindings": {
               "map": {
@@ -5668,13 +5679,16 @@
             1
           ],
           "metallic": 0,
-          "roughness": 0.5
+          "model": "pbr",
+          "roughness": 0.5,
+          "transmissionLobe": true,
+          "source": "// A coarse dust grain (geometry_grains), lit on BOTH sides as the built-in Octahedron primitive\n// lit it (a two-sided lambert, |N.L|). The grains are mesh instances of the same octahedron\n// (mesh_grains), which a Render lights one-sided, so a face turned from a lamp would go dark\n// where the pile has always shown it lit. Transmission at the full albedo gives that face the\n// lamp's light through the grain, through that lamp's own shadow, as much as a lit face reflects.\nstruct Params {\n  through: f32, // @default 1  Light a face turned from a lamp takes through the grain, against what a lit face reflects: 1 is the pile as the primitive grains lit it.\n};\n\nfn surface(s: SurfaceIn, p: Params) -> SurfaceOut {\n  var o = surfaceDefaults(s);\n  o.albedo = s.albedo;\n  o.transmission = s.albedo.rgb * p.through;\n  return o;\n}\n"
         },
         "position": {
           "x": 640,
           "y": 1700
         },
-        "type": "materialPbr"
+        "type": "materialWgsl"
       },
       "nd_mpiece": {
         "definitionVersion": 1,
@@ -11693,6 +11707,29 @@
           "triangles": 14010,
           "vertices": 42030
         }
+      },
+      "nd_mesh_grains": {
+        "definitionVersion": 1,
+        "id": "nd_mesh_grains",
+        "label": "mesh_grains",
+        "parameters": {
+          "bounds": "0,0,0,1.0001",
+          "clipFrames": 0,
+          "clips": "",
+          "file": "media/pom-pom-mirror/dust-grain.glb",
+          "frame": "object",
+          "frameOrigin": "grain@0,0,0",
+          "joints": "",
+          "parts": "",
+          "select": "grain",
+          "triangles": 8,
+          "vertices": 24
+        },
+        "position": {
+          "x": 480,
+          "y": 2300
+        },
+        "type": "meshFileIn"
       }
     },
     "revision": 0
