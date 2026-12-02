@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { TAKE_CLOSED, TAKE_EMPTY, TAKE_FRAME, TAKE_OPEN, createTakePlayer, readTake, type BodyTake, type TakeTiming } from "../../src/devices/body-take.ts";
 import { DEFAULT_PLAYOUT, GAP_PERIODS, PLAYOUT_EXTRAPOLATE, PLAYOUT_HOLD, type PlayoutSample } from "../../src/devices/body-playout.ts";
 import { hmrJointNames } from "../../src/devices/hmr-studio-protocol.ts";
-import { RETURN_REACH_M, createHmrBodySession, type BodySelection } from "../../src/devices/hmr-studio.ts";
+import { RETURN_GAP_PERIODS, RETURN_REACH_M, createHmrBodySession, returnReach, type BodySelection } from "../../src/devices/hmr-studio.ts";
 import { BODY_HEADER, BODY_HEADER_BYTES } from "../../src/points/body-stream.ts";
 
 /**
@@ -284,7 +284,7 @@ for (const [index, event] of take.events.entries()) {
       row.reachM = reach(posed, last.posed);
       row.note = changed
         ? `renamed track ${last.trackId} -> ${channels.trackId}, ${cm(row.reachM)} cm from the held pose (T1949b: the same body, glided)`
-        : `short dropout glided: ${missed} frame${missed === 1 ? "" : "s"} without the person, back ${cm(row.reachM)} cm from the held pose (T1942b)`;
+        : `dropout glided: ${missed} frame${missed === 1 ? "" : "s"} without the person, back ${cm(row.reachM)} cm from the held pose (T1942b, T1995b)`;
     }
     // Motion against the previous samples' velocity.
     const dt = captureDt(last, now);
@@ -351,18 +351,20 @@ function riseCause(last: Kept | undefined, row: Row, frameId: number | undefined
   const parts: string[] = [];
   const gap = frameId !== undefined && last.frameId !== undefined ? frameId - last.frameId : undefined;
   if (gap !== undefined && gap <= 0) parts.push(`HMR's frame number went back (${last.frameId} -> ${frameId}): its replay looped or it restarted`);
-  else if (gap !== undefined && gap > GAP_PERIODS) {
+  else if (gap !== undefined && gap > RETURN_GAP_PERIODS) {
     parts.push(
       missed > 0
-        ? `person missing from ${missed} arrived frame${missed === 1 ? "" : "s"}, ${gap - 1} frame numbers lost (T1942b glides at most ${GAP_PERIODS - 1})`
+        ? `person missing from ${missed} arrived frame${missed === 1 ? "" : "s"}, ${gap - 1} frame numbers lost (T1995b glides at most ${RETURN_GAP_PERIODS - 1})`
         : `HMR's frame number leapt ${gap} with no frame between (a stream gap)`,
     );
-  } else if (gap === undefined && (row.t * 1000 - last.at) > GAP_PERIODS * periodMs.ms) {
-    parts.push(`person missing for ${fmt(row.t * 1000 - last.at, 0)} ms (more than ${GAP_PERIODS} periods)`);
+  } else if (gap === undefined && (row.t * 1000 - last.at) > RETURN_GAP_PERIODS * periodMs.ms) {
+    parts.push(`person missing for ${fmt(row.t * 1000 - last.at, 0)} ms (more than ${RETURN_GAP_PERIODS} periods)`);
   }
   if (stalls > 0) parts.push(`${stalls} depth-empty or close between (a stall is always a cut)`);
+  // T1995b: the same id may be back as far as 3 m/s carries a person in the time between (a rename only 40 cm, within four).
+  const allowed = returnReach(gap !== undefined && gap > 0 ? gap * periodMs.ms : row.t * 1000 - last.at);
   if (trackId !== last.trackId) parts.push(`shown track ${last.trackId} -> ${trackId}${(row.reachM ?? 0) > RETURN_REACH_M ? `, ${cm(row.reachM)} cm from the held pose (over ${RETURN_REACH_M * 100} cm: not taken as the same body)` : ""}`);
-  else if ((row.reachM ?? 0) > RETURN_REACH_M) parts.push(`same track back ${cm(row.reachM)} cm from the held pose (over ${RETURN_REACH_M * 100} cm, T1942b)`);
+  else if ((row.reachM ?? 0) > allowed) parts.push(`same track back ${cm(row.reachM)} cm from the held pose (over ${cm(allowed)} cm, 3 m/s for the time missing, T1995b)`);
   return parts.length > 0 ? parts.join("; ") : "no rule matched in this report's reading (the session rose; check by hand)";
 }
 
@@ -526,7 +528,7 @@ for (let second = 0; second < seconds; second += 1) say(streamLine(String(second
 say(streamLine("all", streamOf(rows, streamEvents)));
 say();
 
-say(`BODY, per second (the shown person: stale = frames without them; gen+ = generation rises; glide = short dropouts and renames carried as one motion; rendered: frames of the ${FPS} fps playout holding / extrapolating)`);
+say(`BODY, per second (the shown person: stale = frames without them; gen+ = generation rises; glide = dropouts and renames carried as one motion; rendered: frames of the ${FPS} fps playout holding / extrapolating)`);
 say(`${pad("s", 3)} ${padEnd(" shown", 8)} ${pad("stale", 5)} ${pad("gen+", 4)} ${pad("glide", 5)} ${pad("root m/s max", 12)} ${pad("root dv max", 11)} ${pad("vtx step max cm", 15)} ${pad("vtx resid max/p99 cm", 20)} ${padEnd(" worst joint", 22)} ${pad("floor min..max cm", 17)} ${pad("floor resid", 11)} ${pad("hold/extrap", 11)} ${pad("flagged", 7)}`);
 const bodyLine = (label: string, list: readonly Row[], frames: readonly Rendered[]): string => {
   const tracks = [...new Set(list.filter((row) => row.accepted).map((row) => row.shownTrack))].join(",") || "-";
@@ -548,7 +550,7 @@ const renderedDvs = sortedOf(rendered.map((frame) => frame.dv ?? Number.NaN));
 say("TOTALS");
 say(`  arrivals: ${rows.length} frames in ${(header.durationMs / 1000).toFixed(2)} s (${((rows.length - 1) / (header.durationMs / 1000)).toFixed(2)}/s); gaps p50 ${fmt(quantile(allGaps, 0.5))} p95 ${fmt(quantile(allGaps, 0.95))} max ${fmt(allGaps.at(-1))} ms; ${allGaps.filter((gap) => gap > 50).length} over 50 ms, ${allGaps.filter((gap) => gap > 100).length} over 100 ms; ${streamEvents.filter((event) => event.kind === "depth-empty").length} depth-empty, ${streamEvents.filter((event) => event.kind === "socket closed").length} closes`);
 say(`  persons: ${[...new Set(persons)].sort().map((count) => `${persons.filter((p) => p === count).length} frames with ${count}`).join(", ")}; track ids seen ${[...new Set(rows.flatMap((row) => row.trackIds.split(";")))].filter((id) => id !== "").join(",")}`);
-say(`  shown person: tracks ${[...new Set(rows.filter((row) => row.accepted).map((row) => row.shownTrack))].join(" -> ")}; ${rows.filter((row) => !row.accepted).length} frames without them (pose held); ${rising.length} generation rises (the first is the take's start); ${rows.filter((row) => row.note?.startsWith("short")).length} short dropouts and ${rows.filter((row) => row.note?.startsWith("renamed")).length} renames glided`);
+say(`  shown person: tracks ${[...new Set(rows.filter((row) => row.accepted).map((row) => row.shownTrack))].join(" -> ")}; ${rows.filter((row) => !row.accepted).length} frames without them (pose held); ${rising.length} generation rises (the first is the take's start); ${rows.filter((row) => row.note?.startsWith("dropout")).length} dropouts and ${rows.filter((row) => row.note?.startsWith("renamed")).length} renames glided`);
 say(`  body (per sample, against the velocity before it): root dv p50 ${fmt(quantile(rootDvs, 0.5), 3)} p95 ${fmt(quantile(rootDvs, 0.95), 3)} max ${fmt(rootDvs.at(-1), 3)} m/s; worst vertex residual p50 ${cm(quantile(residuals, 0.5))} p95 ${cm(quantile(residuals, 0.95))} max ${cm(residuals.at(-1))} cm; ${rows.filter((row) => row.flags.length > 0).length} flagged samples`);
 say(`  rendered at ${FPS} fps: ${rendered.length} frames, ${rendered.filter((frame) => frame.mode === PLAYOUT_HOLD && frame.t >= warmup).length} holding (in ${holdRuns.length} runs, longest ${Math.max(0, ...holdRuns.map((h) => h.frames))}), ${rendered.filter((frame) => frame.mode === PLAYOUT_EXTRAPOLATE).length} extrapolating; root velocity change per frame p50 ${fmt(quantile(renderedDvs, 0.5), 3)} p95 ${fmt(quantile(renderedDvs, 0.95), 3)} max ${fmt(renderedDvs.at(-1), 3)} m/s`);
 say();

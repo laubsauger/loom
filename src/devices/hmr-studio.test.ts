@@ -142,18 +142,24 @@ describe("HMR Studio client (T1891b)", () => {
     await at(4, []);
     await at(5, []);
     expect(on.client.session.channels()).toMatchObject({ tracked: 0, persons: 0, trackId: 21, generation: 1 });
-    // Back at frame 6, three frame numbers on and 9.4 cm from the held pose: one motion.
+    // Back at frame 6, three frame numbers on and 9.4 cm from the held pose: one motion. The
+    // playout held at its arrival (shown 125, past frame 3's 93.75 by more than half a period),
+    // so the pose held on screen is kept first as a bridge (seq 5, T1995b), then the return (6).
     await at(6, [rising(6)]);
-    expect(header(on.client.session.newest()!.bytes)).toMatchObject({ seq: 5, motion: 1, generation: 1 });
+    expect(header(on.client.session.newest()!.bytes)).toMatchObject({ seq: 6, motion: 1, generation: 1 });
     expect(on.client.session.channels()).toMatchObject({ tracked: 1, generation: 1 });
-    // The playout mixes across the gap: presented at 203.125 the body is at 140.625, half way
-    // from frame 3's sample (93.75) to frame 6's (187.5).
+    // The glide starts from the pose held on screen: presented at 203.125 the body is at
+    // 140.625, a quarter of the way from the bridge (125) to the return (187.5), due a delay
+    // after it arrived.
     const shown = on.client.session.present(203.125)!;
-    expect([shown.from.seq, shown.to.seq, shown.weight, shown.mode]).toEqual([4, 5, 0.5, 1]);
+    expect([shown.from.seq, shown.to.seq, shown.weight, shown.mode]).toEqual([5, 6, 0.25, 1]);
+    expect([shown.from.stamp, shown.to.stamp]).toEqual([125, 187.5]);
+    // The bridge is what the screen held: frames 2 and 3 extrapolated half a period (lift 3.5/32).
+    expect(payload(shown.from.bytes).slice(9)).toEqual(quad(3.5 / 32).flat());
     expect(on.client.session.channels().generation).toBe(1);
   });
 
-  it("still raises at a stall, a reconnect, a change of person, a frame number that went back, more than three frames lost or 40 cm moved (T1942b)", () => {
+  it("still raises at a stall, a reconnect, a change of person, a frame number that went back, more frames lost than the return window or farther than 3 m/s could move (T1942b, T1995b)", () => {
     const frameOf = (persons: FakePerson[], frameId?: number) => {
       const bytes = encodeFakeMeshFrame(persons, frameId === undefined ? {} : { frameId });
       return parseHmrMeshFrame(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
@@ -186,10 +192,18 @@ describe("HMR Studio client (T1891b)", () => {
     // T1949b: another id at the held pose is the same body under a new id, one motion too (a new
     // person is covered by the Person By Index tests below).
     expect(motionAfter(body(22))).toBe(1);
+    // T1995b: the same id back after seven frames lost (eight frame numbers, 250 ms at 32 Hz:
+    // 75 cm at 3 m/s), as on the 20 s replay take at 13.2 s, 44.7 cm from the held pose: one
+    // motion; and after nine lost (the window's edge), by frame numbers or by the arrivals.
+    expect(motionAfter(body(21, 0.447), { lost: 7 })).toBe(1);
+    expect(motionAfter(body(21, 0.7), { lost: 7 })).toBe(1);
+    expect(motionAfter(body(21), { lost: 9 })).toBe(1);
+    expect(motionAfter(body(21), { lost: 9, numbered: false })).toBe(1);
     // And what is still a cut.
-    expect(motionAfter(body(21), { lost: 4 })).toBe(2); // four frames lost: five frame numbers on
-    expect(motionAfter(body(21), { lost: 4, numbered: false })).toBe(2); // five periods on, by the arrivals
-    expect(motionAfter(body(21, 0.7))).toBe(2); // 70 cm from the held pose
+    expect(motionAfter(body(21), { lost: 10 })).toBe(2); // ten frames lost: eleven frame numbers on
+    expect(motionAfter(body(21), { lost: 10, numbered: false })).toBe(2); // eleven periods on, by the arrivals
+    expect(motionAfter(body(21, 0.7))).toBe(2); // 70 cm from the held pose after one frame lost (40 cm allowed)
+    expect(motionAfter(body(21, 0.8), { lost: 7 })).toBe(2); // 80 cm after seven lost (75 cm allowed)
     expect(motionAfter(body(21), { lost: 0, frameId: 2 })).toBe(2); // the replay looped: the frame number went back
     expect(motionAfter(body(21), { between: (session) => session.empty() })).toBe(2); // a stall
     const reconnect = (session: ReturnType<typeof createHmrBodySession>): void => {
@@ -334,21 +348,22 @@ describe("Person By Index follows the track it shows (T1949b)", () => {
     const b = standing(2, 2);
     for (let index = 0; index < 4; index += 1) step([a, b]);
     expect(shown()).toEqual({ seq: 4, motion: 1, generation: 1, trackId: 1, tracked: 1 });
-    // Gone three frames with b first, then back second: held, then the same person, no rise.
+    // Gone three frames with b first, then back second: held, then the same person, no rise (the
+    // screen held at the return, so a bridge from the held pose takes seq 5: T1995b).
     for (let index = 0; index < 3; index += 1) step([b]);
     expect(shown()).toEqual({ seq: 4, motion: 1, generation: 1, trackId: 1, tracked: 0 });
     step([b, a]);
-    expect(shown()).toEqual({ seq: 5, motion: 1, generation: 1, trackId: 1, tracked: 1 });
+    expect(shown()).toEqual({ seq: 6, motion: 1, generation: 1, trackId: 1, tracked: 1 });
     // Gone for good: held for four frame numbers, then b, once.
     for (let index = 0; index < 4; index += 1) {
       step([b]);
-      expect(shown()).toEqual({ seq: 5, motion: 1, generation: 1, trackId: 1, tracked: 0 });
+      expect(shown()).toEqual({ seq: 6, motion: 1, generation: 1, trackId: 1, tracked: 0 });
     }
     step([b]);
-    expect(shown()).toEqual({ seq: 6, motion: 2, generation: 2, trackId: 2, tracked: 1 });
+    expect(shown()).toEqual({ seq: 7, motion: 2, generation: 2, trackId: 2, tracked: 1 });
     // a comes back first in the frame: b is the one shown now, and stays.
     for (let index = 0; index < 6; index += 1) step([a, b]);
-    expect(shown()).toEqual({ seq: 12, motion: 2, generation: 2, trackId: 2, tracked: 1 });
+    expect(shown()).toEqual({ seq: 13, motion: 2, generation: 2, trackId: 2, tracked: 1 });
   });
 
   it("takes a detection into a free slot only when it has been seen in four frames; the session's first frame counts as seen", () => {

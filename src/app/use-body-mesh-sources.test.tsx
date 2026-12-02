@@ -108,14 +108,17 @@ describe("a live Body Mesh In's channels in the app (T1943b)", () => {
       const session = bodyMeshSessionsFor(runtime.bus).clients.get("body")!.session;
       session.ready({ faces: new Uint32Array(FACES), family: "test", coordinates: "studio-y-up" });
 
-      // Track 1 rising a 16th of a metre a period (31.25 ms), then track 2 at 125 ms: a new person.
+      // Track 1 rising a 16th of a metre a period (31.25 ms), then a stall (depth-empty) and the
+      // person 3 m on at 125 ms: a cut. (A new track id there is no longer taken while track 1 is
+      // followed, T1949b; a stall is always a cut.)
       const send = (at: number, persons: FakePerson[]): void => {
         clock.t = at;
         const bytes = encodeFakeMeshFrame(persons);
         session.frame(parseHmrMeshFrame(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer), at);
       };
       for (const [index, at] of [0, 31.25, 62.5, 93.75].entries()) send(at, [{ trackId: 1, joints: JOINTS, vertices: quad(0, index / 16) }]);
-      send(125, [{ trackId: 2, joints: JOINTS, vertices: quad(3, 0) }]);
+      session.empty();
+      send(125, [{ trackId: 1, joints: JOINTS, vertices: quad(3, 0) }]);
 
       const driver = createFrameDriver({
         backend,
@@ -126,8 +129,8 @@ describe("a live Body Mesh In's channels in the app (T1943b)", () => {
       });
       driver.setPlan({} as CompiledExecutionPlan);
       const read: Array<{ generation: number | undefined; playout: number | undefined; shown: number }> = [];
-      // Presented at 150 and 170 the body is track 1's (shown at 87.5, 107.5); from 187.5 the
-      // body shown is track 2's (at 125), held: generation 2, playout 3 (holding).
+      // Presented at 150 and 170 the body is the first run's (shown at 87.5, 107.5); from 187.5 the
+      // body shown is the sample after the cut (at 125), held: generation 2, playout 3 (holding).
       for (const at of [150, 170, 187.5, 200]) {
         clock.t = at;
         driver.step();

@@ -7,6 +7,7 @@ import {
 import {
   DEFAULT_PLAYOUT,
   GAP_PERIODS,
+  PLAYOUT_HOLD,
   PLAYOUT_NONE,
   choosePlayout,
   createCadence,
@@ -58,6 +59,10 @@ import {
  *    18.8 cm; the person's own largest move over four frame numbers is 40.7 cm at the 99th
  *    percentile; a take's loop cut moves 97.6 cm. While the person is missing the pose holds and
  *    `tracked` reads 0, as for any loss.
+ *  - T1995b: the same track id may come back later, within {@link RETURN_GAP_PERIODS} frame
+ *    numbers, and as far from the held pose as {@link RETURN_SPEED_MPS} carries a person in the
+ *    time between ({@link returnReach}): still one motion. Any sample that arrives while the
+ *    playout holds is reached by a glide from the pose on screen (a bridge sample), not a jump.
  *  - T1949b: Person By Index FOLLOWS the track it shows. HMR Studio orders a frame's persons by
  *    the detector's score, and a fragment of the person (a box over their upper or lower half)
  *    can score above the whole person for one to three frames; ByteTrack also flips one body
@@ -76,8 +81,13 @@ import {
  *    delay.
  */
 
-/** Samples kept for the playout: the pair a frame mixes is two or three back at the default delay. */
-export const RING_SAMPLES = 8;
+/**
+ * Samples kept for the playout: the pair a frame mixes is two or three back at the default
+ * delay. T1995b: a return's bridge is needed until the glide reaches the return, at most
+ * {@link RETURN_GAP_PERIODS} periods after it arrived, and the lock gives that lag back one
+ * sample at a time: the delay's two, the window's ten, the bridge and the pair.
+ */
+export const RING_SAMPLES = 16;
 
 /** How long after a closed socket the client dials again. */
 export const HMR_RETRY_MS = 1000;
@@ -91,6 +101,33 @@ export const HMR_RETRY_MS = 1000;
  * periods before it arrives): 20 cm, the stream's own 99.9th-percentile step in one frame (21.3 cm).
  */
 export const RETURN_REACH_M = 0.4;
+
+/**
+ * T1995b — how fast (m/s) any joint or vertex of a person may have moved while they were
+ * missing, for their return to be the same motion; and how fast the glide from the held pose
+ * shows it. Measured on three takes of HMR Studio's replay (20, 10 and 110 s, the person's own
+ * samples a given number of frame numbers apart, the farthest any point moved): at the 99th
+ * percentile 48.2 cm over 5, 68.0 over 8 and 80.2 over 10 (2.4 to 2.9 m/s), under 3 m/s at every
+ * gap of five or more; at four periods of a 30 Hz stream 3 m/s is {@link RETURN_REACH_M}, the
+ * bound T1942b measured. The largest moves are beyond it (106.9 cm over 8 on the 110 s take,
+ * whose stream also jumps 33.1 cm in a single frame): such a return still rises, as before.
+ */
+export const RETURN_SPEED_MPS = 3;
+
+/**
+ * T1995b — the most frame numbers (or, without them, fitted periods) after the person's last
+ * sample that the same track id may come back in and be glided to. The longest loss recorded on
+ * HMR Studio's replay is seven frames with nobody detected, eight frame numbers (the 20 s take at
+ * 13.2 s; T1949b's 95 s take lost seven at 47.97 s); at 10 the reach allowed is a metre, the
+ * largest move between two moments of one take (its loop cut, 97.6 cm), past which it no longer
+ * tells a body from a place.
+ */
+export const RETURN_GAP_PERIODS = 10;
+
+/** T1995b — how far (m) a returning person may lie from the held pose after `elapsedMs` missing. */
+export function returnReach(elapsedMs: number): number {
+  return Math.max(RETURN_REACH_M, (RETURN_SPEED_MPS * elapsedMs) / 1000);
+}
 
 /**
  * T1949b — the frames a track must be seen in (its run: no gap longer than the dropout bound)
@@ -308,6 +345,38 @@ export function createHmrBodySession(options: { readonly now: () => number; read
     return nearest;
   };
 
+  /**
+   * T1995b — the pose `shown` puts on screen (the held sample, or half a period extrapolated past
+   * it), kept as a sample stamped `shownAt`: where the glide to the arriving `person` starts. It
+   * is mixed as the pose pass mixes (`mix(from, to, weight)`), so the screen does not move when
+   * the pair changes. Returns the farthest any joint or vertex of `person` lies from it (m).
+   */
+  const bridge = (shown: BodyPlayout, shownAt: number, frame: HmrMeshFrame, person: HmrPerson): number => {
+    const count = (joints + vertices) * 3;
+    seq += 1;
+    const bytes = pool[seq % RING_SAMPLES] as Uint8Array;
+    slots.release(bytes);
+    const from = new Float32Array(shown.from.bytes.buffer, shown.from.bytes.byteOffset + BODY_HEADER_BYTES, count);
+    const to = new Float32Array(shown.to.bytes.buffer, shown.to.bytes.byteOffset + BODY_HEADER_BYTES, count);
+    const pose = new Float32Array(bytes.buffer, bytes.byteOffset + BODY_HEADER_BYTES, count);
+    const next = new Float32Array(frame.buffer, person.posedOffset, count);
+    const weight = Math.fround(shown.weight);
+    let most = 0;
+    for (let at = 0; at < count; at += 3) {
+      let squared = 0;
+      for (let axis = at; axis < at + 3; axis += 1) {
+        pose[axis] = (from[axis] as number) * (1 - weight) + (to[axis] as number) * weight;
+        const d = (next[axis] as number) - (pose[axis] as number);
+        squared += d * d;
+      }
+      most = Math.max(most, squared);
+    }
+    const { motion: heldMotion, generation: heldGeneration } = shown.to;
+    writeBodyHeader(bytes, { seq, motion: heldMotion, generation: heldGeneration, interval: (cadence.period() ?? 0) / 1000, anchor: anchorOf(pose), vertices, joints });
+    ring = [...ring.filter((sample) => sample.bytes !== bytes), { seq, motion: heldMotion, generation: heldGeneration, arrival: shownAt, stamp: shownAt, bytes }].slice(-RING_SAMPLES);
+    return Math.sqrt(most);
+  };
+
   /** A new vertex or joint count, or new triangles under a known count: everything per topology is rebuilt. */
   const retopologize = (nextVertices: number, nextJoints: number): boolean => {
     if (faces === undefined) return false;
@@ -367,14 +436,18 @@ export function createHmrBodySession(options: { readonly now: () => number; read
         return;
       }
       countRuns(frame);
-      // A frame number that went back or leapt (HMR Studio's replay looped, or it restarted) is a cut.
-      const leapt = frame.frameId !== undefined && lastFrameId !== undefined && (frame.frameId <= lastFrameId || frame.frameId - lastFrameId > GAP_PERIODS);
+      /** Frame numbers since the chosen person's last sample, when the stream numbers its frames. */
+      const lost = frame.frameId !== undefined && lastFrameId !== undefined ? frame.frameId - lastFrameId : undefined;
+      // A frame number that went back (HMR Studio's replay looped, or it restarted) or leapt past
+      // the return window (T1995b) is a cut.
+      const leapt = lost !== undefined && (lost < 1 || lost > RETURN_GAP_PERIODS);
       // T1942b: the same person back after a short dropout, near where they were, glides across.
-      // Short: within GAP_PERIODS frame numbers (the leap above), or, from a stream that sends
-      // none, within that many fitted periods of the last sample's arrival.
+      // Short: within GAP_PERIODS frame numbers, or, from a stream that sends none, within that
+      // many fitted periods of the last sample's arrival. (T1995b widens it for the same track id.)
       const period = cadence.period();
-      const recent = period !== undefined && lastSampleAt !== undefined && at - lastSampleAt <= GAP_PERIODS * period;
-      const soon = frame.frameId !== undefined && lastFrameId !== undefined ? !leapt : recent;
+      const since = lastSampleAt === undefined ? undefined : at - lastSampleAt;
+      const recent = period !== undefined && since !== undefined && since <= GAP_PERIODS * period;
+      const soon = lost !== undefined ? lost >= 1 && lost <= GAP_PERIODS : recent;
       // T1949b: Person By Index follows the track it shows until that track has been gone
       // longer than the same bound, counted in frame numbers while they advance (a replay's
       // loop sends them back: then by the arrival clock).
@@ -407,17 +480,44 @@ export function createHmrBodySession(options: { readonly now: () => number; read
       if (person.vertices !== vertices || person.joints !== joints || adjacency === undefined) {
         if (!retopologize(person.vertices, person.joints)) return;
       }
-      const returned = !tracked && mayGlide && !mustSnap && person.trackId !== undefined && person.trackId === lastTrackId && soon &&
-        reachFromHeld(frame, person) <= RETURN_REACH_M;
+      // T1942b, T1995b: the same track id back within the return window — lost by frames without
+      // them, or every frame since carried them but the stream skipped more than the dropout
+      // bound — and no farther from the held pose than a person moves at RETURN_SPEED_MPS in the
+      // time between, is one motion.
+      const skipped = tracked && lost !== undefined && lost > GAP_PERIODS;
+      const inWindow = lost !== undefined ? !leapt : period !== undefined && since !== undefined && since <= RETURN_GAP_PERIODS * period;
+      const elapsed = lost !== undefined && period !== undefined ? lost * period : since;
+      const returned = (skipped || (!tracked && mayGlide)) && !mustSnap && person.trackId !== undefined && person.trackId === lastTrackId && inWindow &&
+        elapsed !== undefined && reachFromHeld(frame, person) <= returnReach(elapsed);
       lastFrameId = frame.frameId;
-      const discontinuous = mustSnap || leapt || (!tracked && !returned && !renamed) || (person.trackId !== lastTrackId && !renamed);
+      const discontinuous = mustSnap || leapt || ((!tracked || skipped) && !returned && !renamed) || (person.trackId !== lastTrackId && !renamed);
       mustSnap = false;
       mayGlide = false;
       if (discontinuous) cadence.restart();
-      const stamp = cadence.stamp(at, {
-        ...(frame.frameId === undefined ? {} : { frameId: frame.frameId }),
-        ...(frame.sourceTs === undefined ? {} : { sourceMs: frame.sourceTs * 1000 }),
-      });
+      // T1995b: a sample that arrives while the playout HOLDS (the person was missing, or the
+      // stream fell behind the delay) is never reached by a jump. The pose on screen becomes a
+      // bridge sample at the display time of the arrival, and the sample is due no sooner than a
+      // delay after it arrived, nor sooner than RETURN_SPEED_MPS covers the distance: the lock's
+      // phase moves there (a lasting rise in latency is re-locked on its first late sample).
+      const delay = playoutDelay(settings, period);
+      const newest = ring[ring.length - 1];
+      const onScreen = discontinuous || newest === undefined || !settings.interpolate || delay <= 0 || at - delay <= newest.stamp
+        ? undefined
+        : choosePlayout(ring, at, settings, period);
+      let notBefore: number | undefined;
+      if (onScreen?.mode === PLAYOUT_HOLD) {
+        const shownAt = at - delay;
+        const distance = bridge(onScreen, shownAt, frame, person);
+        notBefore = shownAt + Math.max(delay, (distance / RETURN_SPEED_MPS) * 1000);
+      }
+      const stamp = cadence.stamp(
+        at,
+        {
+          ...(frame.frameId === undefined ? {} : { frameId: frame.frameId }),
+          ...(frame.sourceTs === undefined ? {} : { sourceMs: frame.sourceTs * 1000 }),
+        },
+        { ...(notBefore === undefined ? {} : { notBefore }), ...(returned ? { across: true } : {}) },
+      );
       lastSampleAt = at;
       tracked = true;
       lastTrackId = person.trackId;

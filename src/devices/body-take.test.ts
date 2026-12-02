@@ -15,7 +15,9 @@ import {
   takeTimeAt,
   type BodyTake,
 } from "./body-take.ts";
-import { createHmrBodySession, createHmrStudioClient, type HmrStudioClient } from "./hmr-studio.ts";
+import { BODY_HEADER_BYTES } from "../points/body-stream.ts";
+import { PLAYOUT_HOLD, createCadence } from "./body-playout.ts";
+import { RETURN_SPEED_MPS, createHmrBodySession, createHmrStudioClient, type HmrStudioClient } from "./hmr-studio.ts";
 import { encodeFakeMeshFrame, startFakeHmrStudio, type FakeHmrStudio, type FakePerson } from "./hmr-studio.fixture.ts";
 import { parseHmrMeshFrame, type HmrReady } from "./hmr-studio-protocol.ts";
 
@@ -322,11 +324,12 @@ describe("a take played back (T1922b)", () => {
       [lap + 15 * period + 62.5, 2 + perLap],
       [lap + 22 * period + 62.5, 3 + perLap],
     ]);
-    // Across the first gap the playout mixed the held sample and the return: shown at 203.125
-    // (presented at 265.625), half way from frame 5's sample (156.25) to frame 8's (250).
+    // Across the first gap the playout glides from the pose the screen held at the return's
+    // arrival (T1995b: a bridge at 187.5, the time shown then) to the return (250, due a delay
+    // after it came): shown at 203.125 (presented at 265.625), a quarter of the way.
     player.channelsFor({ absTimeSeconds: 0.265625 }, timing);
     const shown = player.session().present(265.625)!;
-    expect([shown.from.stamp, shown.to.stamp, shown.weight]).toEqual([5 * period, 8 * period, 0.5]);
+    expect([shown.from.stamp, shown.to.stamp, shown.weight]).toEqual([8 * period - 62.5, 8 * period, 0.25]);
   });
 
   it("keeps one body and one generation through a second detection that scores first and through ids that flip (T1949b)", () => {
@@ -374,5 +377,149 @@ describe("a take played back (T1922b)", () => {
     expect(player.channels()).toMatchObject({ connected: 1, tracked: 1 });
     player.seek(0, 15);
     expect(player.channels()).toMatchObject({ connected: 0, tracked: 0 });
+  });
+});
+
+/**
+ * T1995b — what a take shows across a long loss and across a lasting rise in latency, rendered
+ * at the show's 30 frames a second through the take player (the session the socket feeds live):
+ * the generation every look of the pom-pom show reseats on, the playout's mode, and the pose the
+ * pose pass draws, `mix(from, to, weight)`.
+ */
+describe("a person back after a long loss, and a lasting rise in latency (T1995b)", () => {
+  const period = 31.25;
+  /** Track `trackId` walking along x at 1 m/s (a 32nd of a metre a period), `dx` further on. */
+  const walking = (index: number, dx = 0, trackId = 21): FakePerson => {
+    const x = index / 32 + dx;
+    return { trackId, joints: JOINTS.map(([jx, jy, jz]) => [jx + x, jy, jz] as const), vertices: quad(x, 0) };
+  };
+  /** A take at 32 frames a second with HMR Studio's frame numbers and clock; `late(index)` ms on an arrival. */
+  const takeOf = (count: number, persons: (index: number) => FakePerson[], late: (index: number) => number = () => 0): BodyTake => {
+    const recorder = createTakeRecorder({ startedAt: 0, source: "test", ready: READY });
+    for (let index = 0; index < count; index += 1) {
+      const frameId = 3400 + index;
+      recorder.add({ kind: "frame", at: index * period + late(index), frame: frameOf(persons(index), undefined, { frameId, ts: (frameId * period) / 1000 }) });
+    }
+    return readTake(recorder.finish());
+  };
+  interface Drawn {
+    readonly t: number;
+    readonly generation: number;
+    readonly tracked: number;
+    readonly mode: number;
+    readonly pose: Float32Array;
+    /** The stamp of each sample the frame mixes, by its number. */
+    readonly stamps: ReadonlyArray<readonly [number, number]>;
+  }
+  /** Every frame at 30 a second from 0 to `seconds`, as Body Mesh In's Source: Take draws it. */
+  const rendered = (take: BodyTake, seconds: number): Drawn[] => {
+    const player = createTakePlayer(take);
+    const timing = { speed: 1, offsetSeconds: 0, loop: false };
+    const count = (JOINTS.length + 4) * 3;
+    const frames: Drawn[] = [];
+    for (let k = 0; k <= Math.floor(seconds * 30); k += 1) {
+      const t = k / 30;
+      const { generation, tracked, playout } = player.channelsFor({ absTimeSeconds: t }, timing);
+      const shown = player.session().present(t * 1000)!;
+      const from = new Float32Array(shown.from.bytes.buffer, shown.from.bytes.byteOffset + BODY_HEADER_BYTES, count);
+      const to = new Float32Array(shown.to.bytes.buffer, shown.to.bytes.byteOffset + BODY_HEADER_BYTES, count);
+      const weight = Math.fround(shown.weight);
+      frames.push({
+        t,
+        generation,
+        tracked,
+        mode: playout,
+        pose: from.map((value, at) => value * (1 - weight) + (to[at] as number) * weight),
+        stamps: [[shown.from.seq, shown.from.stamp], [shown.to.seq, shown.to.stamp]],
+      });
+    }
+    return frames;
+  };
+  /** How far the farthest-moving joint or vertex went from each frame to the next (m). */
+  const steps = (frames: readonly Drawn[]): number[] =>
+    frames.slice(1).map((frame, k) => {
+      const before = frames[k]!.pose;
+      let most = 0;
+      for (let at = 0; at < before.length; at += 3) {
+        most = Math.max(most, Math.hypot(frame.pose[at]! - before[at]!, frame.pose[at + 1]! - before[at + 1]!, frame.pose[at + 2]! - before[at + 2]!));
+      }
+      return most;
+    });
+  /** Arrivals up to 16 ms late: the spread measured against HMR Studio's replay with a busy page. */
+  const JITTER = [0, 12, 3, 0, 15, 1, 16, 0, 4, 13, 0, 2, 16, 0, 9, 1, 0, 14, 2, 0];
+  /** Frames holding a pose once the first sample is due (before it, the playout holds that sample). */
+  const holding = (frames: readonly Drawn[]): Drawn[] => frames.filter((frame) => frame.mode === PLAYOUT_HOLD && frame.t * 1000 >= 2 * period);
+
+  it("glides the same person back after seven lost frames 42 cm away: generation holds, and no frame moves faster than 3 m/s", () => {
+    // The 20 s replay take at 13.2 s: the person walking, nobody detected for seven frames (12 to
+    // 18), back at 19 a further 19 cm on: 42 cm from the held pose, past T1942b's 40 cm and four
+    // frame numbers. It raised generation (every look reseated) and snapped the body there.
+    const take = takeOf(40, (index) => (index >= 12 && index <= 18 ? [] : [walking(index, index > 18 ? 0.1875 : 0)]));
+    const frames = rendered(take, (39 * period) / 1000);
+    expect(new Set(frames.map((frame) => frame.generation))).toEqual(new Set([1]));
+    // Continuous: the held pose stays while nobody is seen, then the body glides to the return no
+    // faster than RETURN_SPEED_MPS, and walks on: no frame jumps.
+    const moved = steps(frames);
+    expect(Math.max(...moved)).toBeLessThanOrEqual(RETURN_SPEED_MPS / 30 + 1e-6);
+    // And the glide is motion, not a freeze and a snap: from the return's arrival (593.75 ms) every
+    // frame moves, none holds. The glide covers 42 cm from the pose held on screen at 3 m/s, so it
+    // takes 140.625 ms and its whole frames move 10 cm each.
+    const arrival = 19 * period;
+    const after = frames.filter((frame) => frame.t * 1000 >= arrival);
+    expect(after.every((frame) => frame.mode !== PLAYOUT_HOLD && frame.tracked === 1)).toBe(true);
+    const gliding = moved.filter((_, k) => frames[k]!.t * 1000 >= arrival && frames[k + 1]!.t * 1000 <= arrival + 140.625);
+    expect(gliding.length).toBe(4);
+    for (const step of gliding) expect(step).toBeCloseTo(RETURN_SPEED_MPS / 30, 6);
+  });
+
+  it("still raises generation for the same id back farther than 3 m/s could carry it, and for a new person after a loss", () => {
+    // Back after seven lost frames a metre from the held pose (75 cm allowed in eight frame numbers).
+    const far = takeOf(30, (index) => (index >= 12 && index <= 18 ? [] : [walking(index, index > 18 ? 0.75 : 0)]));
+    const farFrames = rendered(far, (29 * period) / 1000);
+    expect(new Set(farFrames.map((frame) => frame.generation))).toEqual(new Set([1, 2]));
+    // Never mixed across: the frame the generation changes on shows the return's run, past its
+    // first sample (frame 19) and short of its second, nothing of the held pose.
+    const firstX = (frames: Drawn[]): number => frames[frames.findIndex((frame) => frame.generation === 2)]!.pose[9]!;
+    expect(firstX(farFrames)).toBeGreaterThanOrEqual(19 / 32 + 0.75);
+    expect(firstX(farFrames)).toBeLessThan(20 / 32 + 0.75);
+    // Track 21 leaves at frame 12 for good; track 22, 2 m on, from frame 14: taken once it has been
+    // seen in four frames (T1949b, frame 17), with one rise, and shown whole.
+    const other = takeOf(30, (index) => (index < 12 ? [walking(index)] : index >= 14 ? [walking(index, 2, 22)] : []));
+    const otherFrames = rendered(other, (29 * period) / 1000);
+    expect(new Set(otherFrames.map((frame) => frame.generation))).toEqual(new Set([1, 2]));
+    expect(firstX(otherFrames)).toBeGreaterThanOrEqual(17 / 32 + 2);
+    expect(firstX(otherFrames)).toBeLessThan(18 / 32 + 2);
+  });
+
+  it("re-locks on the first sample of a lasting 150 ms rise in latency: the body holds at most 3 frames, then moves on every frame", () => {
+    // From frame 40 on every arrival 150 ms later, frame numbers still consecutive: the lock used
+    // to move a stamp only 4 ms a sample toward it, and the body froze for 20 frames.
+    const take = takeOf(90, (index) => [walking(index)], (index) => JITTER[index % JITTER.length]! + (index >= 40 ? 150 : 0));
+    const frames = rendered(take, 2.9);
+    const held = holding(frames);
+    expect(held.length).toBeLessThanOrEqual(3);
+    // Only before the first late sample came (at 1400 ms): nothing was there to show.
+    for (const frame of held) expect(frame.t * 1000).toBeLessThan(40 * period + 150);
+    expect(new Set(frames.map((frame) => frame.generation))).toEqual(new Set([1]));
+    // Re-locked: from the next sample on, no frame moves more than the walk does, give or take
+    // the lock's own slew (an eighth of a period a sample).
+    const moved = steps(frames).filter((_, k) => frames[k]!.t * 1000 >= 41 * period + 150);
+    for (const step of moved) expect(step).toBeLessThan((1 / 30) * (1 + 1 / 8) + 1e-6);
+  });
+
+  it("leaves a stream whose lateness the delay rides out exactly as the lock stamps it: no bridge, the same stamps", () => {
+    // The same lateness with no rise, as the measured takes carry it (arrival minus stamp at most
+    // 17.4 ms; the playout holds, and a bridge is kept, only past about 50 ms).
+    const take = takeOf(90, (index) => [walking(index)], (index) => JITTER[index % JITTER.length]!);
+    const frames = rendered(take, 2.75);
+    // The lock alone, fed the same arrivals, stamps them as the playout did before T1995b.
+    const cadence = createCadence();
+    const alone = take.events.map((event) => cadence.stamp(event.at, { frameId: event.frameId!, sourceMs: event.sourceTs! * 1000 }));
+    const shown = new Map(frames.flatMap((frame) => frame.stamps));
+    // Sample n is the stream's frame n: no bridge was numbered in between.
+    expect(Math.max(...shown.keys())).toBeLessThanOrEqual(90);
+    expect(shown.size).toBeGreaterThan(70);
+    for (const [seq, stamp] of shown) expect(stamp, `sample ${seq}`).toBe(alone[seq - 1]);
+    expect(holding(frames)).toEqual([]);
   });
 });

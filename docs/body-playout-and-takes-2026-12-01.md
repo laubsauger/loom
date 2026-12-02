@@ -131,6 +131,57 @@ RTP jitter buffer): render the past at a fixed delay, between the two samples th
 
   Without the rename the 95 s take keeps a rise at 93.93 s and holds 57 stale frames. TD's Body
   Track CHOP has the same two parts: persistent ids, and a probation age before an id is given.
+- **A long loss, and a stream that falls behind (T1995b, 2026-12-02).** `tools/pom-pom-mirror/take-report.ts`
+  found two glitches. At 13.2 s of the 20 s take HMR Studio detected nobody for seven frames and
+  the person came back 44.7 cm from the held pose (hips 13.5 cm), past both bounds above: the body
+  held six frames, snapped 50.6 cm in one frame and generation rose (every look reseated). And a
+  lasting +150 ms rise in latency (frame numbers consecutive) held the body 23 frames, because the
+  lock moves a stamp at most an eighth of a period a sample.
+
+  The person's own motion, the farthest any joint or vertex moved between their samples a given
+  number of frame numbers apart (20 s take / 10 s webcam take / a 110 s replay take recorded for
+  this row; 99th percentile, then max):
+
+  | frame numbers apart | 99th percentile, cm | max, cm |
+  | --- | --- | --- |
+  | 4 | 38.2 / 33.0 / 40.9 | 40.8 / 36.0 / 76.0 |
+  | 5 | 44.4 / 39.8 / 48.2 | 48.2 / 40.7 / 85.6 |
+  | 8 | 67.2 / 55.6 / 68.0 | 69.2 / 57.6 / 106.9 |
+  | 10 | 78.8 / 62.8 / 80.2 | 84.5 / 65.5 / 116.6 |
+
+  So the same track id may come back within ten frame numbers (`RETURN_GAP_PERIODS`) and as far
+  as 3 m/s carries a person in the time missing, never less than 40 cm (`returnReach`): above the
+  99th percentile at every gap of five or more, and at four periods T1942b's 40 cm. The 110 s
+  take's largest moves are beyond it (its stream also jumps 33.1 cm in one frame): such a return
+  still rises. At ten the reach is a metre, the 20 s take's loop cut (97.6 cm). The same pose with
+  the hips taken out does not tell people apart (the person eight frame numbers on, RMS up to 20.5
+  and 45.2 cm; the loop cut 26.2 and 12.9 cm; the fragment of 15.49 s 6.6 to 16.9 cm), so a rename
+  (another id) keeps T1949b's 40 cm within four.
+
+  The glide: a sample that arrives while the playout HOLDS (the person was missing, or the stream
+  is more than about half a period past the delay late) is reached from the pose on screen. That
+  pose is kept as a bridge sample at the arrival's display time; the sample is due no sooner than a
+  delay after it arrived, nor sooner than 3 m/s covers the distance, and the lock's phase moves
+  there (the samples after follow on; the lag the glide added is given back at the lock's slew).
+  A lasting rise in latency is so re-locked on its first late sample. Jitter the delay rides out
+  never holds (arrival minus stamp on both takes at most 17.4 ms), so it moves nothing.
+
+  | 30 fps, Person Index 0 | before | after |
+  | --- | --- | --- |
+  | 20 s take: rises after the start / holding frames | 1 (13.30 s) / 6 | 0 / 6 (nobody detected) |
+  | 20 s take at 13.2 s: largest move of any point in one frame | 50.6 cm (and the rise) | 10.0 cm, a 4-frame glide (hips 2.9 cm) |
+  | 20 s take: frames drawn differently (more than 0.1 mm) | | 13.23 to 15.17 s only (the glide, then 82 ms given back) |
+  | 10 s webcam take | | every frame identical, at 30 and 60 fps |
+  | 20 s take with +150 ms from 10 s: frames holding at the rise | 23 | 3 (nothing had arrived) |
+  | the same: arrival minus stamp p95 / stamp step sd | 26.2 ms / 1.17 ms | 8.1 ms / 0.95 ms |
+  | 110 s replay take: rises after the start / holding frames | 0 / 4 | 0 / 4 |
+  | 110 s replay take, at 40.6 s (one sample 61 ms late): the frame after the hold | 15.0 cm jump | glides, 4.8 and 5.2 cm |
+
+  A single late sample that makes the playout hold re-phases too: the 110 s take has four (61 ms
+  late at most); each now costs up to about 45 ms of extra delay, given back within 1.8 s (the
+  frames drawn differ by more than 0.1 mm for 1.1 to 1.8 s after each), where the old lock
+  jumped to catch up. Not measured: a real page stall (no take holds one); it costs the same, up to
+  its lateness, given back over about a second for 145 ms.
 - **The channels' frame (T1943b, T1927b).** The value graph reads the channels before the backend
   asks for the buffers, so a live node's channels present the frame first, on the same per-frame
   clock the buffers read (`bodyFrameChannels`, `liveFrameClock` keyed by the frame object): a
