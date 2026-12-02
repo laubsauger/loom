@@ -448,8 +448,12 @@ export function kernelStepsFor(
 
 export interface KernelStepsInput {
   readonly nodes: ReadonlyMap<NodeId, ResolvedNode>;
-  /** Every `bufferPair` resource id in the plan. */
-  readonly pairs: ReadonlySet<string>;
+  /**
+   * Every `bufferPair` resource id in the plan, with the node that declared it. A dispatch
+   * steps a pair of ITS OWN node: T1955b's sdf input binds both halves of a Mesh SDF's pair
+   * (this frame's field and last frame's), which is reading, not state the kernel carries.
+   */
+  readonly pairs: ReadonlyMap<string, NodeId>;
   /**
    * T1585b: the step of the frame this compile was asked at; 0 when it was asked at none
    * (the structural compile). Only a rate declaration reads it.
@@ -653,15 +657,17 @@ function stepWords(
 }
 
 /**
- * The one buffer pair a dispatch both reads (its read half) and writes (its write half) —
- * the state that carries from run to run. `undefined` when there is not exactly one.
+ * The one buffer pair OF THE DISPATCH'S OWN NODE it both reads (its read half) and writes
+ * (its write half) — the state that carries from run to run. `undefined` when there is not
+ * exactly one. Another node's pair bound at both halves (a Mesh SDF's field read now and as
+ * it was last frame, T1955b) is input, and does not count.
  */
-function steppedPair(pass: RawPass, pairs: ReadonlySet<string>): string | undefined {
+function steppedPair(pass: RawPass, pairs: ReadonlyMap<string, NodeId>): string | undefined {
   const buffers = Array.isArray(pass["buffers"]) ? (pass["buffers"] as ReadonlyArray<RawPass>) : [];
   const halvesOf = new Map<string, Set<string>>();
   for (const binding of buffers) {
     const resourceId = binding["resourceId"];
-    if (typeof resourceId !== "string" || !pairs.has(resourceId)) continue;
+    if (typeof resourceId !== "string" || pairs.get(resourceId) !== pass["nodeId"]) continue;
     const halves = halvesOf.get(resourceId) ?? new Set<string>();
     halves.add(binding["half"] === "write" ? "write" : "read");
     halvesOf.set(resourceId, halves);

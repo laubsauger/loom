@@ -206,6 +206,37 @@ eight loads cached because neighbouring points read neighbouring cells. The ribb
 43,200 points × 24 substeps reading the field at the point and its two cell ends is about 3 M
 reads a frame: a few hundredths of a millisecond.
 
+## On the pom-pom: the ribbons collide with the skin
+
+A scratch copy of `pom-pom-mirror-show.loom.json` (the Ribbons look recalled) gets `sdf_body`
+(Mesh SDF of `source_body`, 96, 3) on `kernel_strips_ribbons`'s SDF input, and the strip solver a
+Collider parameter (0 capsules, 1 the skin, 2 both): the point and the quarter, half and
+three-quarter points of its two cells along the strip are held Margin and the strip's layer off
+the skin, ramping up from the root half as fast as the strip leaves it as the capsules did,
+the surface moving through the 24 substeps from last frame's field to this frame's, friction
+against the skin's motion along its normal, the rest-shape drape held off the skin too, and the
+capsules only for a point deeper inside than the band. Measured on the fixture loop (1 to 16 s,
+every second frame, 226 frames; points further than 8 cm from their root; against the field):
+
+| | capsules (before) | skin (after) |
+| --- | --- | --- |
+| points more than 2 mm inside the skin, a frame | 967 (757 over 5 mm) | 0.1 |
+| deepest | 52.9 mm | 36.5 mm (one frame) |
+| cells through the skin, a frame | 965, in every frame | 0.15, in 20 of 226 frames |
+| cells stretched over 1.5 ×, a frame | 2.4 | 32.8 |
+| strand stretch, max / mean | 31.3 % / 0.51 % | 41.2 % / 0.61 % |
+| GPU: strip solver / field build / whole frame | 2.86 / – / 6.96 ms | 3.00 / 0.41 / 7.00 ms |
+
+The new stretch is where the skin closes on a strip the capsules let through: strips rooted at
+the crotch (y 0.62 m) between the thighs, and on the torso's sides under a lowered arm during
+the fast turn at 6.3 s. The cloth is pinched, as cloth would be; it was inside a limb before.
+Keeping roots out of those creases is the look's call (its roots kernel), not the field's.
+
+Found on the way and fixed in the compiler: a substepped kernel that read `sdfPrevAt` bound both
+halves of the field's pair, so kernel steps saw two pairs read and written, took neither as the
+one that steps, and ran the 24-substep solver once a frame. A node steps its OWN pair now
+(`applyKernelSteps`, the owner of each pair recorded where it is declared).
+
 ## Left out, and named as follow-ups
 
 - **Interior beyond the band.** A point deeper than Band reads −Band and a zero gradient; Houdini's Fill Interior

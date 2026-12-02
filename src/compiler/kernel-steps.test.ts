@@ -249,7 +249,7 @@ describe("kernel steps: what is refused, by name (T1583b, §V288)", () => {
     const diagnostics: RuntimeDiagnostic[] = [];
     const out = applyKernelSteps(
       passes,
-      { nodes: new Map([["k", node(parameters)]]), pairs: new Set([PAIR, "scratch:up:@points"]), moves: () => false },
+      { nodes: new Map([["k", node(parameters)]]), pairs: new Map([[PAIR, "k"], ["scratch:up:@points", "up"]]), moves: () => false },
       diagnostics,
     );
     return { out, diagnostics };
@@ -590,7 +590,7 @@ describe("kernel steps: one dispatch steps, and a node's other dispatches run on
   });
   const apply = (passes: ReadonlyArray<Record<string, unknown>>, steps: unknown, parameters: Record<string, unknown>) => {
     const diagnostics: RuntimeDiagnostic[] = [];
-    const out = applyKernelSteps(passes, { nodes: new Map([["k", node(steps, parameters)]]), pairs: new Set([PAIR, UP]), moves: () => false }, diagnostics);
+    const out = applyKernelSteps(passes, { nodes: new Map([["k", node(steps, parameters)]]), pairs: new Map([[PAIR, "k"], [UP, "up"]]), moves: () => false }, diagnostics);
     return { out, diagnostics };
   };
   const COUNTED = { substeps: "substeps", iterations: "iterations" };

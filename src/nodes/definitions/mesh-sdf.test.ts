@@ -132,6 +132,22 @@ describe("Mesh SDF: the field's edge and its build (T1955b)", () => {
     expect(now?.shader).toContain(`${MESH_SDF_HEADER_BYTES / 4}u + (i.z * 40u + i.y) * 40u + i.x`);
   });
 
+  it("a substepped kernel that reads last frame's field still steps: the field's two halves are input, not its state", () => {
+    /* Found on the pom-pom ribbons: binding both halves of the Mesh SDF's pair made the
+       compiler see two pairs read and written, take neither as the one that steps, and run
+       the 24-substep cloth solver once a frame. The kernel's own pair is the one it steps. */
+    const stepped = {
+      type: "pointKernel",
+      parameters: { capacity: 4, attributes: READER_ATTRIBUTES, substeps: 4, kernel: reader("q.d = mix(sdfPrevAt(p.position), sdfAt(p.position), 0.5);") },
+    };
+    const plan = compile({ mesh: MESH, sdf: SDF, reader: stepped }, FIELD_WIRES, "reader");
+    expect(plan.diagnostics.filter((d) => d.code === "compiler/substeps-refused")).toEqual([]);
+    const loop = plan.passes.find((pass) => pass.kind === "loop" && (pass as { edge?: string }).edge === "begin") as
+      | { steps?: { pair: string } }
+      | undefined;
+    expect(loop?.steps?.pair).toBe(pointStorageId("reader"));
+  });
+
   it("a wired field the kernel never reads binds nothing and changes no shader text (§V309)", () => {
     const incurious = kernelNode(reader("q.d = 1.0;"));
     const wired = passOf(compile({ mesh: MESH, sdf: SDF, reader: incurious }, FIELD_WIRES, "reader"), "reader", "kernel");
