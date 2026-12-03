@@ -1,0 +1,119 @@
+# Black Light mode
+
+Owner, 2026-12-03, after seeing an x4 pixel diff of two Long Pom-Pom renders (`renders/pom-pom-mirror/coat-contact/long-pompom-diff-x4-rest1.5s-hold10.8s-crouch12.8s.jpg`): "toggle off the environment ... We just render the additional things that we add and then in this neon UV way in a dark room of sorts", for "a more performative" use, "maybe even across all things".
+
+Built from `scratchpad/blacklight/apply.py` (idempotent, by label). Evidence: `renders/pom-pom-mirror/blacklight/`.
+
+Status 2026-12-03: the bank, the room switch, the UV lamps and the halation are in the show; dyed so far: Long Pom-Pom, Dust, Filaments. The other looks switch into Black Light but show their room materials under the UV stand-in lamps (a lit object in a void) until their rows land. Room renders are pixel-identical to before; every look's Room pass count is unchanged; in Black Light a look compiles to about half its Room passes (Long Pom-Pom 123 to 60, Dust 135 to 69, Filaments 117 to 55) and its GPU frame is 0.4 to 0.7 of the Room's.
+
+## What glows, and why the proxy is honest
+
+In a room lit only by UV tubes, a surface returns two things:
+- fluorescence: dye efficiency x UV absorbed, re-emitted diffusely (no lobe, no Fresnel);
+- reflection of the tubes' visible leak (a weak deep violet), by its ordinary BRDF.
+
+Absorbed UV follows the tubes' direction and shadows (cos term, shadow maps, fur
+self-shadow), and emission is isotropic. A diffuse BRDF of albedo = dye under a WHITE
+light of the tube's position, intensity and shadow gives exactly dye x E x cos / pi.
+So in a dark room the picture needs no engine feature, if every visible surface follows
+one rule:
+- dye surfaces: diffuse albedo = dye colour, NO white specular (hair: specular 0,
+  secondary 0; WGSL: model Lambert; PBR only where a lobe forces it, roughness 1);
+- non-dye surfaces: near black, with at most the leak (violet diffuse 1 %, Phong
+  violet specular, the only coloured specular the proxy can carry honestly);
+- no environment, no ambient, no haze (the room's visible light is gone).
+Absolute brightness is free (nothing else reflects the white proxy), so "brighter than
+white" fluorescence is just the light intensity. It breaks only for MIXED light (a white
+spot and UV at once): then a material must answer UV and white lamps differently, which
+needs a per-light fluorescence term or light linking (engine gap, not needed here).
+
+## How the mode switches: one global bank, `presets_blacklight` (Room / Black_Light)
+
+Not scoped, so a `presets_looks` recall (cue GO, a look button) never touches it, and it
+touches nothing `presets_looks`, `presets_colour`, `presets_source` or a scoped mode bank
+targets. Its targets, by kind:
+1. Stage, structurally off: `geometry_floor/cyc/row/strip/blade/bladeback.@on`.
+2. Light set: `render_stage.lights` (string) swaps the room rig for three casting UV
+   spots `light_uv_*`. Room lamps (and `kernel_cyclamps` behind `light_cyc`) are then
+   unreferenced and pruned. `presets_colour` keeps writing room lamps harmlessly.
+3. Render: `mirrorPlane` off; `wgsl_haze.@on` off (then `depthOutput` off if nothing
+   else reads depth); environment chain (`ramp_studio`, `wgsl_studio`) bypassed so
+   the Render has no environment (`environmentIntensity` is a looks target, so it is
+   not touched).
+4. Halation: `bloompyramid_uv` (the shipped Bloom-Pyramid component) + `wgsl_uvglow`
+   (picture + glow) between haze and output; `wgsl_uvglow.@on` false in Room, so the
+   bloom has no consumer and costs nothing there.
+5. Per look, two kinds of switch, by one rule:
+   - MATERIAL: `geometry_X.material` -> `material_X_uv` when the room material is a
+     stock node or carries `presets_looks` targets (fur, filaments, skin).
+     The UV node binds by expression to the room node where the look should still
+     rule (fur shadow absorption) and fixes what fluorescence decides (spec 0).
+   - DYE: the look's own kernel (or WGSL material) gains `uv` (@choice) and dye
+     colours; `uv` = 1 writes the dye instead of the room colour, keyed on the look's
+     own structure (tuft, strand lot, paint band). Room bytes of the picture unchanged
+     at uv = 0. The bank writes only `uv` (and a WGSL material's `model`), never a
+     room colour, so a later room re-tune cannot be undone by the Room preset.
+
+Trade-offs: a material swap duplicates knobs (bound by expression where they must
+follow); an in-place `uv` keeps one source but edits a look's kernel text (anchored,
+marker-delimited, so the apply refuses if the anchor moved). Expressions on a global
+channel were rejected: the bench (`lock.ts`) evaluates none, and a bank target shows
+in the bank what the mode changes.
+
+## Dye keys (prototype)
+- Long Pom-Pom: per tuft lot (4 dyes: pink, brightener blue, orange, chartreuse),
+  per-hair hue drift, undercoat almost undyed so the long strands read as lines.
+- Dust: per paint band of the shell's own palette (coral->orange, saffron->yellow,
+  cream->brightener, rose->pink, ink->undyed black); grains inherit through
+  kernel_seeds' tint.
+- Filaments: per strand lot (cyan, brightener, chartreuse, pink), per-strand drift.
+
+## Recipe for the remaining looks (second pass)
+
+The mechanism is in place (`apply.py`): `presets_blacklight` (Room / Black_Light, not scoped), the stage,
+haze, environment and room lamps switched off by `@on`, three casting UV spots, the halation, and the
+black occluder `material_skin_uv` on `geometry_body`. A look joins by adding its rows to `apply.py`
+(never by hand in the show), in two kinds of switch:
+
+1. MATERIAL swap: the bank writes `geometry_X.material = material_X_uv` when the room material is a stock
+   node, carries `presets_looks` targets, or has lobes (Sheen, Fibre) a Lambert model refuses. The UV
+   node: Hair -> Specular 0, Secondary 0, Backlit about 0.5; PBR/WGSL -> Model Lambert (no highlight at
+   all); a non-fluorescent part (metal, black rubber, glass) -> Material Phong, near-black colour and a
+   violet specular (the tubes' leak, the only coloured highlight the white proxy carries honestly).
+   Bind by expression to the room node whatever the look must keep ruling (shadow absorption, a slider).
+2. DYE switch: the kernel (or WGSL material) that already decides the look's colour gains `uv`
+   (`@default 0 @choice`) and `dye*` fields, inserted between the `// BLACK LIGHT (presets_blacklight) >>>`
+   markers; `uv = 1` writes the dye instead of the room colour, keyed on the structure the kernel already
+   has. The bank writes only `uv` (and a WGSL material's `model`), never a room colour.
+3. Every body under a look's additions goes to `material_skin_uv` (the bank swaps the geometry's material).
+4. Proof per look: Room render pixel-identical to the show before apply (PSNR inf), passes Room vs BL,
+   GPU in lockstep (`bench.sh`), a turn clip.
+
+Dyes: fluorescent pink [1,0.06,0.42], orange [1,0.33,0.02], yellow/chartreuse [0.62,1,0.04], cyan
+[0.04,0.9,1], optical-brightener blue [0.2,0.42,1] (any white or cream fibre, paper, latex); ink, black
+rubber, metal and glass carry none. Load per piece (a pow of a hash, Spread 1.6) makes single strands
+read as lines; drift (0.06-0.07 of the wheel) varies the hue within a piece.
+
+| Look | Swap | Dye keys on (node) |
+|---|---|---|
+| Combed Fur | done (shares the coat) | `kernel_hairs` Colorful 0 -> `dyeSolid` brightener per hair; check a render only |
+| Velvet Pile | `geometry_velvet` -> Lambert WGSL copy (sheen lobe off), `geometry_nap` -> Hair uv | nap fibre per root (`kernel_nap` tint), crushed patches darker (`kernel_velvetskin` crush); one dye (brightener or pink) |
+| Leaves | `material_leaf`, `material_leaf_fallen` have Sheen/Transmission: swap to PBR uv copies with sheen 0, roughness 1 | per leaf by its colour lot (`kernel_leaves_anchors`, colours are looks targets: add `uv` + `dye*` only), accents pink |
+| Scales | `material_scale` uv branch: lacquer face = dye, foil plates and backs metal with violet albedo (leak) | per plate, lacquer vs foil (`kernel_scales` variant and foil lot) |
+| Spheres | `material_spheres` uv; glass -> uranium-glass green (it fluoresces), glint geometry off by `@on` | per sphere paint (`kernel_spheres` paint lot; chartreuse already) |
+| Voxels | `material_voxels` (PBR) -> Lambert/Phong uv | per cube colour (`kernel_voxels` colorA-F are `presets_voxels` targets: add `uv` + `dyeA-F`) |
+| Ribbons | `material_ribbons` (Fibre + Sheen) -> uv copy without lobes; `geometry_ribbons_body` -> `material_skin_uv` | per ribbon (`kernel_ribbons_seats` colours, `presets_ribbons` targets: add `uv` + dyes) |
+| Silk | `material_silk` (lobes) -> uv copy; `geometry_silk_body` -> `material_skin_uv` | per garment panel (`kernel_silk_roots` colorBack/Arm/Fore/Hip) |
+| Cables | hanging: `material_cables_hanging` rubber stays undyed (black, violet glint), plugs metal; tethered: Hair uv | tethered thread per thread (UV string art); hanging optionally a fluorescent sleeve per cable |
+| Balloons | `material_balloons` (Sheen, Transmission) -> uv copy; `geometry_balloons_body` -> `material_skin_uv` | per lobe colourway (`kernel_balloons`), neon latex |
+| Suit | `material_suit_pins` (gold metal) -> Phong violet glint; rods undyed | a fluorescent band on the soft rod tops only (the rod's along-coordinate), so the inflated shell reads as a glowing skin of dots |
+| Marshmallow | after its worker lands: `material_marshmallow` (Wrap, Sheen) -> uv copy | per pastel band (its band index), fluorescent pastels |
+| Snippets | `material_snippets` (Transmission, Sheen) -> uv copy | paper = brightener, printed ink per card = pink/yellow, the marbled second ink another dye (`kernel_snippets` print lot) |
+| Sequins | `material_sequins` uv: faces mirror metal with violet albedo, BACKS fluorescent pink: a flip swathe turns the dark mirror into glow | per sequin side (the flip state the kernel already keeps); `geometry_sequins_body` -> `material_skin_uv` |
+| Fog | after its rework: `material_fog` Scatter colour -> faint violet (leak in haze) or a UV-reactive dye; `geometry_fog_body` -> `material_skin_uv` | per puff density; Soft Depth keeps working (it has its own `softDepth` prepass; checked: Fog in BL compiles to 64 passes with it, no diagnostic) |
+
+All 18 looks already compile in Black_Light with no diagnostic (passes Room -> BL): Long Pom-Pom 123->60, Combed 123->60,
+Velvet 107->45, Leaves 121->59, Scales 130->65, Dust 135->69, Spheres 140->76, Voxels 108->49, Ribbons 121->59,
+Filaments 117->55, Silk 121->59, Cables 134->72, Balloons 118->56, Suit 140->79, Marshmallow 116->57, Snippets 137->72,
+Sequins 109->47, Fog 123->64. Until a look has its rows, it shows its room materials under the white UV proxy
+lamps on black: a lit object in a void, not black light.
