@@ -75,13 +75,13 @@ const kernelAt = (x: number): string => `fn process(p: Point, ctx: PointCtx) -> 
 }`;
 
 /** Look B's layer on or off. A red point cloud at x = -0.5; with B, a green one at +0.5 added over it. */
-function look(withB: boolean): GraphDocument {
+function look(withB: boolean, bAt = 0.5): GraphDocument {
   return {
     revision: 1,
     nodes: {
       kernel_a: node("kernel_a", "pointKernel", { capacity: 16, attributes: POSITION, kernel: kernelAt(-0.5) }),
       points_a: node("points_a", "renderPoints", { count: 16, sizePixels: 6, color: [1, 0, 0, 1] }),
-      kernel_b: node("kernel_b", "pointKernel", { capacity: 16, attributes: POSITION, kernel: kernelAt(0.5) }),
+      kernel_b: node("kernel_b", "pointKernel", { capacity: 16, attributes: POSITION, kernel: kernelAt(bAt) }),
       points_b: node("points_b", "renderPoints", { count: 16, sizePixels: 6, color: [0, 1, 0, 1] }),
       layer_b: node("layer_b", "layer", { picture: "points_b", opacity: 1, blend: "add" }, !withB),
       output_out: node("output_out", "output", {}),
@@ -151,8 +151,8 @@ async function stage() {
     if (entry.severity !== "info") problems.push(`${entry.severity} ${entry.code}: ${entry.message}`);
   });
   const capabilities = await backend.initialize({});
-  const plan = (withB: boolean): CompiledGraph => {
-    const compiled = compileGraph({ graph: look(withB), settings: SETTINGS, registry, capabilities });
+  const plan = (withB: boolean, bAt?: number): CompiledGraph => {
+    const compiled = compileGraph({ graph: look(withB, bAt), settings: SETTINGS, registry, capabilities });
     expect(compiled.diagnostics.filter((entry) => entry.severity === "error")).toEqual([]);
     return compiled;
   };
@@ -241,6 +241,50 @@ describe("T2005b — switching a look on", () => {
     const coldOn = await cold.backend.compile(cold.plan(true));
     cold.render(coldOn);
     expect(new Uint8Array((await cold.backend.readOutput(cold.outputOf(on))).bytes)).toEqual(shownOn);
+    expect([...problems, ...cold.problems]).toEqual([]);
+  }, 60_000);
+});
+
+/**
+ * T2007b — AFTER THE WARM-UP, A LOOK'S FIRST SWITCH BUILDS NOTHING.
+ *
+ * T2005b left a look's FIRST switch preparing its shaders and creating their modules on the
+ * calling thread (60-170 ms a look on the pom-pom show). The warm-up hands the backend every
+ * state the document's banks switch to (`primePasses`), between frames, and the backend
+ * builds those passes on the device before any switch asks. Look B brings a kernel no other
+ * look has (its own module and pipeline), its draw and the Layer's composite.
+ */
+describe("T2007b — a look built ahead", () => {
+  it("the first switch to a warmed look asks the device for no module and no pipeline and reflects no shader, and renders what a cold backend renders", async () => {
+    const { backend, calls, problems, plan, render, outputOf, reset } = await stage();
+    // B at its own place: a kernel no other test here prepared, so its reflection is this test's.
+    const off = plan(false, 0.25);
+    const on = plan(true, 0.25);
+    const installed = await backend.compile(off);
+    render(installed);
+
+    reset();
+    const plans = [on][Symbol.iterator]();
+    const report = await backend.primePasses!({ next: async () => plans.next() }, { slot: async () => 1_000 });
+    expect(report).toMatchObject({ plans: 1, complete: true });
+    // It built the look: the shaders B brings were reflected and their modules made, ahead.
+    expect(prepared.calls).toBeGreaterThan(0);
+    expect(calls["createShaderModule"] ?? 0).toBeGreaterThan(0);
+    expect((calls["createComputePipelineAsync"] ?? 0) + (calls["createRenderPipelineAsync"] ?? 0)).toBeGreaterThan(0);
+
+    reset();
+    const first = await backend.compile(on);
+    expect({ modules: calls["createShaderModule"] ?? 0, reflected: prepared.calls }).toEqual({ modules: 0, reflected: 0 });
+    expect(COUNTED.filter((name) => name !== "createShaderModule").map((name) => calls[name] ?? 0)).toEqual([0, 0, 0, 0]);
+
+    // Rendering it is the cold backend's frame, byte for byte, on the same frame index.
+    render(first);
+    const shown = new Uint8Array((await backend.readOutput(outputOf(on))).bytes);
+    expect(pixel(shown, (5 * SIZE) / 8, SIZE / 2)[1]).toBe(255);
+    const cold = await stage();
+    cold.render(await cold.backend.compile(cold.plan(false, 0.25)));
+    cold.render(await cold.backend.compile(cold.plan(true, 0.25)));
+    expect(new Uint8Array((await cold.backend.readOutput(cold.outputOf(on))).bytes)).toEqual(shown);
     expect([...problems, ...cold.problems]).toEqual([]);
   }, 60_000);
 });

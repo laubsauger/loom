@@ -46,9 +46,40 @@ function remember(source: string, prepared: ShaderSource): void {
   if (kept.size > KEPT) kept.delete(kept.keys().next().value!);
 }
 
+/**
+ * T2007b — ARTIFACTS PREPARED AHEAD, for the passes a look switched on would build: the
+ * warm-up (`prime-passes.ts`) prepares every look's shaders after a document loads, so the
+ * first switch to a look reflects nothing. Held by source until a later warm-up of another
+ * document state lets them go (`keepWarmShaders`); bounded by the document's own looks.
+ */
+const warmed = new Map<string, ShaderSource>();
+
+/** The artifact of `source`, prepared now if it is not held, and held as a warm one. */
+export function warmPreparedShader(source: string, passId: string): ShaderSource {
+  const known = warmed.get(source);
+  if (known !== undefined) return known;
+  const prepared = preparedShader(source, passId);
+  warmed.set(source, prepared);
+  return prepared;
+}
+
+/** Lets every warm artifact go whose source is not in `keep`. */
+export function keepWarmShaders(keep: ReadonlySet<string>): void {
+  for (const source of [...warmed.keys()]) if (!keep.has(source)) warmed.delete(source);
+}
+
+/** How many warm artifacts are held, and the WGSL bytes they were prepared from. */
+export function warmShaderStats(): { readonly count: number; readonly sourceBytes: number } {
+  let sourceBytes = 0;
+  for (const source of warmed.keys()) sourceBytes += source.length;
+  return { count: warmed.size, sourceBytes };
+}
+
 export function preparedShader(source: string, label: string): ShaderSource {
   const holding = held.get(source);
   if (holding !== undefined) return holding.prepared;
+  const early = warmed.get(source);
+  if (early !== undefined) return early;
   const known = kept.get(source);
   if (known !== undefined) {
     // Most recently used goes last, so the eviction below drops the least recent.

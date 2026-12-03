@@ -284,6 +284,17 @@ export interface LoomBackend extends RenderBackend {
   warmPasses?(plan: LogicalExecutionPlan | null): Promise<readonly string[]>;
 
   /**
+   * T2007b — builds on the device, ahead, every pass of every plan `plans` yields that the
+   * installed program does not carry: each shader prepared and held, its module, layouts and
+   * pipeline in the device's caches, so the first switch to any of those states creates
+   * nothing. In the idle time `slot` grants (the frame loop: one slot after each frame it
+   * renders, with the milliseconds it can spare): a slot takes the next plan (the caller
+   * compiles it inside `next`) or primes passes until it is spent. A newer call stops an
+   * older one; `null` only stops. Optional: only a backend with a device has anything to build.
+   */
+  primePasses?(plans: AsyncIterator<LogicalExecutionPlan | null> | null, options: { readonly slot: () => Promise<number> }): Promise<PrimePassesReport>;
+
+  /**
    * Validates WGSL standalone (T195, §V27) — no plan, no target, no render. Safe to
    * call from an editor's debounce while the frame loop runs; it allocates nothing the
    * frame guard cares about. Returns line/column-mapped diagnostics.
@@ -556,6 +567,20 @@ export interface MediaSource {
  * Standalone WGSL validation (T195, §V27): a shader checked WITHOUT a plan, a target or
  * a render — what makes iterating on a shader in isolation possible at all.
  */
+/** T2007b: what a `primePasses` run did. */
+export interface PrimePassesReport {
+  /** The plans taken from the iterator. */
+  readonly plans: number;
+  /** Passes built ahead by this run (each pass once per device; carried ones are not built). */
+  readonly passes: number;
+  /** Distinct WGSL sources among the passes the run met. */
+  readonly sources: number;
+  /** True when the run met the iterator's end; false when stopped, superseded or without a device. */
+  readonly complete: boolean;
+  /** The longest task the run took, in milliseconds (a plan's compile, or a run of builds). */
+  readonly longestTaskMs: number;
+}
+
 export interface ShaderCompileResult {
   /** True when validation RAN and reported no errors. Never true on an unvalidating device. */
   readonly ok: boolean;

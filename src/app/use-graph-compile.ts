@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import { compileGraphRetaining, compileLayerWarmPlan, prepareFrameCompiler, rebaseOnValues, timelineStructureRequest } from "@compiler/index.ts";
+import { compileGraphRetaining, compileLayerWarmPlan, createCompileMemo, flattenComponents, prepareFrameCompiler, rebaseOnValues, timelineStructureRequest } from "@compiler/index.ts";
 import { humanizeDiagnostics } from "@domain/graph/index.ts";
 import { classifyGraphChange, isValuesOnly } from "./classify-revision.ts";
+import { PRESETS_NODE_TYPE } from "@domain/presets/bank.ts";
+import { CUE_LIST_NODE_TYPE } from "@domain/presets/cue-list.ts";
+import { lookStates } from "./look-states.ts";
 import type {
   ActiveSink,
   CompileGraphResult,
+  CompileMemo,
   CompileRequest,
   CompiledGraph,
   FlattenedGraph,
@@ -27,6 +31,16 @@ import { buildMorphHolds, mergeStructureStates, type HoldClock, type MorphHolds 
 import { projectFps } from "@domain/types/graph.ts";
 import type { BackendCapabilities } from "@domain/types/backend.ts";
 import type { PreviewSinkStore } from "./preview-sinks.ts";
+
+/**
+ * T2008b — what a bank's recall and a cue list's GO write about themselves that the compile
+ * does not read: which preset or cue is current, which stands by (`compile-memo.ts`). Not a
+ * bank's `morphs`: a fade's record is what the frames fold over, so it is the document's.
+ */
+const COMPILE_UNREAD_KEYS: Readonly<Record<string, readonly string[]>> = {
+  [PRESETS_NODE_TYPE]: ["current"],
+  [CUE_LIST_NODE_TYPE]: ["current", "standby"],
+};
 
 /** A stable no-op store so the hook's subscription arity never changes. */
 const EMPTY_SINKS: ReadonlyArray<ActiveSink> = [];
@@ -162,6 +176,15 @@ export interface GraphCompileResult {
    * there is nothing to build ahead.
    */
   readonly warmPlan?: ((loop?: WarmLoop | null) => CompiledGraph | null) | undefined;
+  /**
+   * T2007b — every state this document's banks can switch to (`look-states.ts`), compiled one
+   * at a time as the iterator is asked, through the compile memo, so the switch to any of them
+   * later finds its plan (T2008b) and the backend, given these plans (`primePasses`), has built
+   * their passes. Present only when this revision is a document the memo did not know (a load,
+   * an edit) and its banks switch something: a switch to a known state leaves a warm-up that is
+   * running alone. Null from the iterator: a state that does not compile.
+   */
+  readonly warmLooks?: (() => AsyncIterator<CompiledGraph | null>) | undefined;
   /**
    * §T1537b — the timeline's structure, for the frame loop: null when no following cue list
    * cuts a structural setting, and then `compiled` is the document's plan as it always was.
@@ -408,10 +431,13 @@ function compileRequest(
  */
 function compileSafely(
   request: CompileRequest,
-): { result: CompileGraphResult | null; compiled: CompiledGraph | null; diagnostics: RuntimeDiagnostic[] } {
+  /** T2008b: the document's compile memo, for a request of the document's own structure. */
+  memo?: CompileMemo,
+): { result: CompileGraphResult | null; compiled: CompiledGraph | null; diagnostics: RuntimeDiagnostic[]; reused?: boolean } {
   try {
-    const result = compileGraphRetaining(request);
-    return { result, compiled: result.compiled, diagnostics: [...result.compiled.diagnostics] };
+    const answer = memo === undefined ? { result: compileGraphRetaining(request), reused: false } : memo.compile(request);
+    const result = answer.result;
+    return { result, compiled: result.compiled, diagnostics: [...result.compiled.diagnostics], reused: answer.reused };
   } catch (error) {
     // A compiler crash is a bug, but it is not a reason to unmount the editor: report
     // it where every other problem is reported and keep the document editable.
@@ -658,6 +684,20 @@ export function useGraphCompile(
     previewSinks?.get ?? NO_STORE.get,
   );
   const catalogueRevision = useCatalogueRevision(runtime.components);
+
+  /**
+   * T2008b — THE DOCUMENT'S COMPILE MEMO (`compile-memo.ts`): a look switch recalls a state
+   * the session has compiled before, and it is handed that compile instead of making it
+   * again (11-14 ms of every switch on the pom-pom show). One per document and catalogue: a
+   * runtime is one document (T519), and a catalogue edit changes what every instance
+   * flattens to. Holds one compile per state the warm-up enumerates, plus the one on screen.
+   */
+  const memoCapacity = useRef(1);
+  const memo = useMemo(
+    () => createCompileMemo({ capacity: () => memoCapacity.current, unread: COMPILE_UNREAD_KEYS }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the catalogue's revision is the key; the memo reads no other input.
+    [runtime, catalogueRevision],
+  );
 
   /**
    * THE flattening, for this document revision and this catalogue revision (T615).
@@ -1048,6 +1088,7 @@ export function useGraphCompile(
 
   const result = useMemo<GraphCompileResult>(() => {
     const deps: readonly unknown[] = [
+      memo,
       animate,
       segmentRequest,
       timeline,
@@ -1148,10 +1189,12 @@ export function useGraphCompile(
     // §T1537b: a segment the warm-up already compiled for this very request is not compiled again.
     const precompiled =
       segmentCache.current.base === request ? segmentCache.current.results.get(segment.key) : undefined;
-    const { result: retained, compiled, diagnostics: rawDiagnostics } =
+    // T2008b: the document's own structure goes through the memo; a timeline segment's or a
+    // hold's is a request with overrides the memo does not compare (`compile-memo.ts`).
+    const { result: retained, compiled, diagnostics: rawDiagnostics, reused } =
       precompiled === undefined
-        ? compileSafely(segmentRequest)
-        : { result: precompiled, compiled: precompiled.compiled, diagnostics: [...precompiled.compiled.diagnostics] };
+        ? compileSafely(segmentRequest, segmentRequest === request ? memo : undefined)
+        : { result: precompiled, compiled: precompiled.compiled, diagnostics: [...precompiled.compiled.diagnostics], reused: false };
     // T1254: the base the frame compiler splices over — this compile, not a second one.
     if (retained !== null) baseRef.current = { request: segmentRequest, result: retained };
     // T599: the message boundary. Every UI surface reads THIS array (problems pane,
@@ -1160,6 +1203,29 @@ export function useGraphCompile(
     // compiled plan's own diagnostics stay raw: agents address nodes by id.
     const diagnostics = [...humanizeDiagnostics(rawDiagnostics, graph)];
     cacheRef.current = { documentIdentity: runtime.documentIdentity, revision: graph.revision, segment: segment.key, view: { compiled, diagnostics } };
+    /**
+     * T2007b: each state of this document's banks, compiled as asked, through the memo, with
+     * this compile's own inputs, so the switch that later reaches the state is the same request.
+     */
+    const warmLookPlans = (): AsyncIterator<CompiledGraph | null> => {
+      const looks = lookStates({ document: graph, settings, bus: runtime.bus });
+      memoCapacity.current = looks.count + 1;
+      const base = segmentRequest;
+      const states = looks.states;
+      return {
+        async next() {
+          const step = await states.next();
+          if (step.done === true) return { done: true, value: undefined };
+          try {
+            const flat = flattenComponents({ graph: step.value, registry: runtime.registry, components: runtime.components.view() });
+            const compiledState = memo.compile({ ...base, graph: step.value, flattened: flat }).result.compiled;
+            return { done: false, value: compiledState.ok ? compiledState : null };
+          } catch {
+            return { done: false, value: null };
+          }
+        },
+      };
+    };
     lastCompile.current = {
       graph,
       documentIdentity: runtime.documentIdentity,
@@ -1215,12 +1281,14 @@ export function useGraphCompile(
         // T1771b: every node that is off, since any node is switched from a preset or a board.
         return compileLayerWarmPlan(segmentRequest, { every: true });
       },
+      // T2007b: a state the memo knew is one the running warm-up already covers.
+      warmLooks: reused === true || segmentRequest !== request ? undefined : () => warmLookPlans(),
       timeline,
       values,
       answersFor,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `request` is `segmentRequest`'s base; the segment cache and store are refs.
-  }, [animate, segmentRequest, timeline, channels, flatGraph, flattened, graph, runtime, capabilities, previewSinks, scheduledPreviews, catalogueRevision, settings]);
+  }, [memo, animate, segmentRequest, timeline, channels, flatGraph, flattened, graph, runtime, capabilities, previewSinks, scheduledPreviews, catalogueRevision, settings]);
 
   const capabilitiesRef = useRef(capabilities);
   capabilitiesRef.current = capabilities;

@@ -1102,6 +1102,8 @@ export function App({
     documentBoundary: compile.documentBoundary,
     // §T1507b: a bypassed Layer's passes, built ahead of its switch-on.
     warmPlan: compile.warmPlan,
+    // T2007b: every look of a newly known document, built on the device before its first GO.
+    warmLooks: compile.warmLooks,
     // §T1537b: a timed cue list's structural settings switch on their cue frames.
     timeline: compile.timeline,
     // §T1544b: held ticks and each install's build stats, for the performance pane.

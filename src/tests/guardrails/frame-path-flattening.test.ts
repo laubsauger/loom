@@ -93,6 +93,11 @@ const DECLARED: ReadonlyArray<{ file: string; reads: number; why: string }> = [
     why: "Two are the `useSyncExternalStore` snapshot pair — the subscription that makes the raw document a React value, which is what the compile memo, the node badges and the classifier key on. The third is `compileNow`, a command handler that must answer for the revision the STORE is on rather than the one React last rendered; it flattens through `runtime.flattened.current()`, which is keyed on the same object.",
   },
   {
+    file: "app/look-states.ts",
+    reads: 1,
+    why: "T2007b: the document a warm-up recall leaves on its SCRATCH bus, a store over a copy that no surface reads. It is the authored document on purpose: the warm-up compiles it exactly as the real recall's will be, flattening it itself (`flattenComponents`, in `use-graph-compile.ts`). It runs in the idle time the frame loop grants after a frame, never in one.",
+  },
+  {
     file: "app/graph-pane.tsx",
     reads: 5,
     why: "Canvas gesture handling — an edge drop and its before/after edge count. A gesture is a pointer event, not a frame, and it addresses the nodes the USER can see, which are the authored ones. T1652b, two more, each on demand and never per frame: the camera pose a viewport gesture starts from, and the node an agent's `render_preview` names. Both used to read the pane's `graph` prop, which no longer moves for a values-only revision; the store's document is the one that holds the value just written.",

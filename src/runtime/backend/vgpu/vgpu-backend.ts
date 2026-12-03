@@ -96,6 +96,7 @@ import {
   type ResourceSet,
 } from "./resources.ts";
 import { createWarmEffects, type WarmEffects } from "./warm-effects.ts";
+import { createPassPrimer, type PassPrimer } from "./prime-passes.ts";
 import { createOutputAccumulator } from "./output-accumulator.ts";
 import { createOutputTileReader, type OutputTileReader } from "./output-tile.ts";
 import { createEnvironmentPreparation } from "./environment-preparation.ts";
@@ -488,6 +489,8 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
    * to one device: a compile on another (after a loss) takes nothing from it.
    */
   let warmEffects: WarmEffects | undefined;
+  /** T2007b: what every state a document's banks can switch to builds, built ahead (`primePasses`). One per device. */
+  let primer: PassPrimer | undefined;
   /**
    * T1523b: pass ids whose pipeline failures a pending `reportBuildVerdicts` is collecting —
    * a preview's or a device rebuild's. Counted, because two builds can name one pass.
@@ -3955,6 +3958,27 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
       return pool.passIds();
     },
 
+    async primePasses(plans, options) {
+      primer?.stop();
+      if (plans === null || disposed || halted || !session || !program) {
+        return { plans: 0, passes: 0, sources: 0, complete: false, longestTaskMs: 0 };
+      }
+      const active = session;
+      if (primer?.gpu !== active.gpu) primer = createPassPrimer(active.gpu);
+      const raw = (active.gpu.device as { gpu?: GPUDevice }).gpu;
+      return primer.prime(plans, {
+        // A pass the installed program built from the same bytes has its module and pipeline.
+        live: (pass) => {
+          const built = program?.passById.get(pass.id);
+          return built !== undefined && built.kind === pass.kind && "shader" in built && "shader" in pass && built.shader === pass.shader;
+        },
+        blocked: () => disposed || halted || session !== active || guard.encoding,
+        onBuildError: (shader, message) => rememberReason(raw, shader, message),
+        slot: options.slot,
+        now: () => performance.now(),
+      });
+    },
+
     async compileShader(source: string, options: { label?: string } = {}) {
       const active = requireSession("compileShader()");
       const label = options.label ?? "editor.wgsl";
@@ -4110,6 +4134,8 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
       previewHosts.clear();
       warmEffects?.clear();
       warmEffects = undefined;
+      primer?.stop();
+      primer = undefined;
       program = undefined;
       try {
         tileReader?.reader.dispose();
