@@ -3058,6 +3058,83 @@
           "nodeId": "nd_panel_operator",
           "portId": "controls"
         }
+      },
+      "ed_fog_01_body_sprinkle": {
+        "id": "ed_fog_01_body_sprinkle",
+        "source": {
+          "nodeId": "nd_source_body",
+          "portId": "body"
+        },
+        "target": {
+          "nodeId": "nd_sprinkle_fog",
+          "portId": "points"
+        }
+      },
+      "ed_fog_02_sprinkle_vents": {
+        "id": "ed_fog_02_sprinkle_vents",
+        "source": {
+          "nodeId": "nd_sprinkle_fog",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_kernel_fog_vents",
+          "portId": "in"
+        }
+      },
+      "ed_fog_03_body_vents": {
+        "id": "ed_fog_03_body_vents",
+        "source": {
+          "nodeId": "nd_source_body",
+          "portId": "body"
+        },
+        "target": {
+          "nodeId": "nd_kernel_fog_vents",
+          "portId": "lookup"
+        }
+      },
+      "ed_fog_04_vents_fog": {
+        "id": "ed_fog_04_vents_fog",
+        "source": {
+          "nodeId": "nd_kernel_fog_vents",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_kernel_fog",
+          "portId": "lookup"
+        }
+      },
+      "ed_fog_05_sdf_fog": {
+        "id": "ed_fog_05_sdf_fog",
+        "source": {
+          "nodeId": "nd_sdf_body",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_kernel_fog",
+          "portId": "sdf"
+        }
+      },
+      "ed_fog_06_fog_geometry": {
+        "id": "ed_fog_06_fog_geometry",
+        "source": {
+          "nodeId": "nd_kernel_fog",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_geometry_fog",
+          "portId": "points"
+        }
+      },
+      "ed_fog_07_body_geometry": {
+        "id": "ed_fog_07_body_geometry",
+        "source": {
+          "nodeId": "nd_source_body",
+          "portId": "body"
+        },
+        "target": {
+          "nodeId": "nd_geometry_fog_body",
+          "portId": "points"
+        }
       }
     },
     "groups": {},
@@ -3204,7 +3281,7 @@
         "id": "nd_cuelist_looks",
         "label": "cuelist_looks",
         "parameters": {
-          "cues": "{\n  \"version\": 1,\n  \"cues\": [\n    {\n      \"name\": \"1 Long PomPom\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Long_PomPom\"\n    },\n    {\n      \"name\": \"2 Combed Fur\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Combed_Fur\"\n    },\n    {\n      \"name\": \"3 Velvet Pile\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Velvet_Pile\"\n    },\n    {\n      \"name\": \"4 Leaves\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Leaves\"\n    },\n    {\n      \"name\": \"5 Scales\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Scales\"\n    },\n    {\n      \"name\": \"6 Dust\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Dust\"\n    },\n    {\n      \"name\": \"7 Spheres\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Spheres\"\n    },\n    {\n      \"name\": \"8 Voxels\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Voxels\"\n    },\n    {\n      \"name\": \"9 Ribbons\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Ribbons\"\n    },\n    {\n      \"name\": \"10 Filaments\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Filaments\"\n    },\n    {\n      \"name\": \"11 Silk\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Silk\"\n    },\n    {\n      \"name\": \"12 Cables\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Cables\"\n    },\n    {\n      \"name\": \"13 Balloons\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Balloons\"\n    },\n    {\n      \"name\": \"14 Suit\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Suit\"\n    },\n    {\n      \"name\": \"15 Marshmallow\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Marshmallow\"\n    },\n    {\n      \"name\": \"16 Snippets\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Snippets\"\n    },\n    {\n      \"name\": \"17 Sequins\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Sequins\"\n    }\n  ]\n}\n",
+          "cues": "{\n  \"version\": 1,\n  \"cues\": [\n    {\n      \"name\": \"1 Long PomPom\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Long_PomPom\"\n    },\n    {\n      \"name\": \"2 Combed Fur\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Combed_Fur\"\n    },\n    {\n      \"name\": \"3 Velvet Pile\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Velvet_Pile\"\n    },\n    {\n      \"name\": \"4 Leaves\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Leaves\"\n    },\n    {\n      \"name\": \"5 Scales\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Scales\"\n    },\n    {\n      \"name\": \"6 Dust\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Dust\"\n    },\n    {\n      \"name\": \"7 Spheres\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Spheres\"\n    },\n    {\n      \"name\": \"8 Voxels\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Voxels\"\n    },\n    {\n      \"name\": \"9 Ribbons\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Ribbons\"\n    },\n    {\n      \"name\": \"10 Filaments\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Filaments\"\n    },\n    {\n      \"name\": \"11 Silk\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Silk\"\n    },\n    {\n      \"name\": \"12 Cables\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Cables\"\n    },\n    {\n      \"name\": \"13 Balloons\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Balloons\"\n    },\n    {\n      \"name\": \"14 Suit\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Suit\"\n    },\n    {\n      \"name\": \"15 Marshmallow\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Marshmallow\"\n    },\n    {\n      \"name\": \"16 Snippets\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Snippets\"\n    },\n    {\n      \"name\": \"17 Sequins\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Sequins\"\n    },\n    {\n      \"name\": \"18 Fog\",\n      \"bank\": \"presets_looks\",\n      \"preset\": \"Fog\"\n    }\n  ]\n}\n",
           "current": "1 Long PomPom",
           "follow": "live",
           "keys": true,
@@ -6149,7 +6226,7 @@
         "id": "nd_panel_operator",
         "label": "panel_operator",
         "parameters": {
-          "board": "{\n  \"columns\": 24,\n  \"items\": [\n    {\"group\": \"Look\", \"rect\": {\"x\": 0, \"y\": 0, \"w\": 12, \"h\": 5}},\n    {\"member\": \"cuelist_looks\", \"rect\": {\"x\": 0, \"y\": 1, \"w\": 4, \"h\": 4}},\n    {\"member\": \"presets_looks\", \"rect\": {\"x\": 4, \"y\": 1, \"w\": 8, \"h\": 4}},\n    {\"group\": \"Colour\", \"rect\": {\"x\": 12, \"y\": 0, \"w\": 12, \"h\": 3}},\n    {\"member\": \"presets_colour\", \"rect\": {\"x\": 12, \"y\": 1, \"w\": 12, \"h\": 2}},\n    {\"group\": \"Fur\", \"rect\": {\"x\": 0, \"y\": 5, \"w\": 12, \"h\": 5}},\n    {\"member\": \"slider_fur_length\", \"rect\": {\"x\": 0, \"y\": 6, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_fur_stiffness\", \"rect\": {\"x\": 6, \"y\": 6, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_fur_damping\", \"rect\": {\"x\": 0, \"y\": 7, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_fur_gravity\", \"rect\": {\"x\": 6, \"y\": 7, \"w\": 6, \"h\": 1}},\n    {\"member\": \"presets_density\", \"rect\": {\"x\": 0, \"y\": 8, \"w\": 6, \"h\": 2}},\n    {\"group\": \"Dust\", \"rect\": {\"x\": 12, \"y\": 3, \"w\": 12, \"h\": 12}},\n    {\"member\": \"toggle_crumble\", \"rect\": {\"x\": 12, \"y\": 4, \"w\": 5, \"h\": 2}},\n    {\"member\": \"button_clear\", \"rect\": {\"x\": 17, \"y\": 4, \"w\": 3, \"h\": 2}},\n    {\"member\": \"slider_progress\", \"rect\": {\"x\": 20, \"y\": 4, \"w\": 4, \"h\": 2}},\n    {\"member\": \"presets_crumble\", \"rect\": {\"x\": 12, \"y\": 6, \"w\": 12, \"h\": 2}},\n    {\"member\": \"slider_collapse\", \"rect\": {\"x\": 12, \"y\": 8, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_reform\", \"rect\": {\"x\": 18, \"y\": 8, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_width\", \"rect\": {\"x\": 12, \"y\": 9, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_band\", \"rect\": {\"x\": 18, \"y\": 9, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_fling\", \"rect\": {\"x\": 12, \"y\": 10, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_wind\", \"rect\": {\"x\": 18, \"y\": 10, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_thickness\", \"rect\": {\"x\": 12, \"y\": 11, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_dust_lie\", \"rect\": {\"x\": 18, \"y\": 11, \"w\": 6, \"h\": 1}},\n    {\"member\": \"presets_crumble_trigger\", \"rect\": {\"x\": 12, \"y\": 12, \"w\": 6, \"h\": 2}},\n    {\"member\": \"slider_dust_period\", \"rect\": {\"x\": 18, \"y\": 12, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_dust_phase\", \"rect\": {\"x\": 18, \"y\": 13, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_dust_threshold\", \"rect\": {\"x\": 12, \"y\": 14, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_dust_cooldown\", \"rect\": {\"x\": 18, \"y\": 14, \"w\": 6, \"h\": 1}},\n    {\"group\": \"Body\", \"rect\": {\"x\": 0, \"y\": 10, \"w\": 12, \"h\": 3}},\n    {\"member\": \"presets_source\", \"rect\": {\"x\": 0, \"y\": 11, \"w\": 12, \"h\": 2}},\n    {\"group\": \"Voxels\", \"rect\": {\"x\": 0, \"y\": 13, \"w\": 12, \"h\": 4}},\n    {\"member\": \"slider_voxels_cell\", \"rect\": {\"x\": 0, \"y\": 14, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_voxels_lag\", \"rect\": {\"x\": 6, \"y\": 14, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_voxels_decay\", \"rect\": {\"x\": 0, \"y\": 15, \"w\": 6, \"h\": 1}},\n    {\"member\": \"presets_voxels\", \"rect\": {\"x\": 6, \"y\": 15, \"w\": 6, \"h\": 2}},\n    {\"group\": \"Ribbons\", \"rect\": {\"x\": 12, \"y\": 18, \"w\": 12, \"h\": 4}},\n    {\"member\": \"slider_ribbons_length\", \"rect\": {\"x\": 12, \"y\": 19, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_ribbons_width\", \"rect\": {\"x\": 18, \"y\": 19, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_ribbons_weight\", \"rect\": {\"x\": 12, \"y\": 20, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_ribbons_flutter\", \"rect\": {\"x\": 12, \"y\": 21, \"w\": 6, \"h\": 1}},\n    {\"member\": \"presets_ribbons\", \"rect\": {\"x\": 18, \"y\": 20, \"w\": 6, \"h\": 2}},\n    {\"group\": \"Filaments\", \"rect\": {\"x\": 0, \"y\": 17, \"w\": 12, \"h\": 4}},\n    {\"member\": \"slider_filaments_length\", \"rect\": {\"x\": 0, \"y\": 18, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_filaments_density\", \"rect\": {\"x\": 6, \"y\": 18, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_filaments_thickness\", \"rect\": {\"x\": 0, \"y\": 19, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_filaments_stiffness\", \"rect\": {\"x\": 6, \"y\": 19, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_filaments_damping\", \"rect\": {\"x\": 0, \"y\": 20, \"w\": 6, \"h\": 1}},\n    {\"group\": \"Silk\", \"rect\": {\"x\": 12, \"y\": 22, \"w\": 12, \"h\": 5}},\n    {\"member\": \"slider_silk_pullout\", \"rect\": {\"x\": 12, \"y\": 23, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_silk_pullrate\", \"rect\": {\"x\": 18, \"y\": 23, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_silk_reelin\", \"rect\": {\"x\": 12, \"y\": 24, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_silk_length\", \"rect\": {\"x\": 18, \"y\": 24, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_silk_weight\", \"rect\": {\"x\": 12, \"y\": 25, \"w\": 6, \"h\": 1}},\n    {\"member\": \"presets_silk\", \"rect\": {\"x\": 18, \"y\": 25, \"w\": 6, \"h\": 2}},\n    {\"group\": \"Cables\", \"rect\": {\"x\": 0, \"y\": 21, \"w\": 12, \"h\": 3}},\n    {\"member\": \"presets_cables\", \"rect\": {\"x\": 0, \"y\": 22, \"w\": 6, \"h\": 2}},\n    {\"member\": \"slider_cables_length\", \"rect\": {\"x\": 6, \"y\": 22, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_cables_weight\", \"rect\": {\"x\": 6, \"y\": 23, \"w\": 6, \"h\": 1}},\n    {\"group\": \"Balloons\", \"rect\": {\"x\": 0, \"y\": 24, \"w\": 12, \"h\": 3}},\n    {\"member\": \"slider_balloons_size\", \"rect\": {\"x\": 0, \"y\": 25, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_balloons_squash\", \"rect\": {\"x\": 6, \"y\": 25, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_balloons_bounce\", \"rect\": {\"x\": 0, \"y\": 26, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_balloons_bob\", \"rect\": {\"x\": 6, \"y\": 26, \"w\": 6, \"h\": 1}},\n    {\"group\": \"Marshmallow\", \"rect\": {\"x\": 0, \"y\": 27, \"w\": 12, \"h\": 4}},\n    {\"member\": \"slider_marshmallow_softness\", \"rect\": {\"x\": 0, \"y\": 28, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_marshmallow_rebound\", \"rect\": {\"x\": 6, \"y\": 28, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_marshmallow_sag\", \"rect\": {\"x\": 0, \"y\": 29, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_marshmallow_fill\", \"rect\": {\"x\": 6, \"y\": 29, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_marshmallow_bands\", \"rect\": {\"x\": 0, \"y\": 30, \"w\": 6, \"h\": 1}},\n    {\"group\": \"Spheres\", \"rect\": {\"x\": 12, \"y\": 32, \"w\": 12, \"h\": 5}},\n    {\"member\": \"slider_spheres_size\", \"rect\": {\"x\": 12, \"y\": 33, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_spheres_spring\", \"rect\": {\"x\": 18, \"y\": 33, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_spheres_bounce\", \"rect\": {\"x\": 12, \"y\": 34, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_spheres_sag\", \"rect\": {\"x\": 18, \"y\": 34, \"w\": 6, \"h\": 1}},\n    {\"member\": \"presets_spheres\", \"rect\": {\"x\": 12, \"y\": 35, \"w\": 12, \"h\": 2}},\n    {\"group\": \"Suit\", \"rect\": {\"x\": 12, \"y\": 27, \"w\": 12, \"h\": 5}},\n    {\"member\": \"slider_suit_inflation\", \"rect\": {\"x\": 12, \"y\": 28, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_suit_stiffness\", \"rect\": {\"x\": 18, \"y\": 28, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_suit_rebound\", \"rect\": {\"x\": 12, \"y\": 29, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_suit_sag\", \"rect\": {\"x\": 18, \"y\": 29, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_suit_gloss\", \"rect\": {\"x\": 12, \"y\": 30, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_suit_pins\", \"rect\": {\"x\": 18, \"y\": 30, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_suit_jiggle\", \"rect\": {\"x\": 12, \"y\": 31, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_suit_jigglehz\", \"rect\": {\"x\": 18, \"y\": 31, \"w\": 6, \"h\": 1}},\n    {\"group\": \"Snippets\", \"rect\": {\"x\": 12, \"y\": 15, \"w\": 12, \"h\": 3}},\n    {\"member\": \"slider_snippets_splay\", \"rect\": {\"x\": 12, \"y\": 16, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_snippets_flutter\", \"rect\": {\"x\": 18, \"y\": 16, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_snippets_settle\", \"rect\": {\"x\": 12, \"y\": 17, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_snippets_size\", \"rect\": {\"x\": 18, \"y\": 17, \"w\": 6, \"h\": 1}},\n    {\"group\": \"Sequins\", \"rect\": {\"x\": 0, \"y\": 31, \"w\": 12, \"h\": 3}},\n    {\"member\": \"slider_sequins_brush\", \"rect\": {\"x\": 0, \"y\": 32, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_sequins_lift\", \"rect\": {\"x\": 6, \"y\": 32, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_sequins_settle\", \"rect\": {\"x\": 0, \"y\": 33, \"w\": 6, \"h\": 1}}\n  ]\n}",
+          "board": "{\n  \"columns\": 24,\n  \"items\": [\n    {\"group\": \"Look\", \"rect\": {\"x\": 0, \"y\": 0, \"w\": 12, \"h\": 5}},\n    {\"member\": \"cuelist_looks\", \"rect\": {\"x\": 0, \"y\": 1, \"w\": 4, \"h\": 4}},\n    {\"member\": \"presets_looks\", \"rect\": {\"x\": 4, \"y\": 1, \"w\": 8, \"h\": 4}},\n    {\"group\": \"Colour\", \"rect\": {\"x\": 12, \"y\": 0, \"w\": 12, \"h\": 3}},\n    {\"member\": \"presets_colour\", \"rect\": {\"x\": 12, \"y\": 1, \"w\": 12, \"h\": 2}},\n    {\"group\": \"Fur\", \"rect\": {\"x\": 0, \"y\": 5, \"w\": 12, \"h\": 5}},\n    {\"member\": \"slider_fur_length\", \"rect\": {\"x\": 0, \"y\": 6, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_fur_stiffness\", \"rect\": {\"x\": 6, \"y\": 6, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_fur_damping\", \"rect\": {\"x\": 0, \"y\": 7, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_fur_gravity\", \"rect\": {\"x\": 6, \"y\": 7, \"w\": 6, \"h\": 1}},\n    {\"member\": \"presets_density\", \"rect\": {\"x\": 0, \"y\": 8, \"w\": 6, \"h\": 2}},\n    {\"group\": \"Dust\", \"rect\": {\"x\": 12, \"y\": 3, \"w\": 12, \"h\": 12}},\n    {\"member\": \"toggle_crumble\", \"rect\": {\"x\": 12, \"y\": 4, \"w\": 5, \"h\": 2}},\n    {\"member\": \"button_clear\", \"rect\": {\"x\": 17, \"y\": 4, \"w\": 3, \"h\": 2}},\n    {\"member\": \"slider_progress\", \"rect\": {\"x\": 20, \"y\": 4, \"w\": 4, \"h\": 2}},\n    {\"member\": \"presets_crumble\", \"rect\": {\"x\": 12, \"y\": 6, \"w\": 12, \"h\": 2}},\n    {\"member\": \"slider_collapse\", \"rect\": {\"x\": 12, \"y\": 8, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_reform\", \"rect\": {\"x\": 18, \"y\": 8, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_width\", \"rect\": {\"x\": 12, \"y\": 9, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_band\", \"rect\": {\"x\": 18, \"y\": 9, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_fling\", \"rect\": {\"x\": 12, \"y\": 10, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_wind\", \"rect\": {\"x\": 18, \"y\": 10, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_thickness\", \"rect\": {\"x\": 12, \"y\": 11, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_dust_lie\", \"rect\": {\"x\": 18, \"y\": 11, \"w\": 6, \"h\": 1}},\n    {\"member\": \"presets_crumble_trigger\", \"rect\": {\"x\": 12, \"y\": 12, \"w\": 6, \"h\": 2}},\n    {\"member\": \"slider_dust_period\", \"rect\": {\"x\": 18, \"y\": 12, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_dust_phase\", \"rect\": {\"x\": 18, \"y\": 13, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_dust_threshold\", \"rect\": {\"x\": 12, \"y\": 14, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_dust_cooldown\", \"rect\": {\"x\": 18, \"y\": 14, \"w\": 6, \"h\": 1}},\n    {\"group\": \"Body\", \"rect\": {\"x\": 0, \"y\": 10, \"w\": 12, \"h\": 3}},\n    {\"member\": \"presets_source\", \"rect\": {\"x\": 0, \"y\": 11, \"w\": 12, \"h\": 2}},\n    {\"group\": \"Voxels\", \"rect\": {\"x\": 0, \"y\": 13, \"w\": 12, \"h\": 4}},\n    {\"member\": \"slider_voxels_cell\", \"rect\": {\"x\": 0, \"y\": 14, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_voxels_lag\", \"rect\": {\"x\": 6, \"y\": 14, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_voxels_decay\", \"rect\": {\"x\": 0, \"y\": 15, \"w\": 6, \"h\": 1}},\n    {\"member\": \"presets_voxels\", \"rect\": {\"x\": 6, \"y\": 15, \"w\": 6, \"h\": 2}},\n    {\"group\": \"Ribbons\", \"rect\": {\"x\": 12, \"y\": 18, \"w\": 12, \"h\": 4}},\n    {\"member\": \"slider_ribbons_length\", \"rect\": {\"x\": 12, \"y\": 19, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_ribbons_width\", \"rect\": {\"x\": 18, \"y\": 19, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_ribbons_weight\", \"rect\": {\"x\": 12, \"y\": 20, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_ribbons_flutter\", \"rect\": {\"x\": 12, \"y\": 21, \"w\": 6, \"h\": 1}},\n    {\"member\": \"presets_ribbons\", \"rect\": {\"x\": 18, \"y\": 20, \"w\": 6, \"h\": 2}},\n    {\"group\": \"Filaments\", \"rect\": {\"x\": 0, \"y\": 17, \"w\": 12, \"h\": 4}},\n    {\"member\": \"slider_filaments_length\", \"rect\": {\"x\": 0, \"y\": 18, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_filaments_density\", \"rect\": {\"x\": 6, \"y\": 18, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_filaments_thickness\", \"rect\": {\"x\": 0, \"y\": 19, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_filaments_stiffness\", \"rect\": {\"x\": 6, \"y\": 19, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_filaments_damping\", \"rect\": {\"x\": 0, \"y\": 20, \"w\": 6, \"h\": 1}},\n    {\"group\": \"Silk\", \"rect\": {\"x\": 12, \"y\": 22, \"w\": 12, \"h\": 5}},\n    {\"member\": \"slider_silk_pullout\", \"rect\": {\"x\": 12, \"y\": 23, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_silk_pullrate\", \"rect\": {\"x\": 18, \"y\": 23, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_silk_reelin\", \"rect\": {\"x\": 12, \"y\": 24, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_silk_length\", \"rect\": {\"x\": 18, \"y\": 24, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_silk_weight\", \"rect\": {\"x\": 12, \"y\": 25, \"w\": 6, \"h\": 1}},\n    {\"member\": \"presets_silk\", \"rect\": {\"x\": 18, \"y\": 25, \"w\": 6, \"h\": 2}},\n    {\"group\": \"Cables\", \"rect\": {\"x\": 0, \"y\": 21, \"w\": 12, \"h\": 3}},\n    {\"member\": \"presets_cables\", \"rect\": {\"x\": 0, \"y\": 22, \"w\": 6, \"h\": 2}},\n    {\"member\": \"slider_cables_length\", \"rect\": {\"x\": 6, \"y\": 22, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_cables_weight\", \"rect\": {\"x\": 6, \"y\": 23, \"w\": 6, \"h\": 1}},\n    {\"group\": \"Balloons\", \"rect\": {\"x\": 0, \"y\": 24, \"w\": 12, \"h\": 3}},\n    {\"member\": \"slider_balloons_size\", \"rect\": {\"x\": 0, \"y\": 25, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_balloons_squash\", \"rect\": {\"x\": 6, \"y\": 25, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_balloons_bounce\", \"rect\": {\"x\": 0, \"y\": 26, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_balloons_bob\", \"rect\": {\"x\": 6, \"y\": 26, \"w\": 6, \"h\": 1}},\n    {\"group\": \"Marshmallow\", \"rect\": {\"x\": 0, \"y\": 27, \"w\": 12, \"h\": 4}},\n    {\"member\": \"slider_marshmallow_softness\", \"rect\": {\"x\": 0, \"y\": 28, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_marshmallow_rebound\", \"rect\": {\"x\": 6, \"y\": 28, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_marshmallow_sag\", \"rect\": {\"x\": 0, \"y\": 29, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_marshmallow_fill\", \"rect\": {\"x\": 6, \"y\": 29, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_marshmallow_bands\", \"rect\": {\"x\": 0, \"y\": 30, \"w\": 6, \"h\": 1}},\n    {\"group\": \"Spheres\", \"rect\": {\"x\": 12, \"y\": 32, \"w\": 12, \"h\": 5}},\n    {\"member\": \"slider_spheres_size\", \"rect\": {\"x\": 12, \"y\": 33, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_spheres_spring\", \"rect\": {\"x\": 18, \"y\": 33, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_spheres_bounce\", \"rect\": {\"x\": 12, \"y\": 34, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_spheres_sag\", \"rect\": {\"x\": 18, \"y\": 34, \"w\": 6, \"h\": 1}},\n    {\"member\": \"presets_spheres\", \"rect\": {\"x\": 12, \"y\": 35, \"w\": 12, \"h\": 2}},\n    {\"group\": \"Suit\", \"rect\": {\"x\": 12, \"y\": 27, \"w\": 12, \"h\": 5}},\n    {\"member\": \"slider_suit_inflation\", \"rect\": {\"x\": 12, \"y\": 28, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_suit_stiffness\", \"rect\": {\"x\": 18, \"y\": 28, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_suit_rebound\", \"rect\": {\"x\": 12, \"y\": 29, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_suit_sag\", \"rect\": {\"x\": 18, \"y\": 29, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_suit_gloss\", \"rect\": {\"x\": 12, \"y\": 30, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_suit_pins\", \"rect\": {\"x\": 18, \"y\": 30, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_suit_jiggle\", \"rect\": {\"x\": 12, \"y\": 31, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_suit_jigglehz\", \"rect\": {\"x\": 18, \"y\": 31, \"w\": 6, \"h\": 1}},\n    {\"group\": \"Snippets\", \"rect\": {\"x\": 12, \"y\": 15, \"w\": 12, \"h\": 3}},\n    {\"member\": \"slider_snippets_splay\", \"rect\": {\"x\": 12, \"y\": 16, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_snippets_flutter\", \"rect\": {\"x\": 18, \"y\": 16, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_snippets_settle\", \"rect\": {\"x\": 12, \"y\": 17, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_snippets_size\", \"rect\": {\"x\": 18, \"y\": 17, \"w\": 6, \"h\": 1}},\n    {\"group\": \"Sequins\", \"rect\": {\"x\": 0, \"y\": 31, \"w\": 12, \"h\": 3}},\n    {\"member\": \"slider_sequins_brush\", \"rect\": {\"x\": 0, \"y\": 32, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_sequins_lift\", \"rect\": {\"x\": 6, \"y\": 32, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_sequins_settle\", \"rect\": {\"x\": 0, \"y\": 33, \"w\": 6, \"h\": 1}},\n    {\"group\": \"Fog\", \"rect\": {\"x\": 0, \"y\": 34, \"w\": 12, \"h\": 5}},\n    {\"member\": \"slider_fog_amount\", \"rect\": {\"x\": 0, \"y\": 35, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_fog_exhale\", \"rect\": {\"x\": 6, \"y\": 35, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_fog_trail\", \"rect\": {\"x\": 0, \"y\": 36, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_fog_rise\", \"rect\": {\"x\": 6, \"y\": 36, \"w\": 6, \"h\": 1}},\n    {\"member\": \"slider_fog_life\", \"rect\": {\"x\": 0, \"y\": 37, \"w\": 6, \"h\": 1}},\n    {\"member\": \"presets_fog\", \"rect\": {\"x\": 6, \"y\": 37, \"w\": 6, \"h\": 2}}\n  ]\n}\n",
           "layout": "",
           "remote": true,
           "title": "Pom-pom mirror"
@@ -6227,9 +6304,9 @@
           "curve": "smooth",
           "morph": 0,
           "morphs": "{\n  \"version\": 1,\n  \"records\": []\n}\n",
-          "presets": "{\n  \"version\": 1,\n  \"presets\": [\n    {\n      \"name\": \"Long_PomPom\",\n      \"values\": {\n        \"slider_fur_length\": {\n          \"value\": 0.28\n        },\n        \"slider_fur_stiffness\": {\n          \"value\": 1\n        },\n        \"slider_fur_damping\": {\n          \"value\": 4.8\n        },\n        \"slider_fur_gravity\": {\n          \"value\": 9.81\n        },\n        \"kernel_guides\": {\n          \"lift\": 0.5,\n          \"openLift\": 0.75,\n          \"droop\": 1.1,\n          \"hold\": {\n            \"mode\": \"expression\",\n            \"bindings\": {\n              \"expression\": {\n                \"kind\": \"expression\",\n                \"source\": \"50 * op('slider_fur_stiffness').chan.stiffness\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 50\n              }\n            }\n          },\n          \"holdReach\": 0.25,\n          \"bend\": {\n            \"mode\": \"expression\",\n            \"bindings\": {\n              \"expression\": {\n                \"kind\": \"expression\",\n                \"source\": \"2.5 * op('slider_fur_stiffness').chan.stiffness\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 2.5\n              }\n            }\n          }\n        },\n        \"kernel_hairs\": {\n          \"colorful\": 1,\n          \"tipColor\": [\n            0.42,\n            0.43,\n            0.47\n          ],\n          \"rootColor\": [\n            0.25,\n            0.06,\n            0.2\n          ],\n          \"clump\": 0.2,\n          \"frizz\": 0.008,\n          \"under\": 0.4,\n          \"underDark\": 0.8,\n          \"radius\": 2.2,\n          \"strays\": 0.2,\n          \"lengthVary\": 0.3\n        },\n        \"material_skin\": {\n          \"color\": [\n            0.25,\n            0.06,\n            0.2,\n            1\n          ]\n        },\n        \"geometry_coat\": {\n          \"scale\": {\n            \"bindings\": {\n              \"map\": {\n                \"attribute\": \"width\",\n                \"kind\": \"map\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 0.0022\n              }\n            },\n            \"mode\": \"map\"\n          },\n          \"minPixelWidth\": 1.5\n        },\n        \"render_stage\": {\n          \"environmentIntensity\": 0.035\n        },\n        \"material_fur\": {\n          \"roughness\": 0.42,\n          \"specular\": 0.222817,\n          \"shadowAbsorption\": 55\n        },\n        \"kernel_roots\": {\n          \"forearms\": 0.35,\n          \"hands\": 1,\n          \"feet\": 0.8\n        },\n        \"light_key\": {\n          \"shadowSoftness\": 1\n        }\n      },\n      \"on\": {\n        \"geometry_body\": true,\n        \"geometry_velvet\": false,\n        \"geometry_nap\": false,\n        \"geometry_coat\": true,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false,\n        \"geometry_voxels\": false,\n        \"geometry_ribbons\": false,\n        \"geometry_filaments\": false,\n        \"geometry_silk\": false,\n        \"geometry_cables_hanging\": false,\n        \"geometry_cables_tethered\": false,\n        \"geometry_balloons\": false,\n        \"geometry_suit\": false,\n        \"geometry_marshmallow\": false,\n        \"geometry_balloons_body\": false,\n        \"geometry_spheres_glass\": false,\n        \"geometry_spheres_glint\": false,\n        \"geometry_suit_pins\": false,\n        \"geometry_suit_body\": false,\n        \"geometry_snippets_straight\": false,\n        \"geometry_snippets_cut\": false,\n        \"geometry_sequins\": false,\n        \"geometry_sequins_body\": false,\n        \"geometry_ribbons_body\": false,\n        \"expression_cycle\": false,\n        \"analyze_dust_motion\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Dusk\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Combed_Fur\",\n      \"values\": {\n        \"slider_fur_length\": {\n          \"value\": 0.08\n        },\n        \"slider_fur_stiffness\": {\n          \"value\": 1\n        },\n        \"slider_fur_damping\": {\n          \"value\": 4.8\n        },\n        \"slider_fur_gravity\": {\n          \"value\": 9.81\n        },\n        \"kernel_guides\": {\n          \"lift\": 0.12,\n          \"openLift\": 0.35,\n          \"droop\": 0.2,\n          \"hold\": {\n            \"mode\": \"expression\",\n            \"bindings\": {\n              \"expression\": {\n                \"kind\": \"expression\",\n                \"source\": \"200 * op('slider_fur_stiffness').chan.stiffness\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 200\n              }\n            }\n          },\n          \"holdReach\": 0.5,\n          \"bend\": {\n            \"mode\": \"expression\",\n            \"bindings\": {\n              \"expression\": {\n                \"kind\": \"expression\",\n                \"source\": \"60 * op('slider_fur_stiffness').chan.stiffness\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 60\n              }\n            }\n          }\n        },\n        \"kernel_hairs\": {\n          \"colorful\": 0,\n          \"tipColor\": [\n            0.32,\n            0.33,\n            0.36\n          ],\n          \"rootColor\": [\n            0.05,\n            0.05,\n            0.055\n          ],\n          \"clump\": 0.65,\n          \"frizz\": 0.0015,\n          \"under\": 0.4,\n          \"underDark\": 0.6,\n          \"radius\": 2.2,\n          \"strays\": 0.04,\n          \"lengthVary\": 0.25\n        },\n        \"material_skin\": {\n          \"color\": [\n            0.1,\n            0.1,\n            0.11,\n            1\n          ]\n        },\n        \"geometry_coat\": {\n          \"scale\": {\n            \"bindings\": {\n              \"map\": {\n                \"attribute\": \"width\",\n                \"kind\": \"map\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 0.0022\n              }\n            },\n            \"mode\": \"map\"\n          },\n          \"minPixelWidth\": 1\n        },\n        \"render_stage\": {\n          \"environmentIntensity\": 0.035\n        },\n        \"material_fur\": {\n          \"roughness\": 0.32,\n          \"specular\": 0.4,\n          \"shadowAbsorption\": 40\n        },\n        \"kernel_roots\": {\n          \"forearms\": 0.1,\n          \"hands\": 0.45,\n          \"feet\": 0.5\n        },\n        \"light_key\": {\n          \"shadowSoftness\": 3\n        }\n      },\n      \"on\": {\n        \"geometry_body\": true,\n        \"geometry_velvet\": false,\n        \"geometry_nap\": false,\n        \"geometry_coat\": true,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false,\n        \"geometry_voxels\": false,\n        \"geometry_ribbons\": false,\n        \"geometry_filaments\": false,\n        \"geometry_silk\": false,\n        \"geometry_cables_hanging\": false,\n        \"geometry_cables_tethered\": false,\n        \"geometry_balloons\": false,\n        \"geometry_suit\": false,\n        \"geometry_marshmallow\": false,\n        \"geometry_balloons_body\": false,\n        \"geometry_spheres_glass\": false,\n        \"geometry_spheres_glint\": false,\n        \"geometry_suit_pins\": false,\n        \"geometry_suit_body\": false,\n        \"geometry_snippets_straight\": false,\n        \"geometry_snippets_cut\": false,\n        \"geometry_sequins\": false,\n        \"geometry_sequins_body\": false,\n        \"geometry_ribbons_body\": false,\n        \"expression_cycle\": false,\n        \"analyze_dust_motion\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Ember\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Velvet_Pile\",\n      \"values\": {\n        \"slider_fur_length\": {\n          \"value\": 0.045\n        },\n        \"slider_fur_stiffness\": {\n          \"value\": 1\n        },\n        \"slider_fur_damping\": {\n          \"value\": 4.8\n        },\n        \"slider_fur_gravity\": {\n          \"value\": 9.81\n        },\n        \"kernel_guides\": {\n          \"lift\": 0.6,\n          \"openLift\": 0.8,\n          \"droop\": 0.3,\n          \"hold\": {\n            \"mode\": \"expression\",\n            \"bindings\": {\n              \"expression\": {\n                \"kind\": \"expression\",\n                \"source\": \"300 * op('slider_fur_stiffness').chan.stiffness\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 300\n              }\n            }\n          },\n          \"holdReach\": 1,\n          \"bend\": {\n            \"mode\": \"expression\",\n            \"bindings\": {\n              \"expression\": {\n                \"kind\": \"expression\",\n                \"source\": \"120 * op('slider_fur_stiffness').chan.stiffness\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 120\n              }\n            }\n          }\n        },\n        \"kernel_hairs\": {\n          \"colorful\": 0,\n          \"tipColor\": [\n            0.22,\n            0.19,\n            0.78\n          ],\n          \"rootColor\": [\n            0.1,\n            0.08,\n            0.45\n          ],\n          \"clump\": 0,\n          \"frizz\": 0.004,\n          \"under\": 0,\n          \"underDark\": 0.8,\n          \"radius\": 2.6,\n          \"strays\": 1,\n          \"lengthVary\": 0.25\n        },\n        \"material_skin\": {\n          \"color\": [\n            0.13,\n            0.11,\n            0.5,\n            1\n          ]\n        },\n        \"geometry_coat\": {\n          \"scale\": {\n            \"mode\": \"map\",\n            \"bindings\": {\n              \"map\": {\n                \"attribute\": \"width\",\n                \"kind\": \"map\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 0.00248\n              }\n            }\n          },\n          \"minPixelWidth\": 1\n        },\n        \"render_stage\": {\n          \"environmentIntensity\": 0.035\n        },\n        \"material_fur\": {\n          \"roughness\": 0.42,\n          \"specular\": 0.222817,\n          \"shadowAbsorption\": 40\n        },\n        \"kernel_roots\": {\n          \"forearms\": 0.35,\n          \"hands\": 1,\n          \"feet\": 0.8\n        },\n        \"light_key\": {\n          \"shadowSoftness\": 3\n        }\n      },\n      \"on\": {\n        \"geometry_body\": false,\n        \"geometry_velvet\": true,\n        \"geometry_nap\": true,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false,\n        \"geometry_voxels\": false,\n        \"geometry_ribbons\": false,\n        \"geometry_filaments\": false,\n        \"geometry_silk\": false,\n        \"geometry_cables_hanging\": false,\n        \"geometry_cables_tethered\": false,\n        \"geometry_balloons\": false,\n        \"geometry_suit\": false,\n        \"geometry_marshmallow\": false,\n        \"geometry_balloons_body\": false,\n        \"geometry_spheres_glass\": false,\n        \"geometry_spheres_glint\": false,\n        \"geometry_suit_pins\": false,\n        \"geometry_suit_body\": false,\n        \"geometry_snippets_straight\": false,\n        \"geometry_snippets_cut\": false,\n        \"geometry_sequins\": false,\n        \"geometry_sequins_body\": false,\n        \"geometry_ribbons_body\": false,\n        \"expression_cycle\": false,\n        \"analyze_dust_motion\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Brass\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Leaves\",\n      \"values\": {\n        \"material_skin\": {\n          \"color\": [\n            0.03,\n            0.07,\n            0.02,\n            1\n          ]\n        },\n        \"render_stage\": {\n          \"environmentIntensity\": 0.035\n        },\n        \"kernel_leaves_anchors\": {\n          \"colorA\": [\n            0.035,\n            0.09,\n            0.012\n          ],\n          \"colorB\": [\n            0.1,\n            0.24,\n            0.022\n          ],\n          \"colorC\": [\n            0.3,\n            0.44,\n            0.035\n          ],\n          \"shareC\": 0.2,\n          \"colorD\": [\n            0.16,\n            0.18,\n            0.03\n          ],\n          \"shareD\": 0.2,\n          \"accent\": [\n            0.52,\n            0.02,\n            0.18\n          ],\n          \"accentB\": [\n            0.42,\n            0.02,\n            0.25\n          ],\n          \"accentShare\": 0.05\n        },\n        \"light_key\": {\n          \"shadowSoftness\": 3\n        },\n        \"material_fur\": {\n          \"shadowAbsorption\": 40\n        },\n        \"geometry_coat\": {\n          \"minPixelWidth\": 1\n        }\n      },\n      \"on\": {\n        \"geometry_body\": true,\n        \"geometry_velvet\": false,\n        \"geometry_nap\": false,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": true,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false,\n        \"geometry_voxels\": false,\n        \"geometry_ribbons\": false,\n        \"geometry_filaments\": false,\n        \"geometry_silk\": false,\n        \"geometry_cables_hanging\": false,\n        \"geometry_cables_tethered\": false,\n        \"geometry_balloons\": false,\n        \"geometry_suit\": false,\n        \"geometry_marshmallow\": false,\n        \"geometry_balloons_body\": false,\n        \"geometry_spheres_glass\": false,\n        \"geometry_spheres_glint\": false,\n        \"geometry_suit_pins\": false,\n        \"geometry_suit_body\": false,\n        \"geometry_snippets_straight\": false,\n        \"geometry_snippets_cut\": false,\n        \"geometry_sequins\": false,\n        \"geometry_sequins_body\": false,\n        \"geometry_ribbons_body\": false,\n        \"expression_cycle\": false,\n        \"analyze_dust_motion\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Sky\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Scales\",\n      \"values\": {\n        \"material_skin\": {\n          \"color\": [\n            0.02,\n            0.06,\n            0.2,\n            1\n          ]\n        },\n        \"render_stage\": {\n          \"environmentIntensity\": 0.035\n        },\n        \"light_key\": {\n          \"shadowSoftness\": 3\n        },\n        \"material_fur\": {\n          \"shadowAbsorption\": 40\n        },\n        \"geometry_coat\": {\n          \"minPixelWidth\": 1\n        }\n      },\n      \"on\": {\n        \"geometry_body\": true,\n        \"geometry_velvet\": false,\n        \"geometry_nap\": false,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": true,\n        \"geometry_scaleb\": true,\n        \"geometry_spheres\": false,\n        \"geometry_voxels\": false,\n        \"geometry_ribbons\": false,\n        \"geometry_filaments\": false,\n        \"geometry_silk\": false,\n        \"geometry_cables_hanging\": false,\n        \"geometry_cables_tethered\": false,\n        \"geometry_balloons\": false,\n        \"geometry_suit\": false,\n        \"geometry_marshmallow\": false,\n        \"geometry_balloons_body\": false,\n        \"geometry_spheres_glass\": false,\n        \"geometry_spheres_glint\": false,\n        \"geometry_suit_pins\": false,\n        \"geometry_suit_body\": false,\n        \"geometry_snippets_straight\": false,\n        \"geometry_snippets_cut\": false,\n        \"geometry_sequins\": false,\n        \"geometry_sequins_body\": false,\n        \"geometry_ribbons_body\": false,\n        \"expression_cycle\": false,\n        \"analyze_dust_motion\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Brass\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Dust\",\n      \"values\": {\n        \"toggle_crumble\": {\n          \"on\": false\n        },\n        \"toggle_take\": {\n          \"on\": false\n        },\n        \"slider_progress\": {\n          \"value\": 0\n        },\n        \"render_stage\": {\n          \"environmentIntensity\": 0.035\n        },\n        \"light_key\": {\n          \"shadowSoftness\": 3\n        },\n        \"material_fur\": {\n          \"shadowAbsorption\": 40\n        },\n        \"geometry_coat\": {\n          \"minPixelWidth\": 1\n        }\n      },\n      \"on\": {\n        \"geometry_body\": false,\n        \"geometry_velvet\": false,\n        \"geometry_nap\": false,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": true,\n        \"geometry_inner\": true,\n        \"geometry_grains\": true,\n        \"geometry_dust\": true,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false,\n        \"geometry_voxels\": false,\n        \"geometry_ribbons\": false,\n        \"geometry_filaments\": false,\n        \"geometry_silk\": false,\n        \"geometry_cables_hanging\": false,\n        \"geometry_cables_tethered\": false,\n        \"geometry_balloons\": false,\n        \"geometry_suit\": false,\n        \"geometry_marshmallow\": false,\n        \"geometry_balloons_body\": false,\n        \"geometry_spheres_glass\": false,\n        \"geometry_spheres_glint\": false,\n        \"geometry_suit_pins\": false,\n        \"geometry_suit_body\": false,\n        \"geometry_snippets_straight\": false,\n        \"geometry_snippets_cut\": false,\n        \"geometry_sequins\": false,\n        \"geometry_sequins_body\": false,\n        \"geometry_ribbons_body\": false,\n        \"expression_cycle\": true,\n        \"analyze_dust_motion\": true\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Chalk\"\n        },\n        {\n          \"bank\": \"presets_crumble_trigger\",\n          \"preset\": \"Cycle\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Spheres\",\n      \"values\": {\n        \"material_skin\": {\n          \"color\": [\n            0.012,\n            0.012,\n            0.016,\n            1\n          ]\n        },\n        \"render_stage\": {\n          \"environmentIntensity\": 0.035\n        },\n        \"light_key\": {\n          \"shadowSoftness\": 3\n        },\n        \"material_fur\": {\n          \"shadowAbsorption\": 40\n        },\n        \"geometry_coat\": {\n          \"minPixelWidth\": 1\n        }\n      },\n      \"on\": {\n        \"geometry_body\": true,\n        \"geometry_velvet\": false,\n        \"geometry_nap\": false,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": true,\n        \"geometry_voxels\": false,\n        \"geometry_ribbons\": false,\n        \"geometry_filaments\": false,\n        \"geometry_silk\": false,\n        \"geometry_cables_hanging\": false,\n        \"geometry_cables_tethered\": false,\n        \"geometry_balloons\": false,\n        \"geometry_suit\": false,\n        \"geometry_marshmallow\": false,\n        \"geometry_balloons_body\": false,\n        \"geometry_spheres_glass\": true,\n        \"geometry_spheres_glint\": true,\n        \"geometry_suit_pins\": false,\n        \"geometry_suit_body\": false,\n        \"geometry_snippets_straight\": false,\n        \"geometry_snippets_cut\": false,\n        \"geometry_sequins\": false,\n        \"geometry_sequins_body\": false,\n        \"geometry_ribbons_body\": false,\n        \"expression_cycle\": false,\n        \"analyze_dust_motion\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Chalk\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Voxels\",\n      \"values\": {\n        \"render_stage\": {\n          \"environmentIntensity\": 0.035\n        },\n        \"light_key\": {\n          \"shadowSoftness\": 3\n        },\n        \"material_fur\": {\n          \"shadowAbsorption\": 40\n        },\n        \"geometry_coat\": {\n          \"minPixelWidth\": 1\n        }\n      },\n      \"on\": {\n        \"geometry_body\": false,\n        \"geometry_velvet\": false,\n        \"geometry_nap\": false,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false,\n        \"geometry_voxels\": true,\n        \"geometry_ribbons\": false,\n        \"geometry_filaments\": false,\n        \"geometry_silk\": false,\n        \"geometry_cables_hanging\": false,\n        \"geometry_cables_tethered\": false,\n        \"geometry_balloons\": false,\n        \"geometry_suit\": false,\n        \"geometry_marshmallow\": false,\n        \"geometry_balloons_body\": false,\n        \"geometry_spheres_glass\": false,\n        \"geometry_spheres_glint\": false,\n        \"geometry_suit_pins\": false,\n        \"geometry_suit_body\": false,\n        \"geometry_snippets_straight\": false,\n        \"geometry_snippets_cut\": false,\n        \"geometry_sequins\": false,\n        \"geometry_sequins_body\": false,\n        \"geometry_ribbons_body\": false,\n        \"expression_cycle\": false,\n        \"analyze_dust_motion\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Chalk\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Ribbons\",\n      \"values\": {\n        \"material_skin\": {\n          \"color\": [\n            0.05,\n            0.012,\n            0.02,\n            1\n          ]\n        },\n        \"render_stage\": {\n          \"environmentIntensity\": 0.035\n        },\n        \"light_key\": {\n          \"shadowSoftness\": 3\n        },\n        \"material_fur\": {\n          \"shadowAbsorption\": 40\n        },\n        \"geometry_coat\": {\n          \"minPixelWidth\": 1\n        }\n      },\n      \"on\": {\n        \"geometry_body\": false,\n        \"geometry_velvet\": false,\n        \"geometry_nap\": false,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false,\n        \"geometry_voxels\": false,\n        \"geometry_ribbons\": true,\n        \"geometry_filaments\": false,\n        \"geometry_silk\": false,\n        \"geometry_cables_hanging\": false,\n        \"geometry_cables_tethered\": false,\n        \"geometry_balloons\": false,\n        \"geometry_suit\": false,\n        \"geometry_marshmallow\": false,\n        \"geometry_balloons_body\": false,\n        \"geometry_spheres_glass\": false,\n        \"geometry_spheres_glint\": false,\n        \"geometry_suit_pins\": false,\n        \"geometry_suit_body\": false,\n        \"geometry_snippets_straight\": false,\n        \"geometry_snippets_cut\": false,\n        \"geometry_sequins\": false,\n        \"geometry_sequins_body\": false,\n        \"geometry_ribbons_body\": true,\n        \"expression_cycle\": false,\n        \"analyze_dust_motion\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Chalk\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Filaments\",\n      \"values\": {\n        \"material_skin\": {\n          \"color\": [\n            0.012,\n            0.012,\n            0.016,\n            1\n          ]\n        },\n        \"render_stage\": {\n          \"environmentIntensity\": 0.035\n        },\n        \"light_key\": {\n          \"shadowSoftness\": 3\n        },\n        \"material_fur\": {\n          \"shadowAbsorption\": 40\n        },\n        \"geometry_coat\": {\n          \"minPixelWidth\": 1\n        }\n      },\n      \"on\": {\n        \"geometry_body\": true,\n        \"geometry_velvet\": false,\n        \"geometry_nap\": false,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false,\n        \"geometry_voxels\": false,\n        \"geometry_ribbons\": false,\n        \"geometry_filaments\": true,\n        \"geometry_silk\": false,\n        \"geometry_cables_hanging\": false,\n        \"geometry_cables_tethered\": false,\n        \"geometry_balloons\": false,\n        \"geometry_suit\": false,\n        \"geometry_marshmallow\": false,\n        \"geometry_balloons_body\": false,\n        \"geometry_spheres_glass\": false,\n        \"geometry_spheres_glint\": false,\n        \"geometry_suit_pins\": false,\n        \"geometry_suit_body\": false,\n        \"geometry_snippets_straight\": false,\n        \"geometry_snippets_cut\": false,\n        \"geometry_sequins\": false,\n        \"geometry_sequins_body\": false,\n        \"geometry_ribbons_body\": false,\n        \"expression_cycle\": false,\n        \"analyze_dust_motion\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Dusk\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Silk\",\n      \"values\": {\n        \"material_skin\": {\n          \"color\": [\n            0.03,\n            0.02,\n            0.03,\n            1\n          ]\n        },\n        \"render_stage\": {\n          \"environmentIntensity\": 0.035\n        },\n        \"light_key\": {\n          \"shadowSoftness\": 3\n        },\n        \"material_fur\": {\n          \"shadowAbsorption\": 40\n        },\n        \"geometry_coat\": {\n          \"minPixelWidth\": 1\n        }\n      },\n      \"on\": {\n        \"geometry_body\": true,\n        \"geometry_velvet\": false,\n        \"geometry_nap\": false,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false,\n        \"geometry_voxels\": false,\n        \"geometry_ribbons\": false,\n        \"geometry_filaments\": false,\n        \"geometry_silk\": true,\n        \"geometry_cables_hanging\": false,\n        \"geometry_cables_tethered\": false,\n        \"geometry_balloons\": false,\n        \"geometry_suit\": false,\n        \"geometry_marshmallow\": false,\n        \"geometry_balloons_body\": false,\n        \"geometry_spheres_glass\": false,\n        \"geometry_spheres_glint\": false,\n        \"geometry_suit_pins\": false,\n        \"geometry_suit_body\": false,\n        \"geometry_snippets_straight\": false,\n        \"geometry_snippets_cut\": false,\n        \"geometry_sequins\": false,\n        \"geometry_sequins_body\": false,\n        \"geometry_ribbons_body\": false,\n        \"expression_cycle\": false,\n        \"analyze_dust_motion\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Dusk\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Cables\",\n      \"values\": {\n        \"material_skin\": {\n          \"color\": [\n            0.03,\n            0.03,\n            0.035,\n            1\n          ]\n        },\n        \"render_stage\": {\n          \"environmentIntensity\": 0.035\n        },\n        \"light_key\": {\n          \"shadowSoftness\": 3\n        },\n        \"material_fur\": {\n          \"shadowAbsorption\": 40\n        },\n        \"geometry_coat\": {\n          \"minPixelWidth\": 1\n        }\n      },\n      \"on\": {\n        \"geometry_body\": true,\n        \"geometry_velvet\": false,\n        \"geometry_nap\": false,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false,\n        \"geometry_voxels\": false,\n        \"geometry_ribbons\": false,\n        \"geometry_filaments\": false,\n        \"geometry_silk\": false,\n        \"geometry_cables_hanging\": true,\n        \"geometry_cables_tethered\": true,\n        \"geometry_balloons\": false,\n        \"geometry_suit\": false,\n        \"geometry_marshmallow\": false,\n        \"geometry_balloons_body\": false,\n        \"geometry_spheres_glass\": false,\n        \"geometry_spheres_glint\": false,\n        \"geometry_suit_pins\": false,\n        \"geometry_suit_body\": false,\n        \"geometry_snippets_straight\": false,\n        \"geometry_snippets_cut\": false,\n        \"geometry_sequins\": false,\n        \"geometry_sequins_body\": false,\n        \"geometry_ribbons_body\": false,\n        \"expression_cycle\": false,\n        \"analyze_dust_motion\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Chalk\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Balloons\",\n      \"values\": {\n        \"material_skin\": {\n          \"color\": [\n            0.006,\n            0.012,\n            0.04,\n            1\n          ]\n        },\n        \"render_stage\": {\n          \"environmentIntensity\": 0.035\n        },\n        \"light_key\": {\n          \"shadowSoftness\": 3\n        },\n        \"material_fur\": {\n          \"shadowAbsorption\": 40\n        },\n        \"geometry_coat\": {\n          \"minPixelWidth\": 1\n        }\n      },\n      \"on\": {\n        \"geometry_body\": false,\n        \"geometry_velvet\": false,\n        \"geometry_nap\": false,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false,\n        \"geometry_voxels\": false,\n        \"geometry_ribbons\": false,\n        \"geometry_filaments\": false,\n        \"geometry_silk\": false,\n        \"geometry_cables_hanging\": false,\n        \"geometry_cables_tethered\": false,\n        \"geometry_balloons\": true,\n        \"geometry_suit\": false,\n        \"geometry_marshmallow\": false,\n        \"geometry_balloons_body\": true,\n        \"geometry_spheres_glass\": false,\n        \"geometry_spheres_glint\": false,\n        \"geometry_suit_pins\": false,\n        \"geometry_suit_body\": false,\n        \"geometry_snippets_straight\": false,\n        \"geometry_snippets_cut\": false,\n        \"geometry_sequins\": false,\n        \"geometry_sequins_body\": false,\n        \"geometry_ribbons_body\": false,\n        \"expression_cycle\": false,\n        \"analyze_dust_motion\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Chalk\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Suit\",\n      \"values\": {\n        \"render_stage\": {\n          \"environmentIntensity\": 0.5\n        },\n        \"light_key\": {\n          \"shadowSoftness\": 3\n        },\n        \"material_fur\": {\n          \"shadowAbsorption\": 40\n        },\n        \"geometry_coat\": {\n          \"minPixelWidth\": 1\n        }\n      },\n      \"on\": {\n        \"geometry_body\": false,\n        \"geometry_velvet\": false,\n        \"geometry_nap\": false,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false,\n        \"geometry_voxels\": false,\n        \"geometry_ribbons\": false,\n        \"geometry_filaments\": false,\n        \"geometry_silk\": false,\n        \"geometry_cables_hanging\": false,\n        \"geometry_cables_tethered\": false,\n        \"geometry_balloons\": false,\n        \"geometry_suit\": false,\n        \"geometry_marshmallow\": false,\n        \"geometry_balloons_body\": false,\n        \"geometry_spheres_glass\": false,\n        \"geometry_spheres_glint\": false,\n        \"geometry_suit_pins\": true,\n        \"geometry_suit_body\": true,\n        \"geometry_snippets_straight\": false,\n        \"geometry_snippets_cut\": false,\n        \"geometry_sequins\": false,\n        \"geometry_sequins_body\": false,\n        \"geometry_ribbons_body\": false,\n        \"expression_cycle\": false,\n        \"analyze_dust_motion\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Chalk\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Marshmallow\",\n      \"values\": {\n        \"render_stage\": {\n          \"environmentIntensity\": 0.12\n        },\n        \"light_key\": {\n          \"shadowSoftness\": 3\n        },\n        \"material_fur\": {\n          \"shadowAbsorption\": 40\n        },\n        \"geometry_coat\": {\n          \"minPixelWidth\": 1\n        }\n      },\n      \"on\": {\n        \"geometry_body\": false,\n        \"geometry_velvet\": false,\n        \"geometry_nap\": false,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false,\n        \"geometry_voxels\": false,\n        \"geometry_ribbons\": false,\n        \"geometry_filaments\": false,\n        \"geometry_silk\": false,\n        \"geometry_cables_hanging\": false,\n        \"geometry_cables_tethered\": false,\n        \"geometry_balloons\": false,\n        \"geometry_suit\": false,\n        \"geometry_marshmallow\": true,\n        \"geometry_balloons_body\": false,\n        \"geometry_spheres_glass\": false,\n        \"geometry_spheres_glint\": false,\n        \"geometry_suit_pins\": false,\n        \"geometry_suit_body\": false,\n        \"geometry_snippets_straight\": false,\n        \"geometry_snippets_cut\": false,\n        \"geometry_sequins\": false,\n        \"geometry_sequins_body\": false,\n        \"geometry_ribbons_body\": false,\n        \"expression_cycle\": false,\n        \"analyze_dust_motion\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Orchid\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Snippets\",\n      \"values\": {\n        \"material_skin\": {\n          \"color\": [\n            0.012,\n            0.012,\n            0.014,\n            1\n          ]\n        },\n        \"render_stage\": {\n          \"environmentIntensity\": 0.035\n        },\n        \"light_key\": {\n          \"shadowSoftness\": 3\n        },\n        \"material_fur\": {\n          \"shadowAbsorption\": 40\n        },\n        \"geometry_coat\": {\n          \"minPixelWidth\": 1\n        }\n      },\n      \"on\": {\n        \"geometry_body\": true,\n        \"geometry_velvet\": false,\n        \"geometry_nap\": false,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false,\n        \"geometry_voxels\": false,\n        \"geometry_ribbons\": false,\n        \"geometry_filaments\": false,\n        \"geometry_silk\": false,\n        \"geometry_cables_hanging\": false,\n        \"geometry_cables_tethered\": false,\n        \"geometry_balloons\": false,\n        \"geometry_suit\": false,\n        \"geometry_marshmallow\": false,\n        \"geometry_balloons_body\": false,\n        \"geometry_spheres_glass\": false,\n        \"geometry_spheres_glint\": false,\n        \"geometry_suit_pins\": false,\n        \"geometry_suit_body\": false,\n        \"geometry_snippets_straight\": true,\n        \"geometry_snippets_cut\": true,\n        \"geometry_sequins\": false,\n        \"geometry_sequins_body\": false,\n        \"geometry_ribbons_body\": false,\n        \"expression_cycle\": false,\n        \"analyze_dust_motion\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Ochre\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Sequins\",\n      \"values\": {\n        \"render_stage\": {\n          \"environmentIntensity\": 0.3\n        },\n        \"light_key\": {\n          \"shadowSoftness\": 3\n        },\n        \"material_fur\": {\n          \"shadowAbsorption\": 40\n        },\n        \"geometry_coat\": {\n          \"minPixelWidth\": 1\n        }\n      },\n      \"on\": {\n        \"geometry_body\": false,\n        \"geometry_velvet\": false,\n        \"geometry_nap\": false,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false,\n        \"geometry_voxels\": false,\n        \"geometry_ribbons\": false,\n        \"geometry_filaments\": false,\n        \"geometry_silk\": false,\n        \"geometry_cables_hanging\": false,\n        \"geometry_cables_tethered\": false,\n        \"geometry_balloons\": false,\n        \"geometry_suit\": false,\n        \"geometry_marshmallow\": false,\n        \"geometry_balloons_body\": false,\n        \"geometry_spheres_glass\": false,\n        \"geometry_spheres_glint\": false,\n        \"geometry_suit_pins\": false,\n        \"geometry_suit_body\": false,\n        \"geometry_snippets_straight\": false,\n        \"geometry_snippets_cut\": false,\n        \"geometry_sequins\": true,\n        \"geometry_sequins_body\": true,\n        \"geometry_ribbons_body\": false,\n        \"expression_cycle\": false,\n        \"analyze_dust_motion\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Salmon\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    }\n  ]\n}\n",
+          "presets": "{\n  \"version\": 1,\n  \"presets\": [\n    {\n      \"name\": \"Long_PomPom\",\n      \"values\": {\n        \"slider_fur_length\": {\n          \"value\": 0.28\n        },\n        \"slider_fur_stiffness\": {\n          \"value\": 1\n        },\n        \"slider_fur_damping\": {\n          \"value\": 4.8\n        },\n        \"slider_fur_gravity\": {\n          \"value\": 9.81\n        },\n        \"kernel_guides\": {\n          \"lift\": 0.5,\n          \"openLift\": 0.75,\n          \"droop\": 1.1,\n          \"hold\": {\n            \"mode\": \"expression\",\n            \"bindings\": {\n              \"expression\": {\n                \"kind\": \"expression\",\n                \"source\": \"50 * op('slider_fur_stiffness').chan.stiffness\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 50\n              }\n            }\n          },\n          \"holdReach\": 0.25,\n          \"bend\": {\n            \"mode\": \"expression\",\n            \"bindings\": {\n              \"expression\": {\n                \"kind\": \"expression\",\n                \"source\": \"2.5 * op('slider_fur_stiffness').chan.stiffness\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 2.5\n              }\n            }\n          }\n        },\n        \"kernel_hairs\": {\n          \"colorful\": 1,\n          \"tipColor\": [\n            0.42,\n            0.43,\n            0.47\n          ],\n          \"rootColor\": [\n            0.25,\n            0.06,\n            0.2\n          ],\n          \"clump\": 0.2,\n          \"frizz\": 0.008,\n          \"under\": 0.4,\n          \"underDark\": 0.8,\n          \"radius\": 2.2,\n          \"strays\": 0.2,\n          \"lengthVary\": 0.3\n        },\n        \"material_skin\": {\n          \"color\": [\n            0.25,\n            0.06,\n            0.2,\n            1\n          ]\n        },\n        \"geometry_coat\": {\n          \"scale\": {\n            \"bindings\": {\n              \"map\": {\n                \"attribute\": \"width\",\n                \"kind\": \"map\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 0.0022\n              }\n            },\n            \"mode\": \"map\"\n          },\n          \"minPixelWidth\": 1.5\n        },\n        \"render_stage\": {\n          \"environmentIntensity\": 0.035\n        },\n        \"material_fur\": {\n          \"roughness\": 0.42,\n          \"specular\": 0.222817,\n          \"shadowAbsorption\": 55\n        },\n        \"kernel_roots\": {\n          \"forearms\": 0.35,\n          \"hands\": 1,\n          \"feet\": 0.8\n        },\n        \"light_key\": {\n          \"shadowSoftness\": 1\n        }\n      },\n      \"on\": {\n        \"geometry_body\": true,\n        \"geometry_velvet\": false,\n        \"geometry_nap\": false,\n        \"geometry_coat\": true,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false,\n        \"geometry_voxels\": false,\n        \"geometry_ribbons\": false,\n        \"geometry_filaments\": false,\n        \"geometry_silk\": false,\n        \"geometry_cables_hanging\": false,\n        \"geometry_cables_tethered\": false,\n        \"geometry_balloons\": false,\n        \"geometry_suit\": false,\n        \"geometry_marshmallow\": false,\n        \"geometry_balloons_body\": false,\n        \"geometry_spheres_glass\": false,\n        \"geometry_spheres_glint\": false,\n        \"geometry_suit_pins\": false,\n        \"geometry_suit_body\": false,\n        \"geometry_snippets_straight\": false,\n        \"geometry_snippets_cut\": false,\n        \"geometry_sequins\": false,\n        \"geometry_sequins_body\": false,\n        \"geometry_ribbons_body\": false,\n        \"expression_cycle\": false,\n        \"analyze_dust_motion\": false,\n        \"geometry_fog\": false,\n        \"geometry_fog_body\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Dusk\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Combed_Fur\",\n      \"values\": {\n        \"slider_fur_length\": {\n          \"value\": 0.08\n        },\n        \"slider_fur_stiffness\": {\n          \"value\": 1\n        },\n        \"slider_fur_damping\": {\n          \"value\": 4.8\n        },\n        \"slider_fur_gravity\": {\n          \"value\": 9.81\n        },\n        \"kernel_guides\": {\n          \"lift\": 0.12,\n          \"openLift\": 0.35,\n          \"droop\": 0.2,\n          \"hold\": {\n            \"mode\": \"expression\",\n            \"bindings\": {\n              \"expression\": {\n                \"kind\": \"expression\",\n                \"source\": \"200 * op('slider_fur_stiffness').chan.stiffness\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 200\n              }\n            }\n          },\n          \"holdReach\": 0.5,\n          \"bend\": {\n            \"mode\": \"expression\",\n            \"bindings\": {\n              \"expression\": {\n                \"kind\": \"expression\",\n                \"source\": \"60 * op('slider_fur_stiffness').chan.stiffness\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 60\n              }\n            }\n          }\n        },\n        \"kernel_hairs\": {\n          \"colorful\": 0,\n          \"tipColor\": [\n            0.32,\n            0.33,\n            0.36\n          ],\n          \"rootColor\": [\n            0.05,\n            0.05,\n            0.055\n          ],\n          \"clump\": 0.65,\n          \"frizz\": 0.0015,\n          \"under\": 0.4,\n          \"underDark\": 0.6,\n          \"radius\": 2.2,\n          \"strays\": 0.04,\n          \"lengthVary\": 0.25\n        },\n        \"material_skin\": {\n          \"color\": [\n            0.1,\n            0.1,\n            0.11,\n            1\n          ]\n        },\n        \"geometry_coat\": {\n          \"scale\": {\n            \"bindings\": {\n              \"map\": {\n                \"attribute\": \"width\",\n                \"kind\": \"map\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 0.0022\n              }\n            },\n            \"mode\": \"map\"\n          },\n          \"minPixelWidth\": 1\n        },\n        \"render_stage\": {\n          \"environmentIntensity\": 0.035\n        },\n        \"material_fur\": {\n          \"roughness\": 0.32,\n          \"specular\": 0.4,\n          \"shadowAbsorption\": 40\n        },\n        \"kernel_roots\": {\n          \"forearms\": 0.1,\n          \"hands\": 0.45,\n          \"feet\": 0.5\n        },\n        \"light_key\": {\n          \"shadowSoftness\": 3\n        }\n      },\n      \"on\": {\n        \"geometry_body\": true,\n        \"geometry_velvet\": false,\n        \"geometry_nap\": false,\n        \"geometry_coat\": true,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false,\n        \"geometry_voxels\": false,\n        \"geometry_ribbons\": false,\n        \"geometry_filaments\": false,\n        \"geometry_silk\": false,\n        \"geometry_cables_hanging\": false,\n        \"geometry_cables_tethered\": false,\n        \"geometry_balloons\": false,\n        \"geometry_suit\": false,\n        \"geometry_marshmallow\": false,\n        \"geometry_balloons_body\": false,\n        \"geometry_spheres_glass\": false,\n        \"geometry_spheres_glint\": false,\n        \"geometry_suit_pins\": false,\n        \"geometry_suit_body\": false,\n        \"geometry_snippets_straight\": false,\n        \"geometry_snippets_cut\": false,\n        \"geometry_sequins\": false,\n        \"geometry_sequins_body\": false,\n        \"geometry_ribbons_body\": false,\n        \"expression_cycle\": false,\n        \"analyze_dust_motion\": false,\n        \"geometry_fog\": false,\n        \"geometry_fog_body\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Ember\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Velvet_Pile\",\n      \"values\": {\n        \"slider_fur_length\": {\n          \"value\": 0.045\n        },\n        \"slider_fur_stiffness\": {\n          \"value\": 1\n        },\n        \"slider_fur_damping\": {\n          \"value\": 4.8\n        },\n        \"slider_fur_gravity\": {\n          \"value\": 9.81\n        },\n        \"kernel_guides\": {\n          \"lift\": 0.6,\n          \"openLift\": 0.8,\n          \"droop\": 0.3,\n          \"hold\": {\n            \"mode\": \"expression\",\n            \"bindings\": {\n              \"expression\": {\n                \"kind\": \"expression\",\n                \"source\": \"300 * op('slider_fur_stiffness').chan.stiffness\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 300\n              }\n            }\n          },\n          \"holdReach\": 1,\n          \"bend\": {\n            \"mode\": \"expression\",\n            \"bindings\": {\n              \"expression\": {\n                \"kind\": \"expression\",\n                \"source\": \"120 * op('slider_fur_stiffness').chan.stiffness\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 120\n              }\n            }\n          }\n        },\n        \"kernel_hairs\": {\n          \"colorful\": 0,\n          \"tipColor\": [\n            0.22,\n            0.19,\n            0.78\n          ],\n          \"rootColor\": [\n            0.1,\n            0.08,\n            0.45\n          ],\n          \"clump\": 0,\n          \"frizz\": 0.004,\n          \"under\": 0,\n          \"underDark\": 0.8,\n          \"radius\": 2.6,\n          \"strays\": 1,\n          \"lengthVary\": 0.25\n        },\n        \"material_skin\": {\n          \"color\": [\n            0.13,\n            0.11,\n            0.5,\n            1\n          ]\n        },\n        \"geometry_coat\": {\n          \"scale\": {\n            \"mode\": \"map\",\n            \"bindings\": {\n              \"map\": {\n                \"attribute\": \"width\",\n                \"kind\": \"map\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 0.00248\n              }\n            }\n          },\n          \"minPixelWidth\": 1\n        },\n        \"render_stage\": {\n          \"environmentIntensity\": 0.035\n        },\n        \"material_fur\": {\n          \"roughness\": 0.42,\n          \"specular\": 0.222817,\n          \"shadowAbsorption\": 40\n        },\n        \"kernel_roots\": {\n          \"forearms\": 0.35,\n          \"hands\": 1,\n          \"feet\": 0.8\n        },\n        \"light_key\": {\n          \"shadowSoftness\": 3\n        }\n      },\n      \"on\": {\n        \"geometry_body\": false,\n        \"geometry_velvet\": true,\n        \"geometry_nap\": true,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false,\n        \"geometry_voxels\": false,\n        \"geometry_ribbons\": false,\n        \"geometry_filaments\": false,\n        \"geometry_silk\": false,\n        \"geometry_cables_hanging\": false,\n        \"geometry_cables_tethered\": false,\n        \"geometry_balloons\": false,\n        \"geometry_suit\": false,\n        \"geometry_marshmallow\": false,\n        \"geometry_balloons_body\": false,\n        \"geometry_spheres_glass\": false,\n        \"geometry_spheres_glint\": false,\n        \"geometry_suit_pins\": false,\n        \"geometry_suit_body\": false,\n        \"geometry_snippets_straight\": false,\n        \"geometry_snippets_cut\": false,\n        \"geometry_sequins\": false,\n        \"geometry_sequins_body\": false,\n        \"geometry_ribbons_body\": false,\n        \"expression_cycle\": false,\n        \"analyze_dust_motion\": false,\n        \"geometry_fog\": false,\n        \"geometry_fog_body\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Brass\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Leaves\",\n      \"values\": {\n        \"material_skin\": {\n          \"color\": [\n            0.03,\n            0.07,\n            0.02,\n            1\n          ]\n        },\n        \"render_stage\": {\n          \"environmentIntensity\": 0.035\n        },\n        \"kernel_leaves_anchors\": {\n          \"colorA\": [\n            0.035,\n            0.09,\n            0.012\n          ],\n          \"colorB\": [\n            0.1,\n            0.24,\n            0.022\n          ],\n          \"colorC\": [\n            0.3,\n            0.44,\n            0.035\n          ],\n          \"shareC\": 0.2,\n          \"colorD\": [\n            0.16,\n            0.18,\n            0.03\n          ],\n          \"shareD\": 0.2,\n          \"accent\": [\n            0.52,\n            0.02,\n            0.18\n          ],\n          \"accentB\": [\n            0.42,\n            0.02,\n            0.25\n          ],\n          \"accentShare\": 0.05\n        },\n        \"light_key\": {\n          \"shadowSoftness\": 3\n        },\n        \"material_fur\": {\n          \"shadowAbsorption\": 40\n        },\n        \"geometry_coat\": {\n          \"minPixelWidth\": 1\n        }\n      },\n      \"on\": {\n        \"geometry_body\": true,\n        \"geometry_velvet\": false,\n        \"geometry_nap\": false,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": true,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false,\n        \"geometry_voxels\": false,\n        \"geometry_ribbons\": false,\n        \"geometry_filaments\": false,\n        \"geometry_silk\": false,\n        \"geometry_cables_hanging\": false,\n        \"geometry_cables_tethered\": false,\n        \"geometry_balloons\": false,\n        \"geometry_suit\": false,\n        \"geometry_marshmallow\": false,\n        \"geometry_balloons_body\": false,\n        \"geometry_spheres_glass\": false,\n        \"geometry_spheres_glint\": false,\n        \"geometry_suit_pins\": false,\n        \"geometry_suit_body\": false,\n        \"geometry_snippets_straight\": false,\n        \"geometry_snippets_cut\": false,\n        \"geometry_sequins\": false,\n        \"geometry_sequins_body\": false,\n        \"geometry_ribbons_body\": false,\n        \"expression_cycle\": false,\n        \"analyze_dust_motion\": false,\n        \"geometry_fog\": false,\n        \"geometry_fog_body\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Sky\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Scales\",\n      \"values\": {\n        \"material_skin\": {\n          \"color\": [\n            0.02,\n            0.06,\n            0.2,\n            1\n          ]\n        },\n        \"render_stage\": {\n          \"environmentIntensity\": 0.035\n        },\n        \"light_key\": {\n          \"shadowSoftness\": 3\n        },\n        \"material_fur\": {\n          \"shadowAbsorption\": 40\n        },\n        \"geometry_coat\": {\n          \"minPixelWidth\": 1\n        }\n      },\n      \"on\": {\n        \"geometry_body\": true,\n        \"geometry_velvet\": false,\n        \"geometry_nap\": false,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": true,\n        \"geometry_scaleb\": true,\n        \"geometry_spheres\": false,\n        \"geometry_voxels\": false,\n        \"geometry_ribbons\": false,\n        \"geometry_filaments\": false,\n        \"geometry_silk\": false,\n        \"geometry_cables_hanging\": false,\n        \"geometry_cables_tethered\": false,\n        \"geometry_balloons\": false,\n        \"geometry_suit\": false,\n        \"geometry_marshmallow\": false,\n        \"geometry_balloons_body\": false,\n        \"geometry_spheres_glass\": false,\n        \"geometry_spheres_glint\": false,\n        \"geometry_suit_pins\": false,\n        \"geometry_suit_body\": false,\n        \"geometry_snippets_straight\": false,\n        \"geometry_snippets_cut\": false,\n        \"geometry_sequins\": false,\n        \"geometry_sequins_body\": false,\n        \"geometry_ribbons_body\": false,\n        \"expression_cycle\": false,\n        \"analyze_dust_motion\": false,\n        \"geometry_fog\": false,\n        \"geometry_fog_body\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Brass\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Dust\",\n      \"values\": {\n        \"toggle_crumble\": {\n          \"on\": false\n        },\n        \"toggle_take\": {\n          \"on\": false\n        },\n        \"slider_progress\": {\n          \"value\": 0\n        },\n        \"render_stage\": {\n          \"environmentIntensity\": 0.035\n        },\n        \"light_key\": {\n          \"shadowSoftness\": 3\n        },\n        \"material_fur\": {\n          \"shadowAbsorption\": 40\n        },\n        \"geometry_coat\": {\n          \"minPixelWidth\": 1\n        }\n      },\n      \"on\": {\n        \"geometry_body\": false,\n        \"geometry_velvet\": false,\n        \"geometry_nap\": false,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": true,\n        \"geometry_inner\": true,\n        \"geometry_grains\": true,\n        \"geometry_dust\": true,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false,\n        \"geometry_voxels\": false,\n        \"geometry_ribbons\": false,\n        \"geometry_filaments\": false,\n        \"geometry_silk\": false,\n        \"geometry_cables_hanging\": false,\n        \"geometry_cables_tethered\": false,\n        \"geometry_balloons\": false,\n        \"geometry_suit\": false,\n        \"geometry_marshmallow\": false,\n        \"geometry_balloons_body\": false,\n        \"geometry_spheres_glass\": false,\n        \"geometry_spheres_glint\": false,\n        \"geometry_suit_pins\": false,\n        \"geometry_suit_body\": false,\n        \"geometry_snippets_straight\": false,\n        \"geometry_snippets_cut\": false,\n        \"geometry_sequins\": false,\n        \"geometry_sequins_body\": false,\n        \"geometry_ribbons_body\": false,\n        \"expression_cycle\": true,\n        \"analyze_dust_motion\": true,\n        \"geometry_fog\": false,\n        \"geometry_fog_body\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Chalk\"\n        },\n        {\n          \"bank\": \"presets_crumble_trigger\",\n          \"preset\": \"Cycle\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Spheres\",\n      \"values\": {\n        \"material_skin\": {\n          \"color\": [\n            0.012,\n            0.012,\n            0.016,\n            1\n          ]\n        },\n        \"render_stage\": {\n          \"environmentIntensity\": 0.035\n        },\n        \"light_key\": {\n          \"shadowSoftness\": 3\n        },\n        \"material_fur\": {\n          \"shadowAbsorption\": 40\n        },\n        \"geometry_coat\": {\n          \"minPixelWidth\": 1\n        }\n      },\n      \"on\": {\n        \"geometry_body\": true,\n        \"geometry_velvet\": false,\n        \"geometry_nap\": false,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": true,\n        \"geometry_voxels\": false,\n        \"geometry_ribbons\": false,\n        \"geometry_filaments\": false,\n        \"geometry_silk\": false,\n        \"geometry_cables_hanging\": false,\n        \"geometry_cables_tethered\": false,\n        \"geometry_balloons\": false,\n        \"geometry_suit\": false,\n        \"geometry_marshmallow\": false,\n        \"geometry_balloons_body\": false,\n        \"geometry_spheres_glass\": true,\n        \"geometry_spheres_glint\": true,\n        \"geometry_suit_pins\": false,\n        \"geometry_suit_body\": false,\n        \"geometry_snippets_straight\": false,\n        \"geometry_snippets_cut\": false,\n        \"geometry_sequins\": false,\n        \"geometry_sequins_body\": false,\n        \"geometry_ribbons_body\": false,\n        \"expression_cycle\": false,\n        \"analyze_dust_motion\": false,\n        \"geometry_fog\": false,\n        \"geometry_fog_body\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Chalk\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Voxels\",\n      \"values\": {\n        \"render_stage\": {\n          \"environmentIntensity\": 0.035\n        },\n        \"light_key\": {\n          \"shadowSoftness\": 3\n        },\n        \"material_fur\": {\n          \"shadowAbsorption\": 40\n        },\n        \"geometry_coat\": {\n          \"minPixelWidth\": 1\n        }\n      },\n      \"on\": {\n        \"geometry_body\": false,\n        \"geometry_velvet\": false,\n        \"geometry_nap\": false,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false,\n        \"geometry_voxels\": true,\n        \"geometry_ribbons\": false,\n        \"geometry_filaments\": false,\n        \"geometry_silk\": false,\n        \"geometry_cables_hanging\": false,\n        \"geometry_cables_tethered\": false,\n        \"geometry_balloons\": false,\n        \"geometry_suit\": false,\n        \"geometry_marshmallow\": false,\n        \"geometry_balloons_body\": false,\n        \"geometry_spheres_glass\": false,\n        \"geometry_spheres_glint\": false,\n        \"geometry_suit_pins\": false,\n        \"geometry_suit_body\": false,\n        \"geometry_snippets_straight\": false,\n        \"geometry_snippets_cut\": false,\n        \"geometry_sequins\": false,\n        \"geometry_sequins_body\": false,\n        \"geometry_ribbons_body\": false,\n        \"expression_cycle\": false,\n        \"analyze_dust_motion\": false,\n        \"geometry_fog\": false,\n        \"geometry_fog_body\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Chalk\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Ribbons\",\n      \"values\": {\n        \"material_skin\": {\n          \"color\": [\n            0.05,\n            0.012,\n            0.02,\n            1\n          ]\n        },\n        \"render_stage\": {\n          \"environmentIntensity\": 0.035\n        },\n        \"light_key\": {\n          \"shadowSoftness\": 3\n        },\n        \"material_fur\": {\n          \"shadowAbsorption\": 40\n        },\n        \"geometry_coat\": {\n          \"minPixelWidth\": 1\n        }\n      },\n      \"on\": {\n        \"geometry_body\": false,\n        \"geometry_velvet\": false,\n        \"geometry_nap\": false,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false,\n        \"geometry_voxels\": false,\n        \"geometry_ribbons\": true,\n        \"geometry_filaments\": false,\n        \"geometry_silk\": false,\n        \"geometry_cables_hanging\": false,\n        \"geometry_cables_tethered\": false,\n        \"geometry_balloons\": false,\n        \"geometry_suit\": false,\n        \"geometry_marshmallow\": false,\n        \"geometry_balloons_body\": false,\n        \"geometry_spheres_glass\": false,\n        \"geometry_spheres_glint\": false,\n        \"geometry_suit_pins\": false,\n        \"geometry_suit_body\": false,\n        \"geometry_snippets_straight\": false,\n        \"geometry_snippets_cut\": false,\n        \"geometry_sequins\": false,\n        \"geometry_sequins_body\": false,\n        \"geometry_ribbons_body\": true,\n        \"expression_cycle\": false,\n        \"analyze_dust_motion\": false,\n        \"geometry_fog\": false,\n        \"geometry_fog_body\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Chalk\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Filaments\",\n      \"values\": {\n        \"material_skin\": {\n          \"color\": [\n            0.012,\n            0.012,\n            0.016,\n            1\n          ]\n        },\n        \"render_stage\": {\n          \"environmentIntensity\": 0.035\n        },\n        \"light_key\": {\n          \"shadowSoftness\": 3\n        },\n        \"material_fur\": {\n          \"shadowAbsorption\": 40\n        },\n        \"geometry_coat\": {\n          \"minPixelWidth\": 1\n        }\n      },\n      \"on\": {\n        \"geometry_body\": true,\n        \"geometry_velvet\": false,\n        \"geometry_nap\": false,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false,\n        \"geometry_voxels\": false,\n        \"geometry_ribbons\": false,\n        \"geometry_filaments\": true,\n        \"geometry_silk\": false,\n        \"geometry_cables_hanging\": false,\n        \"geometry_cables_tethered\": false,\n        \"geometry_balloons\": false,\n        \"geometry_suit\": false,\n        \"geometry_marshmallow\": false,\n        \"geometry_balloons_body\": false,\n        \"geometry_spheres_glass\": false,\n        \"geometry_spheres_glint\": false,\n        \"geometry_suit_pins\": false,\n        \"geometry_suit_body\": false,\n        \"geometry_snippets_straight\": false,\n        \"geometry_snippets_cut\": false,\n        \"geometry_sequins\": false,\n        \"geometry_sequins_body\": false,\n        \"geometry_ribbons_body\": false,\n        \"expression_cycle\": false,\n        \"analyze_dust_motion\": false,\n        \"geometry_fog\": false,\n        \"geometry_fog_body\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Dusk\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Silk\",\n      \"values\": {\n        \"material_skin\": {\n          \"color\": [\n            0.03,\n            0.02,\n            0.03,\n            1\n          ]\n        },\n        \"render_stage\": {\n          \"environmentIntensity\": 0.035\n        },\n        \"light_key\": {\n          \"shadowSoftness\": 3\n        },\n        \"material_fur\": {\n          \"shadowAbsorption\": 40\n        },\n        \"geometry_coat\": {\n          \"minPixelWidth\": 1\n        }\n      },\n      \"on\": {\n        \"geometry_body\": true,\n        \"geometry_velvet\": false,\n        \"geometry_nap\": false,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false,\n        \"geometry_voxels\": false,\n        \"geometry_ribbons\": false,\n        \"geometry_filaments\": false,\n        \"geometry_silk\": true,\n        \"geometry_cables_hanging\": false,\n        \"geometry_cables_tethered\": false,\n        \"geometry_balloons\": false,\n        \"geometry_suit\": false,\n        \"geometry_marshmallow\": false,\n        \"geometry_balloons_body\": false,\n        \"geometry_spheres_glass\": false,\n        \"geometry_spheres_glint\": false,\n        \"geometry_suit_pins\": false,\n        \"geometry_suit_body\": false,\n        \"geometry_snippets_straight\": false,\n        \"geometry_snippets_cut\": false,\n        \"geometry_sequins\": false,\n        \"geometry_sequins_body\": false,\n        \"geometry_ribbons_body\": false,\n        \"expression_cycle\": false,\n        \"analyze_dust_motion\": false,\n        \"geometry_fog\": false,\n        \"geometry_fog_body\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Dusk\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Cables\",\n      \"values\": {\n        \"material_skin\": {\n          \"color\": [\n            0.03,\n            0.03,\n            0.035,\n            1\n          ]\n        },\n        \"render_stage\": {\n          \"environmentIntensity\": 0.035\n        },\n        \"light_key\": {\n          \"shadowSoftness\": 3\n        },\n        \"material_fur\": {\n          \"shadowAbsorption\": 40\n        },\n        \"geometry_coat\": {\n          \"minPixelWidth\": 1\n        }\n      },\n      \"on\": {\n        \"geometry_body\": true,\n        \"geometry_velvet\": false,\n        \"geometry_nap\": false,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false,\n        \"geometry_voxels\": false,\n        \"geometry_ribbons\": false,\n        \"geometry_filaments\": false,\n        \"geometry_silk\": false,\n        \"geometry_cables_hanging\": true,\n        \"geometry_cables_tethered\": true,\n        \"geometry_balloons\": false,\n        \"geometry_suit\": false,\n        \"geometry_marshmallow\": false,\n        \"geometry_balloons_body\": false,\n        \"geometry_spheres_glass\": false,\n        \"geometry_spheres_glint\": false,\n        \"geometry_suit_pins\": false,\n        \"geometry_suit_body\": false,\n        \"geometry_snippets_straight\": false,\n        \"geometry_snippets_cut\": false,\n        \"geometry_sequins\": false,\n        \"geometry_sequins_body\": false,\n        \"geometry_ribbons_body\": false,\n        \"expression_cycle\": false,\n        \"analyze_dust_motion\": false,\n        \"geometry_fog\": false,\n        \"geometry_fog_body\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Chalk\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Balloons\",\n      \"values\": {\n        \"material_skin\": {\n          \"color\": [\n            0.006,\n            0.012,\n            0.04,\n            1\n          ]\n        },\n        \"render_stage\": {\n          \"environmentIntensity\": 0.035\n        },\n        \"light_key\": {\n          \"shadowSoftness\": 3\n        },\n        \"material_fur\": {\n          \"shadowAbsorption\": 40\n        },\n        \"geometry_coat\": {\n          \"minPixelWidth\": 1\n        }\n      },\n      \"on\": {\n        \"geometry_body\": false,\n        \"geometry_velvet\": false,\n        \"geometry_nap\": false,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false,\n        \"geometry_voxels\": false,\n        \"geometry_ribbons\": false,\n        \"geometry_filaments\": false,\n        \"geometry_silk\": false,\n        \"geometry_cables_hanging\": false,\n        \"geometry_cables_tethered\": false,\n        \"geometry_balloons\": true,\n        \"geometry_suit\": false,\n        \"geometry_marshmallow\": false,\n        \"geometry_balloons_body\": true,\n        \"geometry_spheres_glass\": false,\n        \"geometry_spheres_glint\": false,\n        \"geometry_suit_pins\": false,\n        \"geometry_suit_body\": false,\n        \"geometry_snippets_straight\": false,\n        \"geometry_snippets_cut\": false,\n        \"geometry_sequins\": false,\n        \"geometry_sequins_body\": false,\n        \"geometry_ribbons_body\": false,\n        \"expression_cycle\": false,\n        \"analyze_dust_motion\": false,\n        \"geometry_fog\": false,\n        \"geometry_fog_body\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Chalk\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Suit\",\n      \"values\": {\n        \"render_stage\": {\n          \"environmentIntensity\": 0.5\n        },\n        \"light_key\": {\n          \"shadowSoftness\": 3\n        },\n        \"material_fur\": {\n          \"shadowAbsorption\": 40\n        },\n        \"geometry_coat\": {\n          \"minPixelWidth\": 1\n        }\n      },\n      \"on\": {\n        \"geometry_body\": false,\n        \"geometry_velvet\": false,\n        \"geometry_nap\": false,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false,\n        \"geometry_voxels\": false,\n        \"geometry_ribbons\": false,\n        \"geometry_filaments\": false,\n        \"geometry_silk\": false,\n        \"geometry_cables_hanging\": false,\n        \"geometry_cables_tethered\": false,\n        \"geometry_balloons\": false,\n        \"geometry_suit\": false,\n        \"geometry_marshmallow\": false,\n        \"geometry_balloons_body\": false,\n        \"geometry_spheres_glass\": false,\n        \"geometry_spheres_glint\": false,\n        \"geometry_suit_pins\": true,\n        \"geometry_suit_body\": true,\n        \"geometry_snippets_straight\": false,\n        \"geometry_snippets_cut\": false,\n        \"geometry_sequins\": false,\n        \"geometry_sequins_body\": false,\n        \"geometry_ribbons_body\": false,\n        \"expression_cycle\": false,\n        \"analyze_dust_motion\": false,\n        \"geometry_fog\": false,\n        \"geometry_fog_body\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Chalk\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Marshmallow\",\n      \"values\": {\n        \"render_stage\": {\n          \"environmentIntensity\": 0.12\n        },\n        \"light_key\": {\n          \"shadowSoftness\": 3\n        },\n        \"material_fur\": {\n          \"shadowAbsorption\": 40\n        },\n        \"geometry_coat\": {\n          \"minPixelWidth\": 1\n        }\n      },\n      \"on\": {\n        \"geometry_body\": false,\n        \"geometry_velvet\": false,\n        \"geometry_nap\": false,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false,\n        \"geometry_voxels\": false,\n        \"geometry_ribbons\": false,\n        \"geometry_filaments\": false,\n        \"geometry_silk\": false,\n        \"geometry_cables_hanging\": false,\n        \"geometry_cables_tethered\": false,\n        \"geometry_balloons\": false,\n        \"geometry_suit\": false,\n        \"geometry_marshmallow\": true,\n        \"geometry_balloons_body\": false,\n        \"geometry_spheres_glass\": false,\n        \"geometry_spheres_glint\": false,\n        \"geometry_suit_pins\": false,\n        \"geometry_suit_body\": false,\n        \"geometry_snippets_straight\": false,\n        \"geometry_snippets_cut\": false,\n        \"geometry_sequins\": false,\n        \"geometry_sequins_body\": false,\n        \"geometry_ribbons_body\": false,\n        \"expression_cycle\": false,\n        \"analyze_dust_motion\": false,\n        \"geometry_fog\": false,\n        \"geometry_fog_body\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Orchid\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Snippets\",\n      \"values\": {\n        \"material_skin\": {\n          \"color\": [\n            0.012,\n            0.012,\n            0.014,\n            1\n          ]\n        },\n        \"render_stage\": {\n          \"environmentIntensity\": 0.035\n        },\n        \"light_key\": {\n          \"shadowSoftness\": 3\n        },\n        \"material_fur\": {\n          \"shadowAbsorption\": 40\n        },\n        \"geometry_coat\": {\n          \"minPixelWidth\": 1\n        }\n      },\n      \"on\": {\n        \"geometry_body\": true,\n        \"geometry_velvet\": false,\n        \"geometry_nap\": false,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false,\n        \"geometry_voxels\": false,\n        \"geometry_ribbons\": false,\n        \"geometry_filaments\": false,\n        \"geometry_silk\": false,\n        \"geometry_cables_hanging\": false,\n        \"geometry_cables_tethered\": false,\n        \"geometry_balloons\": false,\n        \"geometry_suit\": false,\n        \"geometry_marshmallow\": false,\n        \"geometry_balloons_body\": false,\n        \"geometry_spheres_glass\": false,\n        \"geometry_spheres_glint\": false,\n        \"geometry_suit_pins\": false,\n        \"geometry_suit_body\": false,\n        \"geometry_snippets_straight\": true,\n        \"geometry_snippets_cut\": true,\n        \"geometry_sequins\": false,\n        \"geometry_sequins_body\": false,\n        \"geometry_ribbons_body\": false,\n        \"expression_cycle\": false,\n        \"analyze_dust_motion\": false,\n        \"geometry_fog\": false,\n        \"geometry_fog_body\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Ochre\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Sequins\",\n      \"values\": {\n        \"render_stage\": {\n          \"environmentIntensity\": 0.3\n        },\n        \"light_key\": {\n          \"shadowSoftness\": 3\n        },\n        \"material_fur\": {\n          \"shadowAbsorption\": 40\n        },\n        \"geometry_coat\": {\n          \"minPixelWidth\": 1\n        }\n      },\n      \"on\": {\n        \"geometry_body\": false,\n        \"geometry_velvet\": false,\n        \"geometry_nap\": false,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false,\n        \"geometry_voxels\": false,\n        \"geometry_ribbons\": false,\n        \"geometry_filaments\": false,\n        \"geometry_silk\": false,\n        \"geometry_cables_hanging\": false,\n        \"geometry_cables_tethered\": false,\n        \"geometry_balloons\": false,\n        \"geometry_suit\": false,\n        \"geometry_marshmallow\": false,\n        \"geometry_balloons_body\": false,\n        \"geometry_spheres_glass\": false,\n        \"geometry_spheres_glint\": false,\n        \"geometry_suit_pins\": false,\n        \"geometry_suit_body\": false,\n        \"geometry_snippets_straight\": false,\n        \"geometry_snippets_cut\": false,\n        \"geometry_sequins\": true,\n        \"geometry_sequins_body\": true,\n        \"geometry_ribbons_body\": false,\n        \"expression_cycle\": false,\n        \"analyze_dust_motion\": false,\n        \"geometry_fog\": false,\n        \"geometry_fog_body\": false\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Salmon\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Fog\",\n      \"values\": {\n        \"render_stage\": {\n          \"environmentIntensity\": 0.035\n        },\n        \"light_key\": {\n          \"shadowSoftness\": 3\n        },\n        \"material_fur\": {\n          \"shadowAbsorption\": 40\n        },\n        \"geometry_coat\": {\n          \"minPixelWidth\": 1\n        }\n      },\n      \"on\": {\n        \"geometry_body\": false,\n        \"geometry_velvet\": false,\n        \"geometry_nap\": false,\n        \"geometry_coat\": false,\n        \"geometry_dust_body\": false,\n        \"geometry_inner\": false,\n        \"geometry_grains\": false,\n        \"geometry_dust\": false,\n        \"geometry_leaves\": false,\n        \"geometry_scalea\": false,\n        \"geometry_scaleb\": false,\n        \"geometry_spheres\": false,\n        \"geometry_voxels\": false,\n        \"geometry_ribbons\": false,\n        \"geometry_filaments\": false,\n        \"geometry_silk\": false,\n        \"geometry_cables_hanging\": false,\n        \"geometry_cables_tethered\": false,\n        \"geometry_balloons\": false,\n        \"geometry_suit\": false,\n        \"geometry_marshmallow\": false,\n        \"geometry_balloons_body\": false,\n        \"geometry_spheres_glass\": false,\n        \"geometry_spheres_glint\": false,\n        \"geometry_suit_pins\": false,\n        \"geometry_suit_body\": false,\n        \"geometry_snippets_straight\": false,\n        \"geometry_snippets_cut\": false,\n        \"geometry_sequins\": false,\n        \"geometry_sequins_body\": false,\n        \"geometry_ribbons_body\": false,\n        \"expression_cycle\": false,\n        \"analyze_dust_motion\": false,\n        \"geometry_fog\": true,\n        \"geometry_fog_body\": true\n      },\n      \"recalls\": [\n        {\n          \"bank\": \"presets_colour\",\n          \"preset\": \"Dusk\"\n        }\n      ],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    }\n  ]\n}\n",
           "select": "",
-          "targets": "slider_fur_length.value slider_fur_stiffness.value slider_fur_damping.value slider_fur_gravity.value kernel_guides.lift kernel_guides.openLift kernel_guides.droop kernel_guides.hold kernel_guides.holdReach kernel_guides.bend kernel_hairs.colorful kernel_hairs.tipColor kernel_hairs.rootColor kernel_hairs.clump kernel_hairs.frizz kernel_hairs.under kernel_hairs.underDark kernel_hairs.radius kernel_hairs.strays kernel_hairs.lengthVary material_skin.color geometry_coat.scale material_fur.roughness material_fur.specular kernel_roots.forearms kernel_roots.hands kernel_roots.feet toggle_crumble.on toggle_take.on slider_progress.value geometry_body.@on geometry_velvet.@on geometry_nap.@on geometry_coat.@on geometry_dust_body.@on geometry_inner.@on geometry_grains.@on geometry_dust.@on geometry_leaves.@on geometry_scalea.@on geometry_scaleb.@on geometry_spheres.@on geometry_voxels.@on geometry_ribbons.@on geometry_filaments.@on geometry_silk.@on geometry_cables_hanging.@on geometry_cables_tethered.@on geometry_balloons.@on geometry_suit.@on render_stage.environmentIntensity geometry_marshmallow.@on kernel_leaves_anchors.colorA kernel_leaves_anchors.colorB kernel_leaves_anchors.colorC kernel_leaves_anchors.shareC kernel_leaves_anchors.colorD kernel_leaves_anchors.shareD kernel_leaves_anchors.accent kernel_leaves_anchors.accentB kernel_leaves_anchors.accentShare geometry_balloons_body.@on geometry_spheres_glass.@on geometry_spheres_glint.@on geometry_suit_pins.@on geometry_suit_body.@on geometry_snippets_straight.@on geometry_snippets_cut.@on geometry_sequins.@on geometry_sequins_body.@on light_key.shadowSoftness material_fur.shadowAbsorption geometry_coat.minPixelWidth geometry_ribbons_body.@on expression_cycle.@on analyze_dust_motion.@on"
+          "targets": "slider_fur_length.value slider_fur_stiffness.value slider_fur_damping.value slider_fur_gravity.value kernel_guides.lift kernel_guides.openLift kernel_guides.droop kernel_guides.hold kernel_guides.holdReach kernel_guides.bend kernel_hairs.colorful kernel_hairs.tipColor kernel_hairs.rootColor kernel_hairs.clump kernel_hairs.frizz kernel_hairs.under kernel_hairs.underDark kernel_hairs.radius kernel_hairs.strays kernel_hairs.lengthVary material_skin.color geometry_coat.scale material_fur.roughness material_fur.specular kernel_roots.forearms kernel_roots.hands kernel_roots.feet toggle_crumble.on toggle_take.on slider_progress.value geometry_body.@on geometry_velvet.@on geometry_nap.@on geometry_coat.@on geometry_dust_body.@on geometry_inner.@on geometry_grains.@on geometry_dust.@on geometry_leaves.@on geometry_scalea.@on geometry_scaleb.@on geometry_spheres.@on geometry_voxels.@on geometry_ribbons.@on geometry_filaments.@on geometry_silk.@on geometry_cables_hanging.@on geometry_cables_tethered.@on geometry_balloons.@on geometry_suit.@on render_stage.environmentIntensity geometry_marshmallow.@on kernel_leaves_anchors.colorA kernel_leaves_anchors.colorB kernel_leaves_anchors.colorC kernel_leaves_anchors.shareC kernel_leaves_anchors.colorD kernel_leaves_anchors.shareD kernel_leaves_anchors.accent kernel_leaves_anchors.accentB kernel_leaves_anchors.accentShare geometry_balloons_body.@on geometry_spheres_glass.@on geometry_spheres_glint.@on geometry_suit_pins.@on geometry_suit_body.@on geometry_snippets_straight.@on geometry_snippets_cut.@on geometry_sequins.@on geometry_sequins_body.@on light_key.shadowSoftness material_fur.shadowAbsorption geometry_coat.minPixelWidth geometry_ribbons_body.@on expression_cycle.@on analyze_dust_motion.@on geometry_fog.@on geometry_fog_body.@on"
         },
         "position": {
           "x": -960,
@@ -6521,7 +6598,7 @@
           "environmentTaps": 1,
           "lights": "light_key light_top light_fill light_rim light_kick light_edge light_cyc",
           "mirrorPlane": true,
-          "scenes": "geometry_floor geometry_cyc geometry_row geometry_strip geometry_bladeback geometry_blade geometry_body geometry_velvet geometry_nap geometry_coat geometry_dust_body geometry_inner geometry_grains geometry_dust geometry_leaves geometry_scalea geometry_scaleb geometry_spheres geometry_voxels geometry_ribbons geometry_filaments geometry_silk geometry_cables_hanging geometry_cables_tethered geometry_balloons geometry_suit geometry_marshmallow geometry_balloons_body geometry_spheres_glass geometry_spheres_glint geometry_suit_pins geometry_suit_body geometry_snippets_straight geometry_snippets_cut geometry_sequins geometry_sequins_body geometry_ribbons_body",
+          "scenes": "geometry_floor geometry_cyc geometry_row geometry_strip geometry_bladeback geometry_blade geometry_body geometry_velvet geometry_nap geometry_coat geometry_dust_body geometry_inner geometry_grains geometry_dust geometry_leaves geometry_scalea geometry_scaleb geometry_spheres geometry_voxels geometry_ribbons geometry_filaments geometry_silk geometry_cables_hanging geometry_cables_tethered geometry_balloons geometry_suit geometry_marshmallow geometry_balloons_body geometry_spheres_glass geometry_spheres_glint geometry_suit_pins geometry_suit_body geometry_snippets_straight geometry_snippets_cut geometry_sequins geometry_sequins_body geometry_ribbons_body geometry_fog_body geometry_fog",
           "shading": "physical"
         },
         "position": {
@@ -12672,6 +12749,1474 @@
           "y": 2120
         },
         "type": "presets"
+      },
+      "nd_sprinkle_fog": {
+        "definitionVersion": 1,
+        "id": "nd_sprinkle_fog",
+        "label": "sprinkle_fog",
+        "parameters": {
+          "count": 8000,
+          "seed": 53
+        },
+        "position": {
+          "x": 160,
+          "y": 16240
+        },
+        "type": "pointSprinkle"
+      },
+      "nd_kernel_fog_vents": {
+        "definitionVersion": 1,
+        "id": "nd_kernel_fog_vents",
+        "label": "kernel_fog_vents",
+        "parameters": {
+          "attributes": "[{\"name\": \"position\", \"type\": \"vec3f\", \"default\": [0, 0, 0], \"semantic\": \"position\"}, {\"name\": \"normal\", \"type\": \"vec3f\", \"default\": [0, 1, 0]}, {\"name\": \"primuv\", \"type\": \"vec3f\", \"default\": [1, 0, 0]}, {\"name\": \"prim\", \"type\": \"vec4u\", \"default\": [0, 0, 0, 0]}, {\"name\": \"vel\", \"type\": \"vec3f\", \"default\": [0, 0, 0]}, {\"name\": \"speed\", \"type\": \"f32\", \"default\": [0]}, {\"name\": \"region\", \"type\": \"f32\", \"default\": [0]}, {\"name\": \"gen\", \"type\": \"f32\", \"default\": [-1]}]",
+          "capacity": 8000,
+          "iterations": 1,
+          "substeps": 1,
+          "kernel": "// FOG WALKER, THE VENTS: places on the skin the fog breathes out of (sprinkle_fog, by area, each\n// bound to a triangle: prim, primuv). Every frame a vent reads its triangle on the posed body\n// (source_body, whichever body presets_source picks) and publishes where it is, which way it faces,\n// the skin's velocity there (the body's smoothed `velocity`, T1996b), its speed held a moment\n// (a quick rise, a slower fall, so a trail does not stop on the frame the arm does), and its\n// REGION: how much more it breathes than plain skin, 1 on the hands, the head and the tops of the\n// shoulders, read in the groom frame (`canon`, the fixture's rest pose in metres) so it is the\n// same places on any body. kernel_fog picks vents at random and accepts them by these.\nstruct Params {\n  release: f32,    // @default 0.35  Seconds a vent's speed takes to fall back after the skin stops (it rises at once).\n  fastest: f32,    // @default 9  Metres per second above which a velocity is a jump in the input, not motion: read as 0.\n  generation: f32, // @default -1  Body Mesh In's generation (expression_generation; -1 on the fixture). A change is a jump: speeds start from 0.\n}\n\nstruct Lookup {\n  position: vec3f,\n  normal: vec3f,\n  velocity: vec3f,\n  canon: vec3f,\n}\n\nfn fogRegion(rest: vec3f) -> f32 {\n  let side = vec3f(abs(rest.x), rest.y, rest.z);\n  let hand = 1.0 - smoothstep(0.07, 0.16, length(side - vec3f(0.52, 1.03, 0.26)));\n  let head = smoothstep(1.49, 1.56, rest.y);\n  // The top of the shoulder, from the root of the neck out to the point of the shoulder.\n  let a = vec3f(0.07, 1.47, 0.0);\n  let b = vec3f(0.21, 1.43, 0.015);\n  let t = clamp(dot(side - a, b - a) / dot(b - a, b - a), 0.0, 1.0);\n  let shoulder = (1.0 - smoothstep(0.03, 0.09, length(side - (a + (b - a) * t)))) * smoothstep(1.36, 1.42, rest.y);\n  return max(max(hand, head), 0.8 * shoulder);\n}\n\nfn process(p: Point, ctx: PointCtx) -> Point {\n  var q = p;\n  let a = lookupAt(p.prim.x);\n  let b = lookupAt(p.prim.y);\n  let c = lookupAt(p.prim.z);\n  let w = p.primuv;\n  q.position = a.position * w.x + b.position * w.y + c.position * w.z;\n  q.normal = normalize(a.normal * w.x + b.normal * w.y + c.normal * w.z + vec3f(0.0, 1e-6, 0.0));\n  q.region = fogRegion(a.canon * w.x + b.canon * w.y + c.canon * w.z);\n  var vel = a.velocity * w.x + b.velocity * w.y + c.velocity * w.z;\n  let jumped = ctx.firstRun == 1u || p.gen != ctx.params.generation;\n  q.gen = ctx.params.generation;\n  if (jumped || length(vel) > ctx.params.fastest) { vel = vec3f(0.0); }\n  q.vel = vel;\n  let speed = length(vel);\n  let dt = clamp(ctx.delta, 0.0, 0.1);\n  let fall = exp(-dt / max(ctx.params.release, 1e-3));\n  q.speed = select(max(speed, p.speed * fall), speed, jumped);\n  return q;\n}\n",
+          "release": 0.35,
+          "fastest": 9,
+          "generation": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('expression_generation').chan.generation"
+              },
+              "static": {
+                "kind": "static",
+                "value": -1
+              }
+            }
+          }
+        },
+        "position": {
+          "x": 480,
+          "y": 16240
+        },
+        "type": "pointKernel"
+      },
+      "nd_kernel_fog": {
+        "definitionVersion": 1,
+        "id": "nd_kernel_fog",
+        "label": "kernel_fog",
+        "parameters": {
+          "attributes": "[{\"name\": \"position\", \"type\": \"vec3f\", \"default\": [0, -20, 0], \"semantic\": \"position\"}, {\"name\": \"vel\", \"type\": \"vec3f\", \"default\": [0, 0, 0]}, {\"name\": \"age\", \"type\": \"f32\", \"default\": [-1]}, {\"name\": \"life\", \"type\": \"f32\", \"default\": [1]}, {\"name\": \"size\", \"type\": \"f32\", \"default\": [0]}, {\"name\": \"seedSize\", \"type\": \"f32\", \"default\": [0.02]}, {\"name\": \"buoy\", \"type\": \"f32\", \"default\": [0]}, {\"name\": \"tint\", \"type\": \"vec4f\", \"default\": [0, 0, 0, 0]}, {\"name\": \"shade\", \"type\": \"vec4f\", \"default\": [-1, -1, -1, -1]}, {\"name\": \"gen\", \"type\": \"f32\", \"default\": [-1]}, {\"name\": \"dens\", \"type\": \"f32\", \"default\": [0]}, {\"name\": \"alive\", \"type\": \"f32\", \"default\": [0]}, {\"name\": \"leave\", \"type\": \"f32\", \"default\": [0]}]",
+          "capacity": 120000,
+          "iterations": 1,
+          "substeps": 1,
+          "kernel": "// FOG WALKER, THE FOG: a pool of soft puffs. A waiting puff (age < 0, drawn at size 0) tries two\n// vents a frame (kernel_fog_vents), picked at random, and is born at one with a chance per second\n// of Exhale everywhere plus Trail times the vent's speed, more on the hands, head and shoulders\n// (Boost): so the fog thins to a steady exhale at rest and pours off whatever moves fast. Born\n// just off the skin, it carries part of the skin's velocity (Inherit) and a little push along the\n// normal, which the air takes away over Drag; then it rides the AIR: a curl-noise flow (the curl\n// of three noise fields: no sources or sinks, so it curls and never bunches up or thins out) plus\n// its own buoyancy: a share (1 - Heavy) rises like warm breath, the rest is heavy, sinks, lands and\n// spreads across the floor. The skin pushes it aside (sdf_body). It grows as it spreads (radius\n// Size + Grow x sqrt(age)) and dims as it grows (its light spread over more area), and fades in\n// as it leaves the skin (Fade In) and out over the second half of its life: nothing pops.\n// LIGHT. Each puff is lit where it is by the stage's lamps, read from the lights themselves by\n// expression (positions, aims, cones, colours, intensities: a colourway recall reaches the fog):\n// a forward-scattering phase (Henyey-Greenstein, Forward: a puff is brightest with a lamp behind\n// it, as stage haze is) with a share scattered evenly (Back), and the body's shadow: a march\n// through the body's distance field toward each casting lamp (key, rim, edge, top), held a frame\n// so a puff on a shadow's edge does not flicker. geometry_fog draws the puffs as additive soft\n// round splats (order-independent, no edges); the tint's alpha carries the screen direction the\n// light comes from, so each splat is a little brighter on its lit side.\nstruct Params {\n  generation: f32, // @default -1  Body Mesh In's generation (expression_generation; -1 on the fixture). A change clears the fog over Leave.\n  exhale: f32,     // @default 0.012  Breath at rest: the chance per second that a waiting puff trying a vent is born there.\n  trail: f32,      // @default 0.04  Breath from motion: that chance per (metre per second) of the vent's speed, to the power 1.3.\n  boost: f32,      // @default 2  How much more the hands, head and shoulders breathe (times their region).\n  life: f32,       // @default 3.5  Mean life of a puff, seconds (heavy puffs live half again as long: they pool).\n  inherit: f32,    // @default 0.3  Share of the skin's velocity a newborn puff carries.\n  push: f32,       // @default 0.07  Speed off the skin along its normal at birth, metres per second.\n  drag: f32,       // @default 1.6  How fast the air takes a puff's own motion, per second.\n  curl: f32,       // @default 0.16  Speed of the curling air, metres per second (about).\n  curlScale: f32,  // @default 2.2  Size of the eddies: per metre (2.2 is eddies about 45 cm across).\n  curlRate: f32,   // @default 0.1  How fast the eddies change, per second.\n  rise: f32,       // @default 0.1  Lift of a warm puff, metres per second.\n  sink: f32,       // @default 0.22  Fall of a heavy puff, metres per second.\n  heavy: f32,      // @default 0.6  Share of puffs that are heavy.\n  spread: f32,     // @default 0.9  Share of a landing puff's fall that turns into spreading across the floor.\n  size: f32,       // @default 0.022  Radius of a newborn puff, metres.\n  grow: f32,       // @default 0.05  Growth of the radius, metres per square-root second.\n  sizeMax: f32,    // @default 0.14  Largest radius, metres.\n  leave: f32,      // @default 0.6  Seconds the fog takes to clear when the body jumps (generation).\n  fadeIn: f32,     // @default 0.7  Seconds a newborn puff takes to show: it is drawn once it has drifted off the skin.\n  keep: f32,       // @default 0.5  How much of its brightness a puff keeps as it grows: 0 spreads its light over its area (it dims as 1/r^2), 1 keeps it.\n  gain: f32,       // @default 0.016  Brightness of the fog.\n  forward: f32,    // @default 0.6  Forward scattering, the phase's g: 0 even, toward 1 a tight bright halo round a lamp behind the fog.\n  back: f32,       // @default 0.1  Share of the light scattered evenly (so a front or a side lamp still shows).\n  shadowSoft: f32, // @default 5  Sharpness of the body's shadow in the fog: higher is harder.\n  selfShadow: f32, // @default 1  How much light a puff loses to each dense neighbour between it and a lamp.\n  selfReach: f32,  // @default 0.08  How far the fog's own shadow is looked for, metres (keep the Neighbour Cell near it).\n  eye: vec3f,      // @default 0  camera_stage's Eye.\n  keyKind: f32,   // @default 0  light_key's Type when the patch ran: 0 sun, 1 point, 2 spot (set it again if that changes).\n  keyPos: vec3f,  // @default 0  light_key (bound).\n  keyDir: vec3f,  // @default 0\n  keyColor: vec3f, // @default 1\n  keyPower: f32,  // @default 0\n  keyCone: f32,   // @default 60\n  keySoft: f32,   // @default 0.4\n  rimKind: f32,   // @default 0  light_rim's Type when the patch ran: 0 sun, 1 point, 2 spot (set it again if that changes).\n  rimPos: vec3f,  // @default 0  light_rim (bound).\n  rimDir: vec3f,  // @default 0\n  rimColor: vec3f, // @default 1\n  rimPower: f32,  // @default 0\n  rimCone: f32,   // @default 60\n  rimSoft: f32,   // @default 0.4\n  edgeKind: f32,   // @default 0  light_edge's Type when the patch ran: 0 sun, 1 point, 2 spot (set it again if that changes).\n  edgePos: vec3f,  // @default 0  light_edge (bound).\n  edgeDir: vec3f,  // @default 0\n  edgeColor: vec3f, // @default 1\n  edgePower: f32,  // @default 0\n  edgeCone: f32,   // @default 60\n  edgeSoft: f32,   // @default 0.4\n  topKind: f32,   // @default 0  light_top's Type when the patch ran: 0 sun, 1 point, 2 spot (set it again if that changes).\n  topPos: vec3f,  // @default 0  light_top (bound).\n  topDir: vec3f,  // @default 0\n  topColor: vec3f, // @default 1\n  topPower: f32,  // @default 0\n  topCone: f32,   // @default 60\n  topSoft: f32,   // @default 0.4\n  kickKind: f32,   // @default 0  light_kick's Type when the patch ran: 0 sun, 1 point, 2 spot (set it again if that changes).\n  kickPos: vec3f,  // @default 0  light_kick (bound).\n  kickDir: vec3f,  // @default 0\n  kickColor: vec3f, // @default 1\n  kickPower: f32,  // @default 0\n  kickCone: f32,   // @default 60\n  kickSoft: f32,   // @default 0.4\n  fillKind: f32,   // @default 0  light_fill's Type when the patch ran: 0 sun, 1 point, 2 spot (set it again if that changes).\n  fillPos: vec3f,  // @default 0  light_fill (bound).\n  fillDir: vec3f,  // @default 0\n  fillColor: vec3f, // @default 1\n  fillPower: f32,  // @default 0\n  fillCone: f32,   // @default 60\n  fillSoft: f32,   // @default 0.4\n}\n\nstruct Lookup {\n  position: vec3f,\n  normal: vec3f,\n  vel: vec3f,\n  speed: f32,\n  region: f32,\n}\n\nfn fogRnd(a: u32, b: u32, c: u32) -> f32 {\n  var h = a * 747796405u + b * 2891336453u + c * 277803737u + 1u;\n  h = ((h >> ((h >> 28u) + 4u)) ^ h) * 277803737u;\n  h = (h >> 22u) ^ h;\n  return f32(h & 0xffffffu) / 16777216.0;\n}\n\nfn fogHash(i: vec3i) -> f32 {\n  var h = (bitcast<u32>(i.x) * 73856093u) ^ (bitcast<u32>(i.y) * 19349663u) ^ (bitcast<u32>(i.z) * 83492791u);\n  h = (h ^ (h >> 16u)) * 2246822519u;\n  h = (h ^ (h >> 13u)) * 3266489917u;\n  h = h ^ (h >> 16u);\n  return f32(h & 0xffffffu) / 8388607.5 - 1.0;\n}\n\n// Value noise with its gradient (quintic fade), after Inigo Quilez.\nfn noiseD(x: vec3f) -> vec3f {\n  let fi = floor(x);\n  let i = vec3i(fi);\n  let f = x - fi;\n  let u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);\n  let du = 30.0 * f * f * (f * (f - 2.0) + 1.0);\n  let a = fogHash(i);\n  let b = fogHash(i + vec3i(1, 0, 0));\n  let c = fogHash(i + vec3i(0, 1, 0));\n  let d = fogHash(i + vec3i(1, 1, 0));\n  let e = fogHash(i + vec3i(0, 0, 1));\n  let f1 = fogHash(i + vec3i(1, 0, 1));\n  let g = fogHash(i + vec3i(0, 1, 1));\n  let h = fogHash(i + vec3i(1, 1, 1));\n  let k1 = b - a;\n  let k2 = c - a;\n  let k3 = e - a;\n  let k4 = a - b - c + d;\n  let k5 = a - c - e + g;\n  let k6 = a - b - e + f1;\n  let k7 = -a + b + c - d + e - f1 - g + h;\n  return du * vec3f(k1 + k4 * u.y + k6 * u.z + k7 * u.y * u.z,\n                    k2 + k5 * u.z + k4 * u.x + k7 * u.z * u.x,\n                    k3 + k6 * u.x + k5 * u.y + k7 * u.x * u.y);\n}\n\n// The curl of the potential (A, B, C), three noise fields: divergence-free.\nfn curlAt(x: vec3f) -> vec3f {\n  let a = noiseD(x);\n  let b = noiseD(x + vec3f(31.4, 17.1, 7.9));\n  let c = noiseD(x + vec3f(-11.3, 41.7, 23.2));\n  return vec3f(c.y - b.z, a.z - c.x, b.x - a.y);\n}\n\n// Henyey-Greenstein, times 4 pi (1 is even scattering). c = cos of the angle the light turns.\nfn phaseHG(g: f32, c: f32) -> f32 {\n  let g2 = g * g;\n  return (1.0 - g2) / pow(max(1.0 + g2 - 2.0 * g * c, 1e-4), 1.5);\n}\n\n// How much of a lamp reaches this place past the body: a march through the body's distance field\n// toward the lamp, with the soft-shadow estimate (the nearest miss over the distance travelled).\nfn bodyShadow(pos: vec3f, dir: vec3f, reach: f32, soft: f32) -> f32 {\n  var t = 0.03;\n  var lit = 1.0;\n  for (var i = 0u; i < 16u; i++) {\n    if (t >= reach) { break; }\n    let s = sdfAt(pos + dir * t);\n    lit = min(lit, clamp(soft * s / t, 0.0, 1.0));\n    if (lit <= 0.002) { break; }\n    t += max(s * 0.9, 0.015 + 0.05 * t);\n  }\n  return lit;\n}\n\n// One lamp as seen from a place: xyz the unit direction toward it, w what reaches the place per unit\n// of intensity (inverse square, inside the cone for a spot; 1 for a sun). Kind is the light's Type:\n// 0 a sun (Direction only), 1 a point lamp, 2 a spot.\nfn lampAt(pos: vec3f, kind: f32, lampPos: vec3f, lampDir: vec3f, cone: f32, soft: f32) -> vec4f {\n  let aim = normalize(lampDir + vec3f(0.0, 1e-6, 0.0));\n  if (kind < 0.5) { return vec4f(-aim, 1.0); }\n  let d = lampPos - pos;\n  let dist = max(length(d), 0.05);\n  var reach = 1.0 / (dist * dist);\n  if (kind > 1.5) {\n    let half = radians(clamp(cone, 1.0, 179.0) * 0.5);\n    reach *= smoothstep(cos(half), cos(half * (1.0 - clamp(soft, 0.0, 1.0)) * 0.999), dot(-d / dist, aim));\n  }\n  return vec4f(d / dist, reach);\n}\n\n// How far toward a lamp the body's shadow is looked for: to the lamp, at most 3 m (2.5 m for a sun).\nfn lampReach(pos: vec3f, kind: f32, lampPos: vec3f) -> f32 {\n  return select(min(length(lampPos - pos), 3.0), 2.5, kind < 0.5);\n}\n\nfn process(p: Point, ctx: PointCtx) -> Point {\n  var q = p;\n  let jumped = p.gen != ctx.params.generation;\n  q.gen = ctx.params.generation;\n  if (ctx.firstRun == 1u) {\n    q.alive = 0.0;\n    q.dens = 0.0;\n    q.age = -1.0;\n    q.size = 0.0;\n    q.tint = vec4f(0.0);\n    q.position = vec3f(0.0, -20.0, 0.0);\n    q.vel = vec3f(0.0);\n    return q;\n  }\n  let dt = clamp(ctx.delta, 0.0, 0.1);\n  if (dt <= 0.0) { return q; }\n  let P = ctx.params;\n  var age = p.age;\n  var pos = p.position;\n  var vel = p.vel;\n  var shade = p.shade;\n  // A jump of the body (generation: another person, a lost one found, a take's loop) clears the\n  // fog, by fading every puff out over Leave seconds rather than in one frame: the fog in the air\n  // goes, and the new body's starts from the vents (whose speeds the jump has set to zero).\n  var leave = select(p.leave, max(p.leave, 1e-4), jumped && p.age >= 0.0 && p.age < p.life);\n  if (leave > 0.0) { leave += dt; }\n\n  if (age < 0.0 || age >= p.life || leave > P.leave) {\n    // Waiting: two tries at a vent this frame.\n    var born = false;\n    let vents = max(ctx.lookup.count, 1u);\n    for (var k = 0u; k < 2u; k++) {\n      let slot = min(u32(fogRnd(ctx.index, ctx.absFrame, 11u + k) * f32(vents)), vents - 1u);\n      let v = lookupAt(slot);\n      let moving = pow(max(v.speed - 0.1, 0.0), 1.3);\n      let chance = (P.exhale + P.trail * moving) * (1.0 + P.boost * v.region);\n      if (!born && fogRnd(ctx.index, ctx.absFrame, 21u + k) < chance * dt) {\n        born = true;\n        let r0 = fogRnd(ctx.index, ctx.absFrame, 31u);\n        let r1 = fogRnd(ctx.index, ctx.absFrame, 32u);\n        let r2 = fogRnd(ctx.index, ctx.absFrame, 33u);\n        let r3 = fogRnd(ctx.index, ctx.absFrame, 34u);\n        let heavy = r1 < P.heavy;\n        // Born at a moment within the frame, back along the skin's path, so a fast hand leaves a\n        // continuous trail and not a bead a frame.\n        let within = fogRnd(ctx.index, ctx.absFrame, 35u);\n        pos = v.position - v.vel * (dt * within) + v.normal * (0.012 + 0.02 * r0);\n        vel = v.vel * P.inherit * (0.75 + 0.5 * r2) + v.normal * P.push * (0.5 + r3);\n        age = dt * within;\n        q.life = P.life * (0.55 + 0.9 * r2) * select(1.0, 1.5, heavy);\n        q.buoy = select(P.rise, -P.sink, heavy) * (0.6 + 0.8 * r3);\n        q.seedSize = P.size * (0.7 + 0.6 * r0);\n        shade = vec4f(-1.0);\n        leave = 0.0;\n      }\n    }\n    if (!born) {\n      q.alive = 0.0;\n      q.dens = 0.0;\n      q.age = -1.0;\n      q.size = 0.0;\n      q.tint = vec4f(0.0);\n      q.position = vec3f(0.0, -20.0, 0.0);\n      return q;\n    }\n  } else {\n    age = age + dt;\n  }\n\n  // The air: curling eddies drifting slowly, flattened near the floor, plus the puff's buoyancy.\n  let t = ctx.absTime * P.curlRate;\n  let x = pos * P.curlScale + vec3f(0.0, -t * 0.7, t * 0.4);\n  var air = (curlAt(x) + 0.5 * curlAt(x * 2.03 + vec3f(5.2, 1.3, 8.8))) * P.curl;\n  air.y = air.y * smoothstep(0.0, 0.35, pos.y) + p.buoy;\n  vel = mix(vel, air, 1.0 - exp(-P.drag * dt));\n\n  // The skin pushes the fog aside.\n  var radius = min(P.sizeMax, q.seedSize + P.grow * sqrt(max(age, 0.0)));\n  let s = sdfSample(pos);\n  let margin = 0.01 + 0.25 * radius;\n  if (s.w < margin) {\n    pos += s.xyz * (margin - s.w);\n    vel -= s.xyz * min(dot(vel, s.xyz), 0.0);\n  }\n  pos += vel * dt;\n\n  // The floor: a puff lands, and its fall turns into spreading.\n  let floorY = 0.35 * radius;\n  if (pos.y < floorY) {\n    let fall = max(-vel.y, 0.0);\n    pos.y = floorY;\n    vel.y = 0.0;\n    let across = vel.xz + (vec2f(fogRnd(ctx.index, 7u, 1u), fogRnd(ctx.index, 7u, 2u)) - 0.5) * 0.02;\n    vel = vec3f(vel.x, 0.0, vel.z) + vec3f(normalize(across).x, 0.0, normalize(across).y) * fall * P.spread;\n  }\n\n  // Light. First the shadows toward each casting lamp (key, rim, edge, top): the fog's own and the\n  // body's, blended over frames (not on a newborn) so a puff on a shadow's edge does not flicker;\n  // then each lamp's light where the puff is, through the phase toward the eye.\n  let toEye = normalize(P.eye - pos);\n  let keyA = lampAt(pos, P.keyKind, P.keyPos, P.keyDir, P.keyCone, P.keySoft);\n  let rimA = lampAt(pos, P.rimKind, P.rimPos, P.rimDir, P.rimCone, P.rimSoft);\n  let edgeA = lampAt(pos, P.edgeKind, P.edgePos, P.edgeDir, P.edgeCone, P.edgeSoft);\n  let topA = lampAt(pos, P.topKind, P.topPos, P.topDir, P.topCone, P.topSoft);\n  let kickA = lampAt(pos, P.kickKind, P.kickPos, P.kickDir, P.kickCone, P.kickSoft);\n  let fillA = lampAt(pos, P.fillKind, P.fillPos, P.fillDir, P.fillCone, P.fillSoft);\n  // The shadows are worked out every other frame for each puff (half the puffs a frame, held and\n  // blended in between: a puff moves a centimetre or two a frame), which halves their cost.\n  if (shade.x < 0.0 || ((ctx.index + ctx.absFrame) & 1u) == 0u) {\n    // The fog's own shadow: the puffs between this one and each casting lamp, from one walk of its\n    // neighbours within Self Reach (the first 32 found, weighted by how dense each is now): each\n    // lying toward a lamp takes a share of that lamp's light, so a thick plume is lit on its lamp\n    // side and dim inside and behind.\n    var occ = vec4f(0.0);\n    var found = 0u;\n    let selfR = P.selfReach;\n    var it = nbrQuery(p.position, selfR);\n    while (nbrNext(&it)) {\n      if (it.slot == ctx.index) { continue; }\n      let o = pointAt(it.slot);\n      let d = o.position - p.position;\n      let r2 = dot(d, d);\n      if (r2 >= selfR * selfR || r2 < 1e-10) { continue; }\n      let dir = d * inverseSqrt(r2);\n      let w = (1.0 - sqrt(r2) / selfR) * o.dens;\n      occ += w * max(vec4f(dot(dir, keyA.xyz), dot(dir, rimA.xyz), dot(dir, edgeA.xyz), dot(dir, topA.xyz)), vec4f(0.0));\n      found += 1u;\n      if (found >= 32u) { break; }\n    }\n    // Then the body's, toward each casting lamp that reaches the puff.\n    let now = exp(-P.selfShadow * occ) * vec4f(\n      select(1.0, bodyShadow(pos, keyA.xyz, lampReach(pos, P.keyKind, P.keyPos), P.shadowSoft), keyA.w > 0.0),\n      select(1.0, bodyShadow(pos, rimA.xyz, lampReach(pos, P.rimKind, P.rimPos), P.shadowSoft), rimA.w > 0.0),\n      select(1.0, bodyShadow(pos, edgeA.xyz, lampReach(pos, P.edgeKind, P.edgePos), P.shadowSoft), edgeA.w > 0.0),\n      select(1.0, bodyShadow(pos, topA.xyz, lampReach(pos, P.topKind, P.topPos), P.shadowSoft), topA.w > 0.0));\n    shade = select(mix(shade, now, 0.6), now, shade.x < 0.0);\n  }\n  let keyE = P.keyColor * (P.keyPower * keyA.w * shade.x * mix(phaseHG(P.forward, dot(-keyA.xyz, toEye)), 1.0, P.back));\n  let rimE = P.rimColor * (P.rimPower * rimA.w * shade.y * mix(phaseHG(P.forward, dot(-rimA.xyz, toEye)), 1.0, P.back));\n  let edgeE = P.edgeColor * (P.edgePower * edgeA.w * shade.z * mix(phaseHG(P.forward, dot(-edgeA.xyz, toEye)), 1.0, P.back));\n  let topE = P.topColor * (P.topPower * topA.w * shade.w * mix(phaseHG(P.forward, dot(-topA.xyz, toEye)), 1.0, P.back));\n  let kickE = P.kickColor * (P.kickPower * kickA.w * mix(phaseHG(P.forward, dot(-kickA.xyz, toEye)), 1.0, P.back));\n  let fillE = P.fillColor * (P.fillPower * fillA.w * mix(phaseHG(P.forward, dot(-fillA.xyz, toEye)), 1.0, P.back));\n  let light = keyE + rimE + edgeE + topE + kickE + fillE;\n  let luma = vec3f(0.3, 0.55, 0.15);\n  let toward = keyA.xyz * dot(keyE, luma) + rimA.xyz * dot(rimE, luma) + edgeA.xyz * dot(edgeE, luma) + topA.xyz * dot(topE, luma);\n\n  // Brightness: in once it has drifted off the skin (Fade In: a puff is not drawn on the skin, so\n  // the body stays a dark shape the fog peels off, not a coat of fog), out over the second half\n  // of the life, and spread over the puff's area as it grows (Keep holds some of it back).\n  let envelope = smoothstep(0.25 * P.fadeIn, P.fadeIn, age) * (1.0 - smoothstep(0.5 * q.life, q.life, age))\n    * (1.0 - smoothstep(0.0, P.leave, leave));\n  let thin = pow(q.seedSize / radius, 2.0 - P.keep);\n  // The screen direction the light comes from, for the splat's lit side.\n  let ahead = normalize(vec3f(0.0, 1.0, 0.0) - toEye * toEye.y + vec3f(0.0, 1e-5, 0.0));\n  let rightV = normalize(cross(ahead, toEye));\n  let az = atan2(dot(toward, ahead), dot(toward, -rightV) + 1e-6);\n\n  q.position = pos;\n  q.vel = vel;\n  q.age = age;\n  q.shade = shade;\n  q.leave = leave;\n  q.size = radius;\n  q.tint = vec4f(light * P.gain * envelope * thin, az / 6.28318530718 + 0.5);\n  q.dens = envelope * thin;\n  q.alive = 1.0;\n  return q;\n}\n",
+          "generation": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('expression_generation').chan.generation"
+              },
+              "static": {
+                "kind": "static",
+                "value": -1
+              }
+            }
+          },
+          "exhale": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "0.012 * op('slider_fog_exhale').chan.exhale"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.012
+              }
+            }
+          },
+          "trail": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "0.04 * op('slider_fog_trail').chan.trail"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.04
+              }
+            }
+          },
+          "boost": 2,
+          "life": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('slider_fog_life').chan.life"
+              },
+              "static": {
+                "kind": "static",
+                "value": 3.5
+              }
+            }
+          },
+          "inherit": 0.3,
+          "push": 0.07,
+          "drag": 1.6,
+          "curl": 0.16,
+          "curlScale": 2.2,
+          "curlRate": 0.1,
+          "rise": 0.1,
+          "sink": 0.22,
+          "heavy": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "clamp(0.5 - 0.5 * op('slider_fog_rise').chan.rise, 0, 1)"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.6
+              }
+            }
+          },
+          "spread": 0.9,
+          "leave": 0.6,
+          "fadeIn": 0.7,
+          "size": 0.022,
+          "grow": 0.05,
+          "sizeMax": 0.14,
+          "keep": 0.5,
+          "gain": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "0.016 * op('slider_fog_amount').chan.amount"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.016
+              }
+            }
+          },
+          "forward": 0.6,
+          "back": 0.1,
+          "shadowSoft": 5,
+          "selfShadow": 1.0,
+          "selfReach": 0.08,
+          "neighbourCell": 0.08,
+          "neighbourGrid": "64",
+          "neighbourMask": "alive",
+          "eye": [
+            0,
+            1,
+            4.7
+          ],
+          "eye.x": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_stage').par.eye.x"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            }
+          },
+          "eye.y": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_stage').par.eye.y"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1
+              }
+            }
+          },
+          "eye.z": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_stage').par.eye.z"
+              },
+              "static": {
+                "kind": "static",
+                "value": 4.7
+              }
+            }
+          },
+          "keyKind": 2,
+          "keyPos": [
+            -3.1,
+            2.4,
+            2.2
+          ],
+          "keyPos.x": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_key').par.position.x"
+              },
+              "static": {
+                "kind": "static",
+                "value": -3.1
+              }
+            }
+          },
+          "keyPos.y": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_key').par.position.y"
+              },
+              "static": {
+                "kind": "static",
+                "value": 2.4
+              }
+            }
+          },
+          "keyPos.z": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_key').par.position.z"
+              },
+              "static": {
+                "kind": "static",
+                "value": 2.2
+              }
+            }
+          },
+          "keyDir": [
+            0.775,
+            -0.35,
+            -0.525
+          ],
+          "keyDir.x": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_key').par.direction.x"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.775
+              }
+            }
+          },
+          "keyDir.y": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_key').par.direction.y"
+              },
+              "static": {
+                "kind": "static",
+                "value": -0.35
+              }
+            }
+          },
+          "keyDir.z": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_key').par.direction.z"
+              },
+              "static": {
+                "kind": "static",
+                "value": -0.525
+              }
+            }
+          },
+          "keyColor": [
+            1,
+            0.93,
+            0.82
+          ],
+          "keyColor.r": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_key').par.color.r"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1
+              }
+            }
+          },
+          "keyColor.g": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_key').par.color.g"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.93
+              }
+            }
+          },
+          "keyColor.b": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_key').par.color.b"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.82
+              }
+            }
+          },
+          "keyPower": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_key').par.intensity"
+              },
+              "static": {
+                "kind": "static",
+                "value": 106.81415
+              }
+            }
+          },
+          "keyCone": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_key').par.cone"
+              },
+              "static": {
+                "kind": "static",
+                "value": 110
+              }
+            }
+          },
+          "keySoft": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_key').par.coneSoftness"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.5
+              }
+            }
+          },
+          "rimKind": 2,
+          "rimPos": [
+            2.85,
+            2.3,
+            -1.84
+          ],
+          "rimPos.x": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_rim').par.position.x"
+              },
+              "static": {
+                "kind": "static",
+                "value": 2.85
+              }
+            }
+          },
+          "rimPos.y": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_rim').par.position.y"
+              },
+              "static": {
+                "kind": "static",
+                "value": 2.3
+              }
+            }
+          },
+          "rimPos.z": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_rim').par.position.z"
+              },
+              "static": {
+                "kind": "static",
+                "value": -1.84
+              }
+            }
+          },
+          "rimDir": [
+            -0.773,
+            -0.353,
+            0.527
+          ],
+          "rimDir.x": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_rim').par.direction.x"
+              },
+              "static": {
+                "kind": "static",
+                "value": -0.773
+              }
+            }
+          },
+          "rimDir.y": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_rim').par.direction.y"
+              },
+              "static": {
+                "kind": "static",
+                "value": -0.353
+              }
+            }
+          },
+          "rimDir.z": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_rim').par.direction.z"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.527
+              }
+            }
+          },
+          "rimColor": [
+            1,
+            0.72,
+            0.5
+          ],
+          "rimColor.r": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_rim').par.color.r"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1
+              }
+            }
+          },
+          "rimColor.g": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_rim').par.color.g"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.72
+              }
+            }
+          },
+          "rimColor.b": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_rim').par.color.b"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.5
+              }
+            }
+          },
+          "rimPower": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_rim').par.intensity"
+              },
+              "static": {
+                "kind": "static",
+                "value": 94.24778
+              }
+            }
+          },
+          "rimCone": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_rim').par.cone"
+              },
+              "static": {
+                "kind": "static",
+                "value": 60
+              }
+            }
+          },
+          "rimSoft": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_rim').par.coneSoftness"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.4
+              }
+            }
+          },
+          "edgeKind": 2,
+          "edgePos": [
+            -4.3,
+            1.7,
+            -1.3
+          ],
+          "edgePos.x": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_edge').par.position.x"
+              },
+              "static": {
+                "kind": "static",
+                "value": -4.3
+              }
+            }
+          },
+          "edgePos.y": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_edge').par.position.y"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1.7
+              }
+            }
+          },
+          "edgePos.z": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_edge').par.position.z"
+              },
+              "static": {
+                "kind": "static",
+                "value": -1.3
+              }
+            }
+          },
+          "edgeDir": [
+            0.94,
+            -0.153,
+            0.306
+          ],
+          "edgeDir.x": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_edge').par.direction.x"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.94
+              }
+            }
+          },
+          "edgeDir.y": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_edge').par.direction.y"
+              },
+              "static": {
+                "kind": "static",
+                "value": -0.153
+              }
+            }
+          },
+          "edgeDir.z": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_edge').par.direction.z"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.306
+              }
+            }
+          },
+          "edgeColor": [
+            0.55,
+            0.75,
+            1
+          ],
+          "edgeColor.r": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_edge').par.color.r"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.55
+              }
+            }
+          },
+          "edgeColor.g": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_edge').par.color.g"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.75
+              }
+            }
+          },
+          "edgeColor.b": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_edge').par.color.b"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1
+              }
+            }
+          },
+          "edgePower": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_edge').par.intensity"
+              },
+              "static": {
+                "kind": "static",
+                "value": 94.24778
+              }
+            }
+          },
+          "edgeCone": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_edge').par.cone"
+              },
+              "static": {
+                "kind": "static",
+                "value": 110
+              }
+            }
+          },
+          "edgeSoft": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_edge').par.coneSoftness"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.5
+              }
+            }
+          },
+          "topKind": 2,
+          "topPos": [
+            0,
+            4.2,
+            -0.8
+          ],
+          "topPos.x": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_top').par.position.x"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            }
+          },
+          "topPos.y": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_top').par.position.y"
+              },
+              "static": {
+                "kind": "static",
+                "value": 4.2
+              }
+            }
+          },
+          "topPos.z": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_top').par.position.z"
+              },
+              "static": {
+                "kind": "static",
+                "value": -0.8
+              }
+            }
+          },
+          "topDir": [
+            0,
+            -1,
+            0.19
+          ],
+          "topDir.x": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_top').par.direction.x"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            }
+          },
+          "topDir.y": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_top').par.direction.y"
+              },
+              "static": {
+                "kind": "static",
+                "value": -1
+              }
+            }
+          },
+          "topDir.z": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_top').par.direction.z"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.19
+              }
+            }
+          },
+          "topColor": [
+            0.85,
+            0.92,
+            1
+          ],
+          "topColor.r": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_top').par.color.r"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.85
+              }
+            }
+          },
+          "topColor.g": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_top').par.color.g"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.92
+              }
+            }
+          },
+          "topColor.b": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_top').par.color.b"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1
+              }
+            }
+          },
+          "topPower": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_top').par.intensity"
+              },
+              "static": {
+                "kind": "static",
+                "value": 75
+              }
+            }
+          },
+          "topCone": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_top').par.cone"
+              },
+              "static": {
+                "kind": "static",
+                "value": 90
+              }
+            }
+          },
+          "topSoft": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_top').par.coneSoftness"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.6
+              }
+            }
+          },
+          "kickKind": 1,
+          "kickPos": [
+            2.8,
+            0.45,
+            -1.8
+          ],
+          "kickPos.x": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_kick').par.position.x"
+              },
+              "static": {
+                "kind": "static",
+                "value": 2.8
+              }
+            }
+          },
+          "kickPos.y": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_kick').par.position.y"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.45
+              }
+            }
+          },
+          "kickPos.z": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_kick').par.position.z"
+              },
+              "static": {
+                "kind": "static",
+                "value": -1.8
+              }
+            }
+          },
+          "kickDir": [
+            0,
+            -1,
+            0
+          ],
+          "kickDir.x": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_kick').par.direction.x"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            }
+          },
+          "kickDir.y": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_kick').par.direction.y"
+              },
+              "static": {
+                "kind": "static",
+                "value": -1
+              }
+            }
+          },
+          "kickDir.z": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_kick').par.direction.z"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            }
+          },
+          "kickColor": [
+            1,
+            0.72,
+            0.5
+          ],
+          "kickColor.r": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_kick').par.color.r"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1
+              }
+            }
+          },
+          "kickColor.g": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_kick').par.color.g"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.72
+              }
+            }
+          },
+          "kickColor.b": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_kick').par.color.b"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.5
+              }
+            }
+          },
+          "kickPower": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_kick').par.intensity"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.25
+              }
+            }
+          },
+          "kickCone": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_kick').par.cone"
+              },
+              "static": {
+                "kind": "static",
+                "value": 60
+              }
+            }
+          },
+          "kickSoft": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_kick').par.coneSoftness"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.4
+              }
+            }
+          },
+          "fillKind": 0,
+          "fillPos": [
+            0,
+            0,
+            0
+          ],
+          "fillPos.x": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_fill').par.position.x"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            }
+          },
+          "fillPos.y": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_fill').par.position.y"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            }
+          },
+          "fillPos.z": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_fill').par.position.z"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            }
+          },
+          "fillDir": [
+            -0.55,
+            -0.1,
+            -0.8
+          ],
+          "fillDir.x": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_fill').par.direction.x"
+              },
+              "static": {
+                "kind": "static",
+                "value": -0.55
+              }
+            }
+          },
+          "fillDir.y": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_fill').par.direction.y"
+              },
+              "static": {
+                "kind": "static",
+                "value": -0.1
+              }
+            }
+          },
+          "fillDir.z": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_fill').par.direction.z"
+              },
+              "static": {
+                "kind": "static",
+                "value": -0.8
+              }
+            }
+          },
+          "fillColor": [
+            0.45,
+            0.6,
+            1
+          ],
+          "fillColor.r": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_fill').par.color.r"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.45
+              }
+            }
+          },
+          "fillColor.g": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_fill').par.color.g"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.6
+              }
+            }
+          },
+          "fillColor.b": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_fill').par.color.b"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1
+              }
+            }
+          },
+          "fillPower": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_fill').par.intensity"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.25
+              }
+            }
+          },
+          "fillCone": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_fill').par.cone"
+              },
+              "static": {
+                "kind": "static",
+                "value": 60
+              }
+            }
+          },
+          "fillSoft": {
+            "mode": "expression",
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_fill').par.coneSoftness"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.4
+              }
+            }
+          }
+        },
+        "position": {
+          "x": 800,
+          "y": 16240
+        },
+        "type": "pointKernel"
+      },
+      "nd_material_fog": {
+        "definitionVersion": 1,
+        "id": "nd_material_fog",
+        "label": "material_fog",
+        "parameters": {
+          "color": [
+            1,
+            1,
+            1,
+            1
+          ]
+        },
+        "position": {
+          "x": 800,
+          "y": 16540
+        },
+        "type": "materialUnlit"
+      },
+      "nd_geometry_fog": {
+        "definitionVersion": 1,
+        "id": "nd_geometry_fog",
+        "label": "geometry_fog",
+        "parameters": {
+          "material": "material_fog",
+          "mode": "points",
+          "spherical": true,
+          "soft": 1,
+          "blend": "additive",
+          "scale": {
+            "mode": "map",
+            "bindings": {
+              "map": {
+                "kind": "map",
+                "attribute": "size"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1
+              }
+            }
+          },
+          "tint": {
+            "mode": "map",
+            "bindings": {
+              "map": {
+                "kind": "map",
+                "attribute": "tint"
+              },
+              "static": {
+                "kind": "static",
+                "value": [
+                  1,
+                  1,
+                  1,
+                  1
+                ]
+              }
+            }
+          }
+        },
+        "position": {
+          "x": 1120,
+          "y": 16240
+        },
+        "type": "geometry",
+        "ui": {
+          "bypassed": true
+        }
+      },
+      "nd_material_fog_body": {
+        "definitionVersion": 1,
+        "id": "nd_material_fog_body",
+        "label": "material_fog_body",
+        "parameters": {
+          "color": [
+            0.003,
+            0.003,
+            0.004,
+            1
+          ],
+          "roughness": 0.9,
+          "shininess": 24,
+          "specular": [
+            0.02,
+            0.02,
+            0.02,
+            1
+          ]
+        },
+        "position": {
+          "x": 800,
+          "y": 16840
+        },
+        "type": "materialPhong"
+      },
+      "nd_geometry_fog_body": {
+        "definitionVersion": 1,
+        "id": "nd_geometry_fog_body",
+        "label": "geometry_fog_body",
+        "parameters": {
+          "material": "material_fog_body",
+          "mode": "surface"
+        },
+        "position": {
+          "x": 1120,
+          "y": 16840
+        },
+        "type": "geometry",
+        "ui": {
+          "bypassed": true
+        }
+      },
+      "nd_presets_fog": {
+        "definitionVersion": 1,
+        "id": "nd_presets_fog",
+        "label": "presets_fog",
+        "parameters": {
+          "current": "Silhouette",
+          "curve": "smooth",
+          "morph": 0,
+          "morphs": "{\n  \"version\": 1,\n  \"records\": []\n}\n",
+          "presets": "{\n  \"version\": 1,\n  \"presets\": [\n    {\n      \"name\": \"Silhouette\",\n      \"values\": {},\n      \"on\": {\n        \"geometry_fog_body\": true\n      },\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Ghost\",\n      \"values\": {},\n      \"on\": {\n        \"geometry_fog_body\": false\n      },\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    }\n  ]\n}\n",
+          "select": "",
+          "targets": "geometry_fog_body.@on",
+          "scope": "presets_looks"
+        },
+        "position": {
+          "x": 1440,
+          "y": 16840
+        },
+        "type": "presets"
+      },
+      "nd_slider_fog_amount": {
+        "definitionVersion": 2,
+        "id": "nd_slider_fog_amount",
+        "label": "slider_fog_amount",
+        "parameters": {
+          "caption": "Fog brightness",
+          "channel": "amount",
+          "defaultValue": 1,
+          "max": 3,
+          "min": 0,
+          "step": 0,
+          "value": 1
+        },
+        "position": {
+          "x": -320,
+          "y": 16240
+        },
+        "type": "slider"
+      },
+      "nd_slider_fog_exhale": {
+        "definitionVersion": 2,
+        "id": "nd_slider_fog_exhale",
+        "label": "slider_fog_exhale",
+        "parameters": {
+          "caption": "Exhale at rest",
+          "channel": "exhale",
+          "defaultValue": 1,
+          "max": 4,
+          "min": 0,
+          "step": 0,
+          "value": 1
+        },
+        "position": {
+          "x": -320,
+          "y": 16540
+        },
+        "type": "slider"
+      },
+      "nd_slider_fog_trail": {
+        "definitionVersion": 2,
+        "id": "nd_slider_fog_trail",
+        "label": "slider_fog_trail",
+        "parameters": {
+          "caption": "Trail from motion",
+          "channel": "trail",
+          "defaultValue": 1,
+          "max": 3,
+          "min": 0,
+          "step": 0,
+          "value": 1
+        },
+        "position": {
+          "x": -320,
+          "y": 16840
+        },
+        "type": "slider"
+      },
+      "nd_slider_fog_rise": {
+        "definitionVersion": 2,
+        "id": "nd_slider_fog_rise",
+        "label": "slider_fog_rise",
+        "parameters": {
+          "caption": "Rise (-1 sinks)",
+          "channel": "rise",
+          "defaultValue": -0.2,
+          "max": 1,
+          "min": -1,
+          "step": 0,
+          "value": -0.2
+        },
+        "position": {
+          "x": -320,
+          "y": 17140
+        },
+        "type": "slider"
+      },
+      "nd_slider_fog_life": {
+        "definitionVersion": 2,
+        "id": "nd_slider_fog_life",
+        "label": "slider_fog_life",
+        "parameters": {
+          "caption": "Linger (s)",
+          "channel": "life",
+          "defaultValue": 3.5,
+          "max": 10,
+          "min": 1,
+          "step": 0,
+          "value": 3.5
+        },
+        "position": {
+          "x": -320,
+          "y": 17440
+        },
+        "type": "slider"
       }
     },
     "revision": 0
