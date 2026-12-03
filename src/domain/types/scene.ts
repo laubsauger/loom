@@ -458,7 +458,20 @@ export type MapExtend = "hold" | "repeat" | "mirror";
 
 export interface MaterialPayload {
   readonly kind: "material";
-  readonly model: "unlit" | "lambert" | "phong" | "pbr" | "glass" | "hair";
+  readonly model: "unlit" | "lambert" | "phong" | "pbr" | "glass" | "hair" | "scatter";
+  /**
+   * T2003b — present exactly when model === "scatter": how POINTS are lit as puffs of a medium
+   * (Material · Scatter, `src/nodes/definitions/material-scatter.ts`, which holds every default
+   * and clamp). `baseColor` is the colour light is scattered with. All of it is values.
+   */
+  readonly scatter?: {
+    /** Henyey-Greenstein g, -0.95..0.95: 0 even, above 0 forward. */
+    readonly anisotropy: number;
+    /** Multiplies the scattered light (the ambient's and every light's). */
+    readonly density: number;
+    /** Linear light the puff gives off itself: the Emission colour times its Strength. */
+    readonly emission: readonly [number, number, number];
+  };
   /**
    * T1889b — present exactly when model === "hair": how LINES are lit as fibers (Material ·
    * Hair, `src/nodes/definitions/material-hair.ts`, which holds every default and clamp).

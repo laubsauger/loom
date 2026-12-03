@@ -18,7 +18,7 @@ import { DANGLING_CAMERA_SUGGESTION, danglingCameraRefusal } from "./camera-refe
 import { readColor, readNumber, readVector } from "./parameter-readers.ts";
 import type { Params } from "./parameter-readers.ts";
 import type { TimeProbe } from "../../compiler/time-probe.ts";
-import { countedDrawSupport, resolveColorMap, resolveScalarMap } from "./points.ts";
+import { countedDrawSupport, pointBufferId, resolveColorMap, resolveScalarMap } from "./points.ts";
 import { attributeBinding } from "./point-storage.ts";
 import { meshNormalsFromTriangles, meshRingClaim } from "./mesh-ring-feed.ts";
 import { instanceRecordStorage, isPackedType, packedGroups, selectionStorage } from "./instance-records.ts";
@@ -36,6 +36,7 @@ import {
   GLASS_PYRAMID_LEVELS,
   GLASS_VBLUR_WGSL,
   MIRROR_OUT_WGSL,
+  SCATTER_WORKGROUP,
   SHADOW_CLEAR_WGSL,
   backdropWgsl,
   sceneInstancesWgsl,
@@ -63,6 +64,7 @@ import {
 } from "../shaders/scene-render.wgsl.ts";
 import { lineStorage, lineUniforms } from "./line-draw.ts";
 import { hairUniforms, materialHairNode, MIRROR_PARAMETERS } from "./material-hair.ts";
+import { materialScatterNode, scatterUniforms } from "./material-scatter.ts";
 import { lobeParameters, lobeUniforms, readLobes } from "./material-lobes.ts";
 import { aoBlurWgsl, aoResolveWgsl, aoSampleCount } from "../shaders/scene-ao.wgsl.ts";
 
@@ -1169,7 +1171,7 @@ const GEOMETRY_PARAMETERS: ParameterSchema = {
     default: false,
     compileTime: true,
     description:
-      "T940b: points mode — each billboard reads as a tiny lit sphere: a round splat (coverage (1 − r) ÷ Soft of its radius, hard at Soft 0) times a shaded side, 0.25 + 0.75 × the lambert of a sphere lit from the azimuth the tint attribute's ALPHA carries (0..1 is −π..π; a kernel writes the direction light arrives from). Squares become motes. Works over a counted pointset (a Point Kernel (Advanced)): only live points are drawn.",
+      "T940b: points mode — each billboard reads as a tiny lit sphere: a round splat (coverage (1 − r) ÷ Soft of its radius, hard at Soft 0) times a shaded side, 0.25 + 0.75 × the lambert of a sphere lit from the azimuth the tint attribute's ALPHA carries (0..1 is −π..π; a kernel writes the direction light arrives from); under a Material · Scatter, from the side the Render's lights arrive from at the splat's centre, and the alpha is not read (T2003b). Squares become motes. Works over a counted pointset (a Point Kernel (Advanced)): only live points are drawn.",
     inactiveWhen: (values) => (values["mode"] === "points" ? null : "Only points draw spherical splats."),
   },
   taper: {
@@ -3295,6 +3297,8 @@ export const renderNode: NodeDefinition = {
       | LightTablePlan["scratch"][number]
       // T1623b slice 4: the shadow maps, a layer a casting light.
       | { kind: "layers"; key: string; layers: number; scale: number; format: "r32float"; depth: true }
+      // T2003b: a Scatter geometry's light, a point at a time (two rows a point with Spherical).
+      | { kind: "buffer"; key: string; stride: number; capacity: number }
     > = [];
     if (ssaa) scratch.push({ key: "ss", scale: 2, depth: true });
     /** T481: counted draw support emitted once (in the shadow phase when one exists),
@@ -4794,6 +4798,11 @@ export const renderNode: NodeDefinition = {
           said.push(hairOnOther(nodeId, source, payload.mode === "instances" ? "primitive instances" : payload.mode));
           return;
         }
+        /* T2003b: Scatter lights a splat at its centre; a beam and a primitive have none. */
+        if (payload.material.model === "scatter" && payload.mode !== "points") {
+          said.push(scatterOnOther(nodeId, source, payload.mode === "instances" ? "primitive instances" : "a beam"));
+          return;
+        }
         /* T1928b: these draw through the instances generator, which has no lobes: drawn without them, and said. */
         if (payload.material.lobes !== undefined) said.push(lobesNotRead(nodeId, source, payload.mode === "instances" ? "primitive instances" : payload.mode));
         const billboard = payload.mode === "points";
@@ -4851,6 +4860,8 @@ export const renderNode: NodeDefinition = {
         const model =
         material.model === "unlit"
           ? "unlit"
+          : material.model === "scatter"
+          ? "scatter"
           /* T1284: `pbr` is its own model now. It used to be mapped to "phong" here with
              its shininess pinned at 96, which is why `materialPbr` shaded as Blinn-Phong
              and the node said so. `phong` is untouched: a Phong material must keep the
@@ -4862,9 +4873,19 @@ export const renderNode: NodeDefinition = {
               : "lambert";
         /* T624: an unlit material has no ambient term to occlude, so it binds nothing —
            the shader generator makes the same call, and the two must agree. */
-        const aoActive = aoEnabled && model !== "unlit" && !view.mirror;
-        /* T704: a projector is a LIGHT — unlit takes none, and binds none. */
-        const projActive = projectorOptions.length > 0 && model !== "unlit";
+        const aoActive = aoEnabled && model !== "unlit" && model !== "scatter" && !view.mirror;
+        /* T704: a projector is a LIGHT — unlit takes none, and binds none. T2003b: nor does a
+           puff yet (a projector lights a surface by its picture there), which is SAID. */
+        const projActive = projectorOptions.length > 0 && model !== "unlit" && model !== "scatter";
+        if (model === "scatter" && projectorOptions.length > 0) {
+          said.push({
+            severity: "warning",
+            code: "node.scene.scatterProjectors",
+            message: `Node "${nodeId}": geometry "${source}" wears a Material · Scatter, which this Render's Projectors do not light: its puffs take the Lights alone.`,
+            nodeId,
+            suggestion: "Light the fog with a Light (a Spot for a beam of light through it).",
+          });
+        }
         const specularColor =
           material.model === "pbr"
             ? ([
@@ -4929,6 +4950,54 @@ export const renderNode: NodeDefinition = {
             scratch.push(counted.scratch);
           }
         }
+        /*
+         * T2003b — THE SCATTER PASS: a Material · Scatter's points are lit ONCE each, at their
+         * places, by every Light in Single mode through its shadow map, before the draw; the
+         * draw's six vertices read it. Once a picture: the mirror's eye sees another phase.
+         */
+        const scatterLight =
+          model === "scatter"
+            ? {
+                resourceId: pointBufferId(nodeId, `${view.mirror ? "scatterMirror" : "scatter"}${index}`),
+                key: `${view.mirror ? "scatterMirror" : "scatter"}${index}`,
+                spherical: payload.instance?.spherical === true,
+              }
+            : undefined;
+        if (scatterLight !== undefined) {
+          const points = Math.max(1, payload.capacity);
+          scratch.push({ kind: "buffer", key: scatterLight.key, stride: 16, capacity: points * (scatterLight.spherical ? 2 : 1) });
+          passes.push({
+            kind: "dispatch",
+            id: `${nodeId}:${view.id}:${index}:scatter`,
+            nodeId,
+            shader: text(() =>
+              sceneInstancesWgsl({
+                model: "scatter",
+                scatterLight: true,
+                billboard: true,
+                lightCount: lights.length,
+                ...(scatterLight.spherical ? { sphericalPoints: true } : {}),
+                ...(castingIndices.length === 0 ? {} : { shadows: castingIndices, shadowSoftness, shadowBias, ...listSlotKinds }),
+                ...physicalOption,
+              }),
+            ),
+            entryPoint: "main",
+            workgroups: [Math.ceil(points / SCATTER_WORKGROUP), 1, 1],
+            buffers: [attributeBinding("positions", position), { binding: "scatterLights", resourceId: scatterLight.resourceId }],
+            uniforms: {
+              eye: view.eye,
+              ambientColor: [ambient[0] ?? 1, ambient[1] ?? 1, ambient[2] ?? 1, ambientIntensity],
+              ...listLightUniforms,
+              ...shadowSlotUniforms,
+              scatter: scatterUniforms(material)["scatter"] ?? [0, 1, 0, 0],
+              points,
+            },
+            ...(casting.length === 0 ? {} : { textures: shadowTextures() }),
+            uniformBinding: "params",
+          });
+        }
+        /* The draw lights nothing of its own under Scatter: it reads the pass. */
+        const drawLights = scatterLight === undefined;
         passes.push({
           kind: "draw",
           id: `${nodeId}:${view.id}:${index}`,
@@ -4941,7 +5010,7 @@ export const renderNode: NodeDefinition = {
           ...(oit === "accumulate" ? { blend: "additive" as const } : oit === "over" ? { blend: "premultiplied" as const, depthWrite: false } : {}),
           shader: text(() => sceneInstancesWgsl({
             model,
-            lightCount: lights.length,
+            lightCount: drawLights ? lights.length : 0,
             ...(oit === undefined ? {} : { transparent: oit }),
             ...(payload.opacityAttribute === undefined
               ? {}
@@ -4958,7 +5027,7 @@ export const renderNode: NodeDefinition = {
                     ...(payload.scaleAttribute.channel === undefined ? {} : { channel: payload.scaleAttribute.channel }),
                   },
                 }),
-            ...(castingIndices.length === 0 ? {} : { shadows: castingIndices, shadowSoftness, shadowBias, ...listSlotKinds }),
+            ...(castingIndices.length === 0 || !drawLights ? {} : { shadows: castingIndices, shadowSoftness, shadowBias, ...listSlotKinds }),
             ...(environmentResource === undefined ? {} : { environment: true, environmentTaps, ...(environmentPrefiltered ? { environmentPrefiltered: true } : {}) }),
             ...(aoActive ? { ambientOcclusion: true } : {}),
             ...(projActive ? { projectors: projectorOptions } : {}),
@@ -5003,6 +5072,7 @@ export const renderNode: NodeDefinition = {
               : payload.group.binds.map((bind) => attributeBinding(`group_${bind.attribute}`, bind))),
             ...(selection === undefined ? [] : [{ binding: "visibleSlots", resourceId: selection.visible }]),
             ...(payload.opacityAttribute === undefined || oit === undefined ? [] : [attributeBinding("pointOpacities", payload.opacityAttribute)]),
+            ...(scatterLight === undefined ? [] : [{ binding: "scatterLights", resourceId: scatterLight.resourceId }]),
           ],
           uniforms: {
             viewProjection: view.viewProjection,
@@ -5028,10 +5098,12 @@ export const renderNode: NodeDefinition = {
                   billboardUp: [view.up[0], view.up[1], view.up[2], 0],
                 }
               : {}),
-            ...listLightUniforms,
-            ...Object.fromEntries(
-              shadowUniforms(),
-            ),
+            ...(drawLights ? listLightUniforms : {}),
+            ...(drawLights
+              ? Object.fromEntries(
+                  shadowUniforms(),
+                )
+              : {}),
             ...(environmentResource === undefined || !envLit(model)
               ? {}
               : { environment: [environmentIntensity, 0, 0, 0] }),
@@ -5039,12 +5111,13 @@ export const renderNode: NodeDefinition = {
             ...mirrorPassUniforms,
             ...softUniforms,
             ...(oit === undefined ? {} : { opacity: [payload.instance?.opacity ?? 1, 0, 0, 0] }),
+            ...(scatterLight === undefined ? {} : { emission: scatterUniforms(material)["emission"] ?? [0, 0, 0, 0] }),
           },
-          ...(casting.length === 0 && environmentResource === undefined && !aoActive && !projActive && softTexture === undefined
+          ...((casting.length === 0 || !drawLights) && environmentResource === undefined && !aoActive && !projActive && softTexture === undefined
             ? {}
             : {
                 textures: [
-                  ...shadowTextures(),
+                  ...(drawLights ? shadowTextures() : []),
                   ...(environmentResource === undefined || !envLit(model)
                     ? []
                     : [
@@ -5087,6 +5160,10 @@ export const renderNode: NodeDefinition = {
          broken: refused by name (§V288). */
       if (material.model === "hair" && lineDraw === undefined) {
         said.push(hairOnOther(nodeId, source, instanceMesh !== undefined ? "mesh instances" : "a surface"));
+        return;
+      }
+      if (material.model === "scatter") {
+        said.push(scatterOnOther(nodeId, source, lineDraw !== undefined ? "lines" : instanceMesh !== undefined ? "mesh instances" : "a surface"));
         return;
       }
       if (material.model !== "unlit" && lights.length === 0 && pointLights.length === 0) {
@@ -5858,6 +5935,15 @@ const hairOnOther = (nodeId: string, source: string, drawn: string): NonNullable
   suggestion: "Set the Geometry's Mode to Lines over points that claim strips, or give this geometry a PBR or Phong material.",
 });
 
+/** T2003b: the Scatter model on a geometry that is not points, said once for every path that could meet it. */
+const scatterOnOther = (nodeId: string, source: string, drawn: string): NonNullable<CompiledNodeDescription["diagnostics"]>[number] => ({
+  severity: "error",
+  code: "node.scene.scatter",
+  message: `Node "${nodeId}": geometry "${source}" is ${drawn} and wears a Material · Scatter, which lights points: each splat is lit once at its centre, and this geometry has no splats.`,
+  nodeId,
+  suggestion: "Set the Geometry's Mode to Points, or give this geometry a PBR or Phong material.",
+});
+
 /**
  * T1618b — DOES A MATERIAL · WGSL READ THE TEXTURE COORDINATE? Its source is the author's,
  * and a read of the member has to spell it: `s.uv`, or `.uv` on a copy of the struct handed
@@ -6214,4 +6300,5 @@ export const sceneNodeDefinitions: readonly NodeDefinition[] = [
   materialPbrNode,
   materialGlassNode,
   materialHairNode,
+  materialScatterNode,
 ];

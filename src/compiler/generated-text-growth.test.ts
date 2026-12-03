@@ -1441,6 +1441,18 @@ const NOT_YET_DATA: Readonly<Record<string, Debt>> = {
      LEDGER, flat. What is left of R1 is the two casting rows below. */
   /* R2: the instances generator's own copy of the block. 1,837 bytes for the second light (T1940b: 14 of them the 1/π of Physical, the default shading, on its diffuse line); the sixteenth wears its guard (36) and a longer index. */
   "render.lights/primitive instances": lightBlocks({ grows: { "scene:#/fs": [1837, 1876] }, members: 3, build: (count) => scene({ lights: count, geometry: () => ({ mode: "instances" }) }) }),
+  /* T2003b: R2's block, written for a Material · Scatter's points: each Light at a point's
+     place in the Scatter pass (a compute pass before the draw), adding into `scattered`: 973
+     bytes for the second light (14 of them Physical's 1/π); the draw reads the pass's buffer and
+     grows with nothing. The same debt as the row above, and it goes with the instances
+     generator's light table (slice 7). */
+  "render.lights/scatter points": lightBlocks({
+    why: "one block of text per Light in the Scatter pass's `scatterAt`, each adding into the one `scattered` of the function: §B260's shape, once a point. A block's work sits under a test of its own light above eight lights.",
+    carries: ["scattered"],
+    grows: { "scene:#:scatter/scatterAt": [973, 1012] },
+    members: 3,
+    build: (count) => scene({ lights: count, material: ["materialScatter"], geometry: () => ({ mode: "points", blend: "additive" }) }),
+  }),
   /* R4: a casting light's lookup sits inside its block, with a shadow map and a sweep of its own.
      T1623b slice 3: beside the light table's walk every block wears its guard from the first
      (36 bytes), so the second light adds what the sixteenth did less its longer index: the
