@@ -53,6 +53,35 @@ landmark, the index of the nearest vertex as exported (`vertex`), and `across`: 
 vertex whose midpoint with the first is the joint centre (`acrossMidError` says how close),
 with `radius` half their distance. `planted` lists the frame spans in which each foot is down.
 
+## Mixamo dances and a stress reel on the fixture (2026-12-03)
+
+```bash
+$B --background --factory-startup --python tools/blender/pom-pom-mirror/retarget.py -- \
+   --mixamo <folder of Mixamo FBX clips> --set stress \
+   --out public/media/pom-pom-mirror/dances/stress.glb --sheet renders/pom-pom-mirror/dance/sheets
+```
+
+`--set dances` (Thriller 2/3/4, Hip Hop, Twist, Wave) or `--set stress` (roundhouse, back flip, crescent
+kick, cross jumps, jump, uppercut hit, dive roll, flying knockdown); the clip lists are `SETS` in the script.
+Writes one GLB per set with the fixture's mesh, skin and node table copied byte for byte from `fixture.glb`
+and only the animations new: one clip per source at 30 fps, named by its slug, plus `reel` (all of them in a
+row, each starting where the last ended, 0.3 s blends), and a `.json` beside it (sources, scale, centring
+shift, the reel's segment times). About 5 s a set, deterministic; it never overwrites a file. Mixamo clips
+may be used in finished work but not redistributed, so the output stays in the git-ignored `dances/` folder.
+How the retarget works (rest alignment, leg and arm IK, the torso lean, the floor) is at the top of the
+script. `--sheet-only FILE --sheet DIR` redraws the contact sheets (3/4, side and arms rows per clip).
+
+```bash
+$B --background --factory-startup --python tools/blender/pom-pom-mirror/motion.py -- \
+   --fixture public/media/pom-pom-mirror/fixture.glb --out renders/pom-pom-mirror/dance/numbers.txt \
+   public/media/pom-pom-mirror/fixture.glb public/media/pom-pom-mirror/dances/stress.glb
+```
+
+The checks: the body's identity with the fixture (POSITION, NORMAL, JOINTS_0, WEIGHTS_0, indices, inverse
+bind matrices, nodes), and per clip, skinned as Loom skins it, the floor (penetration, planted float, foot
+slide), airborne time, roam, speeds and accelerations of hands, feet, head and pelvis, the pelvis' angular
+speed per axis, and what a portrait frame must hold. The fixture's `loop` is the baseline.
+
 ## Attached shapes: leaves and scales (T1893b)
 
 ```bash

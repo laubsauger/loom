@@ -131,3 +131,7 @@ src/assets/piano/*.flac
 public/media/silk-medusa/
 # Embrace meshes are exports of the project's .blend files, which stay local too
 public/media/embrace/
+
+# 2026-12-03: Mixamo dances retargeted onto the pom-pom fixture. Mixamo animations may be used in finished work, not
+# redistributed as raw data, and this repo is public: the baked GLBs stay local.
+public/media/pom-pom-mirror/dances/
