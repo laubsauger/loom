@@ -230,6 +230,13 @@ seconds). Engine side: SPEC T1882b.
 - Seen: matter gathers round the moving outline and flows; it draws as white ridges on black. `deposit` 0.25 and `fade` 0.12 were set by eye on a mask that was still relearning the room, so tune them again. NOT tried: thick, reversed gravity, pull, burn, freeze. No bank and no Panel control yet. `layer_matter` is ON in `-42`, which put its white ridges over every look (owner: "glitter overlay"); `dancer-mapping-43` is the same file with the layer OFF. Open 43. Unfinished work stays off until it has its own switch on the Panel.
 - If nothing reacts and the mask stands still, depth has stopped (B319): switch `depth_live` off and on.
 
+## 2026-12-03, later still: matter is a scene of its own (`dancer-mapping-44`)
+
+- Owner: a new idea is a new scene, never an overlay on the existing looks ("an ugly collage of a toddler").
+- `layer_matter` now REPLACES the picture, and bank `presets_matter` switches it: `off` (default, the layer is bypassed, 110 passes as before), `liquid`, `honey`, `float`, `gather`, `scatter`, `burn`, `frozen`. One substance; a state change never resets it. On the desk panel under "Matter: a scene of its own (in progress)". Not on the phone panel.
+- Seen on the clip: `float` is a white cloth-like mass round the body on black; `burn` turns the same matter to orange glow and eats it. `honey` and `gather` ran without diagnostics, pictures not judged. `scatter`, `frozen` not looked at.
+- Open: with matter on, the room and body below still render (122 passes); bypass them from the bank. The look fills the body's area instead of drawing fine ridges and dots as the references do. Deposit comes from mask change, so a fat or noisy mask deposits everywhere.
+
 ## Pick up here (written 2026-11-30, end of session)
 
 State: everything is committed and pushed. Latest file `dancer-mapping-39`. The desktop app is stopped.
