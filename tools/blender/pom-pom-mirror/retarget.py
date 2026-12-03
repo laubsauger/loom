@@ -583,8 +583,10 @@ def two_bone(R, P, a, b, c, target, l1, l2, straight):
 # and `half` x, z, metres), the windows the body may be re-centred in (`recentre`: [[a, b], ...], song seconds;
 # put them on jump flights, where a shift slides no foot), and the moves in time order. A move is
 #   {"label", "clip": FBX path under --mixamo, "start": song seconds, "blend": seconds,
-#    "anchors": [[source seconds, song seconds], ...], "loop": false, ...}
+#    "anchors": [[source seconds, song seconds], ...], "loop": false, "yaw": degrees (optional), ...}
 # and plays from its start until the next move's start, blended over `blend` seconds centred on its start.
+# `yaw` turns the whole move about the vertical (positive turns its facing from +Z towards +X), e.g. to square
+# a clip that stands three-quarter to the camera.
 # Its anchors warp time: source time is linear in song time between two anchors (and beyond the first and
 # last at the speed of the span next to them), so each anchored source moment (a dance beat, a landing)
 # lands on its song moment. The source is resampled at the warped times (rotations slerped between its
@@ -645,6 +647,10 @@ def choreograph(tg, edit, mixamo):
         rs = resample(src, s, mv.get("loop", False))
         rs["soleFloor"] = floors[mv["clip"]]
         st = transfer(tg, rs, mv["label"])
+        if mv.get("yaw"):  # the whole move turned about the vertical; the chain below places it where the last move is
+            Ry = yaw_rot(np.radians(mv["yaw"]))
+            st = dict(st, R={n: Ry @ r for n, r in st["R"].items()}, pelvis=st["pelvis"] @ Ry.T,
+                      ankles={s: a @ Ry.T for s, a in st["ankles"].items()})
         speed = np.diff(s) * FPS
         own = (t[fr] >= mv["start"]) & (t[fr] < (moves[m + 1]["start"] if m + 1 < len(moves) else t1))
         report.append({"label": mv["label"], "source": [round(float(s[own][0]), 3), round(float(s[own][-1]), 3)],
