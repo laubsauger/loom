@@ -125,6 +125,36 @@ export function instanceRecordStorage(
   };
 }
 
+/** T1992b: the scratch key of a points geometry's selected slots: one u32 a slot, dense, in slot order. */
+export const SELECTED_SLOTS_KEY = "selectedSlots";
+/** T1992b: the indirect arguments of a selecting geometry's MIRROR draws: the spread vertices a point, the same count. */
+export const SELECTED_SPREAD_ARGS_KEY = "selectedSpreadArgs";
+
+type Scratch = { readonly kind: "buffer"; readonly key: string; readonly stride: number; readonly capacity: number };
+
+/**
+ * T1992b — what a geometry that SELECTS its points owns (points drawn as billboards, with a
+ * Group): the slots it draws, its draws' indirect arguments and its mirror draws' (the same
+ * count, more vertices a point), and over `RESOLVE_WIDE_FROM` slots the scan its select,
+ * count and list passes hand each other. No record: a point's draw reads its attributes at
+ * the slot it is handed.
+ */
+export interface SelectionStorage {
+  readonly visible: { readonly resourceId: string; readonly scratch: Scratch };
+  readonly args: { readonly resourceId: string; readonly scratch: Scratch & { readonly usage: "indirect" } };
+  readonly spreadArgs: { readonly resourceId: string; readonly scratch: Scratch & { readonly usage: "indirect" } };
+  readonly scan?: { readonly resourceId: string; readonly scratch: Scratch };
+}
+
+export function selectionStorage(nodeId: string, capacity: number, wide: boolean): SelectionStorage {
+  return {
+    visible: { resourceId: scratchResourceId(nodeId, SELECTED_SLOTS_KEY), scratch: { kind: "buffer", key: SELECTED_SLOTS_KEY, stride: 4, capacity } },
+    args: { resourceId: scratchResourceId(nodeId, INSTANCE_ARGS_KEY), scratch: { kind: "buffer", key: INSTANCE_ARGS_KEY, stride: 4, capacity: 4, usage: "indirect" } },
+    spreadArgs: { resourceId: scratchResourceId(nodeId, SELECTED_SPREAD_ARGS_KEY), scratch: { kind: "buffer", key: SELECTED_SPREAD_ARGS_KEY, stride: 4, capacity: 4, usage: "indirect" } },
+    ...(wide ? { scan: { resourceId: scratchResourceId(nodeId, INSTANCE_SCAN_KEY), scratch: { kind: "buffer" as const, key: INSTANCE_SCAN_KEY, stride: 4, capacity: resolveScanWords(capacity) } } } : {}),
+  };
+}
+
 /** True when `type` is one a packed accessor can read. */
 export function isPackedType(type: string | undefined): type is PointAttributeType {
   return type !== undefined && (POINT_ATTRIBUTE_TYPES as readonly string[]).includes(type);

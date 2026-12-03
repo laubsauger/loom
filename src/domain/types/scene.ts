@@ -416,6 +416,17 @@ export interface GeometryPayload {
    */
   readonly count?: { readonly buffer: string };
   /**
+   * T1992b: POINTS (billboards) with a Group SELECT their slots once a frame in the
+   * Geometry's own passes: `visible` holds the drawn slots, dense and ascending (one u32 a
+   * slot), and `drawArgs` the indirect arguments (vertices, selected count, 0, 0), dead
+   * slots of a counted set excluded too. A Render's billboard draws run that many instances,
+   * read each point at `visible[drawn]` and carry no group gate. `group` stays on the payload
+   * for what draws the cloud without a Render (the tile preview). `spreadArgs` are the
+   * MIRROR draws' arguments: the same count, with a culled card's vertices after each point's
+   * own (`SELECT_SPREAD` in the Geometry says why).
+   */
+  readonly selection?: { readonly visible: string; readonly drawArgs: string; readonly spreadArgs: string };
+  /**
    * The resolved material, EMBEDDED: the geometry node composes its referenced
    * material with its own per-object overrides (T449), so the render sees one
    * finished material per object and never resolves the pairing itself.

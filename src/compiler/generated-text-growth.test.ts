@@ -1371,6 +1371,10 @@ const LEDGER: Readonly<Record<string, Row>> = {
   "render.scenes/primitive instances under a casting light": flat("the instances generator and its depth sweep.", { passes: 2, build: (count) => scene({ geometries: count, light: casting("directional"), geometry: () => ({ mode: "instances" }) }) }),
   "render.scenes/file meshes under a casting point light": flat("an indexed mesh: six sweeps of the cube.", { passes: 7, build: (count) => scene({ geometries: count, points: "mesh", light: casting("point") }) }),
   "render.scenes/mesh instances": flat("a mesh at every point: a resolve dispatch per geometry.", { passes: 2, build: (count) => scene({ geometries: count, points: instancePoints("a"), shape: true, geometry: meshInstances() }) }),
+  "render.scenes/points a group picks": flat("points a Group picks select their slots once a frame, in a pass the geometry owns, and the draw runs those (T1992b).", {
+    passes: 2,
+    build: (count) => scene({ geometries: count, points: instancePoints("a"), geometry: () => ({ mode: "points", group: predicate(1) }) }),
+  }),
   "render.scenes/mesh instances compacting wide": flat("over more than RESOLVE_WIDE_FROM points a geometry that leaves instances out resolves in three dispatches, resolve, count and list (T1990b).", {
     passes: 4,
     build: (count) =>
