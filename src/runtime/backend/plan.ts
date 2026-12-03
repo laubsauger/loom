@@ -9,6 +9,7 @@ import type { EmittedWgsl } from "./wgsl.ts";
 import { wgslFromPlan } from "./wgsl.ts";
 import type { WgslSourceMap } from "./wgsl-source-map.ts";
 import { readSourceMap } from "./wgsl-source-map.ts";
+import { shaderIdentity } from "./shader-identity.ts";
 
 /**
  * The backend's view of a `LogicalExecutionPlan`.
@@ -1654,9 +1655,15 @@ export function resourceStructureKey(resource: ResourceDescriptor): string {
   }
 }
 
-/** Per-pass structural identity. Uniform NAMES only, never values (§V5). */
+/**
+ * Per-pass structural identity. Uniform NAMES only, never values (§V5).
+ *
+ * T2011b: the shader is named by `shaderIdentity` (a 128-bit digest of its text), not
+ * carried: the key used to hold the WGSL escaped, and the plan signature joined it again,
+ * so a held plan carried its shader text three times.
+ */
 export function passStructureKey(pass: PassDescriptor): string {
-  return JSON.stringify(passKeyParts(pass));
+  return JSON.stringify(passKeyParts(pass, shaderIdentity));
 }
 
 /**
@@ -1671,8 +1678,12 @@ export function passStructureKey(pass: PassDescriptor): string {
  * compares them where they stand.
  */
 export function samePassStructure(a: PassDescriptor, b: PassDescriptor): boolean {
-  return a === b || sameKeyParts(passKeyParts(a), passKeyParts(b));
+  // The texts themselves where the key names them by a digest (T2011b): the same answer,
+  // without hashing a shader for every pass a frame re-emits.
+  return a === b || sameKeyParts(passKeyParts(a, textItself), passKeyParts(b, textItself));
 }
+
+const textItself = (text: string): string => text;
 
 function sameKeyParts(a: unknown, b: unknown): boolean {
   if (a === b) return true;
@@ -1775,7 +1786,7 @@ export function planStructureKeys(
   };
 }
 
-function passKeyParts(pass: PassDescriptor): unknown[] {
+function passKeyParts(pass: PassDescriptor, shader: (text: string) => string): unknown[] {
   switch (pass.kind) {
       case "swap":
         return ["swap", pass.id, pass.resourceId];
@@ -1799,7 +1810,7 @@ function passKeyParts(pass: PassDescriptor): unknown[] {
         return [
           "effect",
           pass.id,
-          pass.shader,
+          shader(pass.shader),
           pass.target,
           pass.clear ?? true,
           (pass.textures ?? []).map((t) => [t.binding, t.resourceId, t.sampled ?? "filtered", t.array === true, ...(t.layer === undefined ? [] : [t.layer])]),
@@ -1813,7 +1824,7 @@ function passKeyParts(pass: PassDescriptor): unknown[] {
         return [
           "dispatch",
           pass.id,
-          pass.shader,
+          shader(pass.shader),
           pass.entryPoint,
           typeof pass.workgroups === "object" && "indirect" in pass.workgroups
             ? ["indirect", pass.workgroups.indirect]
@@ -1829,7 +1840,7 @@ function passKeyParts(pass: PassDescriptor): unknown[] {
         return [
           "draw",
           pass.id,
-          pass.shader,
+          shader(pass.shader),
           pass.target,
           pass.topology,
           typeof pass.instances === "object" ? ["indirect", pass.instances.indirect] : "literal",

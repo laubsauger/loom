@@ -391,3 +391,48 @@ describe("T1655b: a write on a node whose own stock-scene tile is watched is com
     expect(rebased.compiled.passes).not.toEqual(base.compiled.passes);
   });
 });
+
+/**
+ * A FIXED SWITCH'S INDEX IS NOT THE LANE'S (found with T2009b).
+ *
+ * T1882b splices a Switch whose index is a stored number (crossfade off) into a wire to the
+ * input it shows, before any node compiles, so the plan holds that input's branch and no
+ * other. The index is a number, so the classifier calls a write of it values-only; the lane
+ * then re-ran nothing (a wire compiles nothing) and handed back the plan showing the OLD
+ * input: an index dragged in the inspector, or written by a preset, changed nothing on screen
+ * until something else recompiled. The lane now refuses it by name, and the revision is
+ * compiled in full.
+ */
+describe("a fixed Switch's index written by hand is compiled in full", () => {
+  it("the classifier calls it values; the lane refuses it, and the full compile shows the other input", () => {
+    const system = createComponentSystem(baseRegistry);
+    const opened: Opened = {
+      graph: graphOf(
+        [
+          named("red", "solid", [0, 0], { color: [1, 0, 0, 1] }),
+          named("blue", "solid", [0, 200], { color: [0, 0, 1, 1] }),
+          named("pick", "switch", [300, 0], { index: 0 }),
+          named("frame", "output", [600, 0]),
+        ],
+        [
+          edge("e0", ["solid_red", "out"], ["switch_pick", "inputs"]),
+          edge("e1", ["solid_blue", "out"], ["switch_pick", "inputs"]),
+          edge("e2", ["switch_pick", "out"], ["output_frame", "input"]),
+        ],
+      ),
+      settings: projectSettings({ outputResolution: { width: 64, height: 64 } }),
+      registry: system.nodes,
+      components: system.components.view(),
+    };
+    const { requestFor } = harness(opened);
+    const base = compileGraphRetaining(requestFor(opened.graph));
+    const next = withStored(opened.graph, "switch_pick" as NodeId, "index", 1);
+    expect(classifyRevision(opened.graph, next, opened.registry)).toEqual({ kind: "values", written: ["switch_pick"] });
+    const request = requestFor(next);
+    const fills = (passes: ReadonlyArray<unknown>): unknown[] => passes.map((pass) => (pass as { nodeId?: string }).nodeId).filter((id) => id !== "output_frame");
+    expect(fills(base.compiled.passes)).toEqual(["solid_red"]);
+    expect(fills(compileGraphRetaining(request).compiled.passes)).toEqual(["solid_blue"]);
+    const rebased = rebaseOnValues(base, request, ["switch_pick" as NodeId]);
+    expect(rebased).toBe(`"switch_pick" is a Switch with a fixed index, and the index chooses which input is compiled at all.`);
+  });
+});

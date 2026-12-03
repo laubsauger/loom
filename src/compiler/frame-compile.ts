@@ -16,6 +16,8 @@ import type { CompileGraphResult, RetainedCompile, RetainedNodeCompile } from ".
 import { isParameterPolicy } from "./resolution.ts";
 import { kernelStepsFor, substepCount } from "./substeps.ts";
 import { lookCameraInputs } from "./look.ts";
+import { fixedSwitchIndex, switchNode } from "../nodes/definitions/switch.ts";
+import { sameData } from "./values-only.ts";
 import { flatteningReadsOf, resolveNodeParameters } from "./validate.ts";
 import { scaleOutputPixels } from "./pixel-scale.ts";
 import { timeProbeFor } from "./time-probe.ts";
@@ -674,6 +676,19 @@ interface ValueReaders {
 
 const VALUE_READERS = new WeakMap<RetainedCompile, ValueReaders>();
 
+/**
+ * T2009b: `result` bound to `request`, a request of the same inputs (the compile memo's
+ * answer); who reads whose values was learned of the same graph, so it goes with it.
+ */
+export function boundToRequest(result: CompileGraphResult, request: CompileRequest): CompileGraphResult {
+  const { compiled, retained } = result;
+  if (retained === null) return result;
+  const bound: RetainedCompile = { ...retained, request };
+  const readers = VALUE_READERS.get(retained);
+  if (readers !== undefined) VALUE_READERS.set(bound, readers);
+  return { compiled, retained: bound };
+}
+
 /** Port kinds that carry a GPU resource: what flows is pixels or points, never a parameter's value. */
 const RESOURCE_PORT_KINDS: ReadonlySet<string> = new Set(["texture2d", "pointset", "buffer"]);
 
@@ -714,8 +729,8 @@ const saidKey = (said: ReadonlyArray<RuntimeDiagnostic> | undefined): string =>
 /**
  * Whether two flattened nodes (or wires) are the same: the same object, or — a flattening
  * with instances mints a copy per walk — objects whose fields are the same objects, or say
- * the same. A document is JSON, so "says the same" is its serialisation; it is only asked
- * of the fields a copy rebuilt.
+ * the same. A document is JSON, so "says the same" is what its serialisation says, asked
+ * without serialising (`sameData`, T2009b): a copy keeps most of its fields' objects.
  */
 function sameFlattened(a: object | undefined, b: object | undefined): boolean {
   if (a === b) return true;
@@ -725,8 +740,7 @@ function sameFlattened(a: object | undefined, b: object | undefined): boolean {
   const keys = Object.keys(left);
   if (keys.length !== Object.keys(right).length) return false;
   for (const key of keys) {
-    if (left[key] === right[key]) continue;
-    if (typeof left[key] !== "object" || left[key] === null || JSON.stringify(left[key]) !== JSON.stringify(right[key])) return false;
+    if (!sameData(left[key], right[key])) return false;
   }
   return true;
 }
@@ -785,10 +799,32 @@ function sameFlattened(a: object | undefined, b: object | undefined): boolean {
  *    changed its words. Diagnostics are part of what a compile answers, and the spliced
  *    plan carries the base's.
  *
+ *  - a written Switch's fixed index moved (found with T2009b): a Switch with a fixed index
+ *    is spliced into a wire to the input it shows before anything compiles (T1882b), so its
+ *    index chooses which branch the plan holds at all; the splice is not re-run here.
+ *
  * `frame-compile.test.ts` holds the result against `compileGraphRetaining(request)` pass
  * for pass on shipped examples.
+ *
+ * ## `exact`: the cold compile's plan, byte for byte (T2009b)
+ *
+ * The compile memo rebases a held compile onto a document of the same structure whose
+ * values differ (a look recalled under another colourway), and hands the result out as the
+ * compile of that document, so it must BE that compile, expressions included. With `exact`,
+ * what reads a written node through an expression is re-run too, transitively, through
+ * links and expressions alike, and resolved frameless as the full compile resolves it; and
+ * a re-run node whose values the plan carries outside its passes (a preview tile's synthesis
+ * row, a viewport's home camera) refuses, since those rows are minted by the full compile;
+ * a re-run renderer's `look.basis` is read again off its camera input (`withLookBases`).
+ * `compile-memo.test.ts` moves every movable value of three shipped examples through the
+ * memo and holds each answer to the cold compile, serialised.
  */
-export function rebaseOnValues(previous: CompileGraphResult, request: CompileRequest, written: ReadonlyArray<NodeId>): CompileGraphResult | string {
+export function rebaseOnValues(
+  previous: CompileGraphResult,
+  request: CompileRequest,
+  written: ReadonlyArray<NodeId>,
+  options: { readonly exact?: boolean } = {},
+): CompileGraphResult | string {
   const { compiled: base, retained } = previous;
   if (retained === null) return "The compile before this value produced no plan to splice over.";
   if (!base.ok) return "The plan before this value has errors, so it is compiled in full.";
@@ -845,17 +881,24 @@ export function rebaseOnValues(previous: CompileGraphResult, request: CompileReq
     if (moved.has(look.renderer)) return `"${look.renderer}" is drawn again for a look, from a copy the full compile makes.`;
   }
   for (const id of moved) {
-    if (after.nodes[id] === undefined) return `"${id}" was written and is not in the flattening.`;
+    const now = after.nodes[id];
+    if (now === undefined) return `"${id}" was written and is not in the flattening.`;
     // The node the base read must be the flattening's own, not a timeline override of it.
     if (!sameFlattened(retained.graph.nodes[id], before.nodes[id])) return `The base compiled "${id}" under a structure override.`;
+    // T1882b: which input a fixed Switch shows is decided by the splice, before any node compiles.
+    const was = before.nodes[id];
+    if (now.type === switchNode.type && was !== undefined && fixedSwitchIndex(was.parameters) !== fixedSwitchIndex(now.parameters)) {
+      return `"${id}" is a Switch with a fixed index, and the index chooses which input is compiled at all.`;
+    }
   }
 
   const readers = valueReadersOf(retained, request.registry);
-  // Re-run: the written nodes and what reads them through links, as far as links go.
+  // Re-run: the written nodes and what reads them through links, as far as links go; with
+  // `exact`, through expressions too.
   const linked = new Set<NodeId>(moved);
   const queue = [...moved];
   for (let next = queue.pop(); next !== undefined; next = queue.pop()) {
-    for (const reader of readers.links.get(next) ?? []) {
+    for (const reader of [...(readers.links.get(next) ?? []), ...(options.exact === true ? (readers.expressions.get(next) ?? []) : [])]) {
       if (linked.has(reader)) continue;
       linked.add(reader);
       queue.push(reader);
@@ -865,6 +908,14 @@ export function rebaseOnValues(previous: CompileGraphResult, request: CompileReq
   const affected = new Set<NodeId>(linked);
   for (const id of moved) {
     for (const reader of readers.expressions.get(id) ?? []) affected.add(reader);
+  }
+  if (options.exact === true) {
+    for (const output of base.outputs) {
+      if (!linked.has(output.nodeId)) continue;
+      if ((output.synthesis !== undefined && output.synthesis.kind !== "pointset") || output.viewCamera !== undefined) {
+        return `"${output.nodeId}" carries values on its output row (a preview tile or a viewport), which the full compile mints.`;
+      }
+    }
   }
 
   const nodes: Record<NodeId, GraphNode> = { ...retained.graph.nodes };
@@ -939,5 +990,29 @@ export function rebaseOnValues(previous: CompileGraphResult, request: CompileReq
   }
   const rebased: RetainedCompile = { ...staged, scenePayloads: capture.scene ?? retained.scenePayloads, said };
   VALUE_READERS.set(rebased, readers);
-  return { compiled: spliced, retained: rebased };
+  return { compiled: options.exact === true ? withLookBases(spliced, capture.contexts, records) : spliced, retained: rebased };
+}
+
+/**
+ * T2009b: a renderer's rows carry the pose its camera arrived with (`look.basis`, §T1732b),
+ * which the full compile reads off the camera input as it compiles the renderer. A re-run
+ * renderer's rows take it from the context it re-ran with, by the same rule.
+ */
+function withLookBases(plan: CompiledGraph, contexts: ReadonlyMap<NodeId, CompilerNodeContext>, records: ReadonlyMap<NodeId, RetainedNodeCompile>): CompiledGraph {
+  const bases = new Map<NodeId, { eye: readonly [number, number, number]; lookAt: readonly [number, number, number] }>();
+  for (const [id, context] of contexts) {
+    for (const port of records.get(id)?.definition.inputs ?? []) {
+      if (port.type.kind !== "camera") continue;
+      const camera = context.inputs[port.id]?.[0]?.scene;
+      if (camera?.kind === "camera") bases.set(id, { eye: camera.eye, lookAt: camera.lookAt });
+    }
+  }
+  if (bases.size === 0) return plan;
+  return {
+    ...plan,
+    outputs: plan.outputs.map((row) => {
+      const basis = row.look === undefined ? undefined : bases.get(row.look.renderer);
+      return basis === undefined || row.look === undefined ? row : { ...row, look: { ...row.look, basis } };
+    }),
+  };
 }
