@@ -1,8 +1,11 @@
-import type { GraphDocument, GraphNode } from "../domain/types/graph.ts";
+import type { FlatGraph, GraphDocument, GraphNode } from "../domain/types/graph.ts";
 import type { NodeId } from "../domain/types/ids.ts";
 import { keyReads } from "../domain/graph/parameter-dependencies.ts";
+import { effectiveParameterSchema } from "../domain/parameters/resolve.ts";
 import { compileGraphRetaining } from "./compile.ts";
 import type { CompileGraphResult } from "./compile.ts";
+import { boundToRequest, rebaseOnValues, structuralParameterKeys } from "./frame-compile.ts";
+import { appliesOf, notAMovedLiteral, sameData, sameSchema } from "./values-only.ts";
 import type { ActiveSink, CompileRequest } from "./types.ts";
 
 /**
@@ -46,14 +49,30 @@ import type { ActiveSink, CompileRequest } from "./types.ts";
  * other difference in an expression is a difference in a node, which already misses).
  * `compile-memo.test.ts` holds that the compile does not read them.
  *
+ * ## T2009b — the same structure with other values: REBASED
+ *
+ * A look recalled under another colourway (a bank that carries its values from look to
+ * look) is a document no held compile says, though one says everything about it but some
+ * values: the same nodes, wires and on-set, the same node fields, and on some nodes stored
+ * numbers that moved. The full compile of it cost 20 ms on the pom-pom show (Fog to Voxels).
+ * When the request's flattening differs from a held one's only that way (each moved value
+ * a number, a boolean or a tuple of numbers, on a key no definition calls structural, under
+ * the same schema, `values-only.ts`), the held compile is rebased onto it: the written
+ * nodes and everything that reads them, by a wire, a reference or an expression, are
+ * resolved and compiled again over the held plan, under the per-frame compile's verifier,
+ * and nothing else is (`rebaseOnValues`, `exact`). The result is the cold compile's, byte
+ * for byte, or the rebase refuses and the request is compiled in full. Only the first held
+ * compile of the same structure is asked, the most recently used.
+ *
  * ## Bounded
  *
- * At most `capacity` compiles, the least recently used dropped first. The caller derives the
- * capacity from the document: one per state it means to switch between, plus the one on
- * screen.
+ * At most `capacity` compiles, the least recently used dropped first; a rebased compile drops
+ * the one it was rebased from first, so a full memo keeps every structure it holds. The
+ * caller derives the capacity from the document: one per state it means to switch between,
+ * plus the one on screen.
  */
 export interface CompileMemo {
-  /** The compile of `request`: a held one when one says the same, otherwise compiled now and held. */
+  /** The compile of `request`: a held one when one says the same, a held one rebased onto its values, otherwise compiled now; held. */
   compile(request: CompileRequest): MemoCompile;
   /** How many compiles are held. */
   readonly size: number;
@@ -65,6 +84,8 @@ export interface MemoCompile {
   readonly result: CompileGraphResult;
   /** True when no compile ran: a held one said the same. */
   readonly reused: boolean;
+  /** T2009b: true when a held compile of the same structure was rebased onto this request's values. */
+  readonly rebased: boolean;
 }
 
 export interface CompileMemoOptions {
@@ -99,21 +120,51 @@ export function createCompileMemo(options: CompileMemoOptions): CompileMemo {
     return undefined;
   };
 
+  /**
+   * Holds `entry`, dropping the least recently used beyond the capacity; but a compile rebased
+   * from a held one drops that one first, so a full memo keeps every structure it holds (a
+   * switch back to the values it had is a rebase, never a full compile).
+   */
+  const hold = (entry: Held, base?: Held): void => {
+    held.push(entry);
+    const most = capacity();
+    if (held.length > most && base !== undefined) {
+      const at = held.indexOf(base);
+      if (at >= 0) held.splice(at, 1);
+    }
+    while (held.length > most) held.shift();
+  };
+
+  /** T2009b: the first held compile of the request's structure, rebased onto its values; undefined when there is none or it refuses. */
+  const rebase = (request: CompileRequest): { readonly result: CompileGraphResult; readonly base: Held } | undefined => {
+    if (request.flattened === undefined) return undefined;
+    for (let index = held.length - 1; index >= 0; index -= 1) {
+      const entry = held[index]!;
+      if (entry.result.retained === null || !entry.result.compiled.ok || entry.request.flattened === undefined) continue;
+      if (!sameInputs(entry.request, request)) continue;
+      const written = valuesWritten(entry, request, unread);
+      if (written === null) continue;
+      // One catalogue per memo (the module comment): the held request's view is that catalogue.
+      const catalogue = entry.request.components;
+      const rebased = rebaseOnValues(entry.result, catalogue === undefined ? request : { ...request, components: catalogue }, written, { exact: true });
+      if (typeof rebased === "string" || rebased.retained === null) return undefined;
+      return { result: boundToRequest(rebased, request), base: entry };
+    }
+    return undefined;
+  };
+
   return {
     compile(request) {
       const memoizable = isMemoizable(request);
       const known = memoizable ? find(request) : undefined;
       if (known !== undefined) {
-        const { compiled, retained } = known.result;
-        return { result: { compiled, retained: retained === null ? null : { ...retained, request } }, reused: true };
+        return { result: boundToRequest(known.result, request), reused: true, rebased: false };
       }
-      const result = compileGraphRetaining(request);
-      if (memoizable) {
-        held.push({ request, result });
-        const most = capacity();
-        while (held.length > most) held.shift();
-      }
-      return { result, reused: false };
+      const rebased = memoizable ? rebase(request) : undefined;
+      const result = rebased?.result ?? compileGraphRetaining(request);
+      // A rebase moves values, never an expression: what the base's expressions read, this one's read.
+      if (memoizable) hold({ request, result, ...(rebased?.base.readKeys === undefined ? {} : { readKeys: rebased.base.readKeys }) }, rebased?.base);
+      return { result, reused: false, rebased: rebased !== undefined };
     },
     get size() {
       return held.length;
@@ -167,12 +218,8 @@ function sameInputs(a: CompileRequest, b: CompileRequest): boolean {
   return true;
 }
 
-/** JSON says the same: a document is JSON. Only asked of values that are not the same object. */
-function sameJson(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
-  return JSON.stringify(a) === JSON.stringify(b);
-}
+/** JSON says the same: a document is JSON (`sameData`: asked without serialising, T2009b). */
+const sameJson = sameData;
 
 /** Whether `next` says what the held document says, `unread` keys aside where nothing reads them. */
 function sameDocument(entry: Held, next: GraphDocument, unread: Readonly<Record<string, readonly string[]>>): boolean {
@@ -215,6 +262,95 @@ function sameNode(entry: Held, a: GraphNode, b: GraphNode, unread: Readonly<Reco
     if (skip === undefined || !skip.includes(key) || readKeysOf(entry, unread).get(b.label ?? b.id)?.has(key) === true) return false;
   }
   return true;
+}
+
+/**
+ * T2009b — the flattened nodes whose stored VALUES are all that differ between the held
+ * request and `request`, or null when anything else differs: a document field, a wire, a
+ * node or a node field, a stored key, or a value that is not a moved literal (a string, a
+ * mode, a binding, a record), sits on a structural key, or changes the node's schema or
+ * which of its parameters apply. A node that differs only in an `unread` key nothing reads
+ * is written too (the rebase re-resolves it, and it compiles nothing).
+ *
+ * The document is asked first, as `sameDocument` asks it, so a look with another on-set
+ * fails at its first switched node; then the flattening, which is what compiles (a component
+ * instance's values arrive on its internals there).
+ */
+function valuesWritten(entry: Held, request: CompileRequest, unread: Readonly<Record<string, readonly string[]>>): NodeId[] | null {
+  const before = entry.request.graph;
+  const next = request.graph;
+  if (before !== next) {
+    for (const field of new Set([...Object.keys(before), ...Object.keys(next)]) as Set<keyof GraphDocument>) {
+      if (field === "revision" || field === "viewport" || field === "nodes") continue;
+      if (field === "edges") {
+        if (!sameRecord(before.edges, next.edges, sameJson)) return null;
+        continue;
+      }
+      if (!sameJson(before[field], next[field])) return null;
+    }
+    if (!sameRecord(before.nodes, next.nodes, (a, b) => movedValuesOf(entry, a as GraphNode, b as GraphNode, unread) !== null)) return null;
+  }
+  const was = (entry.request.flattened as { readonly graph: FlatGraph }).graph;
+  const now = (request.flattened as { readonly graph: FlatGraph }).graph;
+  if (!sameRecord(was.edges, now.edges, sameJson)) return null;
+  const ids = Object.keys(now.nodes) as NodeId[];
+  if (ids.length !== Object.keys(was.nodes).length) return null;
+  const written: NodeId[] = [];
+  for (const id of ids) {
+    const a = was.nodes[id];
+    const b = now.nodes[id];
+    if (a === undefined || b === undefined) return null;
+    if (a === b) continue;
+    const differences = movedValuesOf(entry, a, b, unread);
+    if (differences === null) return null;
+    const moved = differences.keys;
+    if (moved.length > 0) {
+      const definition = request.registry.get(b.type);
+      if (definition === undefined || typeof definition.requires === "function") return null;
+      const schema = effectiveParameterSchema(definition, b.parameters);
+      if (!sameSchema(schema, effectiveParameterSchema(definition, a.parameters))) return null;
+      const structural = structuralParameterKeys(definition, b.parameters);
+      if (moved.some((key) => structural.has(key.split(".")[0] as string))) return null;
+      if (appliesOf(a, definition, schema) !== appliesOf(b, definition, schema)) return null;
+    } else if (!differences.unread) continue;
+    written.push(id);
+  }
+  return written.sort();
+}
+
+/**
+ * The keys whose stored value moved as a literal between two nodes otherwise the same, and
+ * whether an `unread` key nothing reads moved too (it is not among the keys); or null when
+ * the nodes differ in anything else.
+ */
+function movedValuesOf(
+  entry: Held,
+  a: GraphNode,
+  b: GraphNode,
+  unread: Readonly<Record<string, readonly string[]>>,
+): { readonly keys: readonly string[]; readonly unread: boolean } | null {
+  for (const field of new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof GraphNode>) {
+    if (field === "parameters") continue;
+    if (!sameJson(a[field], b[field])) return null;
+  }
+  const keys = Object.keys(b.parameters);
+  if (keys.length !== Object.keys(a.parameters).length) return null;
+  const skip = unread[b.type];
+  const moved: string[] = [];
+  let quiet = false;
+  for (const key of keys) {
+    if (!(key in a.parameters)) return null;
+    const left = a.parameters[key];
+    const right = b.parameters[key];
+    if (left === right || sameJson(left, right)) continue;
+    if (skip !== undefined && skip.includes(key) && readKeysOf(entry, unread).get(b.label ?? b.id)?.has(key) !== true) {
+      quiet = true;
+      continue;
+    }
+    if (notAMovedLiteral(left, right, sameJson) !== null) return null;
+    moved.push(key);
+  }
+  return { keys: moved, unread: quiet };
 }
 
 /** By node name, the `unread` keys an expression of the held document reads. */

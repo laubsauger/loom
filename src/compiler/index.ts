@@ -8,6 +8,7 @@
 export { compileGraph, compileGraphRetaining } from "./compile.ts";
 export type { CompileGraphResult } from "./compile.ts";
 export { prepareFrameCompiler, rebaseOnValues, structuralParameterKeys } from "./frame-compile.ts";
+export { appliesOf, notAMovedLiteral, sameSchema } from "./values-only.ts";
 export type { FrameCompiler } from "./frame-compile.ts";
 export { MAX_WARM_LAYERS, compileLayerWarmPlan, layerWarmRequest } from "./layer-warm.ts";
 export { createCompileMemo } from "./compile-memo.ts";

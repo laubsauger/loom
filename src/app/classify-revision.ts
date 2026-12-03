@@ -1,8 +1,7 @@
-import { classifyEdit, structuralParameterKeys } from "@compiler/index.ts";
+import { appliesOf, classifyEdit, notAMovedLiteral, sameSchema, structuralParameterKeys } from "@compiler/index.ts";
 import type { GraphEdit, RecompileDecision, RecompileWork } from "@compiler/index.ts";
 import { isComponentNodeType } from "@domain/components/component-type.ts";
-import { effectiveParameterSchema, resolveStored } from "@domain/parameters/resolve.ts";
-import { isParameterSlot } from "@domain/parameters/slots.ts";
+import { effectiveParameterSchema } from "@domain/parameters/resolve.ts";
 import { PRESETS_NODE_TYPE } from "@domain/presets/bank.ts";
 import { CUE_LIST_NODE_TYPE } from "@domain/presets/cue-list.ts";
 import type { GraphDocument, GraphEdge, GraphNode } from "@domain/types/graph.ts";
@@ -442,68 +441,6 @@ export function hostServed(definition: NodeDefinition): string | null {
 }
 
 const structural = (reason: string): RevisionKind => ({ kind: "structure", reason });
-
-/** A number, a boolean, or a tuple of numbers: the only literals a values-only revision moves. */
-function isMovable(value: unknown): value is number | boolean | readonly number[] {
-  if (typeof value === "number" || typeof value === "boolean") return true;
-  return Array.isArray(value) && value.length > 0 && value.every((entry) => typeof entry === "number");
-}
-
-function sameShape(before: number | boolean | readonly number[], after: number | boolean | readonly number[]): boolean {
-  if (typeof before !== "object") return typeof before === typeof after;
-  return typeof after === "object" && before.length === after.length;
-}
-
-/** Why one stored parameter's change is not a static literal moving, or null when it is one. */
-function notAMovedLiteral(before: unknown, after: unknown): string | null {
-  let from: unknown = before;
-  let to: unknown = after;
-  if (isParameterSlot(before) !== isParameterSlot(after)) return "went between a bare value and a slot";
-  if (isParameterSlot(before) && isParameterSlot(after)) {
-    if (before.mode !== after.mode) return `changed mode (${before.mode} to ${after.mode})`;
-    const bindingsBefore = before.bindings as Readonly<Record<string, unknown>>;
-    const bindingsAfter = after.bindings as Readonly<Record<string, unknown>>;
-    for (const kind of new Set([...Object.keys(bindingsBefore), ...Object.keys(bindingsAfter)])) {
-      if (kind !== "static" && bindingsBefore[kind] !== bindingsAfter[kind]) return `changed its ${kind} binding`;
-    }
-    const staticBefore = before.bindings.static;
-    const staticAfter = after.bindings.static;
-    if (staticBefore?.kind !== "static" || staticAfter?.kind !== "static") return "gained or lost its static binding";
-    from = staticBefore.value;
-    to = staticAfter.value;
-  }
-  if (!isMovable(from) || !isMovable(to)) return "holds something other than a number, a boolean or a tuple of numbers";
-  if (!sameShape(from, to)) return "changed the shape of its value";
-  return null;
-}
-
-/**
- * Whether two effective schemas are the same schema. Most definitions hand back the same
- * object for the same stored parameters; one that builds its schema per call (a point
- * kernel reflecting its `struct Params`) hands back an equal one, and that is compared
- * field by field. A FUNCTION that is not the same object is never called equal: two
- * closures cannot be proven to answer alike, and a doubt is `structure`.
- */
-function sameSchema(a: unknown, b: unknown, depth = 0): boolean {
-  if (Object.is(a, b)) return true;
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null || depth > 6) return false;
-  if (Array.isArray(a) !== Array.isArray(b)) return false;
-  const left = a as Readonly<Record<string, unknown>>;
-  const right = b as Readonly<Record<string, unknown>>;
-  const keys = Object.keys(left);
-  const others = Object.keys(right);
-  if (keys.length !== others.length) return false;
-  // Key ORDER is part of a schema: it is the order the inspector and the diagnostics read in.
-  return keys.every((key, index) => others[index] === key && sameSchema(left[key], right[key], depth + 1));
-}
-
-/** The `inactiveWhen` answers of a node's schema, in key order; null when the schema has none. */
-function appliesOf(node: GraphNode, definition: NodeDefinition, schema: ReturnType<typeof effectiveParameterSchema>): string | null {
-  const keys = Object.keys(schema).filter((key) => schema[key]?.inactiveWhen !== undefined);
-  if (keys.length === 0) return null;
-  const values = resolveStored(node, definition).values;
-  return keys.map((key) => `${key}:${schema[key]?.inactiveWhen?.(values) ?? ""}`).join("\u0000");
-}
 
 /** Why one node's change is not values-only, or null when it is. */
 function nodeMovedMoreThanValues(before: GraphNode, after: GraphNode, registry: NodeRegistryView): string | null {
