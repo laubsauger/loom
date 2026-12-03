@@ -95,6 +95,22 @@ function graftAsyncValidation(
     };
   }
 
+  // T2005b: the async path, as Dawn takes it: the promise rejects with a GPUPipelineError
+  // (reason "validation") carrying the compiler's message, and no scope hears about it.
+  for (const method of ["createRenderPipelineAsync", "createComputePipelineAsync"] as const) {
+    const original = mutable[method] as ((descriptor: Record<string, unknown>) => Promise<object>) | undefined;
+    if (typeof original !== "function") continue;
+    mutable[method] = (descriptor: Record<string, unknown>): Promise<object> => {
+      for (const stage of ["vertex", "fragment", "compute"]) {
+        const module = (descriptor[stage] as { module?: unknown } | undefined)?.module;
+        const source = typeof module === "object" && module !== null ? moduleSources.get(module) : undefined;
+        const message = source === undefined ? null : validateShader(source);
+        if (message !== null) return Promise.reject(Object.assign(new Error(message), { name: "GPUPipelineError", reason: "validation" }));
+      }
+      return original.call(device, descriptor);
+    };
+  }
+
   mutable["pushErrorScope"] = (filter: string): void => {
     scopes.push({ filter, errors: [] });
   };

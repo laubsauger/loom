@@ -2899,6 +2899,13 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
       const unsubscribe = active.gpu.onError((error: unknown) => {
         asyncErrors.push(error);
       });
+      /**
+       * T2005b: the new passes' pipelines, asked of the device's async path. The device
+       * compiles them off this thread (Dawn on its workers, a browser in its GPU process's),
+       * and the installed program keeps rendering until they are ready: a switch-in lands a
+       * few frames late instead of stopping the frame loop for the whole compile.
+       */
+      const pipelines: Array<Promise<unknown>> = [];
       try {
         resources = buildResources(
           active.gpu,
@@ -2911,9 +2918,15 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
           undefined,
           verdicts,
           warmEffects?.gpu === active.gpu ? warmEffects : undefined,
+          pipelines,
         );
         preparations = createEnvironmentPreparation(active.gpu, read.passes, read.resources, resources);
         stats.syncMs = performance.now() - buildStarted;
+        // A failed pipeline is the same `VGPU-COMPILE-FAILED` that `compileSync` reports
+        // through `gpu.onError`, so it joins the verdicts below exactly as that one did.
+        for (const settled of await Promise.allSettled(pipelines)) {
+          if (settled.status === "rejected") asyncErrors.push(settled.reason);
+        }
         // Twice, deliberately: the first settle drains the tracked error-scope pops, whose
         // handlers only THEN enqueue the listener delivery; the second drains those.
         await active.gpu.settled();

@@ -292,7 +292,9 @@ describe("T49 Phase 1 exit — one output feeds multiple consumers without dupli
       await backend.compile(plan);
       const calls = host.instrumentation?.calls;
       const effectPasses = plan.passes.filter((pass) => pass.kind !== "swap" && pass.kind !== "loop").length;
-      expect(calls?.createRenderPipeline).toBe(effectPasses);
+      // T2005b: through the device's async path, none synchronously.
+      expect(calls?.createRenderPipelineAsync).toBe(effectPasses);
+      expect(calls?.createRenderPipeline).toBe(0);
       // T1705b: plus the one fullscreen vertex module vgpu 0.6.0 builds and every effect shares.
       expect(calls?.createShaderModule).toBe(effectPasses + 1);
     } finally {

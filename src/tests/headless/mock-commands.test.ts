@@ -171,7 +171,7 @@ describe("T46 — what the real catalogue asks the GPU for", () => {
     expect(after.calls.createBuffer - before.calls.createBuffer).toBe(2);
     // And no new PROGRAMS: three distinct shaders before, three after.
     expect(after.calls.createShaderModule).toBe(before.calls.createShaderModule);
-    expect(after.calls.createRenderPipeline).toBe(before.calls.createRenderPipeline);
+    expect(after.calls.createRenderPipelineAsync).toBe(before.calls.createRenderPipelineAsync);
   });
 
   /**
@@ -282,7 +282,7 @@ describe("T46 — what the real catalogue asks the GPU for", () => {
       const editedPlan = compileParityGraph(edited, nominalCapabilities());
       await backend.compile(editedPlan);
 
-      expect(instrumentation().calls.createRenderPipeline).toBe(baseline.createRenderPipeline);
+      expect(instrumentation().calls.createRenderPipelineAsync).toBe(baseline.createRenderPipelineAsync);
       expect(instrumentation().calls.createShaderModule).toBe(baseline.createShaderModule);
       expect(instrumentation().calls.createBindGroup).toBe(baseline.createBindGroup);
       expect(backend.status.resourceBuilds).toBe(buildsBefore);
@@ -302,7 +302,7 @@ describe("T46 — what the real catalogue asks the GPU for", () => {
     const { backend, instrumentation } = await harness();
     try {
       await backend.compile(compileParityGraph(gradientLevelsGraph(), nominalCapabilities()));
-      const baseline = instrumentation().calls.createRenderPipeline;
+      const baseline = instrumentation().calls.createRenderPipelineAsync;
 
       const extended = gradientLevelsGraph();
       extended.nodes["extra"] = {
@@ -330,7 +330,7 @@ describe("T46 — what the real catalogue asks the GPU for", () => {
       await backend.compile(extendedPlan);
 
       // A shader the device has never seen: a new module AND a new pipeline.
-      expect(instrumentation().calls.createRenderPipeline).toBeGreaterThan(baseline);
+      expect(instrumentation().calls.createRenderPipelineAsync).toBeGreaterThan(baseline);
     } finally {
       backend.dispose();
     }
@@ -352,7 +352,10 @@ describe("T46 — what the real catalogue asks the GPU for", () => {
     const { passCount, calls } = await renderAndCount(solidGraph());
     expect(passCount).toBe(2);
     expect(calls.createShaderModule).toBe(3);
-    expect(calls.createRenderPipeline).toBe(2);
+    // T2005b: asked of the device's async path, so a structural compile does not stop the
+    // frame loop; none is built synchronously.
+    expect(calls.createRenderPipelineAsync).toBe(2);
+    expect(calls.createRenderPipeline).toBe(0);
     expect(calls.createBindGroupLayout).toBe(2);
     expect(calls.createBindGroup).toBe(2);
     // Solid declares `color`; Output declares nothing. One parameterised pass, one buffer.
@@ -361,7 +364,7 @@ describe("T46 — what the real catalogue asks the GPU for", () => {
     expect(calls.createBuffer).toBe(2);
     expect(calls.createCommandEncoder).toBe(1);
     // Nothing in v1 emits a compute pass or a query set (§V58).
-    expect(calls.createComputePipeline).toBe(0);
+    expect(calls.createComputePipeline + calls.createComputePipelineAsync).toBe(0);
     expect(calls.createQuerySet).toBe(0);
   });
 

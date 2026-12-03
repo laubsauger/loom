@@ -249,7 +249,8 @@ describe("§T1507b — a bypassed layer's passes are built ahead of its switch-o
       // The case the counts must not swallow: without the warm-up the same switch builds.
       expect(cold.backend.status.lastBuild?.effectsWarmed).toBeUndefined();
       expect(cold.counted().createShaderModule).toBeGreaterThan(0);
-      expect(cold.counted().createRenderPipeline).toBeGreaterThan(0);
+      // T2005b: a switch asks for its pipelines through the async path.
+      expect(cold.counted().createRenderPipelineAsync).toBeGreaterThan(0);
 
       // And the switched-on picture is the one a backend that never warmed renders.
       warmed.backend.render(warmInstalled, inputsAt(2));

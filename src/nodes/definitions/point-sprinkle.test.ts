@@ -79,7 +79,7 @@ describe("Sprinkle — what it publishes (T1888b)", () => {
     expect(result.scratch?.find((entry) => entry.key === "@points")).toMatchObject({ kind: "bufferPair", swap: false });
   });
 
-  it("reaches the triangles through the buffer the mesh claim names, in both passes, and walks them in ONE invocation", () => {
+  it("reaches the triangles through the buffer the mesh claim names, in both passes, and binds them in ONE workgroup", () => {
     const [bind, sample] = passesOf(compile({ count: 300 }));
     for (const pass of [bind, sample]) {
       expect(pass?.buffers.find((entry) => entry.binding === "meshIndices")?.resourceId).toBe("mesh_body:meshIndices");

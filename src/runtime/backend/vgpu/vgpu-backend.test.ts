@@ -240,6 +240,8 @@ describe("vgpu backend — uniform updates (§V5)", () => {
     expect(backend.status.resourceBuilds).toBe(buildsBefore);
     expect(after["createShaderModule"]).toBe(before["createShaderModule"]);
     expect(after["createRenderPipeline"]).toBe(before["createRenderPipeline"]);
+    // T2005b: a compile asks for pipelines through the async path; neither may move.
+    expect(after["createRenderPipelineAsync"]).toBe(before["createRenderPipelineAsync"]);
     expect(after["createBindGroupLayout"]).toBe(before["createBindGroupLayout"]);
     expect(after["createBuffer"]).toBe(before["createBuffer"]);
   });
@@ -261,6 +263,7 @@ describe("vgpu backend — uniform updates (§V5)", () => {
     expect(second.id).toBe(first.id);
     expect(backend.status.resourceBuilds).toBe(buildsBefore);
     expect(snapshot(host.instrumentation)["createRenderPipeline"]).toBe(before["createRenderPipeline"]);
+    expect(snapshot(host.instrumentation)["createRenderPipelineAsync"]).toBe(before["createRenderPipelineAsync"]);
   });
 
   /** Control case: without this the test above could pass for a backend that never rebuilds. */
@@ -1465,6 +1468,8 @@ describe("vgpu backend — per-resource reuse across recompiles (T143, §V22)", 
       resourcesReused: 4,
       effectsBuilt: 1,
       effectsReused: 3,
+      // T1882b: the main-thread share of the build, a measurement.
+      syncMs: expect.any(Number),
     });
     // Only the new pass compiled a shader — carried effects skipped compilation.
     expect(snapshot(host.instrumentation).createShaderModule).toBe(shaderModules + 1);
@@ -1484,6 +1489,8 @@ describe("vgpu backend — per-resource reuse across recompiles (T143, §V22)", 
       resourcesReused: 4,
       effectsBuilt: 1, // generate
       effectsReused: 2, // feedback + composite
+      // T1882b: the main-thread share of the build, a measurement.
+      syncMs: expect.any(Number),
     });
   });
 
@@ -1495,6 +1502,8 @@ describe("vgpu backend — per-resource reuse across recompiles (T143, §V22)", 
       resourcesReused: 0,
       effectsBuilt: 3,
       effectsReused: 0,
+      // T1882b: the main-thread share of the build, a measurement.
+      syncMs: expect.any(Number),
     });
   });
 });

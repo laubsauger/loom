@@ -6,11 +6,12 @@ import { frameFromClock } from "../../domain/types/frame.ts";
 import type { GraphNode } from "../../domain/types/graph.ts";
 import type { PointAttributeType } from "../../points/attributes.ts";
 import { meshLayout, meshSourceIdsFor, packMeshAttributes, packMeshIndices } from "../../points/mesh.ts";
-import { sprinkleRand, sprinkleReference } from "../../points/sprinkle.ts";
+import { sprinkleRand, sprinkleReference, sprinkleTable } from "../../points/sprinkle.ts";
 import { createVgpuBackend } from "../../runtime/backend/vgpu/vgpu-backend.ts";
 import { nodeGpuHost, probeDawn } from "../../runtime/backend/vgpu/node-gpu-host.ts";
 import { compileCurveGraph, curveEdge, curveGraph, curveNode, drawnTo, mappedTo } from "./curve-test-support.ts";
-import { SPRINKLE_STATE_KEY, sprinkleAttributes } from "./point-sprinkle.ts";
+import { SPRINKLE_CUMULATIVE_KEY, SPRINKLE_STATE_KEY, sprinkleAttributes } from "./point-sprinkle.ts";
+import { SPRINKLE_BIND_TILE } from "../shaders/sprinkle.wgsl.ts";
 import { pointStorageId } from "./point-storage.ts";
 import { pointRegionSlice } from "./test-support.ts";
 
@@ -82,6 +83,8 @@ interface Bound {
   readonly surface: number[][];
   /** stamp, bound, fresh, last, total bits, binds. */
   readonly state: Uint32Array;
+  /** The bind pass's running sum, one f32 per triangle. */
+  readonly cumulative: Float32Array;
 }
 
 interface Stage {
@@ -157,6 +160,7 @@ async function onStage<T>(body: (stage: Stage) => Promise<T>): Promise<T> {
           uv: rows("uv", 2, 2),
           surface: rows("surface", 4, 4),
           state: new Uint32Array(await backend.readBuffer(scratchResourceId("sprinkle_roots", SPRINKLE_STATE_KEY))),
+          cumulative: new Float32Array(await backend.readBuffer(scratchResourceId("sprinkle_roots", SPRINKLE_CUMULATIVE_KEY))),
         };
       },
     });
@@ -216,6 +220,38 @@ describe("Sprinkle on Dawn (T1888b)", () => {
       expect(bound.id[index]).toBe(index);
       expect(bound.seed[index]).toBe(sprinkleRand(5, index));
     }
+  });
+
+  /**
+   * T2004b: the bind's lanes weigh the triangles side by side, a tile at a time, and one lane
+   * adds them up. A mesh of more than two tiles, and not a whole number of tiles or lanes, so
+   * every triangle is weighed by a lane of its own stride in a tile of its own: a lane that
+   * skipped or doubled one, a tile's sum not carried into the next, or a sum in another order,
+   * would read back other bits. The areas are exact (axis-aligned right triangles of dyadic
+   * sides whose squares fit an f32, so the length is a perfect square root), and every third
+   * one is (1 + 2⁻⁶) × 2⁻¹³: the running sum rounds at it, never at a tie, so its order shows
+   * and nothing else can; every 97th has no area.
+   */
+  it("a mesh of several bind tiles: the running sum is the reference's to the bit", async () => {
+    const triangles = 2 * SPRINKLE_BIND_TILE + 37;
+    const positions: Vec3[] = [];
+    const indices: number[] = [];
+    for (let t = 0; t < triangles; t += 1) {
+      const tiny = t % 3 === 0;
+      const width = tiny ? 1 + 2 ** -6 : 1 + (t % 7) / 8;
+      const height = t % 97 === 0 ? 0 : tiny ? 2 ** -13 : 1 + (t % 5) / 32;
+      const z = t / 2;
+      positions.push([0, 0, z], [width, 0, z], [0, height, z]);
+      indices.push(3 * t, 3 * t + 1, 3 * t + 2);
+    }
+    const strip: TestMesh = { positions, indices };
+    const expected = sprinkleTable({ positions: positions.flat(), indices });
+    const bound = await sprinkled(strip, { count: 4096, seed: 3 });
+    expect(new Uint32Array(bound.cumulative.buffer, bound.cumulative.byteOffset, triangles)).toEqual(new Uint32Array(expected.cumulative.buffer));
+    expect(bound.state[3]).toBe(expected.last);
+    expect(bound.state[4]).toBe(new Uint32Array(new Float32Array([expected.total]).buffer)[0]);
+    const points = reference(strip, 3, 4096);
+    expect(bound.prim.map((prim) => prim[3])).toEqual(points.map((point) => point.triangle));
   });
 
   it("points per triangle follow area: 3 to 1, none on the triangle without area", async () => {

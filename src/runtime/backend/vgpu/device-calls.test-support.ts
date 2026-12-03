@@ -42,11 +42,14 @@ export function countDeviceCalls(host: MockGpuHost): DeviceCalls {
     });
     return encoder;
   });
-  const createPipeline = device.createRenderPipeline.bind(device);
-  vi.spyOn(device, "createRenderPipeline").mockImplementation((descriptor) => {
-    seen.pipelines += 1;
-    return createPipeline(descriptor);
-  });
+  // T2005b: a compile asks for its pipelines through the async path; both are counted.
+  for (const name of ["createRenderPipeline", "createRenderPipelineAsync"] as const) {
+    const create = (device[name] as (...args: unknown[]) => unknown).bind(device);
+    vi.spyOn(device, name).mockImplementation(((...args: unknown[]) => {
+      seen.pipelines += 1;
+      return create(...args);
+    }) as never);
+  }
   return seen;
 }
 
@@ -83,7 +86,8 @@ export function countBuildsAndWrites(host: MockGpuHost): DeviceBuilds {
     seen.writes.push({ offset: args[1] as number, floats: [...new Float32Array(copy)], words: [...new Uint32Array(copy)] });
     write(...args);
   }) as never);
-  for (const name of ["createShaderModule", "createComputePipeline", "createRenderPipeline"] as const) {
+  // T2005b: pipelines of both paths, since a compile asks for them asynchronously.
+  for (const name of ["createShaderModule", "createComputePipeline", "createRenderPipeline", "createComputePipelineAsync", "createRenderPipelineAsync"] as const) {
     const create = (device[name] as (...args: unknown[]) => unknown).bind(device);
     vi.spyOn(device, name).mockImplementation(((...args: unknown[]) => {
       if (name === "createShaderModule") seen.modules += 1;
