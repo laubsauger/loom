@@ -1,5 +1,5 @@
 import { renderRangeHolderFor } from "./render-range.ts";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { CSSProperties, DragEvent as ReactDragEvent, ReactNode, RefObject } from "react";
 import { ReactFlowProvider, useConnection, useNodesInitialized, useReactFlow } from "@xyflow/react";
 import type { Viewport } from "@xyflow/react";
@@ -575,6 +575,13 @@ function GraphPaneInner({
     () => createCameraGizmoStore({ editor: parameterEditor, readPose: readCameraPose }),
     [parameterEditor, readCameraPose],
   );
+  /**
+   * B325: the document as of its last structural revision, which is what a look tile's name
+   * is read from. Keyed on the `graph` prop, the tiles were rebuilt for a bank's value (the
+   * pane renders for one, `canvasShows`), and `renderPreview` with them, which re-keys the
+   * canvas context and re-renders every node view: a Panel's body laid its board out again.
+   */
+  const structureGraph = useSyncExternalStore(structure.subscribe, structure.get);
 
   /**
    * §T1732b — THE TILES THAT CAN BE LOOKED AROUND: a picture drawn through a camera node (a
@@ -603,12 +610,12 @@ function GraphPaneInner({
           : framing === local
             ? cameraGizmos
             : rekeyedOrbitStore(cameraGizmos, () => framing);
-      const name = framing === null ? null : (graph.nodes[framing]?.label ?? framing);
+      const name = framing === null ? null : (structureGraph.nodes[framing]?.label ?? framing);
       const held = framing === null ? "" : (poseSaid(framing)?.held ?? "");
       tiles.set(local, lookOrMove(rekeyedOrbitStore(lookStore, () => renderer), move, name, held));
     }
     return tiles;
-  }, [cameraGizmos, compiledOutputs, graph, localOf, lookStore, poseSaid, readCameraPose]);
+  }, [cameraGizmos, compiledOutputs, structureGraph, localOf, lookStore, poseSaid, readCameraPose]);
 
   /**
    * T892 — WHICH TILES ARE OFFERED A CAMERA, for the overlay layer at the bottom of this
