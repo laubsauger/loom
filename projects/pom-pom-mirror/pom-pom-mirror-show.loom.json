@@ -7797,9 +7797,9 @@
           "curve": "smooth",
           "morph": 0,
           "morphs": "{\n  \"version\": 1,\n  \"records\": []\n}\n",
-          "presets": "{\n  \"version\": 1,\n  \"presets\": [\n    {\n      \"name\": \"Fixture\",\n      \"values\": {\n        \"kernel_shell\": {\n          \"capacity\": 18394\n        },\n        \"kernel_inner\": {\n          \"capacity\": 18394\n        },\n        \"kernel_velvetskin\": {\n          \"capacity\": 18394\n        },\n        \"kernel_suit_skin\": {\n          \"capacity\": 18394\n        },\n        \"kernel_silk_body\": {\n          \"capacity\": 18394\n        }\n      },\n      \"on\": {\n        \"source_body\": false\n      },\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Live\",\n      \"values\": {\n        \"kernel_shell\": {\n          \"capacity\": 18439\n        },\n        \"kernel_inner\": {\n          \"capacity\": 18439\n        },\n        \"kernel_velvetskin\": {\n          \"capacity\": 18439\n        },\n        \"kernel_suit_skin\": {\n          \"capacity\": 18439\n        },\n        \"kernel_silk_body\": {\n          \"capacity\": 18439\n        }\n      },\n      \"on\": {\n        \"source_body\": true\n      },\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    }\n  ]\n}\n",
+          "presets": "{\n  \"version\": 1,\n  \"presets\": [\n    {\n      \"name\": \"Fixture\",\n      \"values\": {\n        \"kernel_shell\": {\n          \"capacity\": 18394\n        },\n        \"kernel_inner\": {\n          \"capacity\": 18394\n        },\n        \"kernel_velvetskin\": {\n          \"capacity\": 18394\n        },\n        \"kernel_suit_skin\": {\n          \"capacity\": 18394\n        },\n        \"kernel_silk_body\": {\n          \"capacity\": 18394\n        },\n        \"kernel_filaments\": {\n          \"snap\": 1000\n        }\n      },\n      \"on\": {\n        \"source_body\": false\n      },\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Live\",\n      \"values\": {\n        \"kernel_shell\": {\n          \"capacity\": 18439\n        },\n        \"kernel_inner\": {\n          \"capacity\": 18439\n        },\n        \"kernel_velvetskin\": {\n          \"capacity\": 18439\n        },\n        \"kernel_suit_skin\": {\n          \"capacity\": 18439\n        },\n        \"kernel_silk_body\": {\n          \"capacity\": 18439\n        },\n        \"kernel_filaments\": {\n          \"snap\": 60\n        }\n      },\n      \"on\": {\n        \"source_body\": true\n      },\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    }\n  ]\n}\n",
           "select": "",
-          "targets": "kernel_shell.capacity kernel_inner.capacity kernel_velvetskin.capacity kernel_suit_skin.capacity source_body.@on kernel_silk_body.capacity"
+          "targets": "kernel_shell.capacity kernel_inner.capacity kernel_velvetskin.capacity kernel_suit_skin.capacity source_body.@on kernel_silk_body.capacity kernel_filaments.snap"
         },
         "position": {
           "x": -960,
@@ -9666,7 +9666,8 @@
               }
             },
             "mode": "expression"
-          }
+          },
+          "snap": 1000
         },
         "position": {
           "x": 480,
