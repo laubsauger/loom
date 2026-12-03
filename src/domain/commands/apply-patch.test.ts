@@ -7,6 +7,9 @@ import { z } from "zod";
 import { createComponentHarness, graphOf, instanceNode, node } from "../components/test-support.ts";
 import { flattenComponents } from "../../compiler/flatten.ts";
 import { COMPONENT_OVERRIDES_STATE_KEY } from "../components/instance.ts";
+import { createGraphStore } from "../graph/store.ts";
+import { createTestRegistry } from "../../nodes/registry/test-nodes.ts";
+import { createDomainBus } from "./index.ts";
 
 /**
  * `graph.applyPatch` invariants: §V13 §V14 §V32 §V33 §V34 §V35 §V36 §V40.
@@ -1091,6 +1094,36 @@ describe("graph.applyPatch — op() reference cycles refused at write time (T331
       "Parameter reference chain is circular: solid1.amount → solid1.label → solid1.amount.",
     );
     expect(graph()).toBe(snapshot);
+  });
+
+  /**
+   * T2008b — a write is asked the cycle question when it READS something its node did not:
+   * a ring's edges are reads, so a write with no new read closes none. A look recall writes
+   * forty nodes, and asking each one copied and walked the whole document (10 ms of a 13 ms
+   * recall on the pom-pom show). Held on a ring that ARRIVED with the document (§V264): a
+   * value written on a node it passes through is not this edit's ring and lands; a write
+   * that adds a read on that node is still asked, and the ring through it refuses it.
+   */
+  it("T2008b — a write reading nothing new lands on a node a document's ring passes through; one that adds a read is still asked", async () => {
+    const read = (source: string) => ({ mode: "expression", bindings: { expression: { kind: "expression", source }, static: { kind: "static", value: 0 } } });
+    const solid = (id: string, other: string) => ({
+      id, type: "test.solid", definitionVersion: 1, position: { x: 0, y: 0 }, label: id,
+      parameters: { amount: read(`op('${other}').par.amount`) },
+    });
+    const store = createGraphStore({ initialGraph: { revision: 1, nodes: { solid1: solid("solid1", "solid2"), solid2: solid("solid2", "solid1") }, edges: {}, groups: {} } as never });
+    const { bus } = createDomainBus({ store, registry: createTestRegistry().view() });
+    const write = (parameters: Record<string, unknown>) =>
+      bus.execute("graph.applyPatch", patch(store.view.getRevision(), [{ op: "setParameters", nodeId: "solid1", parameters } as never]), ctx());
+
+    const value = await write({ color: [1, 0, 0, 1] });
+    expect(value.diagnostics.filter((d) => d.code === "parameter.referenceCycle")).toEqual([]);
+    expect(value.status).toBe("applied");
+    // The bare value moved the slot's retained static and kept the read: still no new read.
+    expect((await write({ amount: 0.25 })).status).toBe("applied");
+
+    const reading = await write({ amount: read("op('solid2').par.amount + op('solid2').par.label") });
+    expect(reading.status).toBe("rejected");
+    expect(reading.diagnostics.some((d) => d.code === "parameter.referenceCycle")).toBe(true);
   });
 
   it("still accepts an acyclic cross-node reference", async () => {

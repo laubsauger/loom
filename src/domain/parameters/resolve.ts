@@ -1465,6 +1465,9 @@ function resolveSchemaWith(
  * consumers that never named `NodeDefinition` can reach it too, and one of them (`pulse.ts`)
  * was invisible to the first census FOR EXACTLY THAT REASON.
  */
+/** T2008b: `effectiveParameterSchema`'s answer per frozen stored record and definition. */
+const SCHEMA_OF_FROZEN = new WeakMap<Readonly<Record<string, unknown>>, WeakMap<ParameterSchemaSource, ParameterSchema>>();
+
 export interface ParameterSchemaSource {
   readonly parameters: ParameterSchema;
   parametersFor?(stored: Readonly<Record<string, unknown>>): ParameterSchema;
@@ -1500,7 +1503,26 @@ export function effectiveParameterSchema(
   definition: ParameterSchemaSource | undefined,
   stored: Readonly<Record<string, unknown>>,
 ): ParameterSchema {
-  return definition?.parametersFor?.(stored) ?? definition?.parameters ?? {};
+  const declared = definition?.parameters ?? {};
+  const reflect = definition?.parametersFor;
+  if (definition === undefined || reflect === undefined) return declared;
+  // T2008b: a FROZEN record (every node the store hands out) cannot change, and a schema is
+  // the definition's pure function of it, so it is reflected once. A point kernel's reflects
+  // its WGSL, and a flattening asked it of every node of every revision: 2.8 ms of a 3.6 ms
+  // flattening on the pom-pom show (2026-12-03). A record that may still change (an immer
+  // draft, a copy being built) is asked every time, as before.
+  if (!Object.isFrozen(stored)) return reflect.call(definition, stored) ?? declared;
+  let byDefinition = SCHEMA_OF_FROZEN.get(stored);
+  if (byDefinition === undefined) {
+    byDefinition = new WeakMap();
+    SCHEMA_OF_FROZEN.set(stored, byDefinition);
+  }
+  let schema = byDefinition.get(definition);
+  if (schema === undefined) {
+    schema = reflect.call(definition, stored) ?? declared;
+    byDefinition.set(definition, schema);
+  }
+  return schema;
 }
 
 /**

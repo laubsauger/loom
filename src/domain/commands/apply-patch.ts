@@ -33,6 +33,7 @@ import { kindOf, roleFromText } from "../graph/node-kinds.ts";
 import { sourceReferenceForInput } from "../graph/source-references.ts";
 import { defaultParameters, undeclaredKeys, validateParameters } from "../parameters/validate.ts";
 import { bindCycleDiagnostics } from "../parameters/bind-cycles.ts";
+import { keyReads } from "../graph/parameter-dependencies.ts";
 import { effectiveParameterSchema } from "../parameters/resolve.ts";
 import { isParameterSlot, withBinding } from "../parameters/slots.ts";
 import type { ParameterValue } from "../types/parameters.ts";
@@ -399,6 +400,16 @@ export function dropUnusedTies(draft: GraphDocument): TieId[] {
   }
   if (Object.keys(ties).length === 0) delete draft.ties;
   return dropped;
+}
+
+/** T2008b: every read a node's parameters make (`keyReads`), each as one comparable string. */
+function readsOf(parameters: GraphNode["parameters"]): ReadonlySet<string> {
+  return new Set(keyReads(parameters).map((read) => JSON.stringify(read)));
+}
+
+/** T2008b: whether `parameters` read anything `before` did not. */
+function addsRead(before: ReadonlySet<string>, parameters: GraphNode["parameters"]): boolean {
+  return keyReads(parameters).some((read) => !before.has(JSON.stringify(read)));
 }
 
 function executeOperation(
@@ -983,6 +994,7 @@ function executeOperation(
         run.diagnostics.push(...invalid);
         throw new PatchAbort();
       }
+      const readsBefore = relativeId === undefined ? readsOf(node.parameters) : null;
       for (const key of removed) delete node.parameters[key];
       for (const [key, value] of Object.entries(writes)) {
         const existing = node.parameters[key];
@@ -1009,8 +1021,16 @@ function executeOperation(
       // loop no bind check and no texture topo sort can see, and the runtime guard that
       // names it is a mitigation, not the gate — a document should never hold the cycle
       // in the first place.
-      if (relativeId === undefined) refuseReferenceCycle(node.id);
-      else {
+      //
+      // T2008b: asked only when the write READS something the node did not read before. A
+      // ring's edges are the nodes' reads (`keyReads`), and this write moves no name, so with
+      // no new read it adds no edge and closes no ring (a ring already in the document is not
+      // this edit's, §V264). The check copies the whole draft (`current`) and, with component
+      // instances, flattens it, once per node written: a look recall writing forty nodes paid
+      // that forty times (10 ms of a 13 ms recall on the pom-pom show, 2026-12-03).
+      if (readsBefore !== null) {
+        if (addsRead(readsBefore, node.parameters)) refuseReferenceCycle(node.id);
+      } else if (relativeId !== undefined) {
         // Plain replacements cannot add parameter-slot expression/bind edges (§B293).
         // Keep the definition untouched; flattening and detach project these same overrides.
         const overrides = { ...readComponentInstance(owner)!.overrides };
