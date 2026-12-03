@@ -210,6 +210,16 @@ seconds). Engine side: SPEC T1882b.
 - The app renders at full rate when its window is covered or minimised. Not yet checked: output on a second screen.
 - Open: silks against Lock room (needs the performer at the camera); range setup on site.
 
+## 2026-12-03: the body's distance is measured, not grown
+
+- Latest file: `dancer-mapping-40`. Open it instead of 39.
+- New stock node `distance` (T1997b): the signed distance from every pixel to the contour of any shape. `distance_body` reads `wgsl_mask` (red, threshold 0.5, pixels, reach 400) at the mask's size, 405x720.
+- `wgsl_reach` no longer grows the distance outward a few texels per step (sixteen neighbours, six substeps a frame). It reads `distance_body` and only eases it (`ease`); `feedback_reach` runs one substep. Every look that reads `wgsl_pack` (rings, ripple, tide, ink, petri, the halo) now has the true distance in the frame the body moves, not up to a second later far from the body.
+- Seen on `rings`, clip source: bands follow the outline and stay steady over six frames spread across one second.
+- Passes 117 to 129. Frame GPU 11 to 18 ms before and 13 to 18 ms after, both read while another session rendered on the same GPU, so the two are not told apart. Measure again on a quiet machine (T1998b).
+- Start the app with `pnpm desktop:preview` while other sessions edit the engine: it serves a build, so their edits do not reload the page under the show (owner, 2026-12-03).
+- Not done (T1998b): flames that leave the body along the Distance node's Normal; the aura and form blurs (`blur_aura`, `blur_form`) rebuilt on the distance; the camera source, where the mask's edge is noisier than the clip's.
+
 ## Pick up here (written 2026-11-30, end of session)
 
 State: everything is committed and pushed. Latest file `dancer-mapping-39`. The desktop app is stopped.
