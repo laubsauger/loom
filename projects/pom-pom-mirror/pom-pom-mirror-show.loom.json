@@ -3948,17 +3948,6 @@
           "portId": "more"
         }
       },
-      "ed_bl_wgsl_uvglow_out__output_stage_input": {
-        "id": "ed_bl_wgsl_uvglow_out__output_stage_input",
-        "source": {
-          "nodeId": "nd_bl_wgsl_uvglow",
-          "portId": "out"
-        },
-        "target": {
-          "nodeId": "nd_out",
-          "portId": "input"
-        }
-      },
       "ed_fog_06_sdf_vents": {
         "id": "ed_fog_06_sdf_vents",
         "source": {
@@ -3969,6 +3958,299 @@
           "nodeId": "nd_kernel_fog_vents",
           "portId": "sdf"
         }
+      },
+      "ed_mv_bloom_grade": {
+        "id": "ed_mv_bloom_grade",
+        "source": {
+          "nodeId": "nd_mv_bloompyramid_mv",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_mv_wgsl_mv_grade",
+          "portId": "more"
+        },
+        "order": 0
+      },
+      "ed_mv_dof_bloom": {
+        "id": "ed_mv_dof_bloom",
+        "source": {
+          "nodeId": "nd_mv_wgsl_mv_dof",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_mv_bloompyramid_mv",
+          "portId": "picture"
+        }
+      },
+      "ed_mv_dof_grade": {
+        "id": "ed_mv_dof_grade",
+        "source": {
+          "nodeId": "nd_mv_wgsl_mv_dof",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_mv_wgsl_mv_grade",
+          "portId": "input"
+        }
+      },
+      "ed_mv_drift_camera": {
+        "id": "ed_mv_drift_camera",
+        "source": {
+          "nodeId": "nd_mv_expression_drift",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_mv_expression_camera",
+          "portId": "in"
+        }
+      },
+      "ed_mv_drifta_driftb": {
+        "id": "ed_mv_drifta_driftb",
+        "source": {
+          "nodeId": "nd_mv_lag_drift_a",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_mv_lag_drift_b",
+          "portId": "in"
+        }
+      },
+      "ed_mv_driftb_drift": {
+        "id": "ed_mv_driftb_drift",
+        "source": {
+          "nodeId": "nd_mv_lag_drift_b",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_mv_expression_drift",
+          "portId": "in"
+        }
+      },
+      "ed_mv_floorgrid_lay": {
+        "id": "ed_mv_floorgrid_lay",
+        "source": {
+          "nodeId": "nd_mv_grid_mv_floor",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_mv_kernel_mv_floorlay",
+          "portId": "in"
+        }
+      },
+      "ed_mv_floorlay_geometry": {
+        "id": "ed_mv_floorlay_geometry",
+        "source": {
+          "nodeId": "nd_mv_kernel_mv_floorlay",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_mv_geometry_mv_floor",
+          "portId": "points"
+        }
+      },
+      "ed_mv_floorlay_tape": {
+        "id": "ed_mv_floorlay_tape",
+        "source": {
+          "nodeId": "nd_mv_kernel_mv_floorlay",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_mv_geometry_mv_tape",
+          "portId": "points"
+        }
+      },
+      "ed_mv_follow_drifta": {
+        "id": "ed_mv_follow_drifta",
+        "source": {
+          "nodeId": "nd_mv_automation_follow",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_mv_lag_drift_a",
+          "portId": "in"
+        }
+      },
+      "ed_mv_follow_laga": {
+        "id": "ed_mv_follow_laga",
+        "source": {
+          "nodeId": "nd_mv_automation_follow",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_mv_lag_follow_a",
+          "portId": "in"
+        }
+      },
+      "ed_mv_grade_switch": {
+        "id": "ed_mv_grade_switch",
+        "source": {
+          "nodeId": "nd_mv_wgsl_mv_grade",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_mv_switch_stage",
+          "portId": "inputs"
+        },
+        "order": 1
+      },
+      "ed_mv_haze_dof": {
+        "id": "ed_mv_haze_dof",
+        "source": {
+          "nodeId": "nd_mv_wgsl_mv_haze",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_mv_wgsl_mv_dof",
+          "portId": "input"
+        }
+      },
+      "ed_mv_laga_lagb": {
+        "id": "ed_mv_laga_lagb",
+        "source": {
+          "nodeId": "nd_mv_lag_follow_a",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_mv_lag_follow_b",
+          "portId": "in"
+        }
+      },
+      "ed_mv_lagb_camera": {
+        "id": "ed_mv_lagb_camera",
+        "source": {
+          "nodeId": "nd_mv_lag_follow_b",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_mv_expression_camera",
+          "portId": "in"
+        }
+      },
+      "ed_mv_rendermv_dof_depth": {
+        "id": "ed_mv_rendermv_dof_depth",
+        "source": {
+          "nodeId": "nd_mv_render_mv",
+          "portId": "depth"
+        },
+        "target": {
+          "nodeId": "nd_mv_wgsl_mv_dof",
+          "portId": "more"
+        },
+        "order": 0
+      },
+      "ed_mv_rendermv_grade_depth": {
+        "id": "ed_mv_rendermv_grade_depth",
+        "source": {
+          "nodeId": "nd_mv_render_mv",
+          "portId": "depth"
+        },
+        "target": {
+          "nodeId": "nd_mv_wgsl_mv_grade",
+          "portId": "more"
+        },
+        "order": 1
+      },
+      "ed_mv_rendermv_haze": {
+        "id": "ed_mv_rendermv_haze",
+        "source": {
+          "nodeId": "nd_mv_render_mv",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_mv_wgsl_mv_haze",
+          "portId": "input"
+        }
+      },
+      "ed_mv_rendermv_haze_depth": {
+        "id": "ed_mv_rendermv_haze_depth",
+        "source": {
+          "nodeId": "nd_mv_render_mv",
+          "portId": "depth"
+        },
+        "target": {
+          "nodeId": "nd_mv_wgsl_mv_haze",
+          "portId": "more"
+        },
+        "order": 0
+      },
+      "ed_mv_rendermv_haze_lightdepth": {
+        "id": "ed_mv_rendermv_haze_lightdepth",
+        "source": {
+          "nodeId": "nd_mv_render_mv",
+          "portId": "lightDepth"
+        },
+        "target": {
+          "nodeId": "nd_mv_wgsl_mv_haze",
+          "portId": "more"
+        },
+        "order": 1
+      },
+      "ed_mv_shot_camera": {
+        "id": "ed_mv_shot_camera",
+        "source": {
+          "nodeId": "nd_mv_slider_shot",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_mv_expression_camera",
+          "portId": "in"
+        }
+      },
+      "ed_mv_studio_rendermv": {
+        "id": "ed_mv_studio_rendermv",
+        "source": {
+          "nodeId": "nd_wgsl_studio",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_mv_render_mv",
+          "portId": "environment"
+        }
+      },
+      "ed_mv_switch_output": {
+        "id": "ed_mv_switch_output",
+        "source": {
+          "nodeId": "nd_mv_switch_stage",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_out",
+          "portId": "input"
+        }
+      },
+      "ed_mv_tubegrid_kernel": {
+        "id": "ed_mv_tubegrid_kernel",
+        "source": {
+          "nodeId": "nd_mv_grid_mv_tubes",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_mv_kernel_mv_tubes",
+          "portId": "in"
+        }
+      },
+      "ed_mv_tubekernel_geometry": {
+        "id": "ed_mv_tubekernel_geometry",
+        "source": {
+          "nodeId": "nd_mv_kernel_mv_tubes",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_mv_geometry_mv_tubes",
+          "portId": "points"
+        }
+      },
+      "ed_mv_uvglow_switch": {
+        "id": "ed_mv_uvglow_switch",
+        "source": {
+          "nodeId": "nd_bl_wgsl_uvglow",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_mv_switch_stage",
+          "portId": "inputs"
+        },
+        "order": 0
       }
     },
     "groups": {},
@@ -16204,6 +16486,2117 @@
           "y": -480
         },
         "type": "slider"
+      },
+      "nd_mv_automation_follow": {
+        "definitionVersion": 1,
+        "id": "nd_mv_automation_follow",
+        "label": "automation_follow",
+        "parameters": {
+          "index": "playhead",
+          "indexValue": 0,
+          "sampleRate": 48000,
+          "lanes": "{\"version\":1,\"lanes\":[{\"id\":\"lane_px\",\"name\":\"px\",\"color\":\"series-1\",\"min\":-0.1,\"max\":0.3,\"clamp\":true,\"pre\":\"constant\",\"post\":\"constant\",\"stepped\":false,\"mute\":false,\"lock\":false,\"keys\":[{\"id\":\"px0\",\"t\":0,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px3\",\"t\":24000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px6\",\"t\":48000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px9\",\"t\":72000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px12\",\"t\":96000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px15\",\"t\":120000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px18\",\"t\":144000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px21\",\"t\":168000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px24\",\"t\":192000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px27\",\"t\":216000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px30\",\"t\":240000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px33\",\"t\":264000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px36\",\"t\":288000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px39\",\"t\":312000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px42\",\"t\":336000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px45\",\"t\":360000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px48\",\"t\":384000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px51\",\"t\":408000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px54\",\"t\":432000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px57\",\"t\":456000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px60\",\"t\":480000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px63\",\"t\":504000,\"v\":0.250524,\"interp\":\"cubic\"},{\"id\":\"px66\",\"t\":528000,\"v\":0.251987,\"interp\":\"cubic\"},{\"id\":\"px69\",\"t\":552000,\"v\":0.254229,\"interp\":\"cubic\"},{\"id\":\"px72\",\"t\":576000,\"v\":0.257089,\"interp\":\"cubic\"},{\"id\":\"px75\",\"t\":600000,\"v\":0.260404,\"interp\":\"cubic\"},{\"id\":\"px78\",\"t\":624000,\"v\":0.264014,\"interp\":\"cubic\"},{\"id\":\"px81\",\"t\":648000,\"v\":0.267758,\"interp\":\"cubic\"},{\"id\":\"px84\",\"t\":672000,\"v\":0.271473,\"interp\":\"cubic\"},{\"id\":\"px87\",\"t\":696000,\"v\":0.275,\"interp\":\"cubic\"},{\"id\":\"px90\",\"t\":720000,\"v\":0.278447,\"interp\":\"cubic\"},{\"id\":\"px93\",\"t\":744000,\"v\":0.282083,\"interp\":\"cubic\"},{\"id\":\"px96\",\"t\":768000,\"v\":0.285981,\"interp\":\"cubic\"},{\"id\":\"px99\",\"t\":792000,\"v\":0.290217,\"interp\":\"cubic\"},{\"id\":\"px102\",\"t\":816000,\"v\":0.294865,\"interp\":\"cubic\"},{\"id\":\"px105\",\"t\":840000,\"v\":0.3,\"interp\":\"cubic\"},{\"id\":\"px108\",\"t\":864000,\"v\":0.307359,\"interp\":\"cubic\"},{\"id\":\"px111\",\"t\":888000,\"v\":0.317091,\"interp\":\"cubic\"},{\"id\":\"px114\",\"t\":912000,\"v\":0.326894,\"interp\":\"cubic\"},{\"id\":\"px117\",\"t\":936000,\"v\":0.334465,\"interp\":\"cubic\"},{\"id\":\"px120\",\"t\":960000,\"v\":0.3375,\"interp\":\"cubic\"},{\"id\":\"px123\",\"t\":984000,\"v\":0.334971,\"interp\":\"cubic\"},{\"id\":\"px126\",\"t\":1008000,\"v\":0.328414,\"interp\":\"cubic\"},{\"id\":\"px129\",\"t\":1032000,\"v\":0.319371,\"interp\":\"cubic\"},{\"id\":\"px132\",\"t\":1056000,\"v\":0.309386,\"interp\":\"cubic\"},{\"id\":\"px135\",\"t\":1080000,\"v\":0.3,\"interp\":\"cubic\"},{\"id\":\"px138\",\"t\":1104000,\"v\":0.289314,\"interp\":\"cubic\"},{\"id\":\"px141\",\"t\":1128000,\"v\":0.276229,\"interp\":\"cubic\"},{\"id\":\"px144\",\"t\":1152000,\"v\":0.263486,\"interp\":\"cubic\"},{\"id\":\"px147\",\"t\":1176000,\"v\":0.253829,\"interp\":\"cubic\"},{\"id\":\"px150\",\"t\":1200000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px153\",\"t\":1224000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px156\",\"t\":1248000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px159\",\"t\":1272000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px162\",\"t\":1296000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px165\",\"t\":1320000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px168\",\"t\":1344000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px171\",\"t\":1368000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px174\",\"t\":1392000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px177\",\"t\":1416000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px180\",\"t\":1440000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px183\",\"t\":1464000,\"v\":0.254658,\"interp\":\"cubic\"},{\"id\":\"px186\",\"t\":1488000,\"v\":0.261427,\"interp\":\"cubic\"},{\"id\":\"px189\",\"t\":1512000,\"v\":0.255814,\"interp\":\"cubic\"},{\"id\":\"px192\",\"t\":1536000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px195\",\"t\":1560000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px198\",\"t\":1584000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px201\",\"t\":1608000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px204\",\"t\":1632000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px207\",\"t\":1656000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px210\",\"t\":1680000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px213\",\"t\":1704000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px216\",\"t\":1728000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px219\",\"t\":1752000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px222\",\"t\":1776000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px225\",\"t\":1800000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px228\",\"t\":1824000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px231\",\"t\":1848000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px234\",\"t\":1872000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px237\",\"t\":1896000,\"v\":0.250564,\"interp\":\"cubic\"},{\"id\":\"px240\",\"t\":1920000,\"v\":0.252944,\"interp\":\"cubic\"},{\"id\":\"px243\",\"t\":1944000,\"v\":0.255927,\"interp\":\"cubic\"},{\"id\":\"px246\",\"t\":1968000,\"v\":0.258279,\"interp\":\"cubic\"},{\"id\":\"px249\",\"t\":1992000,\"v\":0.260137,\"interp\":\"cubic\"},{\"id\":\"px252\",\"t\":2016000,\"v\":0.26138,\"interp\":\"cubic\"},{\"id\":\"px255\",\"t\":2040000,\"v\":0.261801,\"interp\":\"cubic\"},{\"id\":\"px258\",\"t\":2064000,\"v\":0.26138,\"interp\":\"cubic\"},{\"id\":\"px261\",\"t\":2088000,\"v\":0.260137,\"interp\":\"cubic\"},{\"id\":\"px264\",\"t\":2112000,\"v\":0.258279,\"interp\":\"cubic\"},{\"id\":\"px267\",\"t\":2136000,\"v\":0.255927,\"interp\":\"cubic\"},{\"id\":\"px270\",\"t\":2160000,\"v\":0.252944,\"interp\":\"cubic\"},{\"id\":\"px273\",\"t\":2184000,\"v\":0.250564,\"interp\":\"cubic\"},{\"id\":\"px276\",\"t\":2208000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px279\",\"t\":2232000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px282\",\"t\":2256000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px285\",\"t\":2280000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px288\",\"t\":2304000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px291\",\"t\":2328000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px294\",\"t\":2352000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px297\",\"t\":2376000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px300\",\"t\":2400000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px303\",\"t\":2424000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px306\",\"t\":2448000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px309\",\"t\":2472000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px312\",\"t\":2496000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px315\",\"t\":2520000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px318\",\"t\":2544000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px321\",\"t\":2568000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px324\",\"t\":2592000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px327\",\"t\":2616000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px330\",\"t\":2640000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px333\",\"t\":2664000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px336\",\"t\":2688000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px339\",\"t\":2712000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px342\",\"t\":2736000,\"v\":0.277344,\"interp\":\"cubic\"},{\"id\":\"px345\",\"t\":2760000,\"v\":0.339583,\"interp\":\"cubic\"},{\"id\":\"px348\",\"t\":2784000,\"v\":0.407031,\"interp\":\"cubic\"},{\"id\":\"px351\",\"t\":2808000,\"v\":0.45,\"interp\":\"cubic\"},{\"id\":\"px354\",\"t\":2832000,\"v\":0.470023,\"interp\":\"cubic\"},{\"id\":\"px357\",\"t\":2856000,\"v\":0.487963,\"interp\":\"cubic\"},{\"id\":\"px360\",\"t\":2880000,\"v\":0.503125,\"interp\":\"cubic\"},{\"id\":\"px363\",\"t\":2904000,\"v\":0.514815,\"interp\":\"cubic\"},{\"id\":\"px366\",\"t\":2928000,\"v\":0.522338,\"interp\":\"cubic\"},{\"id\":\"px369\",\"t\":2952000,\"v\":0.525,\"interp\":\"cubic\"},{\"id\":\"px372\",\"t\":2976000,\"v\":0.525,\"interp\":\"cubic\"},{\"id\":\"px375\",\"t\":3000000,\"v\":0.525,\"interp\":\"cubic\"},{\"id\":\"px378\",\"t\":3024000,\"v\":0.525,\"interp\":\"cubic\"},{\"id\":\"px381\",\"t\":3048000,\"v\":0.525,\"interp\":\"cubic\"},{\"id\":\"px384\",\"t\":3072000,\"v\":0.525,\"interp\":\"cubic\"},{\"id\":\"px387\",\"t\":3096000,\"v\":0.525,\"interp\":\"cubic\"},{\"id\":\"px390\",\"t\":3120000,\"v\":0.525,\"interp\":\"cubic\"},{\"id\":\"px393\",\"t\":3144000,\"v\":0.525,\"interp\":\"cubic\"},{\"id\":\"px396\",\"t\":3168000,\"v\":0.525,\"interp\":\"cubic\"},{\"id\":\"px399\",\"t\":3192000,\"v\":0.525,\"interp\":\"cubic\"},{\"id\":\"px402\",\"t\":3216000,\"v\":0.521355,\"interp\":\"cubic\"},{\"id\":\"px405\",\"t\":3240000,\"v\":0.511229,\"interp\":\"cubic\"},{\"id\":\"px408\",\"t\":3264000,\"v\":0.495839,\"interp\":\"cubic\"},{\"id\":\"px411\",\"t\":3288000,\"v\":0.476398,\"interp\":\"cubic\"},{\"id\":\"px414\",\"t\":3312000,\"v\":0.454123,\"interp\":\"cubic\"},{\"id\":\"px417\",\"t\":3336000,\"v\":0.430228,\"interp\":\"cubic\"},{\"id\":\"px420\",\"t\":3360000,\"v\":0.405928,\"interp\":\"cubic\"},{\"id\":\"px423\",\"t\":3384000,\"v\":0.382439,\"interp\":\"cubic\"},{\"id\":\"px426\",\"t\":3408000,\"v\":0.357332,\"interp\":\"cubic\"},{\"id\":\"px429\",\"t\":3432000,\"v\":0.323448,\"interp\":\"cubic\"},{\"id\":\"px432\",\"t\":3456000,\"v\":0.288454,\"interp\":\"cubic\"},{\"id\":\"px435\",\"t\":3480000,\"v\":0.261066,\"interp\":\"cubic\"},{\"id\":\"px438\",\"t\":3504000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px441\",\"t\":3528000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px444\",\"t\":3552000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px447\",\"t\":3576000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px450\",\"t\":3600000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px453\",\"t\":3624000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px456\",\"t\":3648000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px459\",\"t\":3672000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px462\",\"t\":3696000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px465\",\"t\":3720000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px468\",\"t\":3744000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px471\",\"t\":3768000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px474\",\"t\":3792000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px477\",\"t\":3816000,\"v\":0.25,\"interp\":\"cubic\"},{\"id\":\"px480\",\"t\":3840000,\"v\":0.25,\"interp\":\"cubic\"}]},{\"id\":\"lane_py\",\"name\":\"py\",\"color\":\"series-2\",\"min\":0.4,\"max\":1.1,\"clamp\":true,\"pre\":\"constant\",\"post\":\"constant\",\"stepped\":false,\"mute\":false,\"lock\":false,\"keys\":[{\"id\":\"py0\",\"t\":0,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py3\",\"t\":24000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py6\",\"t\":48000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py9\",\"t\":72000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py12\",\"t\":96000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py15\",\"t\":120000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py18\",\"t\":144000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py21\",\"t\":168000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py24\",\"t\":192000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py27\",\"t\":216000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py30\",\"t\":240000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py33\",\"t\":264000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py36\",\"t\":288000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py39\",\"t\":312000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py42\",\"t\":336000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py45\",\"t\":360000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py48\",\"t\":384000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py51\",\"t\":408000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py54\",\"t\":432000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py57\",\"t\":456000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py60\",\"t\":480000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py63\",\"t\":504000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py66\",\"t\":528000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py69\",\"t\":552000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py72\",\"t\":576000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py75\",\"t\":600000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py78\",\"t\":624000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py81\",\"t\":648000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py84\",\"t\":672000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py87\",\"t\":696000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py90\",\"t\":720000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py93\",\"t\":744000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py96\",\"t\":768000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py99\",\"t\":792000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py102\",\"t\":816000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py105\",\"t\":840000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py108\",\"t\":864000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py111\",\"t\":888000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py114\",\"t\":912000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py117\",\"t\":936000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py120\",\"t\":960000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py123\",\"t\":984000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py126\",\"t\":1008000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py129\",\"t\":1032000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py132\",\"t\":1056000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py135\",\"t\":1080000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py138\",\"t\":1104000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py141\",\"t\":1128000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py144\",\"t\":1152000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py147\",\"t\":1176000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py150\",\"t\":1200000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py153\",\"t\":1224000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py156\",\"t\":1248000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py159\",\"t\":1272000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py162\",\"t\":1296000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py165\",\"t\":1320000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py168\",\"t\":1344000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py171\",\"t\":1368000,\"v\":0.747497,\"interp\":\"cubic\"},{\"id\":\"py174\",\"t\":1392000,\"v\":0.728837,\"interp\":\"cubic\"},{\"id\":\"py177\",\"t\":1416000,\"v\":0.710176,\"interp\":\"cubic\"},{\"id\":\"py180\",\"t\":1440000,\"v\":0.701694,\"interp\":\"cubic\"},{\"id\":\"py183\",\"t\":1464000,\"v\":0.705384,\"interp\":\"cubic\"},{\"id\":\"py186\",\"t\":1488000,\"v\":0.713683,\"interp\":\"cubic\"},{\"id\":\"py189\",\"t\":1512000,\"v\":0.72558,\"interp\":\"cubic\"},{\"id\":\"py192\",\"t\":1536000,\"v\":0.730265,\"interp\":\"cubic\"},{\"id\":\"py195\",\"t\":1560000,\"v\":0.730265,\"interp\":\"cubic\"},{\"id\":\"py198\",\"t\":1584000,\"v\":0.730265,\"interp\":\"cubic\"},{\"id\":\"py201\",\"t\":1608000,\"v\":0.730265,\"interp\":\"cubic\"},{\"id\":\"py204\",\"t\":1632000,\"v\":0.730265,\"interp\":\"cubic\"},{\"id\":\"py207\",\"t\":1656000,\"v\":0.730265,\"interp\":\"cubic\"},{\"id\":\"py210\",\"t\":1680000,\"v\":0.730265,\"interp\":\"cubic\"},{\"id\":\"py213\",\"t\":1704000,\"v\":0.730265,\"interp\":\"cubic\"},{\"id\":\"py216\",\"t\":1728000,\"v\":0.730265,\"interp\":\"cubic\"},{\"id\":\"py219\",\"t\":1752000,\"v\":0.730265,\"interp\":\"cubic\"},{\"id\":\"py222\",\"t\":1776000,\"v\":0.730265,\"interp\":\"cubic\"},{\"id\":\"py225\",\"t\":1800000,\"v\":0.730265,\"interp\":\"cubic\"},{\"id\":\"py228\",\"t\":1824000,\"v\":0.730265,\"interp\":\"cubic\"},{\"id\":\"py231\",\"t\":1848000,\"v\":0.730265,\"interp\":\"cubic\"},{\"id\":\"py234\",\"t\":1872000,\"v\":0.730265,\"interp\":\"cubic\"},{\"id\":\"py237\",\"t\":1896000,\"v\":0.727294,\"interp\":\"cubic\"},{\"id\":\"py240\",\"t\":1920000,\"v\":0.71598,\"interp\":\"cubic\"},{\"id\":\"py243\",\"t\":1944000,\"v\":0.704665,\"interp\":\"cubic\"},{\"id\":\"py246\",\"t\":1968000,\"v\":0.701694,\"interp\":\"cubic\"},{\"id\":\"py249\",\"t\":1992000,\"v\":0.701694,\"interp\":\"cubic\"},{\"id\":\"py252\",\"t\":2016000,\"v\":0.701694,\"interp\":\"cubic\"},{\"id\":\"py255\",\"t\":2040000,\"v\":0.701694,\"interp\":\"cubic\"},{\"id\":\"py258\",\"t\":2064000,\"v\":0.701694,\"interp\":\"cubic\"},{\"id\":\"py261\",\"t\":2088000,\"v\":0.701694,\"interp\":\"cubic\"},{\"id\":\"py264\",\"t\":2112000,\"v\":0.701694,\"interp\":\"cubic\"},{\"id\":\"py267\",\"t\":2136000,\"v\":0.703092,\"interp\":\"cubic\"},{\"id\":\"py270\",\"t\":2160000,\"v\":0.709166,\"interp\":\"cubic\"},{\"id\":\"py273\",\"t\":2184000,\"v\":0.717573,\"interp\":\"cubic\"},{\"id\":\"py276\",\"t\":2208000,\"v\":0.726143,\"interp\":\"cubic\"},{\"id\":\"py279\",\"t\":2232000,\"v\":0.738423,\"interp\":\"cubic\"},{\"id\":\"py282\",\"t\":2256000,\"v\":0.750517,\"interp\":\"cubic\"},{\"id\":\"py285\",\"t\":2280000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py288\",\"t\":2304000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py291\",\"t\":2328000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py294\",\"t\":2352000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py297\",\"t\":2376000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py300\",\"t\":2400000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py303\",\"t\":2424000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py306\",\"t\":2448000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py309\",\"t\":2472000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py312\",\"t\":2496000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py315\",\"t\":2520000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py318\",\"t\":2544000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py321\",\"t\":2568000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py324\",\"t\":2592000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py327\",\"t\":2616000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py330\",\"t\":2640000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py333\",\"t\":2664000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py336\",\"t\":2688000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py339\",\"t\":2712000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py342\",\"t\":2736000,\"v\":0.747275,\"interp\":\"cubic\"},{\"id\":\"py345\",\"t\":2760000,\"v\":0.724673,\"interp\":\"cubic\"},{\"id\":\"py348\",\"t\":2784000,\"v\":0.693438,\"interp\":\"cubic\"},{\"id\":\"py351\",\"t\":2808000,\"v\":0.658837,\"interp\":\"cubic\"},{\"id\":\"py354\",\"t\":2832000,\"v\":0.605228,\"interp\":\"cubic\"},{\"id\":\"py357\",\"t\":2856000,\"v\":0.52444,\"interp\":\"cubic\"},{\"id\":\"py360\",\"t\":2880000,\"v\":0.43294,\"interp\":\"cubic\"},{\"id\":\"py363\",\"t\":2904000,\"v\":0.347194,\"interp\":\"cubic\"},{\"id\":\"py366\",\"t\":2928000,\"v\":0.283671,\"interp\":\"cubic\"},{\"id\":\"py369\",\"t\":2952000,\"v\":0.258837,\"interp\":\"cubic\"},{\"id\":\"py372\",\"t\":2976000,\"v\":0.258837,\"interp\":\"cubic\"},{\"id\":\"py375\",\"t\":3000000,\"v\":0.258837,\"interp\":\"cubic\"},{\"id\":\"py378\",\"t\":3024000,\"v\":0.258837,\"interp\":\"cubic\"},{\"id\":\"py381\",\"t\":3048000,\"v\":0.258837,\"interp\":\"cubic\"},{\"id\":\"py384\",\"t\":3072000,\"v\":0.258837,\"interp\":\"cubic\"},{\"id\":\"py387\",\"t\":3096000,\"v\":0.258837,\"interp\":\"cubic\"},{\"id\":\"py390\",\"t\":3120000,\"v\":0.258837,\"interp\":\"cubic\"},{\"id\":\"py393\",\"t\":3144000,\"v\":0.258837,\"interp\":\"cubic\"},{\"id\":\"py396\",\"t\":3168000,\"v\":0.258837,\"interp\":\"cubic\"},{\"id\":\"py399\",\"t\":3192000,\"v\":0.258837,\"interp\":\"cubic\"},{\"id\":\"py402\",\"t\":3216000,\"v\":0.273576,\"interp\":\"cubic\"},{\"id\":\"py405\",\"t\":3240000,\"v\":0.31312,\"interp\":\"cubic\"},{\"id\":\"py408\",\"t\":3264000,\"v\":0.37046,\"interp\":\"cubic\"},{\"id\":\"py411\",\"t\":3288000,\"v\":0.438584,\"interp\":\"cubic\"},{\"id\":\"py414\",\"t\":3312000,\"v\":0.510484,\"interp\":\"cubic\"},{\"id\":\"py417\",\"t\":3336000,\"v\":0.579149,\"interp\":\"cubic\"},{\"id\":\"py420\",\"t\":3360000,\"v\":0.637568,\"interp\":\"cubic\"},{\"id\":\"py423\",\"t\":3384000,\"v\":0.678732,\"interp\":\"cubic\"},{\"id\":\"py426\",\"t\":3408000,\"v\":0.701846,\"interp\":\"cubic\"},{\"id\":\"py429\",\"t\":3432000,\"v\":0.722362,\"interp\":\"cubic\"},{\"id\":\"py432\",\"t\":3456000,\"v\":0.73963,\"interp\":\"cubic\"},{\"id\":\"py435\",\"t\":3480000,\"v\":0.75154,\"interp\":\"cubic\"},{\"id\":\"py438\",\"t\":3504000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py441\",\"t\":3528000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py444\",\"t\":3552000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py447\",\"t\":3576000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py450\",\"t\":3600000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py453\",\"t\":3624000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py456\",\"t\":3648000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py459\",\"t\":3672000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py462\",\"t\":3696000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py465\",\"t\":3720000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py468\",\"t\":3744000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py471\",\"t\":3768000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py474\",\"t\":3792000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py477\",\"t\":3816000,\"v\":0.75598,\"interp\":\"cubic\"},{\"id\":\"py480\",\"t\":3840000,\"v\":0.75598,\"interp\":\"cubic\"}]},{\"id\":\"lane_pz\",\"name\":\"pz\",\"color\":\"series-3\",\"min\":-0.3,\"max\":0.2,\"clamp\":true,\"pre\":\"constant\",\"post\":\"constant\",\"stepped\":false,\"mute\":false,\"lock\":false,\"keys\":[{\"id\":\"pz0\",\"t\":0,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz3\",\"t\":24000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz6\",\"t\":48000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz9\",\"t\":72000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz12\",\"t\":96000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz15\",\"t\":120000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz18\",\"t\":144000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz21\",\"t\":168000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz24\",\"t\":192000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz27\",\"t\":216000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz30\",\"t\":240000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz33\",\"t\":264000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz36\",\"t\":288000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz39\",\"t\":312000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz42\",\"t\":336000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz45\",\"t\":360000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz48\",\"t\":384000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz51\",\"t\":408000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz54\",\"t\":432000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz57\",\"t\":456000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz60\",\"t\":480000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz63\",\"t\":504000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz66\",\"t\":528000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz69\",\"t\":552000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz72\",\"t\":576000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz75\",\"t\":600000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz78\",\"t\":624000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz81\",\"t\":648000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz84\",\"t\":672000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz87\",\"t\":696000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz90\",\"t\":720000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz93\",\"t\":744000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz96\",\"t\":768000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz99\",\"t\":792000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz102\",\"t\":816000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz105\",\"t\":840000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz108\",\"t\":864000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz111\",\"t\":888000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz114\",\"t\":912000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz117\",\"t\":936000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz120\",\"t\":960000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz123\",\"t\":984000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz126\",\"t\":1008000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz129\",\"t\":1032000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz132\",\"t\":1056000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz135\",\"t\":1080000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz138\",\"t\":1104000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz141\",\"t\":1128000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz144\",\"t\":1152000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz147\",\"t\":1176000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz150\",\"t\":1200000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz153\",\"t\":1224000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz156\",\"t\":1248000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz159\",\"t\":1272000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz162\",\"t\":1296000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz165\",\"t\":1320000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz168\",\"t\":1344000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz171\",\"t\":1368000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz174\",\"t\":1392000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz177\",\"t\":1416000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz180\",\"t\":1440000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz183\",\"t\":1464000,\"v\":0.608674,\"interp\":\"cubic\"},{\"id\":\"pz186\",\"t\":1488000,\"v\":0.602359,\"interp\":\"cubic\"},{\"id\":\"pz189\",\"t\":1512000,\"v\":0.591785,\"interp\":\"cubic\"},{\"id\":\"pz192\",\"t\":1536000,\"v\":0.590559,\"interp\":\"cubic\"},{\"id\":\"pz195\",\"t\":1560000,\"v\":0.590559,\"interp\":\"cubic\"},{\"id\":\"pz198\",\"t\":1584000,\"v\":0.590559,\"interp\":\"cubic\"},{\"id\":\"pz201\",\"t\":1608000,\"v\":0.590559,\"interp\":\"cubic\"},{\"id\":\"pz204\",\"t\":1632000,\"v\":0.590559,\"interp\":\"cubic\"},{\"id\":\"pz207\",\"t\":1656000,\"v\":0.590559,\"interp\":\"cubic\"},{\"id\":\"pz210\",\"t\":1680000,\"v\":0.590559,\"interp\":\"cubic\"},{\"id\":\"pz213\",\"t\":1704000,\"v\":0.590559,\"interp\":\"cubic\"},{\"id\":\"pz216\",\"t\":1728000,\"v\":0.590559,\"interp\":\"cubic\"},{\"id\":\"pz219\",\"t\":1752000,\"v\":0.590559,\"interp\":\"cubic\"},{\"id\":\"pz222\",\"t\":1776000,\"v\":0.590559,\"interp\":\"cubic\"},{\"id\":\"pz225\",\"t\":1800000,\"v\":0.590559,\"interp\":\"cubic\"},{\"id\":\"pz228\",\"t\":1824000,\"v\":0.590559,\"interp\":\"cubic\"},{\"id\":\"pz231\",\"t\":1848000,\"v\":0.590559,\"interp\":\"cubic\"},{\"id\":\"pz234\",\"t\":1872000,\"v\":0.590559,\"interp\":\"cubic\"},{\"id\":\"pz237\",\"t\":1896000,\"v\":0.59057,\"interp\":\"cubic\"},{\"id\":\"pz240\",\"t\":1920000,\"v\":0.590858,\"interp\":\"cubic\"},{\"id\":\"pz243\",\"t\":1944000,\"v\":0.591837,\"interp\":\"cubic\"},{\"id\":\"pz246\",\"t\":1968000,\"v\":0.593272,\"interp\":\"cubic\"},{\"id\":\"pz249\",\"t\":1992000,\"v\":0.595166,\"interp\":\"cubic\"},{\"id\":\"pz252\",\"t\":2016000,\"v\":0.597501,\"interp\":\"cubic\"},{\"id\":\"pz255\",\"t\":2040000,\"v\":0.6,\"interp\":\"cubic\"},{\"id\":\"pz258\",\"t\":2064000,\"v\":0.602499,\"interp\":\"cubic\"},{\"id\":\"pz261\",\"t\":2088000,\"v\":0.604834,\"interp\":\"cubic\"},{\"id\":\"pz264\",\"t\":2112000,\"v\":0.606728,\"interp\":\"cubic\"},{\"id\":\"pz267\",\"t\":2136000,\"v\":0.608164,\"interp\":\"cubic\"},{\"id\":\"pz270\",\"t\":2160000,\"v\":0.609142,\"interp\":\"cubic\"},{\"id\":\"pz273\",\"t\":2184000,\"v\":0.60943,\"interp\":\"cubic\"},{\"id\":\"pz276\",\"t\":2208000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz279\",\"t\":2232000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz282\",\"t\":2256000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz285\",\"t\":2280000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz288\",\"t\":2304000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz291\",\"t\":2328000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz294\",\"t\":2352000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz297\",\"t\":2376000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz300\",\"t\":2400000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz303\",\"t\":2424000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz306\",\"t\":2448000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz309\",\"t\":2472000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz312\",\"t\":2496000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz315\",\"t\":2520000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz318\",\"t\":2544000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz321\",\"t\":2568000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz324\",\"t\":2592000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz327\",\"t\":2616000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz330\",\"t\":2640000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz333\",\"t\":2664000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz336\",\"t\":2688000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz339\",\"t\":2712000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz342\",\"t\":2736000,\"v\":0.603949,\"interp\":\"cubic\"},{\"id\":\"pz345\",\"t\":2760000,\"v\":0.589796,\"interp\":\"cubic\"},{\"id\":\"pz348\",\"t\":2784000,\"v\":0.570466,\"interp\":\"cubic\"},{\"id\":\"pz351\",\"t\":2808000,\"v\":0.549441,\"interp\":\"cubic\"},{\"id\":\"pz354\",\"t\":2832000,\"v\":0.518761,\"interp\":\"cubic\"},{\"id\":\"pz357\",\"t\":2856000,\"v\":0.473994,\"interp\":\"cubic\"},{\"id\":\"pz360\",\"t\":2880000,\"v\":0.423907,\"interp\":\"cubic\"},{\"id\":\"pz363\",\"t\":2904000,\"v\":0.377273,\"interp\":\"cubic\"},{\"id\":\"pz366\",\"t\":2928000,\"v\":0.34286,\"interp\":\"cubic\"},{\"id\":\"pz369\",\"t\":2952000,\"v\":0.329441,\"interp\":\"cubic\"},{\"id\":\"pz372\",\"t\":2976000,\"v\":0.329441,\"interp\":\"cubic\"},{\"id\":\"pz375\",\"t\":3000000,\"v\":0.329441,\"interp\":\"cubic\"},{\"id\":\"pz378\",\"t\":3024000,\"v\":0.329441,\"interp\":\"cubic\"},{\"id\":\"pz381\",\"t\":3048000,\"v\":0.329441,\"interp\":\"cubic\"},{\"id\":\"pz384\",\"t\":3072000,\"v\":0.329441,\"interp\":\"cubic\"},{\"id\":\"pz387\",\"t\":3096000,\"v\":0.329441,\"interp\":\"cubic\"},{\"id\":\"pz390\",\"t\":3120000,\"v\":0.329441,\"interp\":\"cubic\"},{\"id\":\"pz393\",\"t\":3144000,\"v\":0.329441,\"interp\":\"cubic\"},{\"id\":\"pz396\",\"t\":3168000,\"v\":0.329441,\"interp\":\"cubic\"},{\"id\":\"pz399\",\"t\":3192000,\"v\":0.329441,\"interp\":\"cubic\"},{\"id\":\"pz402\",\"t\":3216000,\"v\":0.337652,\"interp\":\"cubic\"},{\"id\":\"pz405\",\"t\":3240000,\"v\":0.359691,\"interp\":\"cubic\"},{\"id\":\"pz408\",\"t\":3264000,\"v\":0.391668,\"interp\":\"cubic\"},{\"id\":\"pz411\",\"t\":3288000,\"v\":0.429693,\"interp\":\"cubic\"},{\"id\":\"pz414\",\"t\":3312000,\"v\":0.469875,\"interp\":\"cubic\"},{\"id\":\"pz417\",\"t\":3336000,\"v\":0.508323,\"interp\":\"cubic\"},{\"id\":\"pz420\",\"t\":3360000,\"v\":0.541148,\"interp\":\"cubic\"},{\"id\":\"pz423\",\"t\":3384000,\"v\":0.564457,\"interp\":\"cubic\"},{\"id\":\"pz426\",\"t\":3408000,\"v\":0.577814,\"interp\":\"cubic\"},{\"id\":\"pz429\",\"t\":3432000,\"v\":0.589761,\"interp\":\"cubic\"},{\"id\":\"pz432\",\"t\":3456000,\"v\":0.599855,\"interp\":\"cubic\"},{\"id\":\"pz435\",\"t\":3480000,\"v\":0.606834,\"interp\":\"cubic\"},{\"id\":\"pz438\",\"t\":3504000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz441\",\"t\":3528000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz444\",\"t\":3552000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz447\",\"t\":3576000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz450\",\"t\":3600000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz453\",\"t\":3624000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz456\",\"t\":3648000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz459\",\"t\":3672000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz462\",\"t\":3696000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz465\",\"t\":3720000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz468\",\"t\":3744000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz471\",\"t\":3768000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz474\",\"t\":3792000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz477\",\"t\":3816000,\"v\":0.609441,\"interp\":\"cubic\"},{\"id\":\"pz480\",\"t\":3840000,\"v\":0.609441,\"interp\":\"cubic\"}]},{\"id\":\"lane_cx\",\"name\":\"cx\",\"color\":\"series-4\",\"min\":-0.2,\"max\":0.2,\"clamp\":true,\"pre\":\"constant\",\"post\":\"constant\",\"stepped\":false,\"mute\":false,\"lock\":false,\"keys\":[{\"id\":\"cx0\",\"t\":0,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx3\",\"t\":24000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx6\",\"t\":48000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx9\",\"t\":72000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx12\",\"t\":96000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx15\",\"t\":120000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx18\",\"t\":144000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx21\",\"t\":168000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx24\",\"t\":192000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx27\",\"t\":216000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx30\",\"t\":240000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx33\",\"t\":264000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx36\",\"t\":288000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx39\",\"t\":312000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx42\",\"t\":336000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx45\",\"t\":360000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx48\",\"t\":384000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx51\",\"t\":408000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx54\",\"t\":432000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx57\",\"t\":456000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx60\",\"t\":480000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx63\",\"t\":504000,\"v\":0.500816,\"interp\":\"cubic\"},{\"id\":\"cx66\",\"t\":528000,\"v\":0.503063,\"interp\":\"cubic\"},{\"id\":\"cx69\",\"t\":552000,\"v\":0.506441,\"interp\":\"cubic\"},{\"id\":\"cx72\",\"t\":576000,\"v\":0.510648,\"interp\":\"cubic\"},{\"id\":\"cx75\",\"t\":600000,\"v\":0.515382,\"interp\":\"cubic\"},{\"id\":\"cx78\",\"t\":624000,\"v\":0.520343,\"interp\":\"cubic\"},{\"id\":\"cx81\",\"t\":648000,\"v\":0.525229,\"interp\":\"cubic\"},{\"id\":\"cx84\",\"t\":672000,\"v\":0.52974,\"interp\":\"cubic\"},{\"id\":\"cx87\",\"t\":696000,\"v\":0.533574,\"interp\":\"cubic\"},{\"id\":\"cx90\",\"t\":720000,\"v\":0.536156,\"interp\":\"cubic\"},{\"id\":\"cx93\",\"t\":744000,\"v\":0.537426,\"interp\":\"cubic\"},{\"id\":\"cx96\",\"t\":768000,\"v\":0.537859,\"interp\":\"cubic\"},{\"id\":\"cx99\",\"t\":792000,\"v\":0.53793,\"interp\":\"cubic\"},{\"id\":\"cx102\",\"t\":816000,\"v\":0.538116,\"interp\":\"cubic\"},{\"id\":\"cx105\",\"t\":840000,\"v\":0.538892,\"interp\":\"cubic\"},{\"id\":\"cx108\",\"t\":864000,\"v\":0.54065,\"interp\":\"cubic\"},{\"id\":\"cx111\",\"t\":888000,\"v\":0.543076,\"interp\":\"cubic\"},{\"id\":\"cx114\",\"t\":912000,\"v\":0.545579,\"interp\":\"cubic\"},{\"id\":\"cx117\",\"t\":936000,\"v\":0.547555,\"interp\":\"cubic\"},{\"id\":\"cx120\",\"t\":960000,\"v\":0.548383,\"interp\":\"cubic\"},{\"id\":\"cx123\",\"t\":984000,\"v\":0.547189,\"interp\":\"cubic\"},{\"id\":\"cx126\",\"t\":1008000,\"v\":0.54396,\"interp\":\"cubic\"},{\"id\":\"cx129\",\"t\":1032000,\"v\":0.539361,\"interp\":\"cubic\"},{\"id\":\"cx132\",\"t\":1056000,\"v\":0.534044,\"interp\":\"cubic\"},{\"id\":\"cx135\",\"t\":1080000,\"v\":0.528659,\"interp\":\"cubic\"},{\"id\":\"cx138\",\"t\":1104000,\"v\":0.521599,\"interp\":\"cubic\"},{\"id\":\"cx141\",\"t\":1128000,\"v\":0.512371,\"interp\":\"cubic\"},{\"id\":\"cx144\",\"t\":1152000,\"v\":0.503305,\"interp\":\"cubic\"},{\"id\":\"cx147\",\"t\":1176000,\"v\":0.496723,\"interp\":\"cubic\"},{\"id\":\"cx150\",\"t\":1200000,\"v\":0.494941,\"interp\":\"cubic\"},{\"id\":\"cx153\",\"t\":1224000,\"v\":0.496281,\"interp\":\"cubic\"},{\"id\":\"cx156\",\"t\":1248000,\"v\":0.497489,\"interp\":\"cubic\"},{\"id\":\"cx159\",\"t\":1272000,\"v\":0.498513,\"interp\":\"cubic\"},{\"id\":\"cx162\",\"t\":1296000,\"v\":0.499307,\"interp\":\"cubic\"},{\"id\":\"cx165\",\"t\":1320000,\"v\":0.499818,\"interp\":\"cubic\"},{\"id\":\"cx168\",\"t\":1344000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx171\",\"t\":1368000,\"v\":0.500197,\"interp\":\"cubic\"},{\"id\":\"cx174\",\"t\":1392000,\"v\":0.500472,\"interp\":\"cubic\"},{\"id\":\"cx177\",\"t\":1416000,\"v\":0.500527,\"interp\":\"cubic\"},{\"id\":\"cx180\",\"t\":1440000,\"v\":0.500479,\"interp\":\"cubic\"},{\"id\":\"cx183\",\"t\":1464000,\"v\":0.477726,\"interp\":\"cubic\"},{\"id\":\"cx186\",\"t\":1488000,\"v\":0.442391,\"interp\":\"cubic\"},{\"id\":\"cx189\",\"t\":1512000,\"v\":0.468951,\"interp\":\"cubic\"},{\"id\":\"cx192\",\"t\":1536000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx195\",\"t\":1560000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx198\",\"t\":1584000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx201\",\"t\":1608000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx204\",\"t\":1632000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx207\",\"t\":1656000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx210\",\"t\":1680000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx213\",\"t\":1704000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx216\",\"t\":1728000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx219\",\"t\":1752000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx222\",\"t\":1776000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx225\",\"t\":1800000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx228\",\"t\":1824000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx231\",\"t\":1848000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx234\",\"t\":1872000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx237\",\"t\":1896000,\"v\":0.496839,\"interp\":\"cubic\"},{\"id\":\"cx240\",\"t\":1920000,\"v\":0.483542,\"interp\":\"cubic\"},{\"id\":\"cx243\",\"t\":1944000,\"v\":0.467039,\"interp\":\"cubic\"},{\"id\":\"cx246\",\"t\":1968000,\"v\":0.454268,\"interp\":\"cubic\"},{\"id\":\"cx249\",\"t\":1992000,\"v\":0.444293,\"interp\":\"cubic\"},{\"id\":\"cx252\",\"t\":2016000,\"v\":0.437708,\"interp\":\"cubic\"},{\"id\":\"cx255\",\"t\":2040000,\"v\":0.435623,\"interp\":\"cubic\"},{\"id\":\"cx258\",\"t\":2064000,\"v\":0.438131,\"interp\":\"cubic\"},{\"id\":\"cx261\",\"t\":2088000,\"v\":0.445112,\"interp\":\"cubic\"},{\"id\":\"cx264\",\"t\":2112000,\"v\":0.455407,\"interp\":\"cubic\"},{\"id\":\"cx267\",\"t\":2136000,\"v\":0.468318,\"interp\":\"cubic\"},{\"id\":\"cx270\",\"t\":2160000,\"v\":0.484513,\"interp\":\"cubic\"},{\"id\":\"cx273\",\"t\":2184000,\"v\":0.497323,\"interp\":\"cubic\"},{\"id\":\"cx276\",\"t\":2208000,\"v\":0.500262,\"interp\":\"cubic\"},{\"id\":\"cx279\",\"t\":2232000,\"v\":0.500141,\"interp\":\"cubic\"},{\"id\":\"cx282\",\"t\":2256000,\"v\":0.500041,\"interp\":\"cubic\"},{\"id\":\"cx285\",\"t\":2280000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx288\",\"t\":2304000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx291\",\"t\":2328000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx294\",\"t\":2352000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx297\",\"t\":2376000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx300\",\"t\":2400000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx303\",\"t\":2424000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx306\",\"t\":2448000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx309\",\"t\":2472000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx312\",\"t\":2496000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx315\",\"t\":2520000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx318\",\"t\":2544000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx321\",\"t\":2568000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx324\",\"t\":2592000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx327\",\"t\":2616000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx330\",\"t\":2640000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx333\",\"t\":2664000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx336\",\"t\":2688000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx339\",\"t\":2712000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx342\",\"t\":2736000,\"v\":0.526539,\"interp\":\"cubic\"},{\"id\":\"cx345\",\"t\":2760000,\"v\":0.586593,\"interp\":\"cubic\"},{\"id\":\"cx348\",\"t\":2784000,\"v\":0.650822,\"interp\":\"cubic\"},{\"id\":\"cx351\",\"t\":2808000,\"v\":0.68989,\"interp\":\"cubic\"},{\"id\":\"cx354\",\"t\":2832000,\"v\":0.705681,\"interp\":\"cubic\"},{\"id\":\"cx357\",\"t\":2856000,\"v\":0.719409,\"interp\":\"cubic\"},{\"id\":\"cx360\",\"t\":2880000,\"v\":0.730725,\"interp\":\"cubic\"},{\"id\":\"cx363\",\"t\":2904000,\"v\":0.739267,\"interp\":\"cubic\"},{\"id\":\"cx366\",\"t\":2928000,\"v\":0.744667,\"interp\":\"cubic\"},{\"id\":\"cx369\",\"t\":2952000,\"v\":0.746549,\"interp\":\"cubic\"},{\"id\":\"cx372\",\"t\":2976000,\"v\":0.746549,\"interp\":\"cubic\"},{\"id\":\"cx375\",\"t\":3000000,\"v\":0.746549,\"interp\":\"cubic\"},{\"id\":\"cx378\",\"t\":3024000,\"v\":0.746549,\"interp\":\"cubic\"},{\"id\":\"cx381\",\"t\":3048000,\"v\":0.746549,\"interp\":\"cubic\"},{\"id\":\"cx384\",\"t\":3072000,\"v\":0.746549,\"interp\":\"cubic\"},{\"id\":\"cx387\",\"t\":3096000,\"v\":0.746549,\"interp\":\"cubic\"},{\"id\":\"cx390\",\"t\":3120000,\"v\":0.746549,\"interp\":\"cubic\"},{\"id\":\"cx393\",\"t\":3144000,\"v\":0.746549,\"interp\":\"cubic\"},{\"id\":\"cx396\",\"t\":3168000,\"v\":0.746549,\"interp\":\"cubic\"},{\"id\":\"cx399\",\"t\":3192000,\"v\":0.746549,\"interp\":\"cubic\"},{\"id\":\"cx402\",\"t\":3216000,\"v\":0.743371,\"interp\":\"cubic\"},{\"id\":\"cx405\",\"t\":3240000,\"v\":0.73455,\"interp\":\"cubic\"},{\"id\":\"cx408\",\"t\":3264000,\"v\":0.721157,\"interp\":\"cubic\"},{\"id\":\"cx411\",\"t\":3288000,\"v\":0.704262,\"interp\":\"cubic\"},{\"id\":\"cx414\",\"t\":3312000,\"v\":0.684933,\"interp\":\"cubic\"},{\"id\":\"cx417\",\"t\":3336000,\"v\":0.664233,\"interp\":\"cubic\"},{\"id\":\"cx420\",\"t\":3360000,\"v\":0.643222,\"interp\":\"cubic\"},{\"id\":\"cx423\",\"t\":3384000,\"v\":0.622955,\"interp\":\"cubic\"},{\"id\":\"cx426\",\"t\":3408000,\"v\":0.600841,\"interp\":\"cubic\"},{\"id\":\"cx429\",\"t\":3432000,\"v\":0.569561,\"interp\":\"cubic\"},{\"id\":\"cx432\",\"t\":3456000,\"v\":0.536622,\"interp\":\"cubic\"},{\"id\":\"cx435\",\"t\":3480000,\"v\":0.510582,\"interp\":\"cubic\"},{\"id\":\"cx438\",\"t\":3504000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx441\",\"t\":3528000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx444\",\"t\":3552000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx447\",\"t\":3576000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx450\",\"t\":3600000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx453\",\"t\":3624000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx456\",\"t\":3648000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx459\",\"t\":3672000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx462\",\"t\":3696000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx465\",\"t\":3720000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx468\",\"t\":3744000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx471\",\"t\":3768000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx474\",\"t\":3792000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx477\",\"t\":3816000,\"v\":0.5,\"interp\":\"cubic\"},{\"id\":\"cx480\",\"t\":3840000,\"v\":0.5,\"interp\":\"cubic\"}]},{\"id\":\"lane_cy\",\"name\":\"cy\",\"color\":\"series-5\",\"min\":0.6,\"max\":1.3,\"clamp\":true,\"pre\":\"constant\",\"post\":\"constant\",\"stepped\":false,\"mute\":false,\"lock\":false,\"keys\":[{\"id\":\"cy0\",\"t\":0,\"v\":0.783984,\"interp\":\"cubic\"},{\"id\":\"cy3\",\"t\":24000,\"v\":0.783984,\"interp\":\"cubic\"},{\"id\":\"cy6\",\"t\":48000,\"v\":0.783984,\"interp\":\"cubic\"},{\"id\":\"cy9\",\"t\":72000,\"v\":0.783984,\"interp\":\"cubic\"},{\"id\":\"cy12\",\"t\":96000,\"v\":0.783984,\"interp\":\"cubic\"},{\"id\":\"cy15\",\"t\":120000,\"v\":0.783984,\"interp\":\"cubic\"},{\"id\":\"cy18\",\"t\":144000,\"v\":0.783984,\"interp\":\"cubic\"},{\"id\":\"cy21\",\"t\":168000,\"v\":0.783984,\"interp\":\"cubic\"},{\"id\":\"cy24\",\"t\":192000,\"v\":0.783984,\"interp\":\"cubic\"},{\"id\":\"cy27\",\"t\":216000,\"v\":0.783984,\"interp\":\"cubic\"},{\"id\":\"cy30\",\"t\":240000,\"v\":0.783984,\"interp\":\"cubic\"},{\"id\":\"cy33\",\"t\":264000,\"v\":0.783984,\"interp\":\"cubic\"},{\"id\":\"cy36\",\"t\":288000,\"v\":0.783984,\"interp\":\"cubic\"},{\"id\":\"cy39\",\"t\":312000,\"v\":0.783984,\"interp\":\"cubic\"},{\"id\":\"cy42\",\"t\":336000,\"v\":0.783984,\"interp\":\"cubic\"},{\"id\":\"cy45\",\"t\":360000,\"v\":0.783984,\"interp\":\"cubic\"},{\"id\":\"cy48\",\"t\":384000,\"v\":0.783984,\"interp\":\"cubic\"},{\"id\":\"cy51\",\"t\":408000,\"v\":0.783984,\"interp\":\"cubic\"},{\"id\":\"cy54\",\"t\":432000,\"v\":0.783984,\"interp\":\"cubic\"},{\"id\":\"cy57\",\"t\":456000,\"v\":0.783984,\"interp\":\"cubic\"},{\"id\":\"cy60\",\"t\":480000,\"v\":0.783984,\"interp\":\"cubic\"},{\"id\":\"cy63\",\"t\":504000,\"v\":0.783984,\"interp\":\"cubic\"},{\"id\":\"cy66\",\"t\":528000,\"v\":0.783983,\"interp\":\"cubic\"},{\"id\":\"cy69\",\"t\":552000,\"v\":0.783979,\"interp\":\"cubic\"},{\"id\":\"cy72\",\"t\":576000,\"v\":0.783972,\"interp\":\"cubic\"},{\"id\":\"cy75\",\"t\":600000,\"v\":0.78396,\"interp\":\"cubic\"},{\"id\":\"cy78\",\"t\":624000,\"v\":0.783946,\"interp\":\"cubic\"},{\"id\":\"cy81\",\"t\":648000,\"v\":0.783931,\"interp\":\"cubic\"},{\"id\":\"cy84\",\"t\":672000,\"v\":0.783918,\"interp\":\"cubic\"},{\"id\":\"cy87\",\"t\":696000,\"v\":0.783914,\"interp\":\"cubic\"},{\"id\":\"cy90\",\"t\":720000,\"v\":0.783928,\"interp\":\"cubic\"},{\"id\":\"cy93\",\"t\":744000,\"v\":0.783957,\"interp\":\"cubic\"},{\"id\":\"cy96\",\"t\":768000,\"v\":0.783981,\"interp\":\"cubic\"},{\"id\":\"cy99\",\"t\":792000,\"v\":0.783979,\"interp\":\"cubic\"},{\"id\":\"cy102\",\"t\":816000,\"v\":0.78394,\"interp\":\"cubic\"},{\"id\":\"cy105\",\"t\":840000,\"v\":0.783864,\"interp\":\"cubic\"},{\"id\":\"cy108\",\"t\":864000,\"v\":0.783714,\"interp\":\"cubic\"},{\"id\":\"cy111\",\"t\":888000,\"v\":0.783425,\"interp\":\"cubic\"},{\"id\":\"cy114\",\"t\":912000,\"v\":0.783033,\"interp\":\"cubic\"},{\"id\":\"cy117\",\"t\":936000,\"v\":0.782662,\"interp\":\"cubic\"},{\"id\":\"cy120\",\"t\":960000,\"v\":0.782498,\"interp\":\"cubic\"},{\"id\":\"cy123\",\"t\":984000,\"v\":0.782595,\"interp\":\"cubic\"},{\"id\":\"cy126\",\"t\":1008000,\"v\":0.782824,\"interp\":\"cubic\"},{\"id\":\"cy129\",\"t\":1032000,\"v\":0.783097,\"interp\":\"cubic\"},{\"id\":\"cy132\",\"t\":1056000,\"v\":0.783346,\"interp\":\"cubic\"},{\"id\":\"cy135\",\"t\":1080000,\"v\":0.783529,\"interp\":\"cubic\"},{\"id\":\"cy138\",\"t\":1104000,\"v\":0.783669,\"interp\":\"cubic\"},{\"id\":\"cy141\",\"t\":1128000,\"v\":0.783791,\"interp\":\"cubic\"},{\"id\":\"cy144\",\"t\":1152000,\"v\":0.783879,\"interp\":\"cubic\"},{\"id\":\"cy147\",\"t\":1176000,\"v\":0.783932,\"interp\":\"cubic\"},{\"id\":\"cy150\",\"t\":1200000,\"v\":0.783958,\"interp\":\"cubic\"},{\"id\":\"cy153\",\"t\":1224000,\"v\":0.78397,\"interp\":\"cubic\"},{\"id\":\"cy156\",\"t\":1248000,\"v\":0.783978,\"interp\":\"cubic\"},{\"id\":\"cy159\",\"t\":1272000,\"v\":0.783982,\"interp\":\"cubic\"},{\"id\":\"cy162\",\"t\":1296000,\"v\":0.783984,\"interp\":\"cubic\"},{\"id\":\"cy165\",\"t\":1320000,\"v\":0.783984,\"interp\":\"cubic\"},{\"id\":\"cy168\",\"t\":1344000,\"v\":0.783984,\"interp\":\"cubic\"},{\"id\":\"cy171\",\"t\":1368000,\"v\":0.775527,\"interp\":\"cubic\"},{\"id\":\"cy174\",\"t\":1392000,\"v\":0.75691,\"interp\":\"cubic\"},{\"id\":\"cy177\",\"t\":1416000,\"v\":0.738276,\"interp\":\"cubic\"},{\"id\":\"cy180\",\"t\":1440000,\"v\":0.7298,\"interp\":\"cubic\"},{\"id\":\"cy183\",\"t\":1464000,\"v\":0.733486,\"interp\":\"cubic\"},{\"id\":\"cy186\",\"t\":1488000,\"v\":0.741764,\"interp\":\"cubic\"},{\"id\":\"cy189\",\"t\":1512000,\"v\":0.753611,\"interp\":\"cubic\"},{\"id\":\"cy192\",\"t\":1536000,\"v\":0.75827,\"interp\":\"cubic\"},{\"id\":\"cy195\",\"t\":1560000,\"v\":0.75827,\"interp\":\"cubic\"},{\"id\":\"cy198\",\"t\":1584000,\"v\":0.75827,\"interp\":\"cubic\"},{\"id\":\"cy201\",\"t\":1608000,\"v\":0.75827,\"interp\":\"cubic\"},{\"id\":\"cy204\",\"t\":1632000,\"v\":0.75827,\"interp\":\"cubic\"},{\"id\":\"cy207\",\"t\":1656000,\"v\":0.75827,\"interp\":\"cubic\"},{\"id\":\"cy210\",\"t\":1680000,\"v\":0.75827,\"interp\":\"cubic\"},{\"id\":\"cy213\",\"t\":1704000,\"v\":0.75827,\"interp\":\"cubic\"},{\"id\":\"cy216\",\"t\":1728000,\"v\":0.75827,\"interp\":\"cubic\"},{\"id\":\"cy219\",\"t\":1752000,\"v\":0.75827,\"interp\":\"cubic\"},{\"id\":\"cy222\",\"t\":1776000,\"v\":0.75827,\"interp\":\"cubic\"},{\"id\":\"cy225\",\"t\":1800000,\"v\":0.75827,\"interp\":\"cubic\"},{\"id\":\"cy228\",\"t\":1824000,\"v\":0.75827,\"interp\":\"cubic\"},{\"id\":\"cy231\",\"t\":1848000,\"v\":0.75827,\"interp\":\"cubic\"},{\"id\":\"cy234\",\"t\":1872000,\"v\":0.75827,\"interp\":\"cubic\"},{\"id\":\"cy237\",\"t\":1896000,\"v\":0.755298,\"interp\":\"cubic\"},{\"id\":\"cy240\",\"t\":1920000,\"v\":0.743984,\"interp\":\"cubic\"},{\"id\":\"cy243\",\"t\":1944000,\"v\":0.73267,\"interp\":\"cubic\"},{\"id\":\"cy246\",\"t\":1968000,\"v\":0.729698,\"interp\":\"cubic\"},{\"id\":\"cy249\",\"t\":1992000,\"v\":0.729698,\"interp\":\"cubic\"},{\"id\":\"cy252\",\"t\":2016000,\"v\":0.729698,\"interp\":\"cubic\"},{\"id\":\"cy255\",\"t\":2040000,\"v\":0.729698,\"interp\":\"cubic\"},{\"id\":\"cy258\",\"t\":2064000,\"v\":0.729698,\"interp\":\"cubic\"},{\"id\":\"cy261\",\"t\":2088000,\"v\":0.729698,\"interp\":\"cubic\"},{\"id\":\"cy264\",\"t\":2112000,\"v\":0.729698,\"interp\":\"cubic\"},{\"id\":\"cy267\",\"t\":2136000,\"v\":0.731097,\"interp\":\"cubic\"},{\"id\":\"cy270\",\"t\":2160000,\"v\":0.73717,\"interp\":\"cubic\"},{\"id\":\"cy273\",\"t\":2184000,\"v\":0.745578,\"interp\":\"cubic\"},{\"id\":\"cy276\",\"t\":2208000,\"v\":0.754148,\"interp\":\"cubic\"},{\"id\":\"cy279\",\"t\":2232000,\"v\":0.766428,\"interp\":\"cubic\"},{\"id\":\"cy282\",\"t\":2256000,\"v\":0.778521,\"interp\":\"cubic\"},{\"id\":\"cy285\",\"t\":2280000,\"v\":0.783984,\"interp\":\"cubic\"},{\"id\":\"cy288\",\"t\":2304000,\"v\":0.783991,\"interp\":\"cubic\"},{\"id\":\"cy291\",\"t\":2328000,\"v\":0.784009,\"interp\":\"cubic\"},{\"id\":\"cy294\",\"t\":2352000,\"v\":0.784031,\"interp\":\"cubic\"},{\"id\":\"cy297\",\"t\":2376000,\"v\":0.784053,\"interp\":\"cubic\"},{\"id\":\"cy300\",\"t\":2400000,\"v\":0.784069,\"interp\":\"cubic\"},{\"id\":\"cy303\",\"t\":2424000,\"v\":0.784079,\"interp\":\"cubic\"},{\"id\":\"cy306\",\"t\":2448000,\"v\":0.784085,\"interp\":\"cubic\"},{\"id\":\"cy309\",\"t\":2472000,\"v\":0.784086,\"interp\":\"cubic\"},{\"id\":\"cy312\",\"t\":2496000,\"v\":0.784086,\"interp\":\"cubic\"},{\"id\":\"cy315\",\"t\":2520000,\"v\":0.784086,\"interp\":\"cubic\"},{\"id\":\"cy318\",\"t\":2544000,\"v\":0.784086,\"interp\":\"cubic\"},{\"id\":\"cy321\",\"t\":2568000,\"v\":0.784086,\"interp\":\"cubic\"},{\"id\":\"cy324\",\"t\":2592000,\"v\":0.784086,\"interp\":\"cubic\"},{\"id\":\"cy327\",\"t\":2616000,\"v\":0.784086,\"interp\":\"cubic\"},{\"id\":\"cy330\",\"t\":2640000,\"v\":0.784086,\"interp\":\"cubic\"},{\"id\":\"cy333\",\"t\":2664000,\"v\":0.784086,\"interp\":\"cubic\"},{\"id\":\"cy336\",\"t\":2688000,\"v\":0.784086,\"interp\":\"cubic\"},{\"id\":\"cy339\",\"t\":2712000,\"v\":0.784086,\"interp\":\"cubic\"},{\"id\":\"cy342\",\"t\":2736000,\"v\":0.775706,\"interp\":\"cubic\"},{\"id\":\"cy345\",\"t\":2760000,\"v\":0.753743,\"interp\":\"cubic\"},{\"id\":\"cy348\",\"t\":2784000,\"v\":0.722818,\"interp\":\"cubic\"},{\"id\":\"cy351\",\"t\":2808000,\"v\":0.687581,\"interp\":\"cubic\"},{\"id\":\"cy354\",\"t\":2832000,\"v\":0.632027,\"interp\":\"cubic\"},{\"id\":\"cy357\",\"t\":2856000,\"v\":0.547998,\"interp\":\"cubic\"},{\"id\":\"cy360\",\"t\":2880000,\"v\":0.452397,\"interp\":\"cubic\"},{\"id\":\"cy363\",\"t\":2904000,\"v\":0.362481,\"interp\":\"cubic\"},{\"id\":\"cy366\",\"t\":2928000,\"v\":0.295728,\"interp\":\"cubic\"},{\"id\":\"cy369\",\"t\":2952000,\"v\":0.269624,\"interp\":\"cubic\"},{\"id\":\"cy372\",\"t\":2976000,\"v\":0.269624,\"interp\":\"cubic\"},{\"id\":\"cy375\",\"t\":3000000,\"v\":0.269624,\"interp\":\"cubic\"},{\"id\":\"cy378\",\"t\":3024000,\"v\":0.269624,\"interp\":\"cubic\"},{\"id\":\"cy381\",\"t\":3048000,\"v\":0.269624,\"interp\":\"cubic\"},{\"id\":\"cy384\",\"t\":3072000,\"v\":0.269624,\"interp\":\"cubic\"},{\"id\":\"cy387\",\"t\":3096000,\"v\":0.269624,\"interp\":\"cubic\"},{\"id\":\"cy390\",\"t\":3120000,\"v\":0.269624,\"interp\":\"cubic\"},{\"id\":\"cy393\",\"t\":3144000,\"v\":0.269624,\"interp\":\"cubic\"},{\"id\":\"cy396\",\"t\":3168000,\"v\":0.269624,\"interp\":\"cubic\"},{\"id\":\"cy399\",\"t\":3192000,\"v\":0.269624,\"interp\":\"cubic\"},{\"id\":\"cy402\",\"t\":3216000,\"v\":0.285172,\"interp\":\"cubic\"},{\"id\":\"cy405\",\"t\":3240000,\"v\":0.326878,\"interp\":\"cubic\"},{\"id\":\"cy408\",\"t\":3264000,\"v\":0.387258,\"interp\":\"cubic\"},{\"id\":\"cy411\",\"t\":3288000,\"v\":0.458788,\"interp\":\"cubic\"},{\"id\":\"cy414\",\"t\":3312000,\"v\":0.533978,\"interp\":\"cubic\"},{\"id\":\"cy417\",\"t\":3336000,\"v\":0.605423,\"interp\":\"cubic\"},{\"id\":\"cy420\",\"t\":3360000,\"v\":0.665853,\"interp\":\"cubic\"},{\"id\":\"cy423\",\"t\":3384000,\"v\":0.708154,\"interp\":\"cubic\"},{\"id\":\"cy426\",\"t\":3408000,\"v\":0.731588,\"interp\":\"cubic\"},{\"id\":\"cy429\",\"t\":3432000,\"v\":0.751806,\"interp\":\"cubic\"},{\"id\":\"cy432\",\"t\":3456000,\"v\":0.768462,\"interp\":\"cubic\"},{\"id\":\"cy435\",\"t\":3480000,\"v\":0.779789,\"interp\":\"cubic\"},{\"id\":\"cy438\",\"t\":3504000,\"v\":0.783984,\"interp\":\"cubic\"},{\"id\":\"cy441\",\"t\":3528000,\"v\":0.783984,\"interp\":\"cubic\"},{\"id\":\"cy444\",\"t\":3552000,\"v\":0.783984,\"interp\":\"cubic\"},{\"id\":\"cy447\",\"t\":3576000,\"v\":0.783984,\"interp\":\"cubic\"},{\"id\":\"cy450\",\"t\":3600000,\"v\":0.783984,\"interp\":\"cubic\"},{\"id\":\"cy453\",\"t\":3624000,\"v\":0.783984,\"interp\":\"cubic\"},{\"id\":\"cy456\",\"t\":3648000,\"v\":0.783984,\"interp\":\"cubic\"},{\"id\":\"cy459\",\"t\":3672000,\"v\":0.783984,\"interp\":\"cubic\"},{\"id\":\"cy462\",\"t\":3696000,\"v\":0.783984,\"interp\":\"cubic\"},{\"id\":\"cy465\",\"t\":3720000,\"v\":0.783984,\"interp\":\"cubic\"},{\"id\":\"cy468\",\"t\":3744000,\"v\":0.783984,\"interp\":\"cubic\"},{\"id\":\"cy471\",\"t\":3768000,\"v\":0.783984,\"interp\":\"cubic\"},{\"id\":\"cy474\",\"t\":3792000,\"v\":0.783984,\"interp\":\"cubic\"},{\"id\":\"cy477\",\"t\":3816000,\"v\":0.783984,\"interp\":\"cubic\"},{\"id\":\"cy480\",\"t\":3840000,\"v\":0.783984,\"interp\":\"cubic\"}]},{\"id\":\"lane_cz\",\"name\":\"cz\",\"color\":\"series-6\",\"min\":-0.2,\"max\":0.2,\"clamp\":true,\"pre\":\"constant\",\"post\":\"constant\",\"stepped\":false,\"mute\":false,\"lock\":false,\"keys\":[{\"id\":\"cz0\",\"t\":0,\"v\":0.43556,\"interp\":\"cubic\"},{\"id\":\"cz3\",\"t\":24000,\"v\":0.43556,\"interp\":\"cubic\"},{\"id\":\"cz6\",\"t\":48000,\"v\":0.43556,\"interp\":\"cubic\"},{\"id\":\"cz9\",\"t\":72000,\"v\":0.43556,\"interp\":\"cubic\"},{\"id\":\"cz12\",\"t\":96000,\"v\":0.43556,\"interp\":\"cubic\"},{\"id\":\"cz15\",\"t\":120000,\"v\":0.43556,\"interp\":\"cubic\"},{\"id\":\"cz18\",\"t\":144000,\"v\":0.43556,\"interp\":\"cubic\"},{\"id\":\"cz21\",\"t\":168000,\"v\":0.43556,\"interp\":\"cubic\"},{\"id\":\"cz24\",\"t\":192000,\"v\":0.43556,\"interp\":\"cubic\"},{\"id\":\"cz27\",\"t\":216000,\"v\":0.43556,\"interp\":\"cubic\"},{\"id\":\"cz30\",\"t\":240000,\"v\":0.43556,\"interp\":\"cubic\"},{\"id\":\"cz33\",\"t\":264000,\"v\":0.43556,\"interp\":\"cubic\"},{\"id\":\"cz36\",\"t\":288000,\"v\":0.43556,\"interp\":\"cubic\"},{\"id\":\"cz39\",\"t\":312000,\"v\":0.43556,\"interp\":\"cubic\"},{\"id\":\"cz42\",\"t\":336000,\"v\":0.43556,\"interp\":\"cubic\"},{\"id\":\"cz45\",\"t\":360000,\"v\":0.43556,\"interp\":\"cubic\"},{\"id\":\"cz48\",\"t\":384000,\"v\":0.43556,\"interp\":\"cubic\"},{\"id\":\"cz51\",\"t\":408000,\"v\":0.43556,\"interp\":\"cubic\"},{\"id\":\"cz54\",\"t\":432000,\"v\":0.43556,\"interp\":\"cubic\"},{\"id\":\"cz57\",\"t\":456000,\"v\":0.43556,\"interp\":\"cubic\"},{\"id\":\"cz60\",\"t\":480000,\"v\":0.43556,\"interp\":\"cubic\"},{\"id\":\"cz63\",\"t\":504000,\"v\":0.43556,\"interp\":\"cubic\"},{\"id\":\"cz66\",\"t\":528000,\"v\":0.43556,\"interp\":\"cubic\"},{\"id\":\"cz69\",\"t\":552000,\"v\":0.435561,\"interp\":\"cubic\"},{\"id\":\"cz72\",\"t\":576000,\"v\":0.435564,\"interp\":\"cubic\"},{\"id\":\"cz75\",\"t\":600000,\"v\":0.435569,\"interp\":\"cubic\"},{\"id\":\"cz78\",\"t\":624000,\"v\":0.435576,\"interp\":\"cubic\"},{\"id\":\"cz81\",\"t\":648000,\"v\":0.435586,\"interp\":\"cubic\"},{\"id\":\"cz84\",\"t\":672000,\"v\":0.435598,\"interp\":\"cubic\"},{\"id\":\"cz87\",\"t\":696000,\"v\":0.43561,\"interp\":\"cubic\"},{\"id\":\"cz90\",\"t\":720000,\"v\":0.435616,\"interp\":\"cubic\"},{\"id\":\"cz93\",\"t\":744000,\"v\":0.435608,\"interp\":\"cubic\"},{\"id\":\"cz96\",\"t\":768000,\"v\":0.43558,\"interp\":\"cubic\"},{\"id\":\"cz99\",\"t\":792000,\"v\":0.435532,\"interp\":\"cubic\"},{\"id\":\"cz102\",\"t\":816000,\"v\":0.435463,\"interp\":\"cubic\"},{\"id\":\"cz105\",\"t\":840000,\"v\":0.435374,\"interp\":\"cubic\"},{\"id\":\"cz108\",\"t\":864000,\"v\":0.43524,\"interp\":\"cubic\"},{\"id\":\"cz111\",\"t\":888000,\"v\":0.435038,\"interp\":\"cubic\"},{\"id\":\"cz114\",\"t\":912000,\"v\":0.434792,\"interp\":\"cubic\"},{\"id\":\"cz117\",\"t\":936000,\"v\":0.434545,\"interp\":\"cubic\"},{\"id\":\"cz120\",\"t\":960000,\"v\":0.434362,\"interp\":\"cubic\"},{\"id\":\"cz123\",\"t\":984000,\"v\":0.434086,\"interp\":\"cubic\"},{\"id\":\"cz126\",\"t\":1008000,\"v\":0.433687,\"interp\":\"cubic\"},{\"id\":\"cz129\",\"t\":1032000,\"v\":0.433414,\"interp\":\"cubic\"},{\"id\":\"cz132\",\"t\":1056000,\"v\":0.433397,\"interp\":\"cubic\"},{\"id\":\"cz135\",\"t\":1080000,\"v\":0.43362,\"interp\":\"cubic\"},{\"id\":\"cz138\",\"t\":1104000,\"v\":0.434015,\"interp\":\"cubic\"},{\"id\":\"cz141\",\"t\":1128000,\"v\":0.434474,\"interp\":\"cubic\"},{\"id\":\"cz144\",\"t\":1152000,\"v\":0.434881,\"interp\":\"cubic\"},{\"id\":\"cz147\",\"t\":1176000,\"v\":0.435172,\"interp\":\"cubic\"},{\"id\":\"cz150\",\"t\":1200000,\"v\":0.435335,\"interp\":\"cubic\"},{\"id\":\"cz153\",\"t\":1224000,\"v\":0.435428,\"interp\":\"cubic\"},{\"id\":\"cz156\",\"t\":1248000,\"v\":0.435496,\"interp\":\"cubic\"},{\"id\":\"cz159\",\"t\":1272000,\"v\":0.435536,\"interp\":\"cubic\"},{\"id\":\"cz162\",\"t\":1296000,\"v\":0.435554,\"interp\":\"cubic\"},{\"id\":\"cz165\",\"t\":1320000,\"v\":0.43556,\"interp\":\"cubic\"},{\"id\":\"cz168\",\"t\":1344000,\"v\":0.43556,\"interp\":\"cubic\"},{\"id\":\"cz171\",\"t\":1368000,\"v\":0.436893,\"interp\":\"cubic\"},{\"id\":\"cz174\",\"t\":1392000,\"v\":0.439853,\"interp\":\"cubic\"},{\"id\":\"cz177\",\"t\":1416000,\"v\":0.44284,\"interp\":\"cubic\"},{\"id\":\"cz180\",\"t\":1440000,\"v\":0.444204,\"interp\":\"cubic\"},{\"id\":\"cz183\",\"t\":1464000,\"v\":0.447523,\"interp\":\"cubic\"},{\"id\":\"cz186\",\"t\":1488000,\"v\":0.485102,\"interp\":\"cubic\"},{\"id\":\"cz189\",\"t\":1512000,\"v\":0.55487,\"interp\":\"cubic\"},{\"id\":\"cz192\",\"t\":1536000,\"v\":0.56444,\"interp\":\"cubic\"},{\"id\":\"cz195\",\"t\":1560000,\"v\":0.56444,\"interp\":\"cubic\"},{\"id\":\"cz198\",\"t\":1584000,\"v\":0.56444,\"interp\":\"cubic\"},{\"id\":\"cz201\",\"t\":1608000,\"v\":0.56444,\"interp\":\"cubic\"},{\"id\":\"cz204\",\"t\":1632000,\"v\":0.56444,\"interp\":\"cubic\"},{\"id\":\"cz207\",\"t\":1656000,\"v\":0.56444,\"interp\":\"cubic\"},{\"id\":\"cz210\",\"t\":1680000,\"v\":0.56444,\"interp\":\"cubic\"},{\"id\":\"cz213\",\"t\":1704000,\"v\":0.56444,\"interp\":\"cubic\"},{\"id\":\"cz216\",\"t\":1728000,\"v\":0.56444,\"interp\":\"cubic\"},{\"id\":\"cz219\",\"t\":1752000,\"v\":0.56444,\"interp\":\"cubic\"},{\"id\":\"cz222\",\"t\":1776000,\"v\":0.56444,\"interp\":\"cubic\"},{\"id\":\"cz225\",\"t\":1800000,\"v\":0.56444,\"interp\":\"cubic\"},{\"id\":\"cz228\",\"t\":1824000,\"v\":0.56444,\"interp\":\"cubic\"},{\"id\":\"cz231\",\"t\":1848000,\"v\":0.56444,\"interp\":\"cubic\"},{\"id\":\"cz234\",\"t\":1872000,\"v\":0.56444,\"interp\":\"cubic\"},{\"id\":\"cz237\",\"t\":1896000,\"v\":0.564362,\"interp\":\"cubic\"},{\"id\":\"cz240\",\"t\":1920000,\"v\":0.562288,\"interp\":\"cubic\"},{\"id\":\"cz243\",\"t\":1944000,\"v\":0.555318,\"interp\":\"cubic\"},{\"id\":\"cz246\",\"t\":1968000,\"v\":0.545317,\"interp\":\"cubic\"},{\"id\":\"cz249\",\"t\":1992000,\"v\":0.532277,\"interp\":\"cubic\"},{\"id\":\"cz252\",\"t\":2016000,\"v\":0.516271,\"interp\":\"cubic\"},{\"id\":\"cz255\",\"t\":2040000,\"v\":0.4992,\"interp\":\"cubic\"},{\"id\":\"cz258\",\"t\":2064000,\"v\":0.482188,\"interp\":\"cubic\"},{\"id\":\"cz261\",\"t\":2088000,\"v\":0.46635,\"interp\":\"cubic\"},{\"id\":\"cz264\",\"t\":2112000,\"v\":0.453562,\"interp\":\"cubic\"},{\"id\":\"cz267\",\"t\":2136000,\"v\":0.443946,\"interp\":\"cubic\"},{\"id\":\"cz270\",\"t\":2160000,\"v\":0.437482,\"interp\":\"cubic\"},{\"id\":\"cz273\",\"t\":2184000,\"v\":0.43563,\"interp\":\"cubic\"},{\"id\":\"cz276\",\"t\":2208000,\"v\":0.435567,\"interp\":\"cubic\"},{\"id\":\"cz279\",\"t\":2232000,\"v\":0.435562,\"interp\":\"cubic\"},{\"id\":\"cz282\",\"t\":2256000,\"v\":0.43556,\"interp\":\"cubic\"},{\"id\":\"cz285\",\"t\":2280000,\"v\":0.43556,\"interp\":\"cubic\"},{\"id\":\"cz288\",\"t\":2304000,\"v\":0.435925,\"interp\":\"cubic\"},{\"id\":\"cz291\",\"t\":2328000,\"v\":0.436888,\"interp\":\"cubic\"},{\"id\":\"cz294\",\"t\":2352000,\"v\":0.43825,\"interp\":\"cubic\"},{\"id\":\"cz297\",\"t\":2376000,\"v\":0.439812,\"interp\":\"cubic\"},{\"id\":\"cz300\",\"t\":2400000,\"v\":0.441374,\"interp\":\"cubic\"},{\"id\":\"cz303\",\"t\":2424000,\"v\":0.442737,\"interp\":\"cubic\"},{\"id\":\"cz306\",\"t\":2448000,\"v\":0.443701,\"interp\":\"cubic\"},{\"id\":\"cz309\",\"t\":2472000,\"v\":0.444067,\"interp\":\"cubic\"},{\"id\":\"cz312\",\"t\":2496000,\"v\":0.444067,\"interp\":\"cubic\"},{\"id\":\"cz315\",\"t\":2520000,\"v\":0.444067,\"interp\":\"cubic\"},{\"id\":\"cz318\",\"t\":2544000,\"v\":0.444067,\"interp\":\"cubic\"},{\"id\":\"cz321\",\"t\":2568000,\"v\":0.444067,\"interp\":\"cubic\"},{\"id\":\"cz324\",\"t\":2592000,\"v\":0.444067,\"interp\":\"cubic\"},{\"id\":\"cz327\",\"t\":2616000,\"v\":0.444067,\"interp\":\"cubic\"},{\"id\":\"cz330\",\"t\":2640000,\"v\":0.444067,\"interp\":\"cubic\"},{\"id\":\"cz333\",\"t\":2664000,\"v\":0.444067,\"interp\":\"cubic\"},{\"id\":\"cz336\",\"t\":2688000,\"v\":0.444067,\"interp\":\"cubic\"},{\"id\":\"cz339\",\"t\":2712000,\"v\":0.444067,\"interp\":\"cubic\"},{\"id\":\"cz342\",\"t\":2736000,\"v\":0.443705,\"interp\":\"cubic\"},{\"id\":\"cz345\",\"t\":2760000,\"v\":0.443684,\"interp\":\"cubic\"},{\"id\":\"cz348\",\"t\":2784000,\"v\":0.445577,\"interp\":\"cubic\"},{\"id\":\"cz351\",\"t\":2808000,\"v\":0.450872,\"interp\":\"cubic\"},{\"id\":\"cz354\",\"t\":2832000,\"v\":0.44667,\"interp\":\"cubic\"},{\"id\":\"cz357\",\"t\":2856000,\"v\":0.424475,\"interp\":\"cubic\"},{\"id\":\"cz360\",\"t\":2880000,\"v\":0.392423,\"interp\":\"cubic\"},{\"id\":\"cz363\",\"t\":2904000,\"v\":0.358867,\"interp\":\"cubic\"},{\"id\":\"cz366\",\"t\":2928000,\"v\":0.332382,\"interp\":\"cubic\"},{\"id\":\"cz369\",\"t\":2952000,\"v\":0.32164,\"interp\":\"cubic\"},{\"id\":\"cz372\",\"t\":2976000,\"v\":0.32164,\"interp\":\"cubic\"},{\"id\":\"cz375\",\"t\":3000000,\"v\":0.32164,\"interp\":\"cubic\"},{\"id\":\"cz378\",\"t\":3024000,\"v\":0.32164,\"interp\":\"cubic\"},{\"id\":\"cz381\",\"t\":3048000,\"v\":0.32164,\"interp\":\"cubic\"},{\"id\":\"cz384\",\"t\":3072000,\"v\":0.32164,\"interp\":\"cubic\"},{\"id\":\"cz387\",\"t\":3096000,\"v\":0.32164,\"interp\":\"cubic\"},{\"id\":\"cz390\",\"t\":3120000,\"v\":0.32164,\"interp\":\"cubic\"},{\"id\":\"cz393\",\"t\":3144000,\"v\":0.32164,\"interp\":\"cubic\"},{\"id\":\"cz396\",\"t\":3168000,\"v\":0.32164,\"interp\":\"cubic\"},{\"id\":\"cz399\",\"t\":3192000,\"v\":0.32164,\"interp\":\"cubic\"},{\"id\":\"cz402\",\"t\":3216000,\"v\":0.328153,\"interp\":\"cubic\"},{\"id\":\"cz405\",\"t\":3240000,\"v\":0.345193,\"interp\":\"cubic\"},{\"id\":\"cz408\",\"t\":3264000,\"v\":0.368969,\"interp\":\"cubic\"},{\"id\":\"cz411\",\"t\":3288000,\"v\":0.395693,\"interp\":\"cubic\"},{\"id\":\"cz414\",\"t\":3312000,\"v\":0.421639,\"interp\":\"cubic\"},{\"id\":\"cz417\",\"t\":3336000,\"v\":0.443175,\"interp\":\"cubic\"},{\"id\":\"cz420\",\"t\":3360000,\"v\":0.456753,\"interp\":\"cubic\"},{\"id\":\"cz423\",\"t\":3384000,\"v\":0.458897,\"interp\":\"cubic\"},{\"id\":\"cz426\",\"t\":3408000,\"v\":0.450465,\"interp\":\"cubic\"},{\"id\":\"cz429\",\"t\":3432000,\"v\":0.443538,\"interp\":\"cubic\"},{\"id\":\"cz432\",\"t\":3456000,\"v\":0.438919,\"interp\":\"cubic\"},{\"id\":\"cz435\",\"t\":3480000,\"v\":0.436353,\"interp\":\"cubic\"},{\"id\":\"cz438\",\"t\":3504000,\"v\":0.43556,\"interp\":\"cubic\"},{\"id\":\"cz441\",\"t\":3528000,\"v\":0.43556,\"interp\":\"cubic\"},{\"id\":\"cz444\",\"t\":3552000,\"v\":0.43556,\"interp\":\"cubic\"},{\"id\":\"cz447\",\"t\":3576000,\"v\":0.43556,\"interp\":\"cubic\"},{\"id\":\"cz450\",\"t\":3600000,\"v\":0.43556,\"interp\":\"cubic\"},{\"id\":\"cz453\",\"t\":3624000,\"v\":0.43556,\"interp\":\"cubic\"},{\"id\":\"cz456\",\"t\":3648000,\"v\":0.43556,\"interp\":\"cubic\"},{\"id\":\"cz459\",\"t\":3672000,\"v\":0.43556,\"interp\":\"cubic\"},{\"id\":\"cz462\",\"t\":3696000,\"v\":0.43556,\"interp\":\"cubic\"},{\"id\":\"cz465\",\"t\":3720000,\"v\":0.43556,\"interp\":\"cubic\"},{\"id\":\"cz468\",\"t\":3744000,\"v\":0.43556,\"interp\":\"cubic\"},{\"id\":\"cz471\",\"t\":3768000,\"v\":0.43556,\"interp\":\"cubic\"},{\"id\":\"cz474\",\"t\":3792000,\"v\":0.43556,\"interp\":\"cubic\"},{\"id\":\"cz477\",\"t\":3816000,\"v\":0.43556,\"interp\":\"cubic\"},{\"id\":\"cz480\",\"t\":3840000,\"v\":0.43556,\"interp\":\"cubic\"}]},{\"id\":\"lane_hy\",\"name\":\"hy\",\"color\":\"series-7\",\"min\":0.9,\"max\":1.7,\"clamp\":true,\"pre\":\"constant\",\"post\":\"constant\",\"stepped\":false,\"mute\":false,\"lock\":false,\"keys\":[{\"id\":\"hy0\",\"t\":0,\"v\":0.861968,\"interp\":\"cubic\"},{\"id\":\"hy3\",\"t\":24000,\"v\":0.861968,\"interp\":\"cubic\"},{\"id\":\"hy6\",\"t\":48000,\"v\":0.861968,\"interp\":\"cubic\"},{\"id\":\"hy9\",\"t\":72000,\"v\":0.861968,\"interp\":\"cubic\"},{\"id\":\"hy12\",\"t\":96000,\"v\":0.861968,\"interp\":\"cubic\"},{\"id\":\"hy15\",\"t\":120000,\"v\":0.861968,\"interp\":\"cubic\"},{\"id\":\"hy18\",\"t\":144000,\"v\":0.861968,\"interp\":\"cubic\"},{\"id\":\"hy21\",\"t\":168000,\"v\":0.861968,\"interp\":\"cubic\"},{\"id\":\"hy24\",\"t\":192000,\"v\":0.861968,\"interp\":\"cubic\"},{\"id\":\"hy27\",\"t\":216000,\"v\":0.861968,\"interp\":\"cubic\"},{\"id\":\"hy30\",\"t\":240000,\"v\":0.861968,\"interp\":\"cubic\"},{\"id\":\"hy33\",\"t\":264000,\"v\":0.861968,\"interp\":\"cubic\"},{\"id\":\"hy36\",\"t\":288000,\"v\":0.861968,\"interp\":\"cubic\"},{\"id\":\"hy39\",\"t\":312000,\"v\":0.861968,\"interp\":\"cubic\"},{\"id\":\"hy42\",\"t\":336000,\"v\":0.861968,\"interp\":\"cubic\"},{\"id\":\"hy45\",\"t\":360000,\"v\":0.861968,\"interp\":\"cubic\"},{\"id\":\"hy48\",\"t\":384000,\"v\":0.861968,\"interp\":\"cubic\"},{\"id\":\"hy51\",\"t\":408000,\"v\":0.861968,\"interp\":\"cubic\"},{\"id\":\"hy54\",\"t\":432000,\"v\":0.861968,\"interp\":\"cubic\"},{\"id\":\"hy57\",\"t\":456000,\"v\":0.861968,\"interp\":\"cubic\"},{\"id\":\"hy60\",\"t\":480000,\"v\":0.861968,\"interp\":\"cubic\"},{\"id\":\"hy63\",\"t\":504000,\"v\":0.861995,\"interp\":\"cubic\"},{\"id\":\"hy66\",\"t\":528000,\"v\":0.862062,\"interp\":\"cubic\"},{\"id\":\"hy69\",\"t\":552000,\"v\":0.862142,\"interp\":\"cubic\"},{\"id\":\"hy72\",\"t\":576000,\"v\":0.862211,\"interp\":\"cubic\"},{\"id\":\"hy75\",\"t\":600000,\"v\":0.862262,\"interp\":\"cubic\"},{\"id\":\"hy78\",\"t\":624000,\"v\":0.862297,\"interp\":\"cubic\"},{\"id\":\"hy81\",\"t\":648000,\"v\":0.862338,\"interp\":\"cubic\"},{\"id\":\"hy84\",\"t\":672000,\"v\":0.86242,\"interp\":\"cubic\"},{\"id\":\"hy87\",\"t\":696000,\"v\":0.862578,\"interp\":\"cubic\"},{\"id\":\"hy90\",\"t\":720000,\"v\":0.862927,\"interp\":\"cubic\"},{\"id\":\"hy93\",\"t\":744000,\"v\":0.863418,\"interp\":\"cubic\"},{\"id\":\"hy96\",\"t\":768000,\"v\":0.863783,\"interp\":\"cubic\"},{\"id\":\"hy99\",\"t\":792000,\"v\":0.863774,\"interp\":\"cubic\"},{\"id\":\"hy102\",\"t\":816000,\"v\":0.863252,\"interp\":\"cubic\"},{\"id\":\"hy105\",\"t\":840000,\"v\":0.862227,\"interp\":\"cubic\"},{\"id\":\"hy108\",\"t\":864000,\"v\":0.860136,\"interp\":\"cubic\"},{\"id\":\"hy111\",\"t\":888000,\"v\":0.856143,\"interp\":\"cubic\"},{\"id\":\"hy114\",\"t\":912000,\"v\":0.850715,\"interp\":\"cubic\"},{\"id\":\"hy117\",\"t\":936000,\"v\":0.845508,\"interp\":\"cubic\"},{\"id\":\"hy120\",\"t\":960000,\"v\":0.843003,\"interp\":\"cubic\"},{\"id\":\"hy123\",\"t\":984000,\"v\":0.843563,\"interp\":\"cubic\"},{\"id\":\"hy126\",\"t\":1008000,\"v\":0.845393,\"interp\":\"cubic\"},{\"id\":\"hy129\",\"t\":1032000,\"v\":0.847786,\"interp\":\"cubic\"},{\"id\":\"hy132\",\"t\":1056000,\"v\":0.850232,\"interp\":\"cubic\"},{\"id\":\"hy135\",\"t\":1080000,\"v\":0.852491,\"interp\":\"cubic\"},{\"id\":\"hy138\",\"t\":1104000,\"v\":0.854789,\"interp\":\"cubic\"},{\"id\":\"hy141\",\"t\":1128000,\"v\":0.857024,\"interp\":\"cubic\"},{\"id\":\"hy144\",\"t\":1152000,\"v\":0.858815,\"interp\":\"cubic\"},{\"id\":\"hy147\",\"t\":1176000,\"v\":0.860015,\"interp\":\"cubic\"},{\"id\":\"hy150\",\"t\":1200000,\"v\":0.86067,\"interp\":\"cubic\"},{\"id\":\"hy153\",\"t\":1224000,\"v\":0.861064,\"interp\":\"cubic\"},{\"id\":\"hy156\",\"t\":1248000,\"v\":0.861394,\"interp\":\"cubic\"},{\"id\":\"hy159\",\"t\":1272000,\"v\":0.861649,\"interp\":\"cubic\"},{\"id\":\"hy162\",\"t\":1296000,\"v\":0.861826,\"interp\":\"cubic\"},{\"id\":\"hy165\",\"t\":1320000,\"v\":0.861932,\"interp\":\"cubic\"},{\"id\":\"hy168\",\"t\":1344000,\"v\":0.861968,\"interp\":\"cubic\"},{\"id\":\"hy171\",\"t\":1368000,\"v\":0.853813,\"interp\":\"cubic\"},{\"id\":\"hy174\",\"t\":1392000,\"v\":0.835736,\"interp\":\"cubic\"},{\"id\":\"hy177\",\"t\":1416000,\"v\":0.817481,\"interp\":\"cubic\"},{\"id\":\"hy180\",\"t\":1440000,\"v\":0.809128,\"interp\":\"cubic\"},{\"id\":\"hy183\",\"t\":1464000,\"v\":0.813112,\"interp\":\"cubic\"},{\"id\":\"hy186\",\"t\":1488000,\"v\":0.822035,\"interp\":\"cubic\"},{\"id\":\"hy189\",\"t\":1512000,\"v\":0.834598,\"interp\":\"cubic\"},{\"id\":\"hy192\",\"t\":1536000,\"v\":0.839468,\"interp\":\"cubic\"},{\"id\":\"hy195\",\"t\":1560000,\"v\":0.839468,\"interp\":\"cubic\"},{\"id\":\"hy198\",\"t\":1584000,\"v\":0.839468,\"interp\":\"cubic\"},{\"id\":\"hy201\",\"t\":1608000,\"v\":0.839468,\"interp\":\"cubic\"},{\"id\":\"hy204\",\"t\":1632000,\"v\":0.839468,\"interp\":\"cubic\"},{\"id\":\"hy207\",\"t\":1656000,\"v\":0.839468,\"interp\":\"cubic\"},{\"id\":\"hy210\",\"t\":1680000,\"v\":0.839468,\"interp\":\"cubic\"},{\"id\":\"hy213\",\"t\":1704000,\"v\":0.839468,\"interp\":\"cubic\"},{\"id\":\"hy216\",\"t\":1728000,\"v\":0.839468,\"interp\":\"cubic\"},{\"id\":\"hy219\",\"t\":1752000,\"v\":0.839468,\"interp\":\"cubic\"},{\"id\":\"hy222\",\"t\":1776000,\"v\":0.839468,\"interp\":\"cubic\"},{\"id\":\"hy225\",\"t\":1800000,\"v\":0.839468,\"interp\":\"cubic\"},{\"id\":\"hy228\",\"t\":1824000,\"v\":0.839468,\"interp\":\"cubic\"},{\"id\":\"hy231\",\"t\":1848000,\"v\":0.839468,\"interp\":\"cubic\"},{\"id\":\"hy234\",\"t\":1872000,\"v\":0.839468,\"interp\":\"cubic\"},{\"id\":\"hy237\",\"t\":1896000,\"v\":0.836868,\"interp\":\"cubic\"},{\"id\":\"hy240\",\"t\":1920000,\"v\":0.826968,\"interp\":\"cubic\"},{\"id\":\"hy243\",\"t\":1944000,\"v\":0.817068,\"interp\":\"cubic\"},{\"id\":\"hy246\",\"t\":1968000,\"v\":0.814468,\"interp\":\"cubic\"},{\"id\":\"hy249\",\"t\":1992000,\"v\":0.814468,\"interp\":\"cubic\"},{\"id\":\"hy252\",\"t\":2016000,\"v\":0.814468,\"interp\":\"cubic\"},{\"id\":\"hy255\",\"t\":2040000,\"v\":0.814468,\"interp\":\"cubic\"},{\"id\":\"hy258\",\"t\":2064000,\"v\":0.814468,\"interp\":\"cubic\"},{\"id\":\"hy261\",\"t\":2088000,\"v\":0.814468,\"interp\":\"cubic\"},{\"id\":\"hy264\",\"t\":2112000,\"v\":0.814468,\"interp\":\"cubic\"},{\"id\":\"hy267\",\"t\":2136000,\"v\":0.815692,\"interp\":\"cubic\"},{\"id\":\"hy270\",\"t\":2160000,\"v\":0.821007,\"interp\":\"cubic\"},{\"id\":\"hy273\",\"t\":2184000,\"v\":0.828363,\"interp\":\"cubic\"},{\"id\":\"hy276\",\"t\":2208000,\"v\":0.835862,\"interp\":\"cubic\"},{\"id\":\"hy279\",\"t\":2232000,\"v\":0.846606,\"interp\":\"cubic\"},{\"id\":\"hy282\",\"t\":2256000,\"v\":0.857188,\"interp\":\"cubic\"},{\"id\":\"hy285\",\"t\":2280000,\"v\":0.861968,\"interp\":\"cubic\"},{\"id\":\"hy288\",\"t\":2304000,\"v\":0.861691,\"interp\":\"cubic\"},{\"id\":\"hy291\",\"t\":2328000,\"v\":0.86094,\"interp\":\"cubic\"},{\"id\":\"hy294\",\"t\":2352000,\"v\":0.859826,\"interp\":\"cubic\"},{\"id\":\"hy297\",\"t\":2376000,\"v\":0.858472,\"interp\":\"cubic\"},{\"id\":\"hy300\",\"t\":2400000,\"v\":0.857038,\"interp\":\"cubic\"},{\"id\":\"hy303\",\"t\":2424000,\"v\":0.855721,\"interp\":\"cubic\"},{\"id\":\"hy306\",\"t\":2448000,\"v\":0.854753,\"interp\":\"cubic\"},{\"id\":\"hy309\",\"t\":2472000,\"v\":0.854378,\"interp\":\"cubic\"},{\"id\":\"hy312\",\"t\":2496000,\"v\":0.854378,\"interp\":\"cubic\"},{\"id\":\"hy315\",\"t\":2520000,\"v\":0.854378,\"interp\":\"cubic\"},{\"id\":\"hy318\",\"t\":2544000,\"v\":0.854378,\"interp\":\"cubic\"},{\"id\":\"hy321\",\"t\":2568000,\"v\":0.854378,\"interp\":\"cubic\"},{\"id\":\"hy324\",\"t\":2592000,\"v\":0.854378,\"interp\":\"cubic\"},{\"id\":\"hy327\",\"t\":2616000,\"v\":0.854378,\"interp\":\"cubic\"},{\"id\":\"hy330\",\"t\":2640000,\"v\":0.854378,\"interp\":\"cubic\"},{\"id\":\"hy333\",\"t\":2664000,\"v\":0.854378,\"interp\":\"cubic\"},{\"id\":\"hy336\",\"t\":2688000,\"v\":0.854378,\"interp\":\"cubic\"},{\"id\":\"hy339\",\"t\":2712000,\"v\":0.854378,\"interp\":\"cubic\"},{\"id\":\"hy342\",\"t\":2736000,\"v\":0.844947,\"interp\":\"cubic\"},{\"id\":\"hy345\",\"t\":2760000,\"v\":0.819163,\"interp\":\"cubic\"},{\"id\":\"hy348\",\"t\":2784000,\"v\":0.780126,\"interp\":\"cubic\"},{\"id\":\"hy351\",\"t\":2808000,\"v\":0.731146,\"interp\":\"cubic\"},{\"id\":\"hy354\",\"t\":2832000,\"v\":0.658449,\"interp\":\"cubic\"},{\"id\":\"hy357\",\"t\":2856000,\"v\":0.556529,\"interp\":\"cubic\"},{\"id\":\"hy360\",\"t\":2880000,\"v\":0.44321,\"interp\":\"cubic\"},{\"id\":\"hy363\",\"t\":2904000,\"v\":0.337697,\"interp\":\"cubic\"},{\"id\":\"hy366\",\"t\":2928000,\"v\":0.259918,\"interp\":\"cubic\"},{\"id\":\"hy369\",\"t\":2952000,\"v\":0.229715,\"interp\":\"cubic\"},{\"id\":\"hy372\",\"t\":2976000,\"v\":0.229715,\"interp\":\"cubic\"},{\"id\":\"hy375\",\"t\":3000000,\"v\":0.229715,\"interp\":\"cubic\"},{\"id\":\"hy378\",\"t\":3024000,\"v\":0.229715,\"interp\":\"cubic\"},{\"id\":\"hy381\",\"t\":3048000,\"v\":0.229715,\"interp\":\"cubic\"},{\"id\":\"hy384\",\"t\":3072000,\"v\":0.229715,\"interp\":\"cubic\"},{\"id\":\"hy387\",\"t\":3096000,\"v\":0.229715,\"interp\":\"cubic\"},{\"id\":\"hy390\",\"t\":3120000,\"v\":0.229715,\"interp\":\"cubic\"},{\"id\":\"hy393\",\"t\":3144000,\"v\":0.229715,\"interp\":\"cubic\"},{\"id\":\"hy396\",\"t\":3168000,\"v\":0.229715,\"interp\":\"cubic\"},{\"id\":\"hy399\",\"t\":3192000,\"v\":0.229715,\"interp\":\"cubic\"},{\"id\":\"hy402\",\"t\":3216000,\"v\":0.248201,\"interp\":\"cubic\"},{\"id\":\"hy405\",\"t\":3240000,\"v\":0.29801,\"interp\":\"cubic\"},{\"id\":\"hy408\",\"t\":3264000,\"v\":0.370342,\"interp\":\"cubic\"},{\"id\":\"hy411\",\"t\":3288000,\"v\":0.456192,\"interp\":\"cubic\"},{\"id\":\"hy414\",\"t\":3312000,\"v\":0.546623,\"interp\":\"cubic\"},{\"id\":\"hy417\",\"t\":3336000,\"v\":0.633019,\"interp\":\"cubic\"},{\"id\":\"hy420\",\"t\":3360000,\"v\":0.707304,\"interp\":\"cubic\"},{\"id\":\"hy423\",\"t\":3384000,\"v\":0.762108,\"interp\":\"cubic\"},{\"id\":\"hy426\",\"t\":3408000,\"v\":0.796263,\"interp\":\"cubic\"},{\"id\":\"hy429\",\"t\":3432000,\"v\":0.823536,\"interp\":\"cubic\"},{\"id\":\"hy432\",\"t\":3456000,\"v\":0.844148,\"interp\":\"cubic\"},{\"id\":\"hy435\",\"t\":3480000,\"v\":0.857283,\"interp\":\"cubic\"},{\"id\":\"hy438\",\"t\":3504000,\"v\":0.861968,\"interp\":\"cubic\"},{\"id\":\"hy441\",\"t\":3528000,\"v\":0.861968,\"interp\":\"cubic\"},{\"id\":\"hy444\",\"t\":3552000,\"v\":0.861968,\"interp\":\"cubic\"},{\"id\":\"hy447\",\"t\":3576000,\"v\":0.861968,\"interp\":\"cubic\"},{\"id\":\"hy450\",\"t\":3600000,\"v\":0.861968,\"interp\":\"cubic\"},{\"id\":\"hy453\",\"t\":3624000,\"v\":0.861968,\"interp\":\"cubic\"},{\"id\":\"hy456\",\"t\":3648000,\"v\":0.861968,\"interp\":\"cubic\"},{\"id\":\"hy459\",\"t\":3672000,\"v\":0.861968,\"interp\":\"cubic\"},{\"id\":\"hy462\",\"t\":3696000,\"v\":0.861968,\"interp\":\"cubic\"},{\"id\":\"hy465\",\"t\":3720000,\"v\":0.861968,\"interp\":\"cubic\"},{\"id\":\"hy468\",\"t\":3744000,\"v\":0.861968,\"interp\":\"cubic\"},{\"id\":\"hy471\",\"t\":3768000,\"v\":0.861968,\"interp\":\"cubic\"},{\"id\":\"hy474\",\"t\":3792000,\"v\":0.861968,\"interp\":\"cubic\"},{\"id\":\"hy477\",\"t\":3816000,\"v\":0.861968,\"interp\":\"cubic\"},{\"id\":\"hy480\",\"t\":3840000,\"v\":0.861968,\"interp\":\"cubic\"}]}]}\n"
+        },
+        "position": {
+          "x": 6400,
+          "y": -1200
+        },
+        "type": "automation"
+      },
+      "nd_mv_bloompyramid_mv": {
+        "definitionVersion": 1,
+        "id": "nd_mv_bloompyramid_mv",
+        "label": "bloompyramid_mv",
+        "parameters": {
+          "threshold": 1.4,
+          "knee": 1.0,
+          "radius": 1.3,
+          "spread": 1,
+          "fireflyFilter": 1
+        },
+        "position": {
+          "x": 9280,
+          "y": -500
+        },
+        "type": "component:bloomPyramid@1"
+      },
+      "nd_mv_camera_mv": {
+        "definitionVersion": 1,
+        "id": "nd_mv_camera_mv",
+        "label": "camera_mv",
+        "parameters": {
+          "near": 0.05,
+          "far": 60,
+          "eye": [
+            0.0,
+            1.25,
+            10.4
+          ],
+          "lookAt": [
+            0.0,
+            0.66,
+            0.0
+          ],
+          "fov": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('expression_camera').chan.fov"
+              },
+              "static": {
+                "kind": "static",
+                "value": 24.0
+              }
+            },
+            "mode": "expression"
+          },
+          "roll": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('expression_camera').chan.roll"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "eye.x": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('expression_camera').chan.ex"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.0
+              }
+            },
+            "mode": "expression"
+          },
+          "lookAt.x": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('expression_camera').chan.ax"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.0
+              }
+            },
+            "mode": "expression"
+          },
+          "eye.y": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('expression_camera').chan.ey"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1.25
+              }
+            },
+            "mode": "expression"
+          },
+          "lookAt.y": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('expression_camera').chan.ay"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.66
+              }
+            },
+            "mode": "expression"
+          },
+          "eye.z": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('expression_camera').chan.ez"
+              },
+              "static": {
+                "kind": "static",
+                "value": 10.4
+              }
+            },
+            "mode": "expression"
+          },
+          "lookAt.z": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('expression_camera').chan.az"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.0
+              }
+            },
+            "mode": "expression"
+          }
+        },
+        "position": {
+          "x": 8000,
+          "y": -1200
+        },
+        "type": "camera"
+      },
+      "nd_mv_expression_camera": {
+        "definitionVersion": 1,
+        "id": "nd_mv_expression_camera",
+        "label": "expression_camera",
+        "parameters": {
+          "defaults": "shot = 0; px = 0; py = 0.9; pz = 0; cx = 0; cy = 1.3; cz = 0; hy = 1.6; dx = 0; dz = 0",
+          "expressions": "w0 = (shot < 0.5)\nw1 = (shot >= 0.5) * (shot < 1.5)\nw2 = (shot >= 1.5) * (shot < 2.5)\nw3 = (shot >= 2.5) * (shot < 3.5)\nw4 = (shot >= 3.5)\nbreath = sin(1.44513 * time + 0.7)\nreframe = sin(0.31416 * time + 2.1)\nex0 = (0.0 + 0.35 * dx + 0.04 * reframe)\ney0 = (1.25 + 0.01 * breath)\nez0 = (10.4)\nax0 = (0.0 + 0.8 * dx) + 0.00384 * sin(2.42154 * time + 5.3518) + 0.00209 * sin(5.84336 * time + 0.7686) + 0.00105 * sin(11.78851 * time + 2.4686)\nay0 = (0.66) + 0.00384 * sin(2.23179 * time + 5.9618) + 0.00209 * sin(5.5757 * time + 1.3786) + 0.00105 * sin(9.6271 * time + 3.0786)\naz0 = (0.0) + 0.00384 * sin(1.78568 * time + 0.2886) + 0.00209 * sin(4.6395 * time + 1.9886) + 0.00105 * sin(7.90173 * time + 3.6886)\nfov0 = 24.0\nroll0 = 0\nfocus0 = ((ex0 - dx) ^ 2 + (ez0 - dz) ^ 2) ^ 0.5\naperture0 = 0\nex1 = (px + 0.45 + 0.03 * reframe) + 0.0121 * sin(1.73039 * time + 2.6017) + 0.0066 * sin(3.60278 * time + 4.3017) + 0.0033 * sin(7.1 * time + 6.0017)\ney1 = (1.32 + 0.5 * (py - 0.9) + 0.008 * breath) + 0.0121 * sin(2.15639 * time + 3.2117) + 0.0066 * sin(4.76517 * time + 4.9117) + 0.0033 * sin(9.03648 * time + 0.3285)\nez1 = (pz + 3.6) + 0.0121 * sin(1.39864 * time + 3.8217) + 0.0066 * sin(3.26349 * time + 5.5217) + 0.0033 * sin(6.33848 * time + 0.9385)\nax1 = (px) + 0.02592 * sin(2.67915 * time + 1.4686) + 0.01414 * sin(5.60963 * time + 3.1686) + 0.00707 * sin(11.34366 * time + 4.8686)\nay1 = (1.2 + 0.5 * (py - 0.9)) + 0.02592 * sin(2.46427 * time + 2.0786) + 0.01414 * sin(5.35704 * time + 3.7786) + 0.00707 * sin(10.65126 * time + 5.4786)\naz1 = (pz) + 0.02592 * sin(1.7128 * time + 2.6886) + 0.01414 * sin(4.46106 * time + 4.3886) + 0.00707 * sin(8.72483 * time + 6.0886)\nfov1 = 30\nroll1 = 0.33 * sin(2.46427 * time + 2.6) + 0.22 * sin(7.29855 * time + 1.4)\nfocus1 = ((ex1 - px) ^ 2 + (ey1 - cy) ^ 2 + (ez1 - pz - 0.1) ^ 2) ^ 0.5\naperture1 = 9\nex2 = (cx + 0.32 + 0.02 * reframe) + 0.0088 * sin(1.66253 * time + 5.0017) + 0.0048 * sin(3.98605 * time + 0.4185) + 0.0024 * sin(6.816 * time + 2.1185)\ney2 = (0.5 * (cy + hy) + 0.06 + 0.006 * breath) + 0.0088 * sin(2.07345 * time + 5.6117) + 0.0048 * sin(5.26154 * time + 1.0285) + 0.0024 * sin(8.68211 * time + 2.7285)\nez2 = (cz + 2.3) + 0.0088 * sin(1.34586 * time + 6.2217) + 0.0048 * sin(3.13028 * time + 1.6385) + 0.0024 * sin(6.09469 * time + 3.3385)\nax2 = (cx) + 0.01877 * sin(2.57611 * time + 3.8685) + 0.01024 * sin(6.19396 * time + 5.5685) + 0.00512 * sin(10.89881 * time + 0.9853)\nay2 = (0.5 * (cy + hy) + 0.02) + 0.01877 * sin(2.37127 * time + 4.4785) + 0.01024 * sin(5.13839 * time + 6.1785) + 0.00512 * sin(10.24159 * time + 1.5953)\naz2 = (cz) + 0.01877 * sin(1.89501 * time + 5.0885) + 0.01024 * sin(4.28262 * time + 0.5053) + 0.00512 * sin(8.39559 * time + 2.2053)\nfov2 = 30\nroll2 = 0.39 * sin(2.53401 * time + 3.9) + 0.26 * sin(7.14649 * time + 2.1)\nfocus2 = ((ex2 - cx) ^ 2 + (ey2 - 0.5 * (cy + hy)) ^ 2 + (ez2 - cz) ^ 2) ^ 0.5 - 0.14\naperture2 = 26\nex3 = (px + 0.8 + 0.03 * reframe) + 0.0132 * sin(1.59467 * time + 1.1184) + 0.0072 * sin(3.83274 * time + 2.8184) + 0.0036 * sin(7.526 * time + 4.5184)\ney3 = (hy + 0.2 + 0.008 * breath) + 0.0132 * sin(1.99051 * time + 1.7284) + 0.0072 * sin(5.06299 * time + 3.4284) + 0.0036 * sin(8.32773 * time + 5.1284)\nez3 = (pz - 1.9) + 0.0132 * sin(1.29308 * time + 2.3384) + 0.0072 * sin(3.46329 * time + 4.0384) + 0.0036 * sin(5.8509 * time + 5.7384)\nax3 = (px - 0.75) + 0.0456 * sin(2.47306 * time + 6.2685) + 0.02487 * sin(5.96023 * time + 1.6853) + 0.01244 * sin(10.45396 * time + 3.3853)\nay3 = (1.1 + 0.4 * (hy - 1.6)) + 0.0456 * sin(2.27828 * time + 0.5953) + 0.02487 * sin(5.68503 * time + 2.2953) + 0.01244 * sin(9.83193 * time + 3.9953)\naz3 = (pz + 3.0) + 0.0456 * sin(1.82212 * time + 1.2053) + 0.02487 * sin(4.72873 * time + 2.9053) + 0.01244 * sin(8.06635 * time + 4.6053)\nfov3 = 42\nroll3 = 0.45 * sin(2.60375 * time + 5.2) + 0.3 * sin(6.99444 * time + 2.8)\nfocus3 = ((ex3 - cx) ^ 2 + (ey3 - hy) ^ 2 + (ez3 - cz) ^ 2) ^ 0.5\naperture3 = 12\nex4 = (0.6 * px - 0.35 + 0.02 * reframe) + 0.0077 * sin(1.76432 * time + 3.5184) + 0.0042 * sin(3.67943 * time + 5.2184) + 0.0021 * sin(7.242 * time + 0.6352)\ney4 = (0.28) + 0.0077 * sin(2.19786 * time + 4.1284) + 0.0042 * sin(4.86444 * time + 5.8284) + 0.0021 * sin(9.21366 * time + 1.2452)\nez4 = (pz + 3.3) + 0.0077 * sin(1.2403 * time + 4.7384) + 0.0042 * sin(3.33009 * time + 0.1552) + 0.0021 * sin(6.46037 * time + 1.8552)\nax4 = (px) + 0.01901 * sin(2.73067 * time + 2.3852) + 0.01037 * sin(5.7265 * time + 4.0852) + 0.00518 * sin(11.56609 * time + 5.7852)\nay4 = (0.78 + 0.4 * (py - 0.9)) + 0.01901 * sin(2.18529 * time + 2.9952) + 0.01037 * sin(5.46637 * time + 4.6952) + 0.00518 * sin(10.85609 * time + 0.1121)\naz4 = (pz) + 0.01901 * sin(1.74924 * time + 3.6052) + 0.01037 * sin(4.55028 * time + 5.3052) + 0.00518 * sin(7.73711 * time + 0.7221)\nfov4 = 54\nroll4 = 0.27 * sin(2.6735 * time + 6.5) + 0.18 * sin(6.84239 * time + 3.5)\nfocus4 = ((ex4 - px) ^ 2 + (ey4 - py) ^ 2 + (ez4 - pz) ^ 2) ^ 0.5\naperture4 = 5\nex = w0 * ex0 + w1 * ex1 + w2 * ex2 + w3 * ex3 + w4 * ex4\ney = w0 * ey0 + w1 * ey1 + w2 * ey2 + w3 * ey3 + w4 * ey4\nez = w0 * ez0 + w1 * ez1 + w2 * ez2 + w3 * ez3 + w4 * ez4\nax = w0 * ax0 + w1 * ax1 + w2 * ax2 + w3 * ax3 + w4 * ax4\nay = w0 * ay0 + w1 * ay1 + w2 * ay2 + w3 * ay3 + w4 * ay4\naz = w0 * az0 + w1 * az1 + w2 * az2 + w3 * az3 + w4 * az4\nfov = w0 * fov0 + w1 * fov1 + w2 * fov2 + w3 * fov3 + w4 * fov4\nroll = w0 * roll0 + w1 * roll1 + w2 * roll2 + w3 * roll3 + w4 * roll4\nfocus = w0 * focus0 + w1 * focus1 + w2 * focus2 + w3 * focus3 + w4 * focus4\naperture = w0 * aperture0 + w1 * aperture1 + w2 * aperture2 + w3 * aperture3 + w4 * aperture4"
+        },
+        "position": {
+          "x": 7680,
+          "y": -1200
+        },
+        "type": "valueExpression"
+      },
+      "nd_mv_expression_drift": {
+        "definitionVersion": 1,
+        "id": "nd_mv_expression_drift",
+        "label": "expression_drift",
+        "parameters": {
+          "defaults": "px = 0; pz = 0",
+          "expressions": "dx = px\ndz = pz"
+        },
+        "position": {
+          "x": 7360,
+          "y": -1000
+        },
+        "type": "valueExpression"
+      },
+      "nd_mv_geometry_mv_floor": {
+        "definitionVersion": 1,
+        "id": "nd_mv_geometry_mv_floor",
+        "label": "geometry_mv_floor",
+        "parameters": {
+          "material": "material_mv_floor",
+          "mode": "surface"
+        },
+        "position": {
+          "x": 7040,
+          "y": 1000
+        },
+        "type": "geometry"
+      },
+      "nd_mv_geometry_mv_tape": {
+        "definitionVersion": 1,
+        "id": "nd_mv_geometry_mv_tape",
+        "label": "geometry_mv_tape",
+        "parameters": {
+          "material": "material_mv_tape",
+          "mode": "surface",
+          "translate": [
+            0,
+            0.003,
+            0
+          ]
+        },
+        "position": {
+          "x": 7680,
+          "y": 1000
+        },
+        "type": "geometry",
+        "ui": {
+          "bypassed": true
+        }
+      },
+      "nd_mv_geometry_mv_tubes": {
+        "definitionVersion": 1,
+        "id": "nd_mv_geometry_mv_tubes",
+        "label": "geometry_mv_tubes",
+        "parameters": {
+          "material": "material_mv_tubes",
+          "mode": "beam",
+          "blend": "additive",
+          "endpoint": "endpoint",
+          "scale": 0.016,
+          "tint": {
+            "bindings": {
+              "map": {
+                "attribute": "tint",
+                "kind": "map"
+              },
+              "static": {
+                "kind": "static",
+                "value": [
+                  1,
+                  1,
+                  1,
+                  1
+                ]
+              }
+            },
+            "mode": "map"
+          }
+        },
+        "position": {
+          "x": 7040,
+          "y": 1400
+        },
+        "type": "geometry",
+        "ui": {
+          "bypassed": true
+        }
+      },
+      "nd_mv_grid_mv_floor": {
+        "definitionVersion": 1,
+        "id": "nd_mv_grid_mv_floor",
+        "label": "grid_mv_floor",
+        "parameters": {
+          "cols": 24,
+          "count": 576,
+          "rows": 24,
+          "sizeX": 160,
+          "sizeY": 160
+        },
+        "position": {
+          "x": 6400,
+          "y": 1000
+        },
+        "type": "pointGrid"
+      },
+      "nd_mv_grid_mv_tubes": {
+        "definitionVersion": 1,
+        "id": "nd_mv_grid_mv_tubes",
+        "label": "grid_mv_tubes",
+        "parameters": {
+          "cols": 6,
+          "count": 6,
+          "rows": 1,
+          "sizeX": 1,
+          "sizeY": 0
+        },
+        "position": {
+          "x": 6400,
+          "y": 1400
+        },
+        "type": "pointGrid"
+      },
+      "nd_mv_kernel_mv_floorlay": {
+        "definitionVersion": 1,
+        "id": "nd_mv_kernel_mv_floorlay",
+        "label": "kernel_mv_floorlay",
+        "parameters": {
+          "attributes": "[{\"name\":\"position\",\"type\":\"vec3f\",\"semantic\":\"position\",\"default\":[0,0,0]}]",
+          "capacity": 576,
+          "kernel": "fn process(p: Point, ctx: PointCtx) -> Point {\n  var q = p;\n  q.position = vec3f(p.position.x, 0.0, p.position.y);\n  return q;\n}"
+        },
+        "position": {
+          "x": 6720,
+          "y": 1000
+        },
+        "type": "pointKernel"
+      },
+      "nd_mv_kernel_mv_tubes": {
+        "definitionVersion": 1,
+        "id": "nd_mv_kernel_mv_tubes",
+        "label": "kernel_mv_tubes",
+        "parameters": {
+          "attributes": "[{\"name\": \"position\", \"type\": \"vec3f\", \"semantic\": \"position\", \"default\": [0, 0, 0]}, {\"name\": \"endpoint\", \"type\": \"vec3f\", \"default\": [0, 1, 0]}, {\"name\": \"tint\", \"type\": \"vec4f\", \"default\": [1, 1, 1, 1]}]",
+          "capacity": 6,
+          "kernel": "// Black Light stage: practical UV tubes standing upstage behind the dancer, each a point at the tube's\n// foot with its top as the beam's endpoint. What a UV tube shows the eye is its leak: a deep violet, brighter in its\n// core. Tint is that colour times the tube's visible brightness.\nfn process(p: Point, ctx: PointCtx) -> Point {\n  var q = p;\n  let i = f32(ctx.index);\n  let n = f32(ctx.count);\n  // A row across the back, 0.8 to 2.6 m either side of centre, staggered in depth (none right behind the dancer).\n  let side = select(-1.0, 1.0, ctx.index % 2u == 1u);\n  let k = f32(ctx.index / 2u);\n  q.position = vec3f(side * (0.8 + 0.9 * k), 0.05, -4.6 - 0.35 * k - 0.2 * side);\n  q.endpoint = q.position + vec3f(0.0, 1.22, 0.0);\n  q.tint = vec4f(0.25, 0.06, 1.0, 1.0) * vec4f(0.9, 0.9, 0.9, 1.0);\n  return q;\n}"
+        },
+        "position": {
+          "x": 6720,
+          "y": 1400
+        },
+        "type": "pointKernel"
+      },
+      "nd_mv_lag_drift_a": {
+        "definitionVersion": 1,
+        "id": "nd_mv_lag_drift_a",
+        "label": "lag_drift_a",
+        "parameters": {
+          "lag": 0.9,
+          "releaseRatio": 1
+        },
+        "position": {
+          "x": 6720,
+          "y": -1000
+        },
+        "type": "valueLag"
+      },
+      "nd_mv_lag_drift_b": {
+        "definitionVersion": 1,
+        "id": "nd_mv_lag_drift_b",
+        "label": "lag_drift_b",
+        "parameters": {
+          "lag": 0.9,
+          "releaseRatio": 1
+        },
+        "position": {
+          "x": 7040,
+          "y": -1000
+        },
+        "type": "valueLag"
+      },
+      "nd_mv_lag_follow_a": {
+        "definitionVersion": 1,
+        "id": "nd_mv_lag_follow_a",
+        "label": "lag_follow_a",
+        "parameters": {
+          "lag": 0.2,
+          "releaseRatio": 1
+        },
+        "position": {
+          "x": 6720,
+          "y": -1200
+        },
+        "type": "valueLag"
+      },
+      "nd_mv_lag_follow_b": {
+        "definitionVersion": 1,
+        "id": "nd_mv_lag_follow_b",
+        "label": "lag_follow_b",
+        "parameters": {
+          "lag": 0.2,
+          "releaseRatio": 1
+        },
+        "position": {
+          "x": 7040,
+          "y": -1200
+        },
+        "type": "valueLag"
+      },
+      "nd_mv_light_mv_key": {
+        "definitionVersion": 1,
+        "id": "nd_mv_light_mv_key",
+        "label": "light_mv_key",
+        "parameters": {
+          "kind": "spot",
+          "color": [
+            1,
+            0.9,
+            0.78,
+            1
+          ],
+          "intensity": 175.0,
+          "position": [
+            -2.9,
+            3.3,
+            3.6
+          ],
+          "cone": 20,
+          "coneSoftness": 0.5,
+          "falloff": "inverseSquare",
+          "range": 14,
+          "shadows": true,
+          "shadowExtent": 14,
+          "shadowSoftness": 3,
+          "direction": [
+            0,
+            -1,
+            0
+          ],
+          "direction.x": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('lag_follow_b').chan.px - op('light_mv_key').par.position.x"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.0
+              }
+            },
+            "mode": "expression"
+          },
+          "direction.y": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('lag_follow_b').chan.cy + (0.0) - op('light_mv_key').par.position.y"
+              },
+              "static": {
+                "kind": "static",
+                "value": -1.0
+              }
+            },
+            "mode": "expression"
+          },
+          "direction.z": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('lag_follow_b').chan.pz - op('light_mv_key').par.position.z"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.0
+              }
+            },
+            "mode": "expression"
+          }
+        },
+        "position": {
+          "x": 6400,
+          "y": -500
+        },
+        "type": "light"
+      },
+      "nd_mv_light_mv_rim_l": {
+        "definitionVersion": 1,
+        "id": "nd_mv_light_mv_rim_l",
+        "label": "light_mv_rim_l",
+        "parameters": {
+          "kind": "spot",
+          "color": [
+            0.35,
+            0.7,
+            1,
+            1
+          ],
+          "intensity": 520.0,
+          "position": [
+            -2.6,
+            6.0,
+            -3.2
+          ],
+          "cone": 13,
+          "coneSoftness": 0.22,
+          "falloff": "inverseSquare",
+          "range": 14,
+          "shadows": true,
+          "shadowExtent": 14,
+          "shadowSoftness": 2,
+          "direction": [
+            0,
+            -1,
+            0
+          ],
+          "direction.x": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('lag_follow_b').chan.px - op('light_mv_rim_l').par.position.x"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.0
+              }
+            },
+            "mode": "expression"
+          },
+          "direction.y": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('lag_follow_b').chan.cy + (0.0) - op('light_mv_rim_l').par.position.y"
+              },
+              "static": {
+                "kind": "static",
+                "value": -1.0
+              }
+            },
+            "mode": "expression"
+          },
+          "direction.z": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('lag_follow_b').chan.pz - op('light_mv_rim_l').par.position.z"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.0
+              }
+            },
+            "mode": "expression"
+          }
+        },
+        "position": {
+          "x": 6400,
+          "y": -300
+        },
+        "type": "light"
+      },
+      "nd_mv_light_mv_rim_r": {
+        "definitionVersion": 1,
+        "id": "nd_mv_light_mv_rim_r",
+        "label": "light_mv_rim_r",
+        "parameters": {
+          "kind": "spot",
+          "color": [
+            1,
+            0.5,
+            0.42,
+            1
+          ],
+          "intensity": 520.0,
+          "position": [
+            2.5,
+            5.6,
+            -3.5
+          ],
+          "cone": 13,
+          "coneSoftness": 0.22,
+          "falloff": "inverseSquare",
+          "range": 14,
+          "shadows": true,
+          "shadowExtent": 14,
+          "shadowSoftness": 2,
+          "direction": [
+            0,
+            -1,
+            0
+          ],
+          "direction.x": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('lag_follow_b').chan.px - op('light_mv_rim_r').par.position.x"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.0
+              }
+            },
+            "mode": "expression"
+          },
+          "direction.y": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('lag_follow_b').chan.cy + (0.0) - op('light_mv_rim_r').par.position.y"
+              },
+              "static": {
+                "kind": "static",
+                "value": -1.0
+              }
+            },
+            "mode": "expression"
+          },
+          "direction.z": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('lag_follow_b').chan.pz - op('light_mv_rim_r').par.position.z"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.0
+              }
+            },
+            "mode": "expression"
+          }
+        },
+        "position": {
+          "x": 6400,
+          "y": -100
+        },
+        "type": "light"
+      },
+      "nd_mv_light_mv_top": {
+        "definitionVersion": 1,
+        "id": "nd_mv_light_mv_top",
+        "label": "light_mv_top",
+        "parameters": {
+          "kind": "spot",
+          "color": [
+            0.88,
+            0.93,
+            1,
+            1
+          ],
+          "intensity": 400.0,
+          "position": [
+            0.4,
+            6.6,
+            -1.4
+          ],
+          "cone": 18,
+          "coneSoftness": 0.35,
+          "falloff": "inverseSquare",
+          "range": 14,
+          "shadows": true,
+          "shadowExtent": 14,
+          "shadowSoftness": 2,
+          "direction": [
+            0,
+            -1,
+            0
+          ],
+          "direction.x": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('lag_follow_b').chan.px - op('light_mv_top').par.position.x"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.0
+              }
+            },
+            "mode": "expression"
+          },
+          "direction.y": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('lag_follow_b').chan.py + (0.0) - op('light_mv_top').par.position.y"
+              },
+              "static": {
+                "kind": "static",
+                "value": -1.0
+              }
+            },
+            "mode": "expression"
+          },
+          "direction.z": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('lag_follow_b').chan.pz - op('light_mv_top').par.position.z"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.0
+              }
+            },
+            "mode": "expression"
+          }
+        },
+        "position": {
+          "x": 6400,
+          "y": -700
+        },
+        "type": "light"
+      },
+      "nd_mv_material_mv_floor": {
+        "definitionVersion": 1,
+        "id": "nd_mv_material_mv_floor",
+        "label": "material_mv_floor",
+        "parameters": {
+          "model": "pbr",
+          "color": [
+            1,
+            1,
+            1,
+            1
+          ],
+          "metallic": 0,
+          "roughness": 0.3,
+          "mirrorPlane": true,
+          "mirrorPlaneReflection": 0.55,
+          "source": "// The Night stage's floor: black dance vinyl, polished by use. Its colour barely moves (mottle); what tells it is a\n// floor is how its gloss varies: worn-in patches and streaks where feet slide are smoother and mirror more, the\n// rest is satin, and a fine grain breaks the highlight. The roughness drives the mirror plane's blur, so the\n// reflection is sharp in the polished streaks and soft elsewhere. World-space, so it holds still under a moving camera.\n// @use surface-detail\nstruct Params {\n  base: vec3f,      // @default [0.016, 0.017, 0.02]  Albedo, linear: black vinyl.\n  rough: f32,       // @default 0.34  The satin roughness of the floor between the worn patches.\n  polished: f32,    // @default 0.12  The roughness of the polished patches and streaks.\n  patchSize: f32,   // @default 1.6  Size of the worn patches, metres.\n  mottle: f32,      // @default 0.35  How much the colour varies (a share of Base).\n  grain: f32,       // @default 0.25  Fine grain in the gloss and a faint bump.\n};\n\nfn surface(s: SurfaceIn, p: Params) -> SurfaceOut {\n  var o = surfaceDefaults(s);\n  let q = vec3f(s.world.x, 0.0, s.world.z);\n  let patches = detailFbm(q / p.patchSize, 4, s.footprint / p.patchSize);\n  // Streaks: noise stretched across the stage (feet slide side to side), at two scales.\n  let streak = detailFbm(vec3f(s.world.x * 0.55, 3.1, s.world.z * 4.0), 3, s.footprint * 4.0);\n  let fine = detailFbm(q * 23.0, 3, s.footprint * 23.0);\n  let worn = clamp(smoothstep(0.58, 0.78, patches.value) + 0.7 * smoothstep(0.64, 0.8, streak.value), 0.0, 1.0);\n  o.roughness = clamp(mix(p.rough, p.polished, worn) + p.grain * 0.3 * (fine.value - 0.5), 0.05, 0.95);\n  let tone = 1.0 + p.mottle * (2.0 * (patches.value - 0.5)) - 0.15 * worn;\n  o.albedo = vec4f(p.base * tone, 1.0);\n  o.metallic = 0.0;\n  o.normal = detailBump(s.normal, fine.gradient * 23.0, 0.0006 * p.grain);\n  return o;\n}\n",
+          "base": [
+            0.016,
+            0.017,
+            0.02
+          ],
+          "rough": 0.5,
+          "polished": 0.28,
+          "patchSize": 1.6,
+          "mottle": 0.35,
+          "grain": 0.25
+        },
+        "position": {
+          "x": 7040,
+          "y": 1200
+        },
+        "type": "materialWgsl"
+      },
+      "nd_mv_material_mv_floor_uv": {
+        "definitionVersion": 1,
+        "id": "nd_mv_material_mv_floor_uv",
+        "label": "material_mv_floor_uv",
+        "parameters": {
+          "color": [
+            0.006,
+            0.003,
+            0.014,
+            1
+          ],
+          "specular": [
+            0.35,
+            0.32,
+            0.45,
+            1
+          ],
+          "shininess": 300,
+          "roughness": 0.22,
+          "mirrorPlane": true,
+          "mirrorPlaneReflection": 1.5
+        },
+        "position": {
+          "x": 7360,
+          "y": 1200
+        },
+        "type": "materialPhong"
+      },
+      "nd_mv_material_mv_tape": {
+        "definitionVersion": 1,
+        "id": "nd_mv_material_mv_tape",
+        "label": "material_mv_tape",
+        "parameters": {
+          "model": "lambert",
+          "color": [
+            1,
+            1,
+            1,
+            1
+          ],
+          "metallic": 0,
+          "roughness": 1,
+          "source": "// Black Light stage: fluorescent spike tape on the floor, lying 3 mm over it. Two long lanes along the stage at\n// 1.3 m and 2.7 m either side of the centre and two cross lines (front and back of the performance area), 25 mm\n// wide. A dye surface by the Black Light rule (BLACKLIGHT.md): diffuse albedo = dye under the white stand-in lamps,\n// no highlight (Model Lambert), so a line glows where the UV reaches it and fades into the dark where it does not.\n// Everything that is not tape is cut away (coverage), so the floor's own material shows between the lines.\nstruct Params {\n  inner: vec3f,  // @default [1.0, 0.013, 0.305]  The inner lanes' and cross lines' dye (fluorescent pink), linear.\n  outer: vec3f,  // @default [0.007, 0.7157, 1.0]  The outer lanes' dye (fluorescent cyan), linear.\n  width: f32,    // @default 0.025  Tape width, metres.\n};\n\nfn tapeOf(s: SurfaceIn, p: Params) -> vec2f {\n  let x = abs(s.world.x);\n  let z = s.world.z;\n  let half = p.width * 0.5;\n  let lane = step(z, 4.5) * step(-7.0, z);\n  let innerLane = step(abs(x - 1.3), half) * lane;\n  let outerLane = step(abs(x - 2.7), half) * lane;\n  let cross = (step(abs(z - 1.6), half) + step(abs(z + 2.2), half)) * step(x, 1.3 + half);\n  return vec2f(max(innerLane, cross), outerLane);\n}\n\nfn coverage(s: SurfaceIn, p: Params) -> f32 {\n  let t = tapeOf(s, p);\n  return max(t.x, t.y);\n}\n\nfn surface(s: SurfaceIn, p: Params) -> SurfaceOut {\n  var o = surfaceDefaults(s);\n  let t = tapeOf(s, p);\n  o.albedo = vec4f(select(p.outer, p.inner, t.x > 0.5), 1.0);\n  o.roughness = 1.0;\n  o.metallic = 0.0;\n  return o;\n}\n",
+          "inner": [
+            1.0,
+            0.013,
+            0.305
+          ],
+          "outer": [
+            0.007,
+            0.7157,
+            1.0
+          ],
+          "width": 0.025
+        },
+        "position": {
+          "x": 7680,
+          "y": 1200
+        },
+        "type": "materialWgsl"
+      },
+      "nd_mv_material_mv_tubes": {
+        "definitionVersion": 1,
+        "id": "nd_mv_material_mv_tubes",
+        "label": "material_mv_tubes",
+        "parameters": {
+          "color": [
+            1,
+            1,
+            1,
+            1
+          ]
+        },
+        "position": {
+          "x": 7040,
+          "y": 1600
+        },
+        "type": "materialUnlit"
+      },
+      "nd_mv_presets_stage": {
+        "definitionVersion": 1,
+        "id": "nd_mv_presets_stage",
+        "label": "presets_stage",
+        "parameters": {
+          "current": "Room",
+          "curve": "smooth",
+          "morph": 0,
+          "morphs": "{\n  \"version\": 1,\n  \"records\": []\n}\n",
+          "presets": "{\n  \"presets\": [\n    {\n      \"morph\": {\n        \"curve\": \"linear\",\n        \"seconds\": 0\n      },\n      \"name\": \"Room\",\n      \"on\": {\n        \"geometry_mv_tape\": false,\n        \"geometry_mv_tubes\": false,\n        \"wgsl_mv_haze\": true\n      },\n      \"values\": {\n        \"bloompyramid_mv\": {\n          \"threshold\": 1.4\n        },\n        \"geometry_mv_floor\": {\n          \"material\": \"material_mv_floor\"\n        },\n        \"render_mv\": {\n          \"lightDepthOutput\": true,\n          \"lights\": \"light_mv_top light_mv_key light_mv_rim_l light_mv_rim_r\"\n        },\n        \"switch_stage\": {\n          \"index\": 0\n        },\n        \"wgsl_mv_grade\": {\n          \"bloom\": 0.3,\n          \"spill\": 0,\n          \"vignette\": 0.5\n        }\n      }\n    },\n    {\n      \"morph\": {\n        \"curve\": \"linear\",\n        \"seconds\": 0\n      },\n      \"name\": \"Night\",\n      \"on\": {\n        \"geometry_mv_tape\": false,\n        \"geometry_mv_tubes\": false,\n        \"wgsl_mv_haze\": true\n      },\n      \"values\": {\n        \"bloompyramid_mv\": {\n          \"threshold\": 1.4\n        },\n        \"geometry_mv_floor\": {\n          \"material\": \"material_mv_floor\"\n        },\n        \"render_mv\": {\n          \"lightDepthOutput\": true,\n          \"lights\": \"light_mv_top light_mv_key light_mv_rim_l light_mv_rim_r\"\n        },\n        \"switch_stage\": {\n          \"index\": 1\n        },\n        \"wgsl_mv_grade\": {\n          \"bloom\": 0.3,\n          \"spill\": 0,\n          \"vignette\": 0.5\n        }\n      }\n    },\n    {\n      \"morph\": {\n        \"curve\": \"linear\",\n        \"seconds\": 0\n      },\n      \"name\": \"UV\",\n      \"on\": {\n        \"geometry_mv_tape\": true,\n        \"geometry_mv_tubes\": true,\n        \"wgsl_mv_haze\": false\n      },\n      \"values\": {\n        \"bloompyramid_mv\": {\n          \"threshold\": 0.5\n        },\n        \"geometry_mv_floor\": {\n          \"material\": \"material_mv_floor_uv\"\n        },\n        \"render_mv\": {\n          \"lightDepthOutput\": false,\n          \"lights\": \"light_uv_front light_uv_side light_uv_back\"\n        },\n        \"switch_stage\": {\n          \"index\": 1\n        },\n        \"wgsl_mv_grade\": {\n          \"bloom\": 0.45,\n          \"spill\": 0.8,\n          \"vignette\": 0.45\n        }\n      }\n    }\n  ],\n  \"version\": 1\n}\n",
+          "select": "",
+          "targets": "bloompyramid_mv.threshold geometry_mv_floor.material geometry_mv_tape.@on geometry_mv_tubes.@on render_mv.lightDepthOutput render_mv.lights switch_stage.index wgsl_mv_grade.bloom wgsl_mv_grade.spill wgsl_mv_grade.vignette wgsl_mv_haze.@on"
+        },
+        "position": {
+          "x": 2240,
+          "y": -520
+        },
+        "type": "presets"
+      },
+      "nd_mv_render_mv": {
+        "definitionVersion": 2,
+        "id": "nd_mv_render_mv",
+        "label": "render_mv",
+        "parameters": {
+          "scenes": "geometry_mv_floor geometry_mv_tape geometry_mv_tubes geometry_body geometry_velvet geometry_nap geometry_coat geometry_dust_body geometry_inner geometry_grains geometry_dust geometry_leaves geometry_scalea geometry_scaleb geometry_spheres geometry_voxels geometry_ribbons geometry_filaments geometry_silk geometry_cables_hanging geometry_cables_tethered geometry_balloons geometry_suit geometry_marshmallow geometry_balloons_body geometry_spheres_glass geometry_spheres_glint geometry_suit_pins geometry_suit_body geometry_snippets_straight geometry_snippets_cut geometry_sequins geometry_sequins_body geometry_ribbons_body geometry_fog_body geometry_fog geometry_leaves_fallen geometry_silk_body",
+          "camera": "camera_mv",
+          "lights": "light_mv_top light_mv_key light_mv_rim_l light_mv_rim_r",
+          "ambientColor": [
+            0.9,
+            0.92,
+            1,
+            1
+          ],
+          "ambientIntensity": 0,
+          "ambientOcclusion": false,
+          "antialias": "msaa",
+          "background": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "depthOutput": true,
+          "lightDepthOutput": true,
+          "environmentFilter": "prefiltered",
+          "environmentTaps": 1,
+          "environmentIntensity": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('render_stage').par.environmentIntensity"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.035
+              }
+            },
+            "mode": "expression"
+          },
+          "mirrorPlane": true,
+          "mirrorExclude": "geometry_dust geometry_mv_tape",
+          "shading": "physical"
+        },
+        "position": {
+          "x": 8000,
+          "y": -700
+        },
+        "type": "render"
+      },
+      "nd_mv_slider_shot": {
+        "definitionVersion": 2,
+        "id": "nd_mv_slider_shot",
+        "label": "slider_shot",
+        "parameters": {
+          "caption": "Shot",
+          "channel": "shot",
+          "defaultValue": 0,
+          "max": 4,
+          "min": 0,
+          "step": 1,
+          "value": 0
+        },
+        "position": {
+          "x": 6400,
+          "y": -1400
+        },
+        "type": "slider"
+      },
+      "nd_mv_switch_stage": {
+        "definitionVersion": 1,
+        "id": "nd_mv_switch_stage",
+        "label": "switch_stage",
+        "parameters": {
+          "index": 0,
+          "crossfade": false
+        },
+        "position": {
+          "x": 2240,
+          "y": -320
+        },
+        "type": "switch"
+      },
+      "nd_mv_wgsl_mv_dof": {
+        "definitionVersion": 1,
+        "id": "nd_mv_wgsl_mv_dof",
+        "label": "wgsl_mv_dof",
+        "parameters": {
+          "amount": 1,
+          "source": "// The Night stage's depth of field: each pixel gathers a disc of the picture as wide as its circle of confusion,\n// from the Render's depth, focused at Focus (expression_camera's, per shot). A background sample only counts where\n// its own circle reaches this pixel, so a sharp figure does not bleed into the blur behind it. Aperture 0 passes\n// the picture through untouched.\nstruct Params {\n  amount: f32,\n  focus: f32,      // @default 3  Focus distance, metres.\n  aperture: f32,   // @default 0  The circle of confusion of something at infinity, in pixels of a 1920-tall frame.\n  far: f32,        // @default 60  The camera's far plane (the depth's scale).\n  maxBlur: f32,    // @default 40  The widest circle, pixels of a 1920-tall frame.\n};\n@group(0) @binding(0) var inputSampler: sampler;\n@group(0) @binding(1) var inputTexture: texture_2d<f32>;\n@group(0) @binding(3) var<uniform> params: Params;\n@group(0) @binding(4) var inputTexture1: texture_2d<f32>;\n\nconst TAPS: i32 = 56;\n\nfn depthAt(uv: vec2f) -> f32 {\n  let dsize = vec2i(textureDimensions(inputTexture1));\n  let z = textureLoad(inputTexture1, clamp(vec2i(uv * vec2f(dsize)), vec2i(0), dsize - vec2i(1)), 0).r * params.far;\n  return select(params.far, z, z > 0.0);\n}\n\nfn cocAt(z: f32, scale: f32) -> f32 {\n  return min(params.aperture * abs(z - params.focus) / max(z, 0.05), params.maxBlur) * scale;\n}\n\n@fragment\nfn fs(@location(0) uv: vec2f) -> @location(0) vec4f {\n  let color = textureSampleLevel(inputTexture, inputSampler, uv, 0.0);\n  if (params.aperture * params.amount <= 0.0) { return color; }\n  let size = vec2f(textureDimensions(inputTexture));\n  let scale = size.y / 1920.0 * params.amount;\n  let z0 = depthAt(uv);\n  let c0 = cocAt(z0, scale);\n  let radius = max(c0, 0.5);\n  var sum = color.rgb;\n  var weight = 1.0;\n  for (var i = 1; i < TAPS; i = i + 1) {\n    let f = f32(i);\n    let rr = sqrt(f / f32(TAPS)) * radius;\n    let a = f * 2.39996323;\n    let o = vec2f(cos(a), sin(a)) * rr / size;\n    let suv = clamp(uv + o, vec2f(0.0), vec2f(1.0));\n    let zi = depthAt(suv);\n    let ci = cocAt(zi, scale);\n    // A sample counts where its own circle reaches this pixel: a sharp figure does not spread into the blur behind it.\n    let w = clamp(ci - rr + 1.0, 0.0, 1.0);\n    sum += textureSampleLevel(inputTexture, inputSampler, suv, 0.0).rgb * w;\n    weight += w;\n  }\n  return vec4f(sum / weight, color.a);\n}\n",
+          "maxBlur": 40,
+          "focus": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('expression_camera').chan.focus"
+              },
+              "static": {
+                "kind": "static",
+                "value": 3
+              }
+            },
+            "mode": "expression"
+          },
+          "aperture": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('expression_camera').chan.aperture"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "far": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_mv').par.far"
+              },
+              "static": {
+                "kind": "static",
+                "value": 60
+              }
+            },
+            "mode": "expression"
+          }
+        },
+        "position": {
+          "x": 8960,
+          "y": -700
+        },
+        "type": "customWgslMulti"
+      },
+      "nd_mv_wgsl_mv_grade": {
+        "definitionVersion": 1,
+        "id": "nd_mv_wgsl_mv_grade",
+        "label": "wgsl_mv_grade",
+        "parameters": {
+          "amount": 1,
+          "source": "struct SharedFrame {\n  time: f32,\n  deltaTime: f32,\n  frameIndex: f32,\n  randomSeed: f32,\n  wallTime: f32,\n  wallDelta: f32,\n  absTime: f32,\n  absFrame: f32,\n  resolution: vec2f,\n  pointer: vec4f,\n};\n// The music video stages' last touch before the tone map: the bloom (bloompyramid_mv's glow) added in linear light,\n// SPILL (Black Light: the figure's glow lights the dark floor round it; a floor point takes the glow of what stands\n// above it, sampled where the picture shows the air 25 and 60 cm over that point), a lens vignette and a fine film\n// grain, heavier in the shadows (a new pattern each frame, as grain is).\nstruct Params {\n  amount: f32,\n  bloom: f32,      // @default 0.35  How much of the glow is added.\n  spill: f32,      // @default 0  How much of the glow the floor round the figure catches (Black Light).\n  vignette: f32,   // @default 0.45  How much the corners fall off.\n  grain: f32,      // @default 0.035  Grain strength.\n  eye: vec3f,      // @default 0  The camera's eye (camera_mv's channels).\n  fwd: vec3f,      // @default [0, 0, -1]  The camera's forward.\n  right: vec3f,    // @default [1, 0, 0]  The picture's right.\n  up: vec3f,       // @default [0, 1, 0]  The picture's up.\n  fov: f32,        // @default 30  Vertical field of view, degrees.\n  far: f32,        // @default 60  The camera's far plane (the depth's scale).\n};\n@group(0) @binding(0) var inputSampler: sampler;\n@group(0) @binding(1) var inputTexture: texture_2d<f32>;\n@group(0) @binding(2) var<uniform> frameU: SharedFrame;\n@group(0) @binding(3) var<uniform> params: Params;\n@group(0) @binding(4) var inputTexture1: texture_2d<f32>;\n@group(0) @binding(5) var inputTexture2: texture_2d<f32>;\n\nfn hash3(p: vec3f) -> f32 {\n  var q = fract(p * vec3f(0.1031, 0.1030, 0.0973));\n  q += dot(q, q.yxz + 33.33);\n  return fract((q.x + q.y) * q.z);\n}\n\nfn glowAt(uv: vec2f) -> vec3f {\n  let gsize = vec2i(textureDimensions(inputTexture1));\n  return textureLoad(inputTexture1, clamp(vec2i(uv * vec2f(gsize)), vec2i(0), gsize - vec2i(1)), 0).rgb;\n}\n\n// Where a world point lands in the picture (uv, y down); z < 0 behind the camera.\nfn toPicture(p: vec3f, aspect: f32, tanHalf: f32) -> vec3f {\n  let rel = p - params.eye;\n  let z = dot(rel, params.fwd);\n  let ndc = vec2f(dot(rel, params.right) / (z * tanHalf * aspect), dot(rel, params.up) / (z * tanHalf));\n  return vec3f(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5, z);\n}\n\n@fragment\nfn fs(@location(0) uv: vec2f) -> @location(0) vec4f {\n  let c = textureSampleLevel(inputTexture, inputSampler, uv, 0.0);\n  let glow = textureSampleLevel(inputTexture1, inputSampler, uv, 0.0).rgb;\n  var rgb = c.rgb + glow * params.bloom;\n  let size = vec2f(textureDimensions(inputTexture));\n  let aspect = size.x / size.y;\n  if (params.spill > 0.0) {\n    let dsize = vec2i(textureDimensions(inputTexture2));\n    let stored = textureLoad(inputTexture2, clamp(vec2i(uv * vec2f(dsize)), vec2i(0), dsize - vec2i(1)), 0).r * params.far;\n    let tanHalf = tan(radians(params.fov) * 0.5);\n    let ndc = vec2f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);\n    let ray = params.fwd + params.right * ndc.x * tanHalf * aspect + params.up * ndc.y * tanHalf;\n    let hit = params.eye + ray * stored;\n    if (stored > 0.0 && hit.y < 0.03) {\n      var caught = vec3f(0.0);\n      for (var i = 0; i < 2; i = i + 1) {\n        let above = toPicture(hit + vec3f(0.0, select(0.25, 0.6, i == 1), 0.0), aspect, tanHalf);\n        if (above.z > 0.05 && all(above.xy > vec2f(0.0)) && all(above.xy < vec2f(1.0))) { caught += glowAt(above.xy) * 0.5; }\n      }\n      rgb += caught * params.spill;\n    }\n  }\n  let d = (uv - 0.5) * vec2f(aspect, 1.0) * 1.6;\n  let v = 1.0 / pow(1.0 + dot(d, d), 2.0);\n  rgb *= mix(1.0, v, params.vignette);\n  let pix = floor(uv * size);\n  let n = (hash3(vec3f(pix, frameU.frameIndex)) + hash3(vec3f(pix + 17.0, frameU.frameIndex + 3.0)) - 1.0);\n  let lum = dot(rgb, vec3f(0.2126, 0.7152, 0.0722));\n  rgb *= 1.0 + n * params.grain * params.amount / sqrt(max(lum, 0.0) + 0.02) * 0.15;\n  return vec4f(max(rgb, vec3f(0.0)), c.a);\n}\n",
+          "bloom": 0.3,
+          "spill": 0,
+          "vignette": 0.5,
+          "grain": 0.035,
+          "eye": [
+            0,
+            1.2,
+            10.4
+          ],
+          "fwd": [
+            0,
+            0,
+            -1
+          ],
+          "right": [
+            1,
+            0,
+            0
+          ],
+          "up": [
+            0,
+            1,
+            0
+          ],
+          "fov": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_mv').chan.fov"
+              },
+              "static": {
+                "kind": "static",
+                "value": 30
+              }
+            },
+            "mode": "expression"
+          },
+          "far": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_mv').par.far"
+              },
+              "static": {
+                "kind": "static",
+                "value": 60
+              }
+            },
+            "mode": "expression"
+          },
+          "eye.x": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_mv').chan.eyeX"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "eye.y": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_mv').chan.eyeY"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "eye.z": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_mv').chan.eyeZ"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "fwd.x": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_mv').chan.forwardX"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "fwd.y": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_mv').chan.forwardY"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "fwd.z": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_mv').chan.forwardZ"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "right.x": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_mv').chan.rightX"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "right.y": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_mv').chan.rightY"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "right.z": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_mv').chan.rightZ"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "up.x": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_mv').chan.upX"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "up.y": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_mv').chan.upY"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "up.z": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_mv').chan.upZ"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          }
+        },
+        "position": {
+          "x": 9600,
+          "y": -700
+        },
+        "type": "customWgslMulti"
+      },
+      "nd_mv_wgsl_mv_haze": {
+        "definitionVersion": 1,
+        "id": "nd_mv_wgsl_mv_haze",
+        "label": "wgsl_mv_haze",
+        "parameters": {
+          "amount": 1,
+          "source": "struct SharedFrame {\n  time: f32,\n  deltaTime: f32,\n  frameIndex: f32,\n  randomSeed: f32,\n  wallTime: f32,\n  wallDelta: f32,\n  absTime: f32,\n  absFrame: f32,\n  resolution: vec2f,\n  pointer: vec4f,\n};\n// The Night stage's air: a haze the lamps' beams show in. Input: the picture. More: 1 the Render's depth, 2 its\n// Light Depth (the FIRST casting light's map: light_mv_top's, so its beam has the figure's shadow in it, a shaft).\n// Each pixel walks its sight line to what the picture shows (or 24 m into the dark) and adds, per lamp, the light\n// scattered toward the eye: the spot's cone and soft edge, inverse-square, a Henyey-Greenstein phase (forward\n// scattering: looking toward a lamp the beam is brighter), the haze's own density (a slow drifting noise), and the\n// light lost on the way. A lamp seen inside its own cone shows its lens as a glare point. Fixed sample offsets per\n// pixel (no per-frame noise), so the haze holds still between frames.\n// @use surface-detail\nstruct Params {\n  amount: f32,\n  eye: vec3f,      // @default 0  The camera's eye (camera_mv's channels).\n  fwd: vec3f,      // @default [0, 0, -1]  The camera's forward, a unit vector.\n  right: vec3f,    // @default [1, 0, 0]  The picture's right, roll included.\n  up: vec3f,       // @default [0, 1, 0]  The picture's up, roll included.\n  fov: f32,        // @default 30  The camera's vertical field of view, degrees.\n  far: f32,        // @default 60  The camera's far plane (the depth's scale).\n  density: f32,    // @default 0.05  How much haze hangs in the air: scattered share per metre.\n  drift: f32,      // @default 0.6  How much the haze's density varies (slow drifting clouds).\n  lift: f32,       // @default 0.12  How much thinner the haze is per metre above the floor.\n  g: f32,          // @default 0.45  Forward scattering (Henyey-Greenstein g).\n  glare: f32,      // @default 1  The lamps' lens glare when one is seen inside its cone.\n  shaft: f32,      // @default 1  1: the first lamp's beam is shadowed by what its map sees (shafts); 0: not.\n  front: f32,      // @default 4  The haze hangs over the stage: it thins out toward the camera over the 2 m before this z.\n  floorMirror: f32, // @default 1  How much of the lit air the glossy floor mirrors (times its Fresnel).\n  view: f32,       // @default 0 @choice  0 the picture; 1 the haze alone (x4); 2 lamp A's visibility on the surface the picture shows (the shaft map's check).\n  posA: vec3f,     // @default 0  Lamp A (light_mv_top): position.\n  dirA: vec3f,     // @default [0, -1, 0]  Lamp A: direction.\n  colorA: vec3f,     // @default 1  Lamp A: colour.\n  powA: f32,       // @default 0  Lamp A: intensity (the Light's, over pi).\n  coneA: f32,      // @default 30  Lamp A: cone, degrees.\n  softA: f32,      // @default 0.5  Lamp A: cone softness.\n  extentA: f32,    // @default 10  Lamp A: Shadow Extent (its map's depth scale).\n  pcfA: f32,       // @default 2  Lamp A: Shadow Softness (its map's margin).\n  posB: vec3f,     // @default 0  Lamp B (light_mv_key).\n  dirB: vec3f,     // @default [0, -1, 0]\n  colorB: vec3f,     // @default 1\n  powB: f32,       // @default 0\n  coneB: f32,      // @default 30\n  softB: f32,      // @default 0.5\n  posC: vec3f,     // @default 0  Lamp C (light_mv_rim_l).\n  dirC: vec3f,     // @default [0, -1, 0]\n  colorC: vec3f,     // @default 1\n  powC: f32,       // @default 0\n  coneC: f32,      // @default 30\n  softC: f32,      // @default 0.5\n  posD: vec3f,     // @default 0  Lamp D (light_mv_rim_r).\n  dirD: vec3f,     // @default [0, -1, 0]\n  colorD: vec3f,     // @default 1\n  powD: f32,       // @default 0\n  coneD: f32,      // @default 30\n  softD: f32,      // @default 0.5\n};\n@group(0) @binding(0) var inputSampler: sampler;\n@group(0) @binding(1) var inputTexture: texture_2d<f32>;\n@group(0) @binding(2) var<uniform> frameU: SharedFrame;\n@group(0) @binding(3) var<uniform> params: Params;\n@group(0) @binding(4) var inputTexture1: texture_2d<f32>;\n@group(0) @binding(5) var inputTexture2: texture_2d<f32>;\n\nconst STEPS: i32 = 40;\nconst MIRROR_STEPS: i32 = 16;\n\nfn cone(dir: vec3f, toPoint: vec3f, coneDeg: f32, soft: f32) -> f32 {\n  let half = radians(coneDeg) * 0.5;\n  let c = dot(normalize(dir), toPoint);\n  return smoothstep(cos(half), cos(half * (1.0 - clamp(soft, 0.0, 1.0))), c);\n}\n\n// The Render's spot map (T1915b), rebuilt as scene.ts builds it (camera.ts spotShadowMatrix): a perspective\n// frustum from the lamp along its direction that holds the cone plus the PCF margin in the map's shorter side,\n// storing radial distance over Shadow Extent. 1 lit, 0 shadowed.\nfn spotVisible(p: vec3f) -> f32 {\n  let dims = vec2f(textureDimensions(inputTexture2, 0));\n  let aspect = dims.x / max(dims.y, 1.0);\n  let d = normalize(params.dirA);\n  let upv = select(vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), abs(d.y) > 0.999);\n  let forward = -d;\n  let right = normalize(cross(upv, forward));\n  let trueUp = cross(forward, right);\n  let margin = min(4.0, max(0.0, round(params.pcfA))) + 1.0;\n  let texels = max(min(dims.x, dims.y), 4.0 * (margin + 1.0));\n  let half = radians(min(120.0, max(1.0, params.coneA))) * 0.5;\n  let tangent = tan(half) * (texels / (texels - 2.0 * margin)) * max(1.0, 1.0 / aspect);\n  let rel = p - params.posA;\n  let w = dot(rel, d);\n  if (w <= 0.01) { return 1.0; }\n  let ndc = vec2f(dot(rel, right) / (w * tangent * aspect), dot(rel, trueUp) / (w * tangent));\n  if (any(abs(ndc) > vec2f(1.0))) { return 1.0; }\n  let suv = vec2f(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);\n  let stored = textureLoad(inputTexture2, vec2i(suv * (dims - vec2f(1.0))), 0).r;\n  return select(1.0, 0.0, (length(rel) - 0.05) / params.extentA > stored);\n}\n\nfn phase(cosTheta: f32) -> f32 {\n  let g = params.g;\n  let denom = 1.0 + g * g - 2.0 * g * cosTheta;\n  return (1.0 - g * g) / (12.566371 * pow(max(denom, 1e-4), 1.5));\n}\n\nfn lamp(x: vec3f, view: vec3f, pos: vec3f, dir: vec3f, coneDeg: f32, soft: f32) -> f32 {\n  let toX = x - pos;\n  let dist2 = dot(toX, toX);\n  let toXn = toX * inverseSqrt(max(dist2, 1e-6));\n  return cone(dir, toXn, coneDeg, soft) / (dist2 + 0.05) * phase(dot(toXn, -view));\n}\n\nfn glarePoint(view: vec3f, reach: f32, pos: vec3f, dir: vec3f, coneDeg: f32, soft: f32) -> f32 {\n  let toLamp = pos - params.eye;\n  let dist = length(toLamp);\n  if (dist > reach) { return 0.0; }\n  let along = toLamp / dist;\n  let off = max(1.0 - dot(view, along), 0.0);\n  let facing = cone(dir, -along, coneDeg, soft);\n  return facing * (exp(-off * 2.5e5) * 40.0 + 0.04 / (1.0 + off * 4.0e4)) / max(dist * dist, 0.25);\n}\n\n// The light the air between `origin` and `origin + dir * reach` scatters toward the start (rgb) and its optical depth (w).\nfn march(origin: vec3f, dir: vec3f, reach: f32, steps: i32, jitter: f32) -> vec4f {\n  let dt = reach / f32(steps);\n  var scatter = vec3f(0.0);\n  var depthT = 0.0;\n  let sigma = params.density * params.amount;\n  for (var i = 0; i < steps; i = i + 1) {\n    let t = (f32(i) + jitter) * dt;\n    let x = origin + dir * t;\n    let n = detailNoise(x * 0.45 + vec3f(0.07, 0.015, 0.03) * frameU.time).value;\n    let stageOnly = smoothstep(params.front, params.front - 2.0, x.z) * smoothstep(10.0, 5.0, abs(x.x)) * smoothstep(-8.0, -4.5, x.z);\n    let local = sigma * stageOnly * max(0.0, 1.0 + params.drift * (2.0 * n - 1.0)) * exp(-params.lift * max(x.y, 0.0));\n    let kept = exp(-depthT);\n    var lit = params.colorA * params.powA * lamp(x, dir, params.posA, params.dirA, params.coneA, params.softA);\n    if (params.shaft > 0.5) { lit = lit * spotVisible(x); }\n    lit += params.colorB * params.powB * lamp(x, dir, params.posB, params.dirB, params.coneB, params.softB);\n    lit += params.colorC * params.powC * lamp(x, dir, params.posC, params.dirC, params.coneC, params.softC);\n    lit += params.colorD * params.powD * lamp(x, dir, params.posD, params.dirD, params.coneD, params.softD);\n    scatter += lit * local * kept * dt;\n    depthT += local * dt;\n  }\n  return vec4f(scatter, depthT);\n}\n\n@fragment\nfn fs(@location(0) uv: vec2f) -> @location(0) vec4f {\n  let color = textureSampleLevel(inputTexture, inputSampler, uv, 0.0);\n  let size = vec2f(textureDimensions(inputTexture));\n  let dsize = vec2i(textureDimensions(inputTexture1));\n  let stored = textureLoad(inputTexture1, clamp(vec2i(uv * vec2f(dsize)), vec2i(0), dsize - vec2i(1)), 0).r * params.far;\n  let aspect = size.x / size.y;\n  let tanHalf = tan(radians(params.fov) * 0.5);\n  let ndc = vec2f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);\n  let ray = params.fwd + params.right * ndc.x * tanHalf * aspect + params.up * ndc.y * tanHalf;\n  let view = normalize(ray);\n  let reach = select(24.0, stored * length(ray), stored > 0.0);\n  // A fixed offset per pixel (interleaved gradient noise), the same every frame.\n  let pix = floor(uv * size);\n  let jitter = fract(52.9829189 * fract(0.06711056 * pix.x + 0.00583715 * pix.y));\n  let first = march(params.eye, view, reach, STEPS, jitter);\n  let depthT = first.w;\n  var glow = first.rgb;\n  // The floor is glossy: where the sight line ends on it, it also shows the lit air in its mirror (by Fresnel),\n  // so the floor and the air above the horizon meet without a seam.\n  let hit = params.eye + view * reach;\n  if (params.floorMirror > 0.0 && stored > 0.0 && hit.y < 0.03 && view.y < 0.0) {\n    let fresnel = 0.04 + 0.96 * pow(1.0 - min(-view.y, 1.0), 5.0);\n    let mirrored = march(hit, vec3f(view.x, -view.y, view.z), max(24.0 - reach, 0.0), MIRROR_STEPS, jitter);\n    glow += mirrored.rgb * fresnel * params.floorMirror * exp(-depthT);\n  }\n  if (params.glare > 0.0) {\n    var g = params.colorA * params.powA * glarePoint(view, reach, params.posA, params.dirA, params.coneA, params.softA);\n    g += params.colorB * params.powB * glarePoint(view, reach, params.posB, params.dirB, params.coneB, params.softB);\n    g += params.colorC * params.powC * glarePoint(view, reach, params.posC, params.dirC, params.coneC, params.softC);\n    g += params.colorD * params.powD * glarePoint(view, reach, params.posD, params.dirD, params.coneD, params.softD);\n    glow += g * params.glare * exp(-depthT);\n  }\n  if (params.view > 1.5) {\n    return vec4f(vec3f(spotVisible(params.eye + view * reach)) * 0.5 + color.rgb * 0.5, 1.0);\n  }\n  if (params.view > 0.5) { return vec4f(glow * 4.0, 1.0); }\n  return vec4f(color.rgb * exp(-depthT) + glow, color.a);\n}\n",
+          "density": 0.03,
+          "drift": 0.7,
+          "lift": 0.1,
+          "g": 0.55,
+          "glare": 1,
+          "shaft": 1,
+          "front": 4,
+          "floorMirror": 0,
+          "view": 0,
+          "eye": [
+            0,
+            1.2,
+            10.4
+          ],
+          "fwd": [
+            0,
+            0,
+            -1
+          ],
+          "right": [
+            1,
+            0,
+            0
+          ],
+          "up": [
+            0,
+            1,
+            0
+          ],
+          "fov": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_mv').chan.fov"
+              },
+              "static": {
+                "kind": "static",
+                "value": 30
+              }
+            },
+            "mode": "expression"
+          },
+          "far": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_mv').par.far"
+              },
+              "static": {
+                "kind": "static",
+                "value": 60
+              }
+            },
+            "mode": "expression"
+          },
+          "eye.x": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_mv').chan.eyeX"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "eye.y": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_mv').chan.eyeY"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "eye.z": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_mv').chan.eyeZ"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "fwd.x": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_mv').chan.forwardX"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "fwd.y": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_mv').chan.forwardY"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "fwd.z": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_mv').chan.forwardZ"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "right.x": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_mv').chan.rightX"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "right.y": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_mv').chan.rightY"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "right.z": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_mv').chan.rightZ"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "up.x": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_mv').chan.upX"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "up.y": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_mv').chan.upY"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "up.z": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('camera_mv').chan.upZ"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "posA": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "dirA": [
+            0.0,
+            -1.0,
+            0.0
+          ],
+          "colorA": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "posA.x": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_mv_top').par.position.x"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "dirA.x": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('lag_follow_b').chan.px - op('light_mv_top').par.position.x"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.0
+              }
+            },
+            "mode": "expression"
+          },
+          "posA.y": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_mv_top').par.position.y"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "dirA.y": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('lag_follow_b').chan.py + (0.0) - op('light_mv_top').par.position.y"
+              },
+              "static": {
+                "kind": "static",
+                "value": -1.0
+              }
+            },
+            "mode": "expression"
+          },
+          "posA.z": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_mv_top').par.position.z"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "dirA.z": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('lag_follow_b').chan.pz - op('light_mv_top').par.position.z"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.0
+              }
+            },
+            "mode": "expression"
+          },
+          "colorA.r": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_mv_top').par.color.r"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1
+              }
+            },
+            "mode": "expression"
+          },
+          "colorA.g": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_mv_top').par.color.g"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1
+              }
+            },
+            "mode": "expression"
+          },
+          "colorA.b": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_mv_top').par.color.b"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1
+              }
+            },
+            "mode": "expression"
+          },
+          "powA": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_mv_top').par.intensity / 3.14159265"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "coneA": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_mv_top').par.cone"
+              },
+              "static": {
+                "kind": "static",
+                "value": 30
+              }
+            },
+            "mode": "expression"
+          },
+          "softA": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_mv_top').par.coneSoftness"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.5
+              }
+            },
+            "mode": "expression"
+          },
+          "posB": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "dirB": [
+            0.0,
+            -1.0,
+            0.0
+          ],
+          "colorB": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "posB.x": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_mv_key').par.position.x"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "dirB.x": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('lag_follow_b').chan.px - op('light_mv_key').par.position.x"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.0
+              }
+            },
+            "mode": "expression"
+          },
+          "posB.y": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_mv_key').par.position.y"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "dirB.y": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('lag_follow_b').chan.cy + (0.0) - op('light_mv_key').par.position.y"
+              },
+              "static": {
+                "kind": "static",
+                "value": -1.0
+              }
+            },
+            "mode": "expression"
+          },
+          "posB.z": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_mv_key').par.position.z"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "dirB.z": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('lag_follow_b').chan.pz - op('light_mv_key').par.position.z"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.0
+              }
+            },
+            "mode": "expression"
+          },
+          "colorB.r": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_mv_key').par.color.r"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1
+              }
+            },
+            "mode": "expression"
+          },
+          "colorB.g": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_mv_key').par.color.g"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1
+              }
+            },
+            "mode": "expression"
+          },
+          "colorB.b": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_mv_key').par.color.b"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1
+              }
+            },
+            "mode": "expression"
+          },
+          "powB": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_mv_key').par.intensity / 3.14159265"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "coneB": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_mv_key').par.cone"
+              },
+              "static": {
+                "kind": "static",
+                "value": 30
+              }
+            },
+            "mode": "expression"
+          },
+          "softB": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_mv_key').par.coneSoftness"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.5
+              }
+            },
+            "mode": "expression"
+          },
+          "posC": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "dirC": [
+            0.0,
+            -1.0,
+            0.0
+          ],
+          "colorC": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "posC.x": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_mv_rim_l').par.position.x"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "dirC.x": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('lag_follow_b').chan.px - op('light_mv_rim_l').par.position.x"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.0
+              }
+            },
+            "mode": "expression"
+          },
+          "posC.y": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_mv_rim_l').par.position.y"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "dirC.y": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('lag_follow_b').chan.cy + (0.0) - op('light_mv_rim_l').par.position.y"
+              },
+              "static": {
+                "kind": "static",
+                "value": -1.0
+              }
+            },
+            "mode": "expression"
+          },
+          "posC.z": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_mv_rim_l').par.position.z"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "dirC.z": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('lag_follow_b').chan.pz - op('light_mv_rim_l').par.position.z"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.0
+              }
+            },
+            "mode": "expression"
+          },
+          "colorC.r": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_mv_rim_l').par.color.r"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1
+              }
+            },
+            "mode": "expression"
+          },
+          "colorC.g": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_mv_rim_l').par.color.g"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1
+              }
+            },
+            "mode": "expression"
+          },
+          "colorC.b": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_mv_rim_l').par.color.b"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1
+              }
+            },
+            "mode": "expression"
+          },
+          "powC": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_mv_rim_l').par.intensity / 3.14159265"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "coneC": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_mv_rim_l').par.cone"
+              },
+              "static": {
+                "kind": "static",
+                "value": 30
+              }
+            },
+            "mode": "expression"
+          },
+          "softC": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_mv_rim_l').par.coneSoftness"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.5
+              }
+            },
+            "mode": "expression"
+          },
+          "posD": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "dirD": [
+            0.0,
+            -1.0,
+            0.0
+          ],
+          "colorD": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "posD.x": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_mv_rim_r').par.position.x"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "dirD.x": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('lag_follow_b').chan.px - op('light_mv_rim_r').par.position.x"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.0
+              }
+            },
+            "mode": "expression"
+          },
+          "posD.y": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_mv_rim_r').par.position.y"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "dirD.y": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('lag_follow_b').chan.cy + (0.0) - op('light_mv_rim_r').par.position.y"
+              },
+              "static": {
+                "kind": "static",
+                "value": -1.0
+              }
+            },
+            "mode": "expression"
+          },
+          "posD.z": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_mv_rim_r').par.position.z"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "dirD.z": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('lag_follow_b').chan.pz - op('light_mv_rim_r').par.position.z"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.0
+              }
+            },
+            "mode": "expression"
+          },
+          "colorD.r": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_mv_rim_r').par.color.r"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1
+              }
+            },
+            "mode": "expression"
+          },
+          "colorD.g": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_mv_rim_r').par.color.g"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1
+              }
+            },
+            "mode": "expression"
+          },
+          "colorD.b": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_mv_rim_r').par.color.b"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1
+              }
+            },
+            "mode": "expression"
+          },
+          "powD": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_mv_rim_r').par.intensity / 3.14159265"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "coneD": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_mv_rim_r').par.cone"
+              },
+              "static": {
+                "kind": "static",
+                "value": 30
+              }
+            },
+            "mode": "expression"
+          },
+          "softD": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_mv_rim_r').par.coneSoftness"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.5
+              }
+            },
+            "mode": "expression"
+          },
+          "extentA": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_mv_top').par.shadowExtent"
+              },
+              "static": {
+                "kind": "static",
+                "value": 10
+              }
+            },
+            "mode": "expression"
+          },
+          "pcfA": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('light_mv_top').par.shadowSoftness"
+              },
+              "static": {
+                "kind": "static",
+                "value": 2
+              }
+            },
+            "mode": "expression"
+          }
+        },
+        "position": {
+          "x": 8320,
+          "y": -700
+        },
+        "type": "customWgslMulti"
       }
     },
     "revision": 0
