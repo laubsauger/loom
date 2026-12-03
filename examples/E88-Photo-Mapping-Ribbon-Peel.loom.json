@@ -417,6 +417,7 @@
             },
             "mode": "map"
           },
+          "shade": "roundLit",
           "shadeNormal": [
             0,
             0,

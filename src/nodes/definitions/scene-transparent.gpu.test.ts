@@ -124,6 +124,18 @@ type Picture = (x: number, y: number) => Rgb;
 
 /** The linear rgb of every pixel of the Render's `out` (or of another of its ports). */
 async function picture(options: Stage, port = "out"): Promise<Picture> {
+  return decoded(await frameOf(options, port));
+}
+
+function decoded(frame: Awaited<ReturnType<typeof frameOf>>): Picture {
+  if (frame.format !== "rgba16float") throw new Error(`no half-float frame: ${frame.format}`);
+  const halves = new Uint16Array(frame.bytes.buffer, frame.bytes.byteOffset, frame.bytes.byteLength / 2);
+  const channel = (x: number, y: number, c: number): number => decodeHalf(halves[(y * frame.width + x) * 4 + c] ?? 0xffff);
+  return (x, y) => [channel(x, y, 0), channel(x, y, 1), channel(x, y, 2)];
+}
+
+/** The frame of the Render's `out` (or of another of its ports) as read back, in its own format. */
+async function frameOf(options: Stage, port = "out") {
   const probe = await probeDawn();
   if (!probe.available) throw new Error(`Dawn unavailable: ${probe.error}`);
   const result = await renderHeadless({
@@ -139,10 +151,8 @@ async function picture(options: Stage, port = "out"): Promise<Picture> {
   const errors = result.diagnostics.filter((entry) => entry.severity === "error");
   if (errors.length > 0) throw new Error(errors.map((entry) => entry.message).join("; "));
   const frame = result.frames[0];
-  if (frame === undefined || frame.format !== "rgba16float") throw new Error(`no half-float frame: ${frame?.format ?? "none"}`);
-  const halves = new Uint16Array(frame.bytes.buffer, frame.bytes.byteOffset, frame.bytes.byteLength / 2);
-  const channel = (x: number, y: number, c: number): number => decodeHalf(halves[(y * frame.width + x) * 4 + c] ?? 0xffff);
-  return (x, y) => [channel(x, y, 0), channel(x, y, 1), channel(x, y, 2)];
+  if (frame === undefined) throw new Error("no frame");
+  return frame;
 }
 
 /** Every pixel of the card's columns (the edge columns aside) in the rows given that does not hold what the analysis says. */
@@ -286,6 +296,70 @@ describe("T2002b: the mirror picture lays it over in its own order", () => {
     const at = await picture({ floor: "mirror", splats: [{ name: "a", geometry: { opacity: a, softDepth: SOFT } }], render: { mirrorOutput: true } }, "mirror");
     const behind = behindIn(at, 40);
     expect(wrongPixels(at, (row) => cover(row) + (1 - a * cover(row)) * behind, [32, 46])).toEqual([]);
+  }, 120_000);
+});
+
+/*
+ * T2015b — SHADE: EVEN, a Spherical splat with no lit side. At Soft 1 the card at the origin covers
+ * 1 - r at the pixel (x, y), r = hypot(x + 0.5 - 32, y + 0.5 - 32) / 16 (its half-width is 16
+ * pixels), the same whichever Shade; Round Lit's colour also takes the side lit from the tint
+ * alpha's azimuth (an unmapped tint's alpha 1 is pi: from the left).
+ */
+describe("T2015b: Shade: Even is Spherical's round coverage without the lit side", () => {
+  const coverAt = (x: number, y: number): number => Math.min(1, Math.max(0, 1 - Math.hypot(x + 0.5 - 32, y + 0.5 - 32) / 16));
+  const round = (shade: "roundLit" | "even", more: Record<string, unknown> = {}) => ({ spherical: true, soft: 1, shade, ...more });
+  /** Every pixel of the card's square that is not `want`, within `within`. */
+  const offCard = (at: Picture, want: (x: number, y: number) => number, rows: readonly [number, number] = [16, 47], within = WITHIN): string[] => {
+    const wrong: string[] = [];
+    for (let y = rows[0]; y <= rows[1]; y += 1) {
+      for (let x = 16; x <= 47; x += 1) if (!(Math.abs((at(x, y)[0] ?? NaN) - want(x, y)) <= within)) wrong.push(`${x},${y}: ${at(x, y)[0]} (want ${want(x, y)})`);
+    }
+    return wrong;
+  };
+
+  it("coverage: a black splat at Opacity 1 hides 1 - r of what is behind, Even's frame the same to the bit as Round Lit's", async () => {
+    const even = await frameOf({ splats: [{ name: "a", color: [0, 0, 0], geometry: round("even") }] });
+    const roundLit = await frameOf({ splats: [{ name: "a", color: [0, 0, 0], geometry: round("roundLit") }] });
+    expect(Buffer.from(even.bytes).equals(Buffer.from(roundLit.bytes))).toBe(true);
+    const at = decoded(even);
+    const behind = behindIn(at);
+    expect(offCard(at, (x, y) => (1 - coverAt(x, y)) * behind)).toEqual([]);
+    /* Round: the card's corner keeps all of the backdrop, its middle almost none. */
+    expect(at(16, 16)[0]).toBe(behind);
+    expect(at(32, 32)[0]).toBeLessThan(0.1 * behind);
+  }, 120_000);
+
+  it("colour: an unlit Additive splat is 1 - r on every side under Even, and dark on its right under Round Lit", async () => {
+    const even = await picture({ splats: [{ name: "a", geometry: round("even", { blend: "additive" }) }] });
+    const roundLit = await picture({ splats: [{ name: "a", geometry: round("roundLit", { blend: "additive" }) }] });
+    const behind = behindIn(even);
+    expect(offCard(even, (x, y) => coverAt(x, y) + behind, [16, 47], TOLERANCE_CROSS_GPU_HDR * 2)).toEqual([]);
+    /* T940b's side, from the azimuth pi: L = (-1, 0, 0.55) normalised. */
+    const light = [-1 / Math.hypot(1, 0.55), 0, 0.55 / Math.hypot(1, 0.55)] as const;
+    const sideAt = (x: number, y: number): number => {
+      const [nx, ny] = [(x + 0.5 - 32) / 16, (32 - y - 0.5) / 16];
+      const nz = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny));
+      return 0.25 + 0.75 * Math.max(nx * light[0] + ny * light[1] + nz * light[2], 0);
+    };
+    expect(offCard(roundLit, (x, y) => coverAt(x, y) * sideAt(x, y) + behind, [16, 47], TOLERANCE_CROSS_GPU_HDR * 2)).toEqual([]);
+    expect((roundLit(40, 32)[0] ?? NaN) - behind).toBeLessThan(0.5 * ((even(40, 32)[0] ?? NaN) - behind));
+  }, 120_000);
+
+  it("the Mirror output: Even's image over the mirror is 1 - r of the card above the plane, row 32 + k the mirror of row 31 - k", async () => {
+    const at = await picture({ floor: "mirror", splats: [{ name: "a", geometry: round("even") }], render: { mirrorOutput: true } }, "mirror");
+    const behind = behindIn(at, 40);
+    expect(offCard(at, (x, y) => coverAt(x, 63 - y) + (1 - coverAt(x, 63 - y)) * behind, [32, 46])).toEqual([]);
+  }, 120_000);
+
+  it("the Depth output: an opaque Even splat's depth is Round Lit's to the bit, and round", async () => {
+    const depth = async (shade: "roundLit" | "even") => frameOf({ splats: [{ name: "a", geometry: round(shade, { blend: "opaque" }) }], render: { depthOutput: true } }, "depth");
+    const [even, roundLit] = [await depth("even"), await depth("roundLit")];
+    expect(Buffer.from(even.bytes).equals(Buffer.from(roundLit.bytes))).toBe(true);
+    const texel = even.bytes.byteLength / (even.width * even.height);
+    const at = (x: number, y: number): string => Buffer.from(even.bytes.subarray((y * even.width + x) * texel, (y * even.width + x + 1) * texel)).toString("hex");
+    /* The card's corner is outside the round (r = 1.37): the backdrop's depth there, the splat's inside it. */
+    expect(at(16, 16)).toBe(at(4, 4));
+    expect(at(20, 32)).not.toBe(at(4, 4));
   }, 120_000);
 });
 

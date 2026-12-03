@@ -322,6 +322,8 @@ export interface GeometryPayload {
     readonly soft?: number;
     /** T940b: points mode — draw each billboard as a lit spherical splat. */
     readonly spherical?: boolean;
+    /** T2015b: with `spherical`, Shade: Even — the round coverage with no lit side. Absent: Round Lit. */
+    readonly shade?: "even";
     /**
      * T2001b: points and beams drawn ADDITIVELY only — the world distance over which the
      * draw's coverage rises from 0 where it meets the scene behind it. Absent: the hard cut.
