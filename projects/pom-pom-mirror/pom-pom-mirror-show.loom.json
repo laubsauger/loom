@@ -15721,34 +15721,13 @@
           ],
           "metallic": 0,
           "roughness": 1,
-          "source": "// THE MARSHMALLOW UNDER UV (Black Light: presets_blacklight puts it on geometry_marshmallow). DERIVED from\n// material_marshmallow's source by scratchpad blacklight/apply-fibres.py on every run (never edited here): the\n// same bands, each band's pastel now a fluorescent dye let down with the brightener (Dye A-E, Dye Pastel), and\n// no Wrap: fluorescence has no lobe, so Lambert. The crease deepening and the roll-off at the silhouette stay\n// (less dyed shell seen); every knob the two share follows material_marshmallow by expression, but Tone (the\n// colours' brightness) is its own, 0.3, so a puff keeps its gradient under the UV spots instead of clipping.\n// THE MARSHMALLOW'S SKIN (NEXT-LOOKS.md section 10, 00:42.1 \"Squishy pastel figure\"): pastel BANDS round\n// each limb and the torso, matte and dry, light wrapping a little past the terminator (Wrap, per pixel:\n// Wrap Soft) and a soft grazing sheen for the dry fuzz (Sheen; a 2 mm grain on the normal would be finer\n// than a pixel at 1080p).\n// FORM (2026-12-03, the critique: \"flat-lit with little form shading\"): the wrap is narrower (0.5 lit\n// the shade side almost as the lit one), each colour is a little less white so the lit side keeps its\n// gradient below the tone curve's shoulder, the colour deepens and warms where the shell is SHUT IN\n// (kernel_marshmallow's occlusion in emissive.x: another puff facing it close by, the shell's own\n// creases, a fill the Tuck draws in), as soft matter does in a crease, and it rolls off a little toward the\n// silhouette, so each puff reads as a round volume.\n// Painted in the shell's REST place (the groom frame), so the bands ride the\n// skin: kernel_marshmallow writes surface.xyz = the rest place. A pixel belongs to the body part whose\n// bone (between the fixture's rest joints, CANON), less the girth of the part round it, it is nearest\n// to, and its band is its distance along\n// that bone over Band Width, each band of each part a colour of the palette by a hash.\nstruct Params {\n  bandWidth: f32, // @default 0.15  Width of a band along a limb or up the torso, metres.\n  dyeA: vec3f,    // @default [1.0, 0.06, 0.42]  The pink bands' dye: pink.\n  dyeB: vec3f,    // @default [0.62, 1.0, 0.04]  The butter bands' dye: chartreuse.\n  dyeC: vec3f,    // @default [0.2, 0.42, 1.0]  The cream bands': the optical brightener white fibre carries.\n  dyeD: vec3f,    // @default [0.04, 0.9, 1.0]  The sky bands' dye: cyan.\n  dyeE: vec3f,    // @default [0.55, 0.2, 1.0]  The lilac bands': pink and brightener spun together.\n  dyePastel: f32, // @default 0.12  How far each dye is let down with the brightener (white fibre spun in): fluorescent pastels.\n  soft: f32,      // @default 0.012  Half the width of the blend between two bands, metres.\n  tone: f32,      // @default 0.82  Each colour's brightness (linear), so the lit side keeps a gradient.\n  crease: f32,    // @default 0.8  How far a shut-in place (a crease, a puff pressed on another) goes to its deep colour.\n  deep: f32,      // @default 0.5  The deep colour's brightness: the colour times itself (warmer, more saturated) times this.\n  rolloff: f32,   // @default 0.12  How much darker the colour is at the silhouette than facing the eye.\n}\n\n// The landmarks in the groom frame (kernel_suit_bind's CANON): shoulder L, R; hip L, R; neck; crown;\n// elbow L, R; wrist L, R; knee L, R; ankle L, R.\nconst CANON = array<vec3f, 14>(\n  vec3f(0.1959, 1.3833, 0.0198), vec3f(-0.1959, 1.3833, 0.0198), vec3f(0.1428, 0.9468, -0.0183), vec3f(-0.1428, 0.9468, -0.0183),\n  vec3f(-0.0030, 1.4978, 0.0298), vec3f(0.0000, 1.7500, 0.0615), vec3f(0.3475, 1.2040, 0.0259), vec3f(-0.3475, 1.2040, 0.0259),\n  vec3f(0.4898, 1.0777, 0.2075), vec3f(-0.4898, 1.0777, 0.2075), vec3f(0.1624, 0.5064, 0.0299), vec3f(-0.1624, 0.5064, 0.0299),\n  vec3f(0.2016, 0.0751, 0.0169), vec3f(-0.2016, 0.0751, 0.0169));\n// The bones the bands run along: torso (hips' middle to the neck), head, upper arms, forearms (on past\n// the wrist for the hand), thighs, shins (on past the ankle for the foot).\nconst BONES = array<vec2u, 10>(vec2u(14u, 4u), vec2u(4u, 5u), vec2u(0u, 6u), vec2u(1u, 7u), vec2u(6u, 8u), vec2u(7u, 9u),\n  vec2u(2u, 10u), vec2u(3u, 11u), vec2u(10u, 12u), vec2u(11u, 13u));\n// Each bone's girth in the groom frame (body plus shell), so a pixel goes to the part whose SURFACE it is\n// nearest, not whose axis: the torso's sides are torso, not arm.\nconst GIRTH = array<f32, 10>(0.26, 0.17, 0.15, 0.15, 0.13, 0.13, 0.2, 0.2, 0.15, 0.15);\n\nfn landmark(k: u32) -> vec3f {\n  if (k == 14u) { return (CANON[2] + CANON[3]) * 0.5; }\n  return CANON[k];\n}\n\nfn hash(n: u32) -> f32 {\n  var h = (n + 1u) * 2654435761u;\n  h = (h ^ (h >> 15u)) * 2246822519u;\n  h = (h ^ (h >> 13u)) * 3266489917u;\n  return f32((h ^ (h >> 16u)) >> 8u) * (1.0 / 16777216.0);\n}\n\nfn bandDye(p: Params, bone: u32, band: i32) -> vec3f {\n  let pick = u32(hash(bone * 977u + bitcast<u32>(band + 4096)) * 5.0);\n  var c = p.dyeA;\n  if (pick == 1u) { c = p.dyeB; }\n  if (pick == 2u) { c = p.dyeC; }\n  if (pick == 3u) { c = p.dyeD; }\n  if (pick == 4u) { c = p.dyeE; }\n  return mix(c, p.dyeC, p.dyePastel);\n}\n\nfn surface(s: SurfaceIn, p: Params) -> SurfaceOut {\n  var o = surfaceDefaults(s);\n  let rest = s.attr.xyz;\n  // The nearest bone, and how far along it (from its first joint).\n  var best = 1e9;\n  var bone = 0u;\n  var along = 0.0;\n  for (var b = 0u; b < 10u; b += 1u) {\n    let a = landmark(BONES[b].x);\n    var e = landmark(BONES[b].y);\n    if (b >= 4u && b <= 5u) { e = e + (e - a) * 0.35; }\n    if (b >= 8u) { e = e + vec3f(0.0, -0.08, 0.12); }\n    let ab = e - a;\n    let t = clamp(dot(rest - a, ab) / dot(ab, ab), 0.0, 1.0);\n    let d = length(rest - (a + ab * t)) - GIRTH[b];\n    if (d < best) {\n      best = d;\n      bone = b;\n      along = dot(rest - a, normalize(ab));\n    }\n  }\n  let u = along / max(p.bandWidth, 1e-3);\n  let band = i32(floor(u));\n  let edge = (u - floor(u)) * p.bandWidth;\n  var colour = bandDye(p, bone, band);\n  // Soft edges between bands.\n  let lower = bandDye(p, bone, band - 1);\n  let upper = bandDye(p, bone, band + 1);\n  colour = mix(colour, lower, 0.5 * (1.0 - smoothstep(0.0, p.soft, edge)));\n  colour = mix(colour, upper, 0.5 * smoothstep(p.bandWidth - p.soft, p.bandWidth, edge));\n  colour = colour * p.tone;\n  // Shut in: the colour deepens (times itself: warmer, more saturated) and darkens.\n  let shut = smoothstep(0.0, 1.0, clamp(s.emissive.x, 0.0, 1.0)) * p.crease;\n  colour = mix(colour, colour * colour * p.deep, shut);\n  // A little darker toward the silhouette: a round volume.\n  let facing = clamp(dot(s.normal, normalize(s.eye - s.world)), 0.0, 1.0);\n  colour = colour * (1.0 - p.rolloff * (1.0 - facing) * (1.0 - facing));\n  o.albedo = vec4f(colour, 1.0);\n  o.metallic = 0.0;\n  o.emissive = vec3f(0.0);\n  return o;\n}\n",
-          "dyeA": [
+          "source": "// THE MARSHMALLOW UNDER UV, option C: NEON SEAMS (Black Light: presets_blacklight puts it on geometry_marshmallow).\n// Written by scratchpad bl3/marshmallow/apply-marshmallow3.py (= -opt-c.py) on every run (never edited here). The owner found\n// the dyed pastel bands \"ugly and lame\": flat stripes painted on a lit figure. Here the shell is DARK (the tubes'\n// violet leak, as material_skin_uv) and quilted with fluorescent seams: thin lines of dye round each limb and the\n// torso, across the bones the room's bands run along, Seams to a room band (Band Width follows material_marshmallow),\n// so the lines are cross-contours that draw the round puffs and bend as the shell squashes and folds. Where the shell\n// is pressed or folds (kernel_marshmallow's occlusion in emissive.x) the seams run wider and brighter (Press) and the\n// place itself glows a little (Press Fill). Each line\n// is antialiased over its own pixel footprint and never thinner than Min Pixels. Lambert: fluorescence has no lobe.\n// The bone table below is copied from material_marshmallow's source on every run.\nstruct Params {\n  dye: vec3f,       // @default [0.402, 1.0, 0.0018]  The seams' fluorescent dye (on screen chartreuse).\n  glow: f32,        // @default 1.5  The seams' brightness (above 1: brighter than white paint, so the halation catches them).\n  bandWidth: f32,   // @default 0.15  material_marshmallow's Band Width (the Bands slider): a room band's width along a limb or up the torso, metres.\n  seams: f32,       // @default 3  Seams to a room band: they run Band Width / Seams apart.\n  width: f32,       // @default 0.005  A seam's width, metres.\n  minPixels: f32,   // @default 1.5  The least width a seam is drawn on screen, pixels.\n  press: f32,       // @default 1.5  How much wider and brighter a seam is where the shell is pressed or folds (shut in, 0..1).\n  pressFill: f32,   // @default 0.25  How much the pressed place itself glows between the seams.\n  shell: vec3f,     // @default [0.006, 0.004, 0.012]  The shell between the seams: dark, the tubes' violet leak.\n}\n\n// The landmarks in the groom frame (kernel_suit_bind's CANON): shoulder L, R; hip L, R; neck; crown;\n// elbow L, R; wrist L, R; knee L, R; ankle L, R.\nconst CANON = array<vec3f, 14>(\n  vec3f(0.1959, 1.3833, 0.0198), vec3f(-0.1959, 1.3833, 0.0198), vec3f(0.1428, 0.9468, -0.0183), vec3f(-0.1428, 0.9468, -0.0183),\n  vec3f(-0.0030, 1.4978, 0.0298), vec3f(0.0000, 1.7500, 0.0615), vec3f(0.3475, 1.2040, 0.0259), vec3f(-0.3475, 1.2040, 0.0259),\n  vec3f(0.4898, 1.0777, 0.2075), vec3f(-0.4898, 1.0777, 0.2075), vec3f(0.1624, 0.5064, 0.0299), vec3f(-0.1624, 0.5064, 0.0299),\n  vec3f(0.2016, 0.0751, 0.0169), vec3f(-0.2016, 0.0751, 0.0169));\n// The bones the bands run along: torso (hips' middle to the neck), head, upper arms, forearms (on past\n// the wrist for the hand), thighs, shins (on past the ankle for the foot).\nconst BONES = array<vec2u, 10>(vec2u(14u, 4u), vec2u(4u, 5u), vec2u(0u, 6u), vec2u(1u, 7u), vec2u(6u, 8u), vec2u(7u, 9u),\n  vec2u(2u, 10u), vec2u(3u, 11u), vec2u(10u, 12u), vec2u(11u, 13u));\n// Each bone's girth in the groom frame (body plus shell), so a pixel goes to the part whose SURFACE it is\n// nearest, not whose axis: the torso's sides are torso, not arm.\nconst GIRTH = array<f32, 10>(0.26, 0.17, 0.15, 0.15, 0.13, 0.13, 0.2, 0.2, 0.15, 0.15);\n\nfn landmark(k: u32) -> vec3f {\n  if (k == 14u) { return (CANON[2] + CANON[3]) * 0.5; }\n  return CANON[k];\n}\n\nfn hash(n: u32) -> f32 {\n  var h = (n + 1u) * 2654435761u;\n  h = (h ^ (h >> 15u)) * 2246822519u;\n  h = (h ^ (h >> 13u)) * 3266489917u;\n  return f32((h ^ (h >> 16u)) >> 8u) * (1.0 / 16777216.0);\n}\n\nfn surface(s: SurfaceIn, p: Params) -> SurfaceOut {\n  var o = surfaceDefaults(s);\n  let rest = s.attr.xyz;\n  // The nearest bone and how far along it, as the room finds them.\n  var best = 1e9;\n  var along = 0.0;\n  for (var b = 0u; b < 10u; b += 1u) {\n    let a = landmark(BONES[b].x);\n    var e = landmark(BONES[b].y);\n    if (b >= 4u && b <= 5u) { e = e + (e - a) * 0.35; }\n    if (b >= 8u) { e = e + vec3f(0.0, -0.08, 0.12); }\n    let ab = e - a;\n    let t = clamp(dot(rest - a, ab) / dot(ab, ab), 0.0, 1.0);\n    let d = length(rest - (a + ab * t)) - GIRTH[b];\n    if (d < best) {\n      best = d;\n      along = dot(rest - a, normalize(ab));\n    }\n  }\n  let pitch = max(p.bandWidth / max(p.seams, 0.1), 1e-3);\n  let u = along / pitch;\n  // How far this pixel is from the nearest seam, in pixels (the seams' own footprint on screen).\n  // Where the nearest bone changes, u jumps and its footprint is not a seam's: no line there.\n  let perPixel = max(fwidth(u), 1e-6);\n  let fromSeam = abs(fract(u + 0.5) - 0.5) / perPixel;\n  let steady = 1.0 - smoothstep(0.25, 0.5, perPixel);\n  let shut = smoothstep(0.0, 1.0, clamp(s.emissive.x, 0.0, 1.0));\n  let half = 0.5 * max(p.width * (1.0 + p.press * shut) / pitch / perPixel, p.minPixels);\n  let seam = clamp(half - fromSeam + 0.5, 0.0, 1.0) * steady;\n  let lit = p.dye * p.glow * (1.0 + p.press * shut);\n  var colour = mix(p.shell + p.dye * (p.pressFill * shut), lit, seam);\n  o.albedo = vec4f(colour, 1.0);\n  o.roughness = 1.0;\n  o.metallic = 0.0;\n  o.emissive = vec3f(0.0);\n  return o;\n}\n",
+          "dye": [
+            0.402,
             1.0,
-            0.06,
-            0.42
+            0.0018
           ],
-          "dyeB": [
-            0.62,
-            1.0,
-            0.04
-          ],
-          "dyeC": [
-            0.2,
-            0.42,
-            1.0
-          ],
-          "dyeD": [
-            0.04,
-            0.9,
-            1.0
-          ],
-          "dyeE": [
-            0.55,
-            0.2,
-            1.0
-          ],
-          "dyePastel": 0.12,
-          "tone": 0.3,
+          "glow": 1.5,
           "bandWidth": {
             "bindings": {
               "expression": {
@@ -15762,58 +15741,16 @@
             },
             "mode": "expression"
           },
-          "soft": {
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('material_marshmallow').par.soft"
-              },
-              "static": {
-                "kind": "static",
-                "value": 0.012
-              }
-            },
-            "mode": "expression"
-          },
-          "crease": {
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('material_marshmallow').par.crease"
-              },
-              "static": {
-                "kind": "static",
-                "value": 0.8
-              }
-            },
-            "mode": "expression"
-          },
-          "deep": {
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('material_marshmallow').par.deep"
-              },
-              "static": {
-                "kind": "static",
-                "value": 0.5
-              }
-            },
-            "mode": "expression"
-          },
-          "rolloff": {
-            "bindings": {
-              "expression": {
-                "kind": "expression",
-                "source": "op('material_marshmallow').par.rolloff"
-              },
-              "static": {
-                "kind": "static",
-                "value": 0.12
-              }
-            },
-            "mode": "expression"
-          }
+          "seams": 3,
+          "width": 0.005,
+          "minPixels": 1.5,
+          "press": 1.5,
+          "pressFill": 0.25,
+          "shell": [
+            0.006,
+            0.004,
+            0.012
+          ]
         },
         "position": {
           "x": 5040,
