@@ -302,7 +302,7 @@ export const pointSprinkleNode: NodeDefinition = {
       id: `${nodeId}:sprinkle:bind:${density === undefined ? "area" : "density"}`,
       shader: sprinkleBindWgsl({ groups: binding.groups.length, position: bindPosition, ...(density === undefined ? {} : { density }) }),
       entryPoint: "main",
-      // ONE invocation: it walks the triangles in order, on the frames the binding is stale.
+      // ONE workgroup: its lanes weigh the triangles, one lane sums them in order, on the frames the binding is stale (T2004b).
       workgroups: [1, 1, 1],
       buffers: [indices, { binding: "cumulative", resourceId: cumulativeId }, { binding: "state", resourceId: stateId }, ...binding.bindings()],
       // firstRun is written by the backend: 1 when a buffer this pass binds is new or cleared (T510).

@@ -10,13 +10,14 @@ import { SPRINKLE_BITS, SPRINKLE_RAND_SALT, SPRINKLE_STEPS } from "../../points/
  *
  * ## The two passes
  *
- * 1. BIND — one invocation. It reads the node's state words and returns at once unless the
- *    binding is stale: this pass's storage is new or was cleared (`firstRun`, which also
- *    covers the mesh's own buffers being rebuilt for another topology), the stamp of the
- *    node's compile-time parameters moved, or nothing was bound yet (the mesh had not
- *    arrived: an unfed index list is all zeros, every triangle without area, §V1025). When
- *    stale it walks the triangles once, in order, and writes the running sum of their
- *    weighted areas; the order is the reason it is one invocation.
+ * 1. BIND — one workgroup. Its first lane reads the node's state words and the workgroup
+ *    returns at once unless the binding is stale: this pass's storage is new or was cleared
+ *    (`firstRun`, which also covers the mesh's own buffers being rebuilt for another
+ *    topology), the stamp of the node's compile-time parameters moved, or nothing was bound
+ *    yet (the mesh had not arrived: an unfed index list is all zeros, every triangle without
+ *    area, §V1025). When stale, the lanes weigh the triangles side by side, and the first
+ *    lane then walks the weights once, in order, and writes their running sum; the order is
+ *    the reason one lane adds them (T2004b), so the sum is the reference's to the bit.
  * 2. SAMPLE — every point returns at once unless the bind pass just ran. Otherwise it
  *    takes its three draws from its slot number, binary-searches the running sum for its
  *    triangle and writes the binding and everything interpolated through it.
@@ -29,6 +30,23 @@ import { SPRINKLE_BITS, SPRINKLE_RAND_SALT, SPRINKLE_STEPS } from "../../points/
  * bind ran) · 3 last (the last triangle with weight) · 4 total (f32 bits) · 5 binds (how
  * many times the bind has run since the storage was made; what a test reads to know).
  */
+
+/**
+ * T2004b: the bind pass's lanes. WebGPU's baseline `maxComputeInvocationsPerWorkgroup` and
+ * `maxComputeWorkgroupSizeX`, so every device runs it. One invocation walked the 37,000
+ * triangles of the pom-pom body in 9.6-16.6 ms of one frame, every time a look with a
+ * sprinkle came back on (its storage is new, so it binds again); most of that was each
+ * triangle's nine scattered position reads, which the lanes now do side by side.
+ */
+export const SPRINKLE_BIND_LANES = 256;
+
+/**
+ * T2004b: triangles weighed and summed per round, in workgroup memory: eight a lane. Half
+ * WebGPU's baseline `maxComputeWorkgroupStorageSize` (16,384 bytes), so the state word
+ * beside it fits on every device. Summed from storage instead, the one lane adding up waited
+ * on a storage read per triangle, and the bind still took 5.6-10.9 ms on the body.
+ */
+export const SPRINKLE_BIND_TILE = SPRINKLE_BIND_LANES * 8;
 
 /** A whole upstream buffer, read by word offset (T1076). */
 export interface SprinkleSource {
@@ -74,28 +92,58 @@ export function sprinkleBindWgsl(options: SprinkleBindOptions): EmittedWgsl {
 @group(0) @binding(3) var<storage, read_write> state: array<u32>;
 ${groupDeclarations(options.groups, 4)}
 
-/* ONE invocation: the running sum has one order. */
-@compute @workgroup_size(1)
-fn main() {
-  if (params.firstRun == 0u && state[0] == params.stamp && state[1] == 1u) {
-    state[2] = 0u;
+const BIND_LANES: u32 = ${SPRINKLE_BIND_LANES}u;
+const BIND_TILE: u32 = ${SPRINKLE_BIND_TILE}u;
+var<workgroup> stale: u32;
+var<workgroup> tile: array<f32, ${SPRINKLE_BIND_TILE}>;
+
+/* ONE workgroup, a tile of triangles at a time. Its lanes weigh the tile's triangles side by
+   side, lane 0 adds the weights up in triangle order in workgroup memory, and the lanes write
+   the tile's running sums out: the running sum has one order, and it is the reference's. */
+@compute @workgroup_size(${SPRINKLE_BIND_LANES})
+fn main(@builtin(local_invocation_index) lane: u32) {
+  if (lane == 0u) {
+    let bound = params.firstRun == 0u && state[0] == params.stamp && state[1] == 1u;
+    if (bound) { state[2] = 0u; }
+    stale = select(1u, 0u, bound);
+  }
+  if (workgroupUniformLoad(&stale) == 0u) {
     return;
   }
   var running = 0.0;
   var last = 0u;
-  for (var t = 0u; t < params.triangles; t = t + 1u) {
-    let a = meshIndices[t * 3u];
-    let b = meshIndices[t * 3u + 1u];
-    let c = meshIndices[t * 3u + 2u];
-    let origin = ${readVec3(options.position, "a")};
-    let doubled = length(cross(${readVec3(options.position, "b")} - origin, ${readVec3(options.position, "c")} - origin));
-    ${weight}
-    /* Not above zero adds nothing: no area, no density, and a NaN compares false. */
-    if (weight > 0.0) {
-      running = running + weight;
-      last = t;
+  for (var first = 0u; first < params.triangles; first = first + BIND_TILE) {
+    let size = min(BIND_TILE, params.triangles - first);
+    for (var k = lane; k < size; k = k + BIND_LANES) {
+      let t = first + k;
+      let a = meshIndices[t * 3u];
+      let b = meshIndices[t * 3u + 1u];
+      let c = meshIndices[t * 3u + 2u];
+      let origin = ${readVec3(options.position, "a")};
+      let doubled = length(cross(${readVec3(options.position, "b")} - origin, ${readVec3(options.position, "c")} - origin));
+      ${weight}
+      tile[k] = weight;
     }
-    cumulative[t] = running;
+    workgroupBarrier();
+    if (lane == 0u) {
+      for (var k = 0u; k < size; k = k + 1u) {
+        let weight = tile[k];
+        /* Not above zero adds nothing: no area, no density, and a NaN compares false. */
+        if (weight > 0.0) {
+          running = running + weight;
+          last = first + k;
+        }
+        tile[k] = running;
+      }
+    }
+    workgroupBarrier();
+    for (var k = lane; k < size; k = k + BIND_LANES) {
+      cumulative[first + k] = tile[k];
+    }
+    workgroupBarrier();
+  }
+  if (lane != 0u) {
+    return;
   }
   var binds = state[5] + 1u;
   if (params.firstRun == 1u) { binds = 1u; }

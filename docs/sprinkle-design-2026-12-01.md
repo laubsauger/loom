@@ -47,7 +47,7 @@ so a mesh from a stream (T1891b) or out of a kernel is sprinkled the same way. T
 *Alternative rejected:* sampling on the CPU in the loader. It would be exact on every device, and it would not see
 a mesh a kernel produced or one that arrives from another process.
 
-**D3. The binding is made when it is stale, not every frame.** Two dispatches a frame: BIND (one invocation) reads
+**D3. The binding is made when it is stale, not every frame.** Two dispatches a frame: BIND (one workgroup) reads
 six state words and returns unless the storage is new or was cleared (`firstRun`, T510, which a rebuilt mesh buffer
 also raises), the stamp moved, or nothing is bound yet. SAMPLE (one thread a point) returns unless BIND just ran.
 The stamp is a hash, at compile, of the topology claim, the mesh's capacity, Count, Seed, the regions read, the
@@ -102,9 +102,11 @@ Sources: the research document's stage table rows A and B and its sections on ea
   draw within one rounding of a triangle's boundary can land on the neighbour on another GPU. The weights and ids
   cannot differ. Only tested on this Mac's GPU through Dawn. If a show needs one table on two machines, bake it:
   read the buffer once and feed it.
-- **L2. One invocation walks all triangles.** Fine at the fixture's 37,000. A very large mesh (hundreds of
-  thousands of triangles) makes the bind frame long; the blocked walk Resample uses for long strips is the known
-  route. The running sum is f32, so shares on a mesh of millions of triangles lose precision.
+- **L2. One lane adds all the weights.** 256 lanes weigh the triangles side by side and one adds them up in order
+  (T2004b, 2026-12-03: one invocation doing both took 9.6-16.6 ms of a switch-in frame on the 37,000-triangle body),
+  so the sum is the reference's to the bit. A very large mesh (millions of triangles) still makes the bind frame long;
+  a blocked scan would be a different sum, with other bits. The running sum is f32, so shares on a mesh of millions
+  of triangles lose precision.
 - **L3. A mesh fed again into the same buffers at the same size does not bind again.** The backend does not flag a
   feed as new storage, and the stamp cannot see bytes. This is also what makes a streamed, deforming mesh safe to
   wire. To bind again, change Seed or Count. A Rebind pulse needs a per-node buffer reset the backend does not have
