@@ -386,6 +386,7 @@
             1
           ],
           "occlusion": 1,
+          "opacity": 1,
           "orient": [
             0,
             0,

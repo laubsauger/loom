@@ -325,8 +325,11 @@ export interface GeometryPayload {
     /**
      * T2001b: points and beams drawn ADDITIVELY only — the world distance over which the
      * draw's coverage rises from 0 where it meets the scene behind it. Absent: the hard cut.
+     * T2002b: and drawn Transparent.
      */
     readonly softDepth?: number;
+    /** T2002b: Blend Transparent only — the share of what is behind that a splat's whole coverage hides (0..1). */
+    readonly opacity?: number;
   };
   /**
    * T721 — a PER-POINT size factor, as an f32 attribute (or one channel of a float
@@ -337,8 +340,19 @@ export interface GeometryPayload {
    * know the object's world size. Same shape and same arithmetic as the mapped `tint`
    * one field up, which is the other map on this node.
    */
-  /** T917: additive light — the draw blends additively and stops writing depth. */
-  readonly blend?: "additive";
+  /**
+   * T917: additive light — the draw blends additively and stops writing depth.
+   * T2002b: `transparent` (points and beams) — its colour is added as Additive adds it and it
+   * hides `instance.opacity` of what is behind, order-independently: every such geometry of a
+   * Render accumulates into one target (weighted blended, McGuire and Bavoil 2013) that is laid
+   * over the picture once. Light, not a body, in every sweep, as additive geometry is.
+   */
+  readonly blend?: "additive" | "transparent";
+  /** T2002b: a PER-POINT opacity factor, an f32 attribute (or one channel); multiplies `instance.opacity` as `scaleAttribute` multiplies the size. */
+  readonly opacityAttribute?: ScenePairRef & {
+    readonly type: string;
+    readonly channel?: string;
+  };
   /**
    * B256: the Geometry's In Depth Output, read for ADDITIVE geometry only (an opaque one is
    * a body in every sweep whatever this says). Absent, additive geometry is in no depth sweep

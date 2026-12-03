@@ -3152,6 +3152,19 @@ function buildSceneInstancesWgsl(options: {
    * `mirrorPass`). Absent, not one byte of this shader changes (§V309).
    */
   softDepth?: "map" | "plane";
+  /**
+   * T2002b: BLEND TRANSPARENT (points and beams). Its opacity a = Opacity (`params.opacity.x`,
+   * times `pointOpacity`) times the splat's coverage: its profile and its Soft Depth, not the
+   * lit side a spherical splat's colour carries. `accumulate`: the draw into the Render's
+   * transparent layer, summed (an additive blend): it returns (colour x w, a x w),
+   * w = -ln(1 - a) / a, and with `softDepth: "map"` it hides behind the scene by that map, a
+   * hard cut at Soft Depth 0 (the layer has no depth of its own). `over`: the mirror
+   * picture's draw, (colour, a), laid over by a premultiplied blend. Absent, not one byte of
+   * this shader changes (§V309).
+   */
+  transparent?: "accumulate" | "over";
+  /** T2002b: with `transparent`, an f32 attribute (or one channel of one) multiplies Opacity per point, bound last of all. */
+  pointOpacity?: { type: string; channel?: string };
 }): EmittedWgsl {
   const diffuseScale = lambertian(options.physical === true);
   const glass = options.glass;
@@ -3248,9 +3261,24 @@ function buildSceneInstancesWgsl(options: {
       : softDepth === "map"
         ? "  depthRow: vec4f,          // T2001b: dot(depthRow, vec4f(world, 1)) = view depth\n  softDepth: vec4f,         // x = Soft Depth (world units), y = the depth map's far plane, z = its texels per pixel of this target\n"
         : "  depthRow: vec4f,          // T2001b: dot(depthRow, vec4f(world, 1)) = view depth\n  softDepth: vec4f,         // x = Soft Depth (world units), y = 1 for an orthographic camera\n";
+  /* T2002b: the transparent draw's opacity, per point, after everything (the scene depth too). */
+  const transparent = options.cameraDepth === true ? undefined : options.transparent;
+  const pointOpacity = transparent === undefined ? undefined : options.pointOpacity;
+  const opacityDeclaration =
+    pointOpacity === undefined
+      ? ""
+      : `@group(0) @binding(${groupBinding + (options.group?.binds.length ?? 0) + (pointOrient ? 1 : 0) + (selected ? 1 : 0) + (softDepth === "map" ? 1 : 0)}) var<storage, read> pointOpacities: array<${pointOpacity.type}>;\n`;
+  const opacityField = transparent === undefined ? "" : "  opacity: vec4f,           // T2002b: x = Opacity\n";
+  const opacityVarying = transparent === undefined ? "" : "  /* T2002b: the point's Opacity, one value a splat. */\n  @location(4) @interpolate(flat) opacity: f32,\n";
+  const opacityOut =
+    transparent === undefined
+      ? ""
+      : `  out.opacity = params.opacity.x${pointOpacity === undefined ? "" : ` * pointOpacities[instance]${pointOpacity.channel === undefined ? "" : `.${pointOpacity.channel}`}`};\n`;
   /* The scene depth behind this fragment, from the map; or, in the mirror picture, the depth
      where this pixel's ray back toward the viewer (toward the mirrored eye; along the view for
-     an orthographic camera) crosses the plane, which is IN FRONT of the fragment there. */
+     an orthographic camera) crosses the plane, which is IN FRONT of the fragment there.
+     T2002b: a transparent draw keeps the fade apart (its opacity takes it too), and into the
+     layer, which has no depth, Soft Depth 0 is the hard cut. */
   const softDepthBlock =
     softDepth === undefined
       ? ""
@@ -3259,15 +3287,30 @@ function buildSceneInstancesWgsl(options: {
 ${
   softDepth === "map"
     ? `  let softScene = textureLoad(sceneDepthMap, vec2i(input.position.xy * params.softDepth.z), 0).r * params.softDepth.y;
-  cover = cover * clamp((softScene - softOwn) / params.softDepth.x, 0.0, 1.0);
-`
+${
+  transparent === undefined
+    ? "  cover = cover * clamp((softScene - softOwn) / params.softDepth.x, 0.0, 1.0);\n"
+    : "  let softFade = select(select(0.0, 1.0, softOwn < softScene), clamp((softScene - softOwn) / params.softDepth.x, 0.0, 1.0), params.softDepth.x > 0.0);\n  cover = cover * softFade;\n"
+}`
     : `  let softToEye = select(normalize(params.eye.xyz - input.world), -params.depthRow.xyz, params.softDepth.y > 0.5);
   let softHeight = max(dot(params.mirrorPlane.xyz, input.world) + params.mirrorPlane.w, 0.0);
   let softTravel = softHeight / max(-dot(params.mirrorPlane.xyz, softToEye), 1e-4);
   let softPlane = dot(params.depthRow, vec4f(input.world + softToEye * softTravel, 1.0));
-  cover = cover * clamp((softOwn - softPlane) / params.softDepth.x, 0.0, 1.0);
-`
+${
+  transparent === undefined
+    ? "  cover = cover * clamp((softOwn - softPlane) / params.softDepth.x, 0.0, 1.0);\n"
+    : "  let softFade = clamp((softOwn - softPlane) / params.softDepth.x, 0.0, 1.0);\n  cover = cover * softFade;\n"
+}`
 }`;
+  /* T2002b: what a transparent fragment returns, for its colour (premultiplied by its coverage). */
+  const transparentReturn = (rgb: string): string => {
+    const opacity = `  let opacity = clamp(input.opacity * shapeCover${softDepth === undefined ? "" : " * softFade"}, 0.0, 1.0);\n`;
+    return transparent === "over"
+      ? `${opacity}  return vec4f(${rgb}, opacity);`
+      : `${opacity}  /* -ln(1 - a) / a, 1 + a/2 near 0 (its series), and 1 at a = 0: an opacity of 0 adds its colour and hides nothing. */
+  let weight = select(-log(max(1.0 - opacity, 1e-7)) / opacity, 1.0 + 0.5 * opacity, opacity < 1e-3);
+  return vec4f(${rgb} * weight, opacity * weight);`;
+  };
   /**
    * Rotating a vector by a UNIT quaternion, Rodrigues form: two cross products, no
    * matrix and no trig. Right-handed and ACTIVE — q = (0, 0, sin45, cos45) is a +90°
@@ -3381,9 +3424,10 @@ ${glassFragmentWgsl(glass, Array.from({ length: lightCount }, (_, index) => ligh
     ? `  let occlusion = textureLoad(occlusionMap, vec2i(input.position.xy), 0).r;\n`
     : "";
   const alphaOut = options.mirrorPass === true ? "mirrorTravel(input.world)" : "albedo.a * cover";
+  const finish = (rgb: string): string => (transparent === undefined ? `  return vec4f(${rgb}, ${alphaOut});` : transparentReturn(rgb));
   const shading =
     options.model === "unlit"
-      ? `  return vec4f(albedo.rgb * cover, ${alphaOut});`
+      ? finish("albedo.rgb * cover")
       : `${aoLookup}  let ambient = params.ambientColor.rgb * params.ambientColor.a${aoTerm};
   var lit = albedo.rgb * ambient;
 ${
@@ -3391,7 +3435,7 @@ ${
     ? ""
     : `  let viewDir = normalize(params.eye.xyz - input.world);
 ${Array.from({ length: lightCount }, (_, index) => lightBlock(index)).join("")}`
-}${projectors.term}${envTerm}  return vec4f(lit * cover, ${alphaOut});`;
+}${projectors.term}${envTerm}${finish("lit * cover")}`;
 
   return wgsl`struct SceneParams {
   viewProjection: mat4x4f,
@@ -3401,7 +3445,7 @@ ${Array.from({ length: lightCount }, (_, index) => lightBlock(index)).join("")}`
   specular: vec4f,
   material: vec4f,
   instance: vec4f,          // x = scale (beam: HALF-WIDTH), y = shape (0 quad, 1 box, 2 octahedron), z = beam taper, w = soft profile (T917)
-${billboard ? "  billboardRight: vec4f,\n  billboardUp: vec4f,\n" : ""}${lightField}${shadowFields}${envField}${projectors.fields}${options.mirrorPass === true ? MIRROR_PLANE_FIELD : ""}${options.cameraDepth ? "  depthRow: vec4f,\n  depthRange: vec4f,\n" : ""}${softDepthField}};
+${billboard ? "  billboardRight: vec4f,\n  billboardUp: vec4f,\n" : ""}${lightField}${shadowFields}${envField}${projectors.fields}${options.mirrorPass === true ? MIRROR_PLANE_FIELD : ""}${options.cameraDepth ? "  depthRow: vec4f,\n  depthRange: vec4f,\n" : ""}${softDepthField}${opacityField}};
 
 @group(0) @binding(0) var<uniform> params: SceneParams;
 ${options.mirrorPass === true ? MIRROR_TRAVEL_WGSL : ""}@group(0) @binding(1) var<storage, read> positions: array<vec3f>;
@@ -3411,7 +3455,7 @@ ${pointColor ? "@group(0) @binding(2) var<storage, read> pointColors: array<vec4
        lands in a hole rather than shifting a single existing slot. T721 took the other
        one for the per-point size. */
     beam ? "@group(0) @binding(3) var<storage, read> endpoints: array<vec3f>;\n" : ""
-  }${scaleDeclaration}${shadowBindings}${envDeclarations}${aoDeclarations}${projectors.bindings}${group.bindings}${orientDeclaration}${selectedDeclaration}${softDepthDeclaration}
+  }${scaleDeclaration}${shadowBindings}${envDeclarations}${aoDeclarations}${projectors.bindings}${group.bindings}${orientDeclaration}${selectedDeclaration}${softDepthDeclaration}${opacityDeclaration}
 struct VertexOut {
   @builtin(position) position: vec4f,
   @location(0) normal: vec3f,
@@ -3421,7 +3465,7 @@ struct VertexOut {
      billboard corner), y the ALONG one. What the soft profile falls off over; solid
      shapes carry zero and are untouched. */
   @location(3) profile: vec2f,
-};
+${opacityVarying}};
 ${group.declarations}
 
 ${INSTANCE_SHAPES_WGSL}
@@ -3459,7 +3503,7 @@ ${selected ? "  let instance = visibleSlots[drawn];\n" : ""}${selected && option
   out.world = world;
   out.tint = ${pointColor ? "pointColors[instance]" : "vec4f(1.0)"};
   out.profile = corner;
-  return out;`
+${opacityOut}  return out;`
       : billboard
       ? `  let corner = quadCorner(min(vertex, 5u));
   let world = positions[instance]
@@ -3471,7 +3515,7 @@ ${selected ? "  let instance = visibleSlots[drawn];\n" : ""}${selected && option
   out.world = world;
   out.tint = ${pointColor ? "pointColors[instance]" : "vec4f(1.0)"};
   out.profile = corner;
-  return out;`
+${opacityOut}  return out;`
       : `  let shape = u32(params.instance.y);
   let count = shapeVertexCount(shape);
   let v = min(vertex, count - 1u);
@@ -3497,7 +3541,7 @@ ${
   out.world = world;
   out.tint = ${pointColor ? "pointColors[instance]" : "vec4f(1.0)"};
   out.profile = vec2f(0.0);
-  return out;`
+${opacityOut}  return out;`
   }
 }
 
@@ -3515,7 +3559,7 @@ ${
       ? `  /* T940b: a round splat with a lit and an unlit side. */
   let r2d = length(input.profile);
   var cover = select(1.0, clamp((1.0 - r2d) / max(soft, 1e-4), 0.0, 1.0), soft > 0.0);
-  let sphereN = vec3f(input.profile, sqrt(max(0.0, 1.0 - dot(input.profile, input.profile))));
+${transparent === undefined ? "" : "  let shapeCover = cover;\n"}  let sphereN = vec3f(input.profile, sqrt(max(0.0, 1.0 - dot(input.profile, input.profile))));
   /* The alpha is a NORMALIZED azimuth (0..1 = -PI..PI) — the colour pipeline clamps
      alpha to unit range, so the angle rides inside it and rescales here. */
   let litFrom = input.tint.a * 6.28318530717958647692 - 3.14159265358979323846;
@@ -3523,7 +3567,7 @@ ${
   cover = cover * (0.25 + 0.75 * max(dot(sphereN, sphereL), 0.0));
 `
       : `  ${softDepth === undefined ? "let" : "var"} cover = select(1.0, clamp((1.0 - abs(input.profile.x)) / max(soft, 1e-4), 0.0, 1.0), soft > 0.0);
-`
+${transparent === undefined ? "" : "  let shapeCover = cover;\n"}`
   }${softDepthBlock}${options.cameraDepth ? `  if (cover <= 0.0) { discard; }
   let depth = clamp(dot(params.depthRow, vec4f(input.world, 1.0)) / params.depthRange.x, 0.0, 1.0);
   return vec4f(depth, 0.0, 0.0, 1.0);` : shading}
@@ -4045,6 +4089,31 @@ fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
   let c = textureLoad(sourceTex, base + vec2i(0, 1), 0);
   let d = textureLoad(sourceTex, base + vec2i(1, 1), 0);
   return (a + b + c + d) * 0.25;
+}`;
+
+/**
+ * T2002b: the Render's transparent layer laid over its picture, a premultiplied blend. The
+ * layer holds (sum C w, A), A = sum -ln(1 - a), the optical depth of every splat over the
+ * pixel: what is behind keeps exp(-A) of itself, and the colours, averaged by A, fill the
+ * rest: sum C w x (1 - exp(-A)) / A (its series 1 - A/2 near 0, and 1 at 0, where the layer is
+ * light alone). At z 0, so it passes the depth test everywhere, and it writes no depth.
+ */
+export const TRANSPARENT_COMPOSITE_WGSL = wgsl`@group(0) @binding(0) var layer: texture_2d<f32>;
+@vertex
+fn vs(@builtin(vertex_index) v: u32) -> @builtin(position) vec4f {
+  var corners = array<vec2f, 6>(
+    vec2f(-1.0, -1.0), vec2f(1.0, -1.0), vec2f(-1.0, 1.0),
+    vec2f(-1.0, 1.0), vec2f(1.0, -1.0), vec2f(1.0, 1.0),
+  );
+  return vec4f(corners[v], 0.0, 1.0);
+}
+@fragment
+fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
+  let sums = textureLoad(layer, vec2i(position.xy), 0);
+  let depth = max(sums.a, 0.0);
+  let hidden = 1.0 - exp(-depth);
+  let share = select(hidden / depth, 1.0 - 0.5 * depth, depth < 1e-3);
+  return vec4f(sums.rgb * share, hidden);
 }`;
 
 /** T1915b: the mirror picture into the Mirror port, held (nearest) where it is smaller. */
