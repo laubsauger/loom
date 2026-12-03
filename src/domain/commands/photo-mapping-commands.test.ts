@@ -81,8 +81,15 @@ describe("photo mapping creation", () => {
       expect(node("$module").parameters[effect === 10 ? "direction.x" : effect === 11 ? "offset" : "center"])
         .toMatchObject({ mode: "expression", bindings: { expression: { source: `op('${node("$motion").label}').chan.value` } } });
     }
-    const plan = compileGraph({ graph, registry, settings: store.view.getSettings(), capabilities: testCapabilities(),
-      sinks: [{ nodeId: ids.$window!, kind: "readback" }] });
+    const compileShowing = (index: number) => compileGraph({ graph: { ...graph, nodes: { ...graph.nodes,
+      [ids.$testSwitch!]: { ...node("$testSwitch"), parameters: { ...node("$testSwitch").parameters, index } } } },
+      registry, settings: store.view.getSettings(), capabilities: testCapabilities(), sinks: [{ nodeId: ids.$window!, kind: "readback" }] });
+    // The test pattern is a fixed Switch index, so while it shows, the window pays for no depth stage (T1882b).
+    const calibrating = compileShowing(1);
+    expect(calibrating.diagnostics.filter(diagnostic => diagnostic.severity === "error")).toEqual([]);
+    expect(calibrating.outputs.some(output => output.nodeId === ids.$range)).toBe(false);
+    // Calibration done, the switch shows the effect: that plan carries the depth field.
+    const plan = compileShowing(0);
     expect(plan.diagnostics.filter(diagnostic => diagnostic.severity === "error")).toEqual([]);
     const ranged = plan.outputs.find(output => output.nodeId === ids.$range);
     expect(ranged).toMatchObject({ format: "r32float", space: "data", size: [800, 600] });
