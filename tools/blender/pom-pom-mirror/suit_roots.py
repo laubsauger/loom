@@ -23,6 +23,20 @@ poses those anchors on whatever body is wired (the fixture or the live one), so 
 The file holds one object `pin_rows` in suit_pins.py's layout: one point per rod, POSITION not a place
 but (shell triangle, w1, w2), NORMAL the rod's way out at rest (the skin's normal smoothed over --smooth,
 so the rods pass over the skin's relief without bunching or parting); pad points x = -1. Deterministic.
+
+--rest-roots writes each root as its PLACE on the rest skin instead (POSITION the root in the groom
+frame, NORMAL its way out; pad points carry no way out, NORMAL 0), for a binding that ties every root to the skin round it
+(kernel_suit_root_bind). Seats on the pieces shell cannot stand where two pieces meet: each piece's
+anchors average only its own bone's skin, so neither reaches the line between thigh and calf (or upper
+arm and forearm), and the roots there were pushed off it, leaving a ring a centimetre or two wide
+without rods round each knee. --even-on SHELL spaces the roots by how far their tips MEASURABLY spread on
+that outer shell (each skin vertex's way cast to it at rest) instead of the cylinder model, which missed
+by up to twice over the hollows and tapers (the tips crowded behind the knee and parted below it).
+suit-rod-roots-skin.glb, 2026-12-03:
+
+    $B --background --factory-startup --python tools/blender/pom-pom-mirror/suit_roots.py -- \
+       --spacing 0.0108 --along 0.0089 --rest-roots --even-on public/media/pom-pom-mirror/suit-inflated-knees.glb \
+       --out public/media/pom-pom-mirror/suit-rod-roots-skin.glb
 """
 import argparse
 import json
@@ -74,6 +88,55 @@ def profile(c):
     w = np.exp(-BLEND * (near - near.min()))
     values = np.array([np.interp(along[b], KNOT_S[PROFILE_OF[b]], KNOT_T[PROFILE_OF[b]]) for b in range(14)])
     return float((w * values).sum() / w.sum()), float(dist[int(np.argmin(near))]), int(np.argmin(near))
+
+
+def magnification(body, body_n, body_t, shell_path, smooth, blur=0.03):
+    """How far the rods' tips spread over the outer shell against their roots on the skin, at rest, per
+    skin vertex: each vertex's way out (its normal smoothed over Smooth, as the rods' are) cast to the
+    shell, and the area of each skin triangle's three tips over its own, averaged round each vertex and
+    smoothed over Blur; NaN where no ray meets the shell. The cylinder model ((r + L) / r) is this on a
+    straight round limb; over a hollow (the back of the knee, the groin) the ways converge and the tips
+    crowd, under a joint's taper they part, and the model misses both by up to twice."""
+    glb = Glb(shell_path)
+    prim = glb.json["meshes"][0]["primitives"][0]
+    shell = glb.accessor(prim["attributes"]["POSITION"]).astype(np.float64)
+    shell_t = glb.accessor(prim["indices"]).reshape(-1, 3).astype(np.int64)
+    bvh = BVHTree.FromPolygons([tuple(p) for p in shell], [tuple(int(i) for i in t) for t in shell_t])
+    near = KDTree(len(body))
+    for i, q in enumerate(body):
+        near.insert(q, i)
+    near.balance()
+    tips = np.full_like(body, np.nan)
+    for v, x in enumerate(body):
+        found = near.find_range(x, 2.5 * smooth)
+        idx = np.array([f[1] for f in found])
+        w = np.exp(-0.5 * (np.array([f[2] for f in found]) / smooth) ** 2)
+        n = (body_n[idx] * w[:, None]).sum(0)
+        loc, _n, _i, _d = bvh.ray_cast(Vector(x), Vector(n / max(np.linalg.norm(n), 1e-9)), 0.6)
+        if loc is not None:
+            tips[v] = np.array(loc)
+
+    def area(p):
+        return 0.5 * np.linalg.norm(np.cross(p[body_t[:, 1]] - p[body_t[:, 0]], p[body_t[:, 2]] - p[body_t[:, 0]]), axis=1)
+
+    skin_area = area(body)
+    ratio = area(tips) / np.maximum(skin_area, 1e-12)
+    good = np.isfinite(ratio)
+    total, weight = np.zeros(len(body)), np.zeros(len(body))
+    for k in range(3):
+        np.add.at(total, body_t[good, k], ratio[good] * skin_area[good])
+        np.add.at(weight, body_t[good, k], skin_area[good])
+    per_vertex = np.where(weight > 0, total / np.maximum(weight, 1e-12), np.nan)
+    out = np.full(len(body), np.nan)
+    for v, x in enumerate(body):
+        if not np.isfinite(per_vertex[v]):
+            continue
+        found = near.find_range(x, 2.5 * blur)
+        idx = np.array([f[1] for f in found])
+        w = np.exp(-0.5 * (np.array([f[2] for f in found]) / blur) ** 2)
+        ok = np.isfinite(per_vertex[idx])
+        out[v] = (per_vertex[idx][ok] * w[ok]).sum() / w[ok].sum()
+    return out
 
 
 def rest_anchors(shell, uv, body, spread):
@@ -154,6 +217,8 @@ def main():
     ap.add_argument("--least", type=float, default=0.004, help="no root where the inflation is under this, metres")
     ap.add_argument("--spread", type=float, default=0.025, help="the binding's Spread")
     ap.add_argument("--smooth", type=float, default=0.04, help="the skin's normal is smoothed over this (metres) for the rods' way out")
+    ap.add_argument("--rest-roots", action="store_true", help="write each root's rest place on the skin, not a seat on the pieces shell")
+    ap.add_argument("--even-on", default="", help="space the roots by how far their tips MEASURABLY spread on this outer shell (rays at rest), not the cylinder model")
     args = ap.parse_args(argv)
 
     fixture = Glb(args.fixture)
@@ -170,11 +235,21 @@ def main():
     # 1. The roots: evenly spaced streamlines of the flow on the skin, spaced by the room each rod's tip
     # needs on the shell.
     skin = Surface(body, body_n, body_t)
+    spread_of = magnification(body, body_n, body_t, args.even_on, args.smooth) if args.even_on else None
+    if spread_of is not None:
+        vertex_at = KDTree(len(body))
+        for i, q in enumerate(body):
+            vertex_at.insert(q, i)
+        vertex_at.balance()
 
     def scale(x):
         L, r, bone = profile(x)
         if PIECE_U[bone] < 0 or L < args.least:
             return 0.0
+        if spread_of is not None:
+            m = spread_of[vertex_at.find(x)[1]]
+            if np.isfinite(m):
+                return float(np.clip(1.0 / math.sqrt(max(m, 1e-3)), 0.25, 1.5))
         return math.sqrt(r / (r + L))
 
     roots = []
@@ -259,10 +334,6 @@ def main():
             roots.append(x[0])
     roots = np.array(roots)
 
-    # 2. Each root as a seat on the pieces shell: the triangle of rest anchors nearest it, of its own
-    # piece.
-    anchors = rest_anchors(shell, uv, body, args.spread)
-    piece_of_vertex = uv[:, 0].round().astype(int)
     # Each rod's way out at rest: the skin's normal smoothed over --smooth (a Gaussian over the skin), so
     # the rods pass over the skin's relief (the sternum, the spine, the groin's and the knee's folds)
     # without bunching or parting along it.
@@ -278,6 +349,19 @@ def main():
         w = np.exp(-0.5 * (d / args.smooth) ** 2)
         n = (body_n[idx] * w[:, None]).sum(0)
         ways.append(n / max(np.linalg.norm(n), 1e-9))
+    if args.rest_roots:
+        places, kept_ways = [tuple(x) for x in roots], list(ways)
+        while len(places) % 3:
+            places.append(places[0])
+            kept_ways.append(np.zeros(3))
+        write_glb(args.out, "pin_rows", np.array(places), np.array(kept_ways))
+        print("ROOTS " + json.dumps({"file": args.out, "roots": len(roots), "points": len(places), "rest": True}))
+        return
+
+    # 2. Each root as a seat on the pieces shell: the triangle of rest anchors nearest it, of its own
+    # piece.
+    anchors = rest_anchors(shell, uv, body, args.spread)
+    piece_of_vertex = uv[:, 0].round().astype(int)
     seats, far, kept_ways = [], 0, []
     trees = {}
     for u in sorted(set(piece_of_vertex)):

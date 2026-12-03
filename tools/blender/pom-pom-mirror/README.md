@@ -150,6 +150,22 @@ $B --background --factory-startup --python tools/blender/pom-pom-mirror/suit_roo
 The earlier one-skin inflated suit (`suit-inflated.glb`) is still built by the same script with
 `--profile suit --cell 0.012 --smooth 20 --smooth-final 10 --voxel 0.02 --cleft 0.05`.
 
+Since 2026-12-03 the suit's outer shell is that one faired round the knees (`suit-inflated-knees.glb`, the
+same 12,478 vertices, triangles and own-limb masks: behind each knee the offset met itself in a crease),
+and the roots are PLACES on the rest skin, each tied to the skin round it by the network's own binding
+(`suit-rod-roots-skin.glb`, 43,966 roots, NORMAL 0 a pad), spaced by how far their tips measurably spread
+on that shell rather than the cylinder model (seats on the pieces shell could not stand where thigh meets
+calf, which left a ring without rods round each knee):
+
+```bash
+$B --background --factory-startup --python tools/blender/pom-pom-mirror/suit_fair.py -- \
+   --shell public/media/pom-pom-mirror/suit-inflated.glb --iterations 40 \
+   --out public/media/pom-pom-mirror/suit-inflated-knees.glb
+$B --background --factory-startup --python tools/blender/pom-pom-mirror/suit_roots.py -- \
+   --spacing 0.0108 --along 0.0089 --rest-roots --even-on public/media/pom-pom-mirror/suit-inflated-knees.glb \
+   --out public/media/pom-pom-mirror/suit-rod-roots-skin.glb
+```
+
 The Marshmallow's shell (`marshmallow-shell.glb`, object `marshmallow`, 10,304 vertices, 8 to 14 cm thick):
 
 ```bash
