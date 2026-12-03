@@ -205,3 +205,17 @@ Loom's CPU time to encode a frame was 2 to 6 ms (Silk 5-6 ms; Spheres, Cables, R
   work. The 124 s take looped several times per round, so every round saw both.
 - **Not measured:** the presentation path, the output window, two people, a cold first frame after
   switching looks (LOOKS.md notes 24-36 ms for Voxels), and look-to-look transitions.
+
+## Update 2026-12-03
+
+Dust is no longer the outlier. The lifecycle block scans (T1994b), the mirror's spread draw (T1992b) and
+leaving the fine specks out of Dust's floor mirror (T2000b) bring the frame with every grain in the air to
+19.6 ms median, 21.3 ms p90 (was 26.5-30 ms), measured alone at the show's 30 fps pace on 1080p.
+
+A look switch no longer drops frames once the show has warmed up (T2005b, T2007b-T2009b): about 5.5 s after
+loading, every look's pipelines are built between frames; a switch then costs about 5 ms on the main thread
+(was 50-230 ms, and 780-950 ms for Marshmallow and Snippets the first time). The warm-up itself makes about
+13 of 161 frames late and holds about 70 MB of extra JS heap.
+
+New looks since: Fog Walker about 5 ms at rest, 10 ms in motion (p90 16-18 ms at show pace), plus about
+0.5-1 ms for Soft Depth.
