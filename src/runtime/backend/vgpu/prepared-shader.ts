@@ -22,7 +22,33 @@ import type { ShaderSource } from "vgpu";
 const KEPT = 128;
 const kept = new Map<string, ShaderSource>();
 
+/**
+ * T2005b — A PASS KEEPS THE ARTIFACT IT LAST BUILT, so a look switched back on reflects nothing.
+ *
+ * vgpu keeps every shader module and pipeline it built for the life of its device, so a
+ * structural switch back to a branch seen before creates nothing on the device. What it
+ * still did was REFLECT: the pom-pom show switches 243 distinct sources over its 18 looks,
+ * past the {@link KEPT} sources above, and after a round of the looks every switch back
+ * prepared its passes again (60-135 ms on the calling thread, measured on Dawn, 2026-12-03;
+ * `docs/switch-in-cost-2026-12-03.md`).
+ *
+ * So a pass's artifact is held under its pass id for as long as that pass builds those
+ * bytes: the bound is the documents' own passes, not a count. A pass that builds other
+ * bytes (an edit of a Custom WGSL node) lets the old ones go to the bounded list above,
+ * so a session of edits keeps one artifact per pass and not one per keystroke.
+ */
+const held = new Map<string, { readonly prepared: ShaderSource; holders: number }>();
+/** The source each pass id last built. */
+const heldBy = new Map<string, string>();
+
+function remember(source: string, prepared: ShaderSource): void {
+  kept.set(source, prepared);
+  if (kept.size > KEPT) kept.delete(kept.keys().next().value!);
+}
+
 export function preparedShader(source: string, label: string): ShaderSource {
+  const holding = held.get(source);
+  if (holding !== undefined) return holding.prepared;
   const known = kept.get(source);
   if (known !== undefined) {
     // Most recently used goes last, so the eviction below drops the least recent.
@@ -31,7 +57,32 @@ export function preparedShader(source: string, label: string): ShaderSource {
     return known;
   }
   const prepared = prepareShader(source, `${label}.wgsl`);
-  kept.set(source, prepared);
-  if (kept.size > KEPT) kept.delete(kept.keys().next().value!);
+  remember(source, prepared);
+  return prepared;
+}
+
+/**
+ * The artifact of a PASS's shader, held under its id until the pass builds other bytes. The
+ * pass builders call this (`buildResources`, the warm-up); a fixed shader of the backend's
+ * own (a blit, a copy) is no pass and takes {@link preparedShader}.
+ */
+export function preparedPassShader(source: string, passId: string): ShaderSource {
+  const prepared = preparedShader(source, passId);
+  const previous = heldBy.get(passId);
+  if (previous === source) return prepared;
+  heldBy.set(passId, source);
+  const holding = held.get(source);
+  if (holding !== undefined) holding.holders += 1;
+  else {
+    held.set(source, { prepared, holders: 1 });
+    kept.delete(source);
+  }
+  if (previous !== undefined) {
+    const before = held.get(previous);
+    if (before !== undefined && (before.holders -= 1) === 0) {
+      held.delete(previous);
+      remember(previous, before.prepared);
+    }
+  }
   return prepared;
 }

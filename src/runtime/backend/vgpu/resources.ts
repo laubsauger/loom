@@ -4,7 +4,7 @@ import type { RuntimeDiagnostic } from "../../../domain/types/diagnostics.ts";
 import { BackendDiagnosticCode, backendDiagnostic, describeError } from "../diagnostics.ts";
 import type { BuildStats } from "../backend-types.ts";
 import type { FrameGuard } from "../frame-guard.ts";
-import { preparedShader } from "./prepared-shader.ts";
+import { preparedPassShader } from "./prepared-shader.ts";
 import type { WarmEffectSource } from "./warm-effects.ts";
 import type {
   BufferBindingDescriptor,
@@ -543,7 +543,28 @@ export function buildResources(
    * switch neither reflects its WGSL again nor builds its pipeline — see `warm-effects.ts`.
    */
   warmed?: WarmEffectSource,
+  /**
+   * T2005b: when given, every effect, draw and dispatch built here compiles its pipeline
+   * through the device's ASYNC path (`compile()`: createRender/ComputePipelineAsync) instead
+   * of `compileSync`, and the promise lands here. The caller waits for all of them before it
+   * installs, so the program it replaces keeps rendering while the device compiles off the
+   * calling thread. A rejection is the failure `compileSync` would have reported through
+   * `gpu.onError`, and the caller owns it from then on. Absent (a preview, a device
+   * rebuild), pipelines are built synchronously, as they always were.
+   */
+  pipelines?: Array<Promise<unknown>>,
 ): ResourceSet {
+  /** Builds a pipeline now (`now`), or asks for it (`ahead`) and leaves the promise with the caller. */
+  const compilePipeline = (now: () => unknown, ahead: () => Promise<unknown>): void => {
+    if (pipelines === undefined) {
+      now();
+      return;
+    }
+    const compiled = ahead();
+    // Observed here so a build that throws part-way leaves no unhandled rejection behind.
+    compiled.catch(() => undefined);
+    pipelines.push(compiled);
+  };
   guard.assertOutsideFrame("plan resources");
 
   const targets = new Map<string, Target>();
@@ -943,11 +964,14 @@ export function buildResources(
         // here, the pipeline exists before the program is installed and its failure arrives
         // in the compile's error window under this pass's id, as an effect's does. Left
         // lazy, a kernel the device refuses would install and fail on its first frame.
+        // T2005b: before the install still, but off the calling thread when the caller waits.
         underScope(pass.id, () => {
-          computes.set(
-            pass.id,
-            compute(gpu, preparedShader(pass.shader, pass.id), { set: bag, entry: pass.entryPoint, label: pass.id }).compileSync(),
+          const created = compute(gpu, preparedPassShader(pass.shader, pass.id), { set: bag, entry: pass.entryPoint, label: pass.id });
+          compilePipeline(
+            () => created.compileSync(),
+            () => created.compile(),
           );
+          computes.set(pass.id, created);
         });
         noteDynamicBindings(pass.id, pass.buffers ?? [], pass.textures ?? []);
         note("effectsBuilt");
@@ -999,7 +1023,7 @@ export function buildResources(
       try {
         underScope(pass.id, () => {
           const created = draw(gpu, {
-            shader: preparedShader(pass.shader, pass.id),
+            shader: preparedPassShader(pass.shader, pass.id),
             set: bag,
             label: pass.id,
             // Topology rides on a minimal geometry descriptor — vgpu has no top-level
@@ -1013,7 +1037,10 @@ export function buildResources(
               ? { depth: { ...(pass.depthWrite === false ? { write: false } : {}), ...(pass.depthEqual === true ? { compare: "equal" as const } : {}) } }
               : {}),
           });
-          created.compileSync(resolveTarget());
+          compilePipeline(
+            () => created.compileSync(resolveTarget()),
+            () => created.compile(resolveTarget()),
+          );
           draws.set(pass.id, created);
         });
         renderTargets.set(pass.id, resolveTarget);
@@ -1086,15 +1113,19 @@ export function buildResources(
         // the constructor's `opts.set` does.
         const held = warmed?.take(pass.id, pass.shader);
         adopted = held !== undefined;
-        const created = held !== undefined ? held.set(setBag) : effect(gpu, preparedShader(pass.shader, pass.id), {
+        const created = held !== undefined ? held.set(setBag) : effect(gpu, preparedPassShader(pass.shader, pass.id), {
           set: setBag,
           // B229: the pass id, never `pass.label`. vgpu reports an async pipeline failure as
           // `<label>.compileSync`, and a human label is shared by every pass of a node type
           // ("Custom WGSL"), so it named the first such pass in the plan, not the broken one.
           label: pass.id,
         });
-        // Builds the render pipeline now, so the first frame encodes without creating one (§V8).
-        created.compileSync(resolveTarget());
+        // Builds the render pipeline before the install, so the first frame encodes without
+        // creating one (§V8); off the calling thread when the caller waits (T2005b).
+        compilePipeline(
+          () => created.compileSync(resolveTarget()),
+          () => created.compile(resolveTarget()),
+        );
         effects.set(pass.id, created);
       });
       renderTargets.set(pass.id, resolveTarget);

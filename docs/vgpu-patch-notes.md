@@ -42,12 +42,18 @@ What changed in Loom, beside the patch:
   source text, because passes of one node type emit the same WGSL and vgpu validates a
   reused frozen artifact once. Over the 80 shipped examples, 1,800 passes carry 1,113
   distinct sources per file; preparing all 1,800 took 1,007 ms in plain Node and the
-  distinct ones 563 ms (E77: 145 ms to 28 ms). Reopening a project prepares nothing kept. The production
+  distinct ones 563 ms (E77: 145 ms to 28 ms). Reopening a project prepares nothing kept. Since
+  T2005b a pass's artifact is also held under its pass id while the pass builds those bytes,
+  so a show of more sources than the list (the pom-pom show: 243) reflects nothing when a look
+  comes back ([switch-in cost](switch-in-cost-2026-12-03.md)). The production
   bundle grew by 61 kB (19 kB gzip) against 0.5.0; that is the whole upgrade, not
   attributed per module.
 - **Dispatch pipelines are compiled at the build.** A 0.6.0 compute builds its pipeline
-  on first use; `buildResources` calls `compileSync()` inside the pass’s error scope, so
-  a kernel the device refuses still fails the compile on its node.
+  on first use; `buildResources` asks for it inside the pass’s error scope, so a kernel the
+  device refuses still fails the compile on its node. Since T2005b the main compile asks
+  every new pass's pipeline through `compile()` (createRender/ComputePipelineAsync) and waits
+  for them before the install, so the installed program keeps rendering while the device
+  compiles; previews and the device-loss rebuild still call `compileSync()`.
 - **A kernel on two nodes.** A compute now shares vgpu’s module and pipeline caches, so
   the device answers once for two byte-identical kernels. `askPassesSharingAFailedShader`
   asks again for a dispatch as it does for an effect.

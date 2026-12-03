@@ -240,6 +240,8 @@ describe("vgpu backend — uniform updates (§V5)", () => {
     expect(backend.status.resourceBuilds).toBe(buildsBefore);
     expect(after["createShaderModule"]).toBe(before["createShaderModule"]);
     expect(after["createRenderPipeline"]).toBe(before["createRenderPipeline"]);
+    // T2005b: a compile asks for pipelines through the async path; neither may move.
+    expect(after["createRenderPipelineAsync"]).toBe(before["createRenderPipelineAsync"]);
     expect(after["createBindGroupLayout"]).toBe(before["createBindGroupLayout"]);
     expect(after["createBuffer"]).toBe(before["createBuffer"]);
   });
@@ -261,6 +263,7 @@ describe("vgpu backend — uniform updates (§V5)", () => {
     expect(second.id).toBe(first.id);
     expect(backend.status.resourceBuilds).toBe(buildsBefore);
     expect(snapshot(host.instrumentation)["createRenderPipeline"]).toBe(before["createRenderPipeline"]);
+    expect(snapshot(host.instrumentation)["createRenderPipelineAsync"]).toBe(before["createRenderPipelineAsync"]);
   });
 
   /** Control case: without this the test above could pass for a backend that never rebuilds. */
