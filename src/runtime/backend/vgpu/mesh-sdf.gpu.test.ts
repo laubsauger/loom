@@ -8,7 +8,7 @@ import { kernelRegionSlice } from "../../../nodes/definitions/test-support.ts";
 import { encodeFixtureGlb } from "../../../domain/mesh/glb.fixture.ts";
 import type { FixturePrimitive } from "../../../domain/mesh/glb.fixture.ts";
 import { meshSourceIdsFor, prepareMesh } from "../../../points/mesh.ts";
-import { MESH_SDF_HEADER_WORDS, MESH_SDF_WORD } from "../../../points/mesh-sdf.ts";
+import { MESH_SDF_HEADER_WORDS, MESH_SDF_NO_PART, MESH_SDF_WORD, meshSdfOtherWord, meshSdfPartWord } from "../../../points/mesh-sdf.ts";
 import type { GraphDocument } from "../../../domain/types/graph.ts";
 import { createVgpuBackend } from "./vgpu-backend.ts";
 import { nodeGpuHost, probeDawn } from "./node-gpu-host.ts";
@@ -298,6 +298,11 @@ interface Scene {
   readonly build?: "frame" | "once";
   /** T1966b: from this frame on, the mesh file's source hands over another mesh of the same counts. */
   readonly remesh?: { readonly at: number; readonly mesh: FixturePrimitive };
+  /**
+   * T2006b: a kernel between the mesh and the field writes each vertex's part (`part`, of this
+   * type): 0 where x < 0, 1 where x > 0; the field's Part names it. Not with `mover`.
+   */
+  readonly parts?: "f32" | "u32";
 }
 
 interface Rig {
@@ -331,11 +336,26 @@ async function withScene<T>(scene: Scene, body: (rig: Rig) => Promise<T>): Promi
       bandCells: scene.bandCells,
       fillInterior: scene.fillInterior ?? false,
       ...(scene.build === undefined ? {} : { build: scene.build }),
+      ...(scene.parts === undefined ? {} : { part: "part" }),
     }),
     out: node("out", "output", {}),
   };
   const edges: Record<string, unknown> = {};
-  if (scene.mover === undefined) {
+  if (scene.parts !== undefined) {
+    const one = scene.parts === "u32" ? ["0u", "1u"] : ["0.0", "1.0"];
+    nodes["label"] = node("label", "pointKernel", {
+      capacity: prepared.mesh.vertexCount,
+      seed: 7,
+      attributes: attributesJson([["part", scene.parts]]),
+      kernel: `fn process(p: Point, ctx: PointCtx) -> Point {
+  var q = p;
+  q.part = select(${one[0]}, ${one[1]}, p.position.x > 0.0);
+  return q;
+}`,
+    });
+    edges["mesh"] = edge("mesh", "mesh", "label", "in");
+    edges["labelled"] = edge("labelled", "label", "sdf", "mesh");
+  } else if (scene.mover === undefined) {
     edges["mesh"] = edge("mesh", "mesh", "sdf", "mesh");
   } else {
     nodes["mover"] = node("mover", "pointKernel", {
@@ -1046,6 +1066,211 @@ fn process(p: Point, ctx: PointCtx) -> Point {
         expect(rig.encodedField()).toEqual(rig.fieldPasses);
         expect(Math.abs(((await rig.read("reader", "d"))[0] as number) - near(frame / 32))).toBeLessThanOrEqual(F32_SLACK);
       }
+    });
+  });
+});
+
+/**
+ * T2006b — PARTS: which part's surface is nearest a cell, and how far the nearest surface of any
+ * OTHER part is.
+ *
+ * WHY: a strand of the pom-pom's chest collides with the skin field and so lies flat on a forearm
+ * crossed over it, inside the forearm's coat: the whole body's field says how far the nearest skin
+ * is, never whose, and between two facing parts it reads a ridge with no way out. The cases assert
+ * what a kernel reads off two facing boxes, a forearm over a chest: from a point between them, the
+ * distance and the way out of the OTHER box, which the body's field cannot give.
+ *
+ * THE SCENE is exact. Two boxes x ∈ [−1/2, −1/16] (part 0) and [1/16, 1/2] (part 1), y and z in
+ * [−1/4, 1/4], at Resolution 40 and Band Cells 3: the cube is the BOX_SCENE's, a cell of 1/32,
+ * centres at odd 64ths, no centre on a face; the gap is 1/8, so the two cell layers next to the
+ * mid-plane (x = ±1/64) are within the band (3/32) of both boxes.
+ */
+const PART_A = { lo: [-0.5, -0.25, -0.25] as Vec3, hi: [-1 / 16, 0.25, 0.25] as Vec3 };
+const PART_B = { lo: [1 / 16, -0.25, -0.25] as Vec3, hi: [0.5, 0.25, 0.25] as Vec3 };
+
+/** An axis-aligned cuboid from lo to hi, outward and counter-clockwise, as `boxPrimitive`. */
+function cuboidPrimitive(lo: Vec3, hi: Vec3): FixturePrimitive {
+  const centre: Vec3 = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2];
+  const half: Vec3 = [(hi[0] - lo[0]) / 2, (hi[1] - lo[1]) / 2, (hi[2] - lo[2]) / 2];
+  const unit = boxPrimitive([0, 0, 0], 1);
+  return { ...unit, positions: unit.positions.map((value, i) => (centre[i % 3] as number) + value * (half[i % 3] as number)) };
+}
+
+/** The signed distance to an axis-aligned cuboid. */
+function cuboidSdf(p: Vec3, lo: Vec3, hi: Vec3): number {
+  const q = [0, 1, 2].map((i) => Math.abs((p[i] as number) - ((lo[i] as number) + (hi[i] as number)) / 2) - ((hi[i] as number) - (lo[i] as number)) / 2) as unknown as Vec3;
+  return len([Math.max(q[0], 0), Math.max(q[1], 0), Math.max(q[2], 0)]) + Math.min(Math.max(q[0], q[1], q[2]), 0);
+}
+
+const FACING = mergePrimitives([cuboidPrimitive(PART_A.lo, PART_A.hi), cuboidPrimitive(PART_B.lo, PART_B.hi)]);
+const FACING_SCENE = { mesh: FACING, resolution: 40, bandCells: 3 } as const;
+
+/** A reader of the part helpers: what a strand of part 0 and one of part 1 read at each probe. */
+function partReader(probes: ReadonlyArray<Vec3>): Kernel {
+  return {
+    id: "parts",
+    capacity: probes.length,
+    attributes: [["o0", "f32"], ["g0", "vec3f"], ["o1", "f32"], ["g1", "vec3f"], ["part", "f32"], ["d", "f32"], ["g", "vec3f"]],
+    kernel: `${probesWgsl(probes)}
+fn process(p: Point, ctx: PointCtx) -> Point {
+  var q = p;
+  let x = PROBES[ctx.index];
+  q.position = x;
+  let a = sdfOtherSample(x, 0u);
+  let b = sdfOtherSample(x, 1u);
+  q.o0 = a.w;
+  q.g0 = a.xyz;
+  q.o1 = b.w;
+  q.g1 = b.xyz;
+  q.part = f32(sdfPart(x));
+  let s = sdfSample(x);
+  q.d = s.w;
+  q.g = s.xyz;
+  return q;
+}`,
+  };
+}
+
+describe("Mesh SDF: parts (T2006b)", () => {
+  const n = 40;
+  const centreOf = (lattice: { origin: Vec3; cell: number }, x: number, y: number, z: number): Vec3 => [
+    lattice.origin[0] + x * lattice.cell,
+    lattice.origin[1] + y * lattice.cell,
+    lattice.origin[2] + z * lattice.cell,
+  ];
+
+  it("every cell keeps the part of its nearest surface and the exact distance to the other part's, and its distance word is the field's without parts", async () => {
+    const plain = await withScene({ ...FACING_SCENE, readers: [readerKernel([[0, 0, 0]])] }, async (rig) => {
+      rig.render(0);
+      return (await rig.lattice()).words;
+    });
+    await withScene({ ...FACING_SCENE, parts: "f32", readers: [readerKernel([[0, 0, 0]])] }, async (rig) => {
+      rig.render(0);
+      const lattice = await rig.lattice();
+      expect(lattice.cell).toBe(BOX_CELL);
+      expect(lattice.origin).toEqual([-39 / 64, -39 / 64, -39 / 64]);
+      // The distance words are the field's without parts, word for word.
+      expect(Array.from(lattice.words.subarray(0, MESH_SDF_HEADER_WORDS + n ** 3))).toEqual(Array.from(plain.subarray(0, MESH_SDF_HEADER_WORDS + n ** 3)));
+      const partWords = lattice.words.subarray(meshSdfPartWord(n), meshSdfPartWord(n) + n ** 3);
+      const other = new Float32Array(lattice.words.buffer, lattice.words.byteOffset + meshSdfOtherWord(n) * 4, n ** 3);
+      const wrong: string[] = [];
+      let both = 0;
+      const counts: [number, number, number] = [0, 0, 0];
+      for (let z = 0; z < n; z++) {
+        for (let y = 0; y < n; y++) {
+          for (let x = 0; x < n; x++) {
+            const c = centreOf(lattice, x, y, z);
+            const distances = [Math.abs(cuboidSdf(c, PART_A.lo, PART_A.hi)), Math.abs(cuboidSdf(c, PART_B.lo, PART_B.hi))] as const;
+            const nearest = distances[0] <= distances[1] ? 0 : 1;
+            const near = distances[nearest];
+            const far = distances[1 - nearest] as number;
+            const index = (z * n + y) * n + x;
+            const part = (partWords[index] as number) & 255;
+            const got = other[index] as number;
+            if (Math.abs(near - BOX_BAND) <= F32_SLACK || Math.abs(far - BOX_BAND) <= F32_SLACK) continue;
+            if (near > BOX_BAND) {
+              // No surface within the band: no part, and nothing lowered its other distance.
+              if (part !== MESH_SDF_NO_PART || got !== Math.fround(BOX_BAND)) wrong.push(`(${x},${y},${z}) part ${part}, other ${got}: none expected`);
+              counts[2] += 1;
+              continue;
+            }
+            counts[nearest] += 1;
+            const expected = far < BOX_BAND ? far : BOX_BAND;
+            if (part !== nearest || Math.abs(got - expected) > F32_SLACK) wrong.push(`(${x},${y},${z}) part ${part} other ${got}, expected ${nearest} and ${expected}`);
+            if (far < BOX_BAND) both += 1;
+          }
+        }
+      }
+      expect(wrong.slice(0, 8)).toEqual([]);
+      // Not vacuous: both parts own cells, and the two layers by the mid-plane (16 × 16 face cells
+      // each, plus the edges' rounding) see both boxes within the band.
+      expect(counts[0]).toBeGreaterThan(1000);
+      expect(counts[1]).toBe(counts[0]);
+      expect(both).toBeGreaterThanOrEqual(2 * 16 * 16);
+    });
+  });
+
+  it("between two facing parts, a point reads the distance and the way out of the OTHER one, where the body's field reads a ridge with no way out", async () => {
+    // Two probes in the gap (nearer part 0, nearer part 1), one inside part 1 within the band.
+    const probes: Vec3[] = [
+      [-0.01, 0.03, -0.05],
+      [0.012, -0.1, 0.07],
+      [0.08, 0, 0.1],
+    ];
+    await withScene({ ...FACING_SCENE, parts: "f32", readers: [partReader(probes)] }, async (rig) => {
+      rig.render(0);
+      const [o0, g0, o1, g1, part, d, g] = await Promise.all(["o0", "g0", "o1", "g1", "part", "d", "g"].map((name) => rig.read("parts", name)));
+      const at = (values: Float32Array | undefined, i: number): number => (values as Float32Array)[i] as number;
+      for (const i of [0, 1]) {
+        const x = Math.fround((probes[i] as Vec3)[0]);
+        // A strand of part 0 is 1/16 − x from part 1's face, and the way out of it is −x: exact,
+        // because the distance to a face is linear across the eight centres.
+        expect(Math.abs(at(o0, i) - (1 / 16 - x))).toBeLessThanOrEqual(F32_SLACK);
+        expect(vec3At(g0 as Float32Array, i).map((c) => c + 0)).toEqual([-1, 0, 0]);
+        expect(Math.abs(at(o1, i) - (1 / 16 + x))).toBeLessThanOrEqual(F32_SLACK);
+        expect(vec3At(g1 as Float32Array, i).map((c) => c + 0)).toEqual([1, 0, 0]);
+        // The body's field: the ridge, 3/64 on both layers and no way out across the gap.
+        expect(at(d, i)).toBe(3 / 64);
+        expect(vec3At(g as Float32Array, i)[0] + 0).toBe(0);
+      }
+      expect([at(part, 0), at(part, 1), at(part, 2)]).toEqual([0, 1, 1]);
+      // Inside part 1 by 0.0175: to a strand of part 0 that is inside another part (negative),
+      // with the way out of it; to part 1 its own body is not another part, and part 0 is
+      // further than the band.
+      expect(Math.abs(at(o0, 2) - (1 / 16 - Math.fround(0.08)))).toBeLessThanOrEqual(F32_SLACK);
+      expect(vec3At(g0 as Float32Array, 2).map((c) => c + 0)).toEqual([-1, 0, 0]);
+      expect(at(o1, 2)).toBe(BOX_BAND);
+      expect(vec3At(g1 as Float32Array, 2).map((c) => c + 0)).toEqual([0, 0, 0]);
+    });
+  });
+
+  it("with Fill Interior a cell deep inside takes the part of its way out: a point deep in one part reads the body's depth as inside another, and its own body as no other part", async () => {
+    const deep: Vec3 = [-0.3, 0, 0.01];
+    await withScene({ ...FACING_SCENE, parts: "f32", fillInterior: true, readers: [partReader([deep])] }, async (rig) => {
+      rig.render(0);
+      const lattice = await rig.lattice();
+      const partWords = lattice.words.subarray(meshSdfPartWord(n), meshSdfPartWord(n) + n ** 3);
+      const wrong: string[] = [];
+      let deepCells = 0;
+      for (let z = 0; z < n; z++) {
+        for (let y = 0; y < n; y++) {
+          for (let x = 0; x < n; x++) {
+            const index = (z * n + y) * n + x;
+            if (!((lattice.cells[index] as number) <= -BOX_BAND)) continue;
+            deepCells += 1;
+            const expected = centreOf(lattice, x, y, z)[0] < 0 ? 0 : 1;
+            if (((partWords[index] as number) & 255) !== expected && wrong.length < 8) wrong.push(`(${x},${y},${z})`);
+          }
+        }
+      }
+      expect(wrong).toEqual([]);
+      expect(deepCells).toBeGreaterThan(1000);
+      const read = async (name: string): Promise<Float32Array> => rig.read("parts", name);
+      // Part 1 asks: the nearest surface of another part is part 0's, so it reads the body's field bit for bit.
+      expect((await read("o1"))[0]).toBe((await read("d"))[0]);
+      expect(vec3At(await read("g1"), 0)).toEqual(vec3At(await read("g"), 0));
+      expect((await read("d"))[0] as number).toBeLessThan(-BOX_BAND);
+      // Part 0 asks from deep in its own body: every other part is further than the band.
+      expect((await read("o0"))[0]).toBe(BOX_BAND);
+      expect((await read("part"))[0]).toBe(0);
+    });
+  });
+
+  it("two builds with parts are equal word for word: the part keys and the other-part distances are minima, which cannot see thread order", async () => {
+    await withScene({ ...FACING_SCENE, parts: "u32", fillInterior: true, readers: [readerKernel([[0, 0, 0]])] }, async (rig) => {
+      rig.render(0);
+      const first = (await rig.lattice()).words;
+      rig.render(1);
+      const second = (await rig.lattice()).words;
+      expect(second.length).toBe(first.length);
+      let differing = 0;
+      for (let i = 0; i < first.length; i++) if (first[i] !== second[i]) differing += 1;
+      expect(differing).toBe(0);
+      // Not empty: both parts and no part appear, and some other-part distance is below the band.
+      const parts = new Set(Array.from(first.subarray(meshSdfPartWord(n), meshSdfPartWord(n) + n ** 3)).map((word) => word & 255));
+      expect([...parts].sort((a, b) => a - b)).toEqual([0, 1, MESH_SDF_NO_PART]);
+      const other = new Float32Array(first.buffer, first.byteOffset + meshSdfOtherWord(n) * 4, n ** 3);
+      expect(Array.from(other).some((value) => value < BOX_BAND)).toBe(true);
     });
   });
 });

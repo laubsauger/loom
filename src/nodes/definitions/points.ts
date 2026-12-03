@@ -32,7 +32,7 @@ import {
   POINT_COUNT_RANGE,
 } from "./point-storage.ts";
 import { kernelDimOf, parseTopology } from "../../points/topology.ts";
-import type { KernelSdfRequest } from "../../points/mesh-sdf.ts";
+import { MESH_SDF_OTHER, MESH_SDF_PART, type KernelSdfRequest } from "../../points/mesh-sdf.ts";
 import { NEIGHBOUR_PARAMETERS, kernelNeighbourGrid, neighbourParametersFor, neighbourRequestOf } from "./point-neighbours.ts";
 import { drawArgsWgsl } from "../../points/lifecycle.ts";
 import { DEFAULT_POINT_KERNEL, SPRITE_RENDER_WGSL, TEXTURE_TO_ATTRIBUTE_WGSL, pointRayWgsl, spriteRenderWgsl } from "../shaders/points.wgsl.ts";
@@ -514,7 +514,7 @@ export const KERNEL_SDF_INPUT = {
   optional: true,
   type: { kind: "pointset" as const, requires: [{ name: "distance", type: "f32" as const }] },
   description:
-    "Optional signed distance field of a posed mesh, from a Mesh SDF node: the kernel reads it BY POSITION. sdfAt(p) is the distance in metres from p to the mesh this frame (negative inside), sdfGrad(p) the unit direction out of it (zero where the field is flat), sdfSample(p) both from one read as vec4f(sdfGrad(p), sdfAt(p)) (half the loads of calling the two), sdfBand() the distance beyond which it is clamped outside (inside too only with the Mesh SDF's Fill Interior off; on, a point deep inside reads its depth and a way out), and sdfPrevAt(p)/sdfPrevGrad(p)/sdfPrevSample(p) last frame's field, so mix(sdfPrevSample(x), sdfSample(x), f) is the surface moving through a substepped frame. Collide: `let s = sdfSample(x); if (s.w < margin) { x += s.xyz * (margin - s.w); }`. A point set that is not a Mesh SDF's field is refused by name.",
+    "Optional signed distance field of a posed mesh, from a Mesh SDF node: the kernel reads it BY POSITION. sdfAt(p) is the distance in metres from p to the mesh this frame (negative inside), sdfGrad(p) the unit direction out of it (zero where the field is flat), sdfSample(p) both from one read as vec4f(sdfGrad(p), sdfAt(p)) (half the loads of calling the two), sdfBand() the distance beyond which it is clamped outside (inside too only with the Mesh SDF's Fill Interior off; on, a point deep inside reads its depth and a way out), and sdfPrevAt(p)/sdfPrevGrad(p)/sdfPrevSample(p) last frame's field, so mix(sdfPrevSample(x), sdfSample(x), f) is the surface moving through a substepped frame. Collide: `let s = sdfSample(x); if (s.w < margin) { x += s.xyz * (margin - s.w); }`. With the Mesh SDF's Part attribute set, sdfPart(p) is the part of the surface nearest p and sdfOtherSample(p, part) (sdfPrevOtherSample for last frame) the way out of and distance to the nearest surface of every OTHER part, so a strand of the chest can keep out of the forearm's coat. A point set that is not a Mesh SDF's field is refused by name.",
 };
 
 /** The pointset payload an input binding resolves to (the compile context's own shape). */
@@ -563,7 +563,12 @@ export function resolveKernelSdf(
   if (grid?.kind !== "grid" || grid.cols !== grid.rows || grid.cols !== sheets || grid.cols < 3) {
     return refuse(`the field on the sdf input claims ${input.topology ?? "no topology"}, not a cube of cells (grid:NxNxN).`);
   }
-  return { request: { n: grid.cols }, binding: { resourceId: lattice.buffer, half: lattice.half } };
+  /* T2006b: a field built with a Part attribute names its part and other-part arrays on the edge, in
+     the frame's buffer. */
+  const part = input.pairs[MESH_SDF_PART];
+  const other = input.pairs[MESH_SDF_OTHER];
+  const parts = part?.buffer === lattice.buffer && other?.buffer === lattice.buffer;
+  return { request: { n: grid.cols, ...(parts ? { parts: true } : {}) }, binding: { resourceId: lattice.buffer, half: lattice.half } };
 }
 
 export interface ResolvedKernelLookup {

@@ -1214,6 +1214,8 @@ const LEDGER: Readonly<Record<string, Row>> = {
      wider band can drop the first jump: at 96, 15 cells of band need six jumps and 16 need five. */
   "meshSdf.bandCells": flat("a uniform: the splat's loop bounds are worked out from it on the GPU; the fill's jump count narrows as the band widens.", { passes: [0, -1] }),
   "meshSdf.mesh": flat("it reads position by name and the triangle list: the rest of the edge does not reach its text.", { build: (count) => fielded(count) }),
+  /* T2006b: set, it adds one pass and the part helpers' fixed text; the number of parts is data in the mesh. */
+  "meshSdf.part": notACount(A_NAME),
   /* The cells a side reach the four build shaders as a uniform; the kernel READING the field
      bakes them as literals in its sampler (the stride of a z slice and of a row), as it bakes a
      lookup's capacity: a number in the text, never more text. */

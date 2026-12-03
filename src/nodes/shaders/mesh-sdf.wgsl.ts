@@ -1,6 +1,6 @@
 import { wgsl } from "../../runtime/backend/wgsl.ts";
 import type { EmittedWgsl } from "../../runtime/backend/wgsl.ts";
-import { MESH_SDF_HEADER_WORDS, MESH_SDF_WORD } from "../../points/mesh-sdf.ts";
+import { MESH_SDF_HEADER_WORDS, MESH_SDF_NO_PART, MESH_SDF_WORD } from "../../points/mesh-sdf.ts";
 import { BUILD_KEY_UNIFORM } from "../../runtime/backend/plan.ts";
 
 /**
@@ -10,7 +10,10 @@ import { BUILD_KEY_UNIFORM } from "../../runtime/backend/plan.ts";
  *   frame   one workgroup: the mesh's bounds, then the cube round them and its cell
  *   clear   one thread a cell: distance to the bits of Band, winding count to 0
  *   splat   one thread a triangle: exact distances into the cells within Band of it
- *           (atomicMin on f32 bits), and its signed crossings of the z columns (atomicAdd)
+ *           (atomicMin on f32 bits), and its signed crossings of the z columns (atomicAdd);
+ *           with parts (T2006b) the nearest part's key too
+ *   other   (with parts, T2006b) one thread a triangle: its distance into the cells within
+ *           Band whose nearest part is another, the nearest surface of another part
  *   sign    one thread a column: the running winding number up z; inside is negated
  *   fill    (Fill Interior, T1963b) one pass a jump: the inside beyond the band finds its
  *           way out through the band's cells (jump flooding), then `resolve` writes it
@@ -111,14 +114,44 @@ fn main(@builtin(local_invocation_id) lid: vec3u) {
 }`;
 }
 
-/** Pass 2. Dispatched (ceil(N² / 256), N, 1): x runs over one z slice, y is the slice. */
-export function meshSdfClearWgsl(): EmittedWgsl {
+/**
+ * T2006b: where a field built with parts keeps its two more arrays, from the uniform N (the
+ * shaders are one text for every mesh): each starts on the 64-word boundary after the one
+ * before it, as `meshSdfPartWord` / `meshSdfOtherWord` place them for the kernel.
+ */
+const PART_BASES = `fn partBase(n: u32) -> u32 {
+  return ${HEADER}u + ((n * n * n + ${HEADER - 1}u) / ${HEADER}u) * ${HEADER}u;
+}
+fn otherBase(n: u32) -> u32 {
+  return ${HEADER}u + 2u * ((n * n * n + ${HEADER - 1}u) / ${HEADER}u) * ${HEADER}u;
+}`;
+
+/** T2006b: the part a triangle takes, its first corner's, from a Part attribute of either scalar type. */
+const partOfWgsl = (type: MeshSdfPartType): string =>
+  type === "u32"
+    ? `fn partOf(slot: u32) -> u32 {
+  return min(parts[slot], ${MESH_SDF_NO_PART - 1}u);
+}`
+    : `fn partOf(slot: u32) -> u32 {
+  return u32(clamp(round(parts[slot]), 0.0, ${MESH_SDF_NO_PART - 1}.0));
+}`;
+
+/** T2006b: the WGSL type of a Mesh SDF's Part attribute. */
+export type MeshSdfPartType = "f32" | "u32";
+
+/**
+ * Pass 2. Dispatched (ceil(N² / 256), N, 1): x runs over one z slice, y is the slice.
+ *
+ * T2006b, with parts: every part key to the band's bits with no part (the splat's atomicMin
+ * lowers it), every other-part distance to the band.
+ */
+export function meshSdfClearWgsl(parts = false): EmittedWgsl {
   return wgsl`${BUILD_STRUCT}
 
 @group(0) @binding(0) var<uniform> build: SdfBuild;
 @group(0) @binding(1) var<storage, read_write> lattice: array<u32>;
 @group(0) @binding(2) var<storage, read_write> winding: array<i32>;
-
+${parts ? `\n${PART_BASES}\n` : ""}
 @compute @workgroup_size(${MESH_SDF_CELL_WORKGROUP})
 fn main(@builtin(global_invocation_id) gid: vec3u) {
   let sheet = build.n * build.n;
@@ -127,7 +160,13 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   }
   let cell = gid.y * sheet + gid.x;
   lattice[${HEADER}u + cell] = lattice[${W.band}u];
-  winding[cell] = 0;
+  winding[cell] = 0;${
+    parts
+      ? `
+  lattice[partBase(build.n) + cell] = (lattice[${W.band}u] & 0xffffff00u) | ${MESH_SDF_NO_PART}u;
+  lattice[otherBase(build.n) + cell] = lattice[${W.band}u];`
+      : ""
+  }
 }`;
 }
 
@@ -152,8 +191,13 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
  * centre exactly on an edge goes to the triangle for which the edge, taken counter-clockwise,
  * points up, or along -x when level (the rasterisation top-left rule), so a shared edge is
  * crossed once, and a silhouette edge twice with opposite signs, which cancel.
+ *
+ * T2006b, with parts (the Mesh SDF's Part attribute, `parts` its type): each cell also gets
+ * the KEY of its nearest surface, the distance's f32 bits with the low 8 cleared and the
+ * triangle's part in them, by atomicMin: the part of the nearest triangle, ties (within 2^-15
+ * of the distance) to the lower part. A minimum cannot see thread order either.
  */
-export function meshSdfSplatWgsl(): EmittedWgsl {
+export function meshSdfSplatWgsl(parts?: MeshSdfPartType): EmittedWgsl {
   return wgsl`${BUILD_STRUCT}
 
 @group(0) @binding(0) var<uniform> build: SdfBuild;
@@ -161,7 +205,7 @@ export function meshSdfSplatWgsl(): EmittedWgsl {
 @group(0) @binding(2) var<storage, read> indices: array<u32>;
 @group(0) @binding(3) var<storage, read_write> lattice: array<atomic<u32>>;
 @group(0) @binding(4) var<storage, read_write> winding: array<atomic<i32>>;
-
+${parts === undefined ? "" : `@group(0) @binding(5) var<storage, read> parts: array<${parts}>;\n\n${PART_BASES}\n${partOfWgsl(parts)}\n`}
 fn lengthSquared(v: vec3f) -> f32 {
   return dot(v, v);
 }
@@ -218,7 +262,13 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   let inverseAc = 1.0 / max(lengthSquared(ac), 1.0e-30);
   let inverseNormal = 1.0 / max(normal2, 1.0e-30);
   let unit = normal * sqrt(inverseNormal);
-  let band2 = band * band;
+  let band2 = band * band;${
+    parts === undefined
+      ? ""
+      : `
+  let part = partOf(slot.x);
+  let keys = partBase(n);`
+  }
   // The cells to visit: those in the ball round the triangle's middle that holds every
   // point within Band of it (Band plus the middle's furthest vertex, a hair wider for the
   // rounding), walked as one run of x per (y, z) so a thread visits no cell it then skips.
@@ -261,6 +311,15 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
         let index = ${HEADER}u + (z * n + y) * n + x;
         if (bits < atomicLoad(&lattice[index])) {
           atomicMin(&lattice[index], bits);
+        }${
+          parts === undefined
+            ? ""
+            : `
+        let key = (bits & 0xffffff00u) | part;
+        let keyIndex = keys + (z * n + y) * n + x;
+        if (key < atomicLoad(&lattice[keyIndex])) {
+          atomicMin(&lattice[keyIndex], key);
+        }`
         }
       }
     }
@@ -314,6 +373,121 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
         continue;
       }
       atomicAdd(&winding[(u32(k) * n + y) * n + x], crossing);
+    }
+  }
+}`;
+}
+
+/**
+ * T2006b — Pass 3b, with parts: THE NEAREST SURFACE OF ANOTHER PART. One thread a triangle walks
+ * the same ball of cells as the splat, now that every cell's nearest part is final; at a cell
+ * whose nearest part is not this triangle's (and that has one: a cell with none has no
+ * triangle within the band), the triangle's exact distance is lowered into the cell's other-part
+ * distance (atomicMin on f32 bits, as the splat). A cell of its own part is skipped before any
+ * distance is worked out, which is most of them: the work is where two parts meet or face.
+ */
+export function meshSdfOtherWgsl(parts: MeshSdfPartType): EmittedWgsl {
+  return wgsl`${BUILD_STRUCT}
+
+@group(0) @binding(0) var<uniform> build: SdfBuild;
+@group(0) @binding(1) var<storage, read> positions: array<vec3f>;
+@group(0) @binding(2) var<storage, read> indices: array<u32>;
+@group(0) @binding(3) var<storage, read_write> lattice: array<atomic<u32>>;
+@group(0) @binding(4) var<storage, read> parts: array<${parts}>;
+
+${PART_BASES}
+${partOfWgsl(parts)}
+
+fn lengthSquared(v: vec3f) -> f32 {
+  return dot(v, v);
+}
+
+fn segmentSquared(p: vec3f, o: vec3f, e: vec3f, inverse: f32) -> f32 {
+  let po = p - o;
+  return lengthSquared(e * clamp(dot(e, po) * inverse, 0.0, 1.0) - po);
+}
+
+@compute @workgroup_size(${MESH_SDF_SPLAT_WORKGROUP})
+fn main(@builtin(global_invocation_id) gid: vec3u) {
+  let t = gid.x;
+  if (t >= build.triangles) {
+    return;
+  }
+  let n = build.n;
+  let origin = vec3f(
+    bitcast<f32>(atomicLoad(&lattice[${W.originX}u])),
+    bitcast<f32>(atomicLoad(&lattice[${W.originY}u])),
+    bitcast<f32>(atomicLoad(&lattice[${W.originZ}u])),
+  );
+  let h = bitcast<f32>(atomicLoad(&lattice[${W.cell}u]));
+  let band = bitcast<f32>(atomicLoad(&lattice[${W.band}u]));
+  let slot = vec3u(indices[t * 3u], indices[t * 3u + 1u], indices[t * 3u + 2u]);
+  let a = positions[slot.x];
+  let b = positions[slot.y];
+  let c = positions[slot.z];
+  let top = f32(n - 1u);
+  let part = partOf(slot.x);
+  let keys = partBase(n);
+  let others = otherBase(n);
+
+  let ba = b - a;
+  let cb = c - b;
+  let ac = a - c;
+  let normal = cross(ba, ac);
+  let normal2 = lengthSquared(normal);
+  let side0 = cross(ba, normal);
+  let side1 = cross(cb, normal);
+  let side2 = cross(ac, normal);
+  let inverseBa = 1.0 / max(lengthSquared(ba), 1.0e-30);
+  let inverseCb = 1.0 / max(lengthSquared(cb), 1.0e-30);
+  let inverseAc = 1.0 / max(lengthSquared(ac), 1.0e-30);
+  let inverseNormal = 1.0 / max(normal2, 1.0e-30);
+  let unit = normal * sqrt(inverseNormal);
+  let band2 = band * band;
+  let middle = (a + b + c) / 3.0;
+  let reach = (band + sqrt(max(max(lengthSquared(a - middle), lengthSquared(b - middle)), lengthSquared(c - middle)))) * 1.0001;
+  let first = vec3u(clamp(floor((middle - reach - origin) / h), vec3f(0.0), vec3f(top)));
+  let last = vec3u(clamp(ceil((middle + reach - origin) / h), vec3f(0.0), vec3f(top)));
+  for (var z = first.z; z <= last.z; z += 1u) {
+    let dz = origin.z + f32(z) * h - middle.z;
+    for (var y = first.y; y <= last.y; y += 1u) {
+      let dy = origin.y + f32(y) * h - middle.y;
+      let left = reach * reach - dy * dy - dz * dz;
+      if (left < 0.0) {
+        continue;
+      }
+      let span = sqrt(left);
+      let x0 = u32(clamp(ceil((middle.x - span - origin.x) / h), 0.0, top));
+      let x1 = u32(clamp(floor((middle.x + span - origin.x) / h), 0.0, top));
+      for (var x = x0; x <= x1; x += 1u) {
+        let centre = origin + vec3f(f32(x), f32(y), f32(z)) * h;
+        let pa = centre - a;
+        let across = dot(pa, unit);
+        if (normal2 > 0.0 && abs(across) >= band) {
+          continue;
+        }
+        let cell = (z * n + y) * n + x;
+        let nearest = atomicLoad(&lattice[keys + cell]) & 255u;
+        if (nearest == part || nearest == ${MESH_SDF_NO_PART}u) {
+          continue;
+        }
+        let pb = centre - b;
+        let pc = centre - c;
+        var d2 = 0.0;
+        if (sign(dot(side0, pa)) + sign(dot(side1, pb)) + sign(dot(side2, pc)) < 2.0) {
+          d2 = min(min(segmentSquared(centre, a, ba, inverseBa), segmentSquared(centre, b, cb, inverseCb)), segmentSquared(centre, c, ac, inverseAc));
+        } else {
+          let height = dot(normal, pa);
+          d2 = height * height * inverseNormal;
+        }
+        if (d2 >= band2) {
+          continue;
+        }
+        let bits = bitcast<u32>(sqrt(d2));
+        if (bits < atomicLoad(&lattice[others + cell])) {
+          atomicMin(&lattice[others + cell], bits);
+        }
+      }
     }
   }
 }`;
@@ -457,14 +631,18 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
  * deep than the band (the ways out of a cell beyond it are not shorter, bar f32 rounding), so
  * the field stays continuous where the fill meets the band. A cell no seed reached (an
  * inside with no band cell in it) keeps −Band.
+ *
+ * T2006b, with parts: the cell takes the part of its way out (its seed's), so a point deep in a
+ * forearm reads the forearm as its part and every other part as further than the band. Seeds
+ * are band cells, which this pass never writes.
  */
-export function meshSdfResolveWgsl(): EmittedWgsl {
+export function meshSdfResolveWgsl(parts = false): EmittedWgsl {
   return wgsl`${BUILD_STRUCT}
 
 @group(0) @binding(0) var<uniform> build: SdfBuild;
 @group(0) @binding(1) var<storage, read_write> lattice: array<u32>;
 @group(0) @binding(2) var<storage, read> seeds: array<u32>;
-
+${parts ? `\n${PART_BASES}\n` : ""}
 @compute @workgroup_size(${MESH_SDF_CELL_WORKGROUP})
 fn main(@builtin(global_invocation_id) gid: vec3u) {
   let n = build.n;
@@ -485,6 +663,11 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   let here = vec3i(i32(gid.x % n), i32(gid.x / n), i32(gid.y));
   let index = (u32(s.z) * n + u32(s.y)) * n + u32(s.x);
   let way = length(vec3f(here - s)) * bitcast<f32>(lattice[${W.cell}u]) - bitcast<f32>(lattice[${HEADER}u + index]);
-  lattice[${HEADER}u + cell] = bitcast<u32>(-max(way, band));
+  lattice[${HEADER}u + cell] = bitcast<u32>(-max(way, band));${
+    parts
+      ? `
+  lattice[partBase(n) + cell] = lattice[partBase(n) + index];`
+      : ""
+  }
 }`;
 }

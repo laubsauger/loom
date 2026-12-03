@@ -9,7 +9,7 @@ import { remember } from "../nodes/definitions/params-reflection.ts";
 import { MAX_SPAWN_PER_PARENT } from "./lifecycle.ts";
 import { meshRingLayout } from "./mesh-ring.ts";
 import { regionAccessorWgsl, regionStoreWgsl } from "./packing.ts";
-import { SDF_NOW_REFERENCE, SDF_PREV_REFERENCE, meshSdfQueryWgsl } from "./mesh-sdf.ts";
+import { SDF_NOW_REFERENCE, SDF_PART_REFERENCE, SDF_PREV_REFERENCE, meshSdfQueryWgsl } from "./mesh-sdf.ts";
 import type { KernelSdfRequest } from "./mesh-sdf.ts";
 import { NBR_REFERENCE, neighbourQueryWgsl } from "./neighbours.ts";
 import type { KernelNeighbourRequest, KernelNeighboursOff } from "./neighbours.ts";
@@ -1198,6 +1198,15 @@ function buildGenerateKernelModule(request: KernelModuleRequest): KernelModuleRe
         "they read the signed distance field a Mesh SDF node builds of a posed mesh (T1955b). Wire a Mesh SDF to the sdf input.",
     );
   }
+  /* T2006b: the part helpers read arrays only a field built with a Part attribute has. Refused by
+     name: read off the distance alone they would call every surface another part's. */
+  const usesSdfParts = SDF_PART_REFERENCE.test(kernelCode) || SDF_PART_REFERENCE.test(groupCode);
+  if (usesSdfParts && request.sdf !== undefined && request.sdf.parts !== true) {
+    errors.push(
+      "kernel calls sdfPart(...), sdfOtherSample(...) or sdfPrevOtherSample(...), but the Mesh SDF on the sdf input has no Part attribute — " +
+        "they read which part of the mesh is nearest and the distance to the nearest OTHER part (T2006b). Set the Mesh SDF's Part to a vertex attribute that names each vertex's part.",
+    );
+  }
 
   /* T1070: `pointAt` on a LIFECYCLE kernel is refused BY NAME (§V288), and the reason is
      the flags word rather than the population: `alive`/`spawnCount` are WRITE-ONLY by
@@ -1456,7 +1465,7 @@ fn fieldAt(position: vec3f) -> vec4f {
     .join("\n");
   /* T1955b: the field's helpers, written over the bindings declared above (`sdfNow`, and
      `sdfPrev` when last frame's field is read). */
-  const sdfDeclarations = sdfRead === undefined ? "" : `${meshSdfQueryWgsl(sdfRead, usesSdfPrev)}\n`;
+  const sdfDeclarations = sdfRead === undefined ? "" : `${meshSdfQueryWgsl(sdfRead, usesSdfPrev, usesSdfParts)}\n`;
 
   /* One accessor per attribute per direction, generated off the SAME region table the
      bindings came from — so `p`, `pointAt` and the stores cannot come to disagree about

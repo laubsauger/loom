@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { compileGraph } from "../../compiler/index.ts";
 import type { CompiledGraph } from "../../compiler/index.ts";
 import type { GraphDocument } from "../../domain/types/graph.ts";
-import { MESH_SDF_HEADER_BYTES, meshSdfFillSteps, meshSdfWords } from "../../points/mesh-sdf.ts";
+import { MESH_SDF_HEADER_BYTES, meshSdfFillSteps, meshSdfOtherWord, meshSdfPartWord, meshSdfWords } from "../../points/mesh-sdf.ts";
 import { BUILD_KEY_UNIFORM, passStructureKey, readPass } from "../../runtime/backend/plan.ts";
 import type { PassDescriptor } from "../../runtime/backend/plan.ts";
 import { createNodeRegistry } from "../registry/registry.ts";
@@ -235,6 +235,73 @@ describe("Mesh SDF: the field's edge and its build (T1955b)", () => {
     const plan = compile({ mesh: MESH, sdf: SDF, reader: advanced }, FIELD_WIRES, "reader");
     expect(errorsOf(plan)).toEqual([]);
     expect(passOf(plan, "reader", "kernel")?.buffers.some((buffer) => buffer.binding === "sdfNow")).toBe(true);
+  });
+});
+
+/* T2006b: a kernel over the mesh that names each vertex's part, the way the pom-pom's labeller does. */
+const labeller = (type: "f32" | "u32" | "vec3f") => ({
+  type: "pointKernel",
+  parameters: {
+    capacity: 8,
+    attributes: JSON.stringify([
+      { name: "position", type: "vec3f", semantic: "position", default: [0, 0, 0] },
+      { name: "part", type, default: type === "vec3f" ? [0, 0, 0] : [0] },
+    ]),
+    kernel: reader(type === "vec3f" ? "q.part = vec3f(1.0);" : `q.part = select(0${type === "u32" ? "u" : ".0"}, 1${type === "u32" ? "u" : ".0"}, p.position.x > 0.0);`),
+  },
+});
+const PART_WIRES: ReadonlyArray<Wire> = [
+  { from: "mesh", to: "label", port: "in" },
+  { from: "label", to: "sdf", port: "mesh" },
+  { from: "sdf", to: "reader", port: "sdf" },
+];
+const withPart = (part: string) => ({ ...SDF, parameters: { ...SDF.parameters, part } });
+
+describe("Mesh SDF: parts (T2006b)", () => {
+  it("a Part attribute adds one pass over the triangles after the splat, both bind the attribute, and the field carries two more arrays the edge names", () => {
+    const plan = compile({ mesh: MESH, label: labeller("f32"), sdf: withPart("part"), reader: kernelNode(reader("q.d = sdfOtherSample(p.position, 1u).w + f32(sdfPart(p.position));")) }, PART_WIRES, "reader");
+    expect(errorsOf(plan)).toEqual([]);
+    const ids = plan.passes.filter((pass) => pass.id.startsWith("sdf#")).map((pass) => pass.id.slice("sdf#sdf:".length));
+    expect(ids).toEqual(["sdf:frame", "sdf:clear", "sdf:splat", "sdf:other", "sdf:sign", "sdf:fill:16", "sdf:fill:8", "sdf:fill:4", "sdf:fill:2", "sdf:fill:1", "sdf:resolve"]);
+    for (const suffix of ["sdf:splat", "sdf:other"]) {
+      expect(passOf(plan, "sdf", suffix)?.buffers.find((buffer) => buffer.binding === "parts")?.resourceId).toBe(pointStorageId("label"));
+      expect(passOf(plan, "sdf", suffix)?.shader).toContain("var<storage, read> parts: array<f32>;");
+    }
+    // Three arrays of 40³ words, the two new ones each starting on a 256-byte boundary.
+    expect(meshSdfPartWord(40)).toBe(MESH_SDF_HEADER_BYTES / 4 + 64_000);
+    expect(meshSdfOtherWord(40)).toBe(MESH_SDF_HEADER_BYTES / 4 + 128_000);
+    expect(meshSdfPartWord(41) % 64).toBe(0);
+    expect(meshSdfOtherWord(41) % 64).toBe(0);
+    expect(plan.resources.find((resource) => resource.id === pointStorageId("sdf"))).toMatchObject({ kind: "bufferPair", capacity: meshSdfWords(40, true) });
+    expect(meshSdfWords(40, true)).toBe(MESH_SDF_HEADER_BYTES / 4 + 3 * 64_000);
+    // The kernel reads them from this frame's half alone; its text addresses the arrays where the build put them.
+    const kernel = passOf(plan, "reader", "kernel");
+    expect(kernel?.buffers.filter((buffer) => buffer.resourceId === pointStorageId("sdf"))).toEqual([{ binding: "sdfNow", resourceId: pointStorageId("sdf"), half: "write" }]);
+    expect(kernel?.shader).toContain(`sdfNow[${meshSdfPartWord(40)}u + cell]`);
+    expect(kernel?.shader).toContain(`sdfNow[${meshSdfOtherWord(40)}u + cell]`);
+    // sdfPrevOtherSample reads last frame's half too.
+    const prev = passOf(compile({ mesh: MESH, label: labeller("u32"), sdf: withPart("part"), reader: kernelNode(reader("q.d = sdfPrevOtherSample(p.position, 0u).w;")) }, PART_WIRES, "reader"), "reader", "kernel");
+    expect(prev?.buffers.filter((buffer) => buffer.resourceId === pointStorageId("sdf")).map((buffer) => buffer.binding)).toEqual(["sdfNow", "sdfPrev"]);
+  });
+
+  it("without a Part the build, the field and a kernel that reads only the distance are what they were: no part pass, no part text", () => {
+    const parted = compile({ mesh: MESH, label: labeller("f32"), sdf: withPart("part"), reader: kernelNode(reader("q.d = sdfSample(p.position).w;")) }, PART_WIRES, "reader");
+    const plain = compile({ mesh: MESH, label: labeller("f32"), sdf: withPart(""), reader: kernelNode(reader("q.d = sdfSample(p.position).w;")) }, PART_WIRES, "reader");
+    expect(errorsOf(plain)).toEqual([]);
+    expect(plain.passes.some((pass) => pass.id === "sdf#sdf:sdf:other")).toBe(false);
+    for (const pass of plain.passes.filter((each) => each.id.startsWith("sdf#"))) expect((pass as { shader: string }).shader).not.toContain("partBase");
+    expect(plain.resources.find((resource) => resource.id === pointStorageId("sdf"))).toMatchObject({ capacity: meshSdfWords(40) });
+    // A kernel that does not call the part helpers reads a parted field with the text it had.
+    expect(passOf(parted, "reader", "kernel")?.shader).toBe(passOf(plain, "reader", "kernel")?.shader);
+  });
+
+  it("refuses, by name: a Part the mesh does not carry, a Part that is not f32 or u32, and the part helpers on a field without parts", () => {
+    const missing = errorsOf(compile({ mesh: MESH, label: labeller("f32"), sdf: withPart("limb"), reader: kernelNode(reader("q.d = sdfAt(p.position);")) }, PART_WIRES, "reader"));
+    expect(missing.find((error) => error.message.startsWith('Node "sdf"'))?.message).toContain('Part is "limb", which the mesh does not carry (its f32 and u32 attributes: part)');
+    const vector = errorsOf(compile({ mesh: MESH, label: labeller("vec3f"), sdf: withPart("part"), reader: kernelNode(reader("q.d = sdfAt(p.position);")) }, PART_WIRES, "reader"));
+    expect(vector.find((error) => error.message.startsWith('Node "sdf"'))?.message).toContain('Part is "part", which is vec3f, not f32 or u32');
+    const partless = errorsOf(compile({ mesh: MESH, sdf: SDF, reader: kernelNode(reader("q.d = sdfOtherSample(p.position, 0u).w;")) }, FIELD_WIRES, "reader"));
+    expect(partless.some((error) => error.message.includes("the Mesh SDF on the sdf input has no Part attribute"))).toBe(true);
   });
 });
 
