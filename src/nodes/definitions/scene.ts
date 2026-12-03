@@ -21,8 +21,9 @@ import type { TimeProbe } from "../../compiler/time-probe.ts";
 import { countedDrawSupport, resolveColorMap, resolveScalarMap } from "./points.ts";
 import { attributeBinding } from "./point-storage.ts";
 import { meshNormalsFromTriangles, meshRingClaim } from "./mesh-ring-feed.ts";
-import { instanceRecordStorage, isPackedType, packedGroups } from "./instance-records.ts";
-import { compactUniforms, instanceCountWgsl, instanceListWgsl, instanceResolveWgsl, RESOLVE_ARGS_BINDING, RESOLVE_LIVE_BINDING, RESOLVE_RECORDS_BINDING, RESOLVE_SCAN_BINDING, RESOLVE_SHADOW_ARGS_BINDING, RESOLVE_SOURCE_PREFIX, resolveBlocks, resolveRunsWide, resolveWorkgroups, type InstanceResolveOptions } from "../shaders/instance-resolve.wgsl.ts";
+import { instanceRecordStorage, isPackedType, packedGroups, selectionStorage } from "./instance-records.ts";
+import type { PointAttributeType } from "../../points/attributes.ts";
+import { compactUniforms, instanceCountWgsl, instanceListWgsl, instanceResolveWgsl, instanceSelectWgsl, RESOLVE_ARGS_BINDING, RESOLVE_LIVE_BINDING, RESOLVE_RECORDS_BINDING, RESOLVE_SCAN_BINDING, RESOLVE_SHADOW_ARGS_BINDING, RESOLVE_SOURCE_PREFIX, resolveBlocks, resolveRunsWide, resolveWorkgroups, type InstanceResolveOptions } from "../shaders/instance-resolve.wgsl.ts";
 import { bindInstanceAttributes } from "./instance-attributes.ts";
 import { applyMaterialOverrides } from "./material-overrides.ts";
 import { compileLightPoints, lightMapRefusal, lightSpotDraw, lightSpotWide, lightTablePlan, type LightTablePlan, type NamedLight, type PointLightSource } from "./light-points.ts";
@@ -2140,6 +2141,72 @@ export const geometryNode: NodeDefinition = {
       };
       if (shadowFit !== undefined) shadowNotes.push(shadowFit);
     }
+    /*
+     * T1992b — POINTS with a Group SELECT the slots they draw, once a frame, as a mesh
+     * instance's resolve compacts (instance-resolve.wgsl.ts, `instanceSelectWgsl`): every
+     * pass of every Render used to run each rejected point's six vertices to collapse them,
+     * 4.3 ms of the pom-pom Dust's frame with every grain rejected. The draws then run the
+     * selected count, read each point at `visible[drawn]`, and carry no gate. A Group that
+     * reads an attribute no packed accessor can (not a point attribute type) keeps the gate.
+     * The mirror's draws read a second set of arguments, `spreadArgs`: see `SELECT_SPREAD`.
+     */
+    let selection: { passes: DispatchPassDescriptor[]; scratch: ScratchRequest[]; payload: NonNullable<GeometryPayload["selection"]> } | undefined;
+    const selects = mode === "points" && resolvedGroup !== undefined && resolvedGroup.binds.every((bind) => isPackedType(bind.type));
+    if (selects && resolvedGroup !== undefined) {
+      const wide = resolveRunsWide(pointset.capacity);
+      const storage = selectionStorage(nodeId, pointset.capacity, wide);
+      const sources = packedGroups();
+      const binds = resolvedGroup.binds.map((bind) => ({ attribute: bind.attribute, read: sources.read(bind, bind.type as PointAttributeType) }));
+      const counted = pointset.count;
+      const uniforms = compactUniforms({ count: pointset.capacity, vertexCount: BILLBOARD_VERTICES, shadowVertexCount: SELECT_SPREAD * BILLBOARD_VERTICES });
+      const spread = { binding: RESOLVE_SHADOW_ARGS_BINDING, resourceId: storage.spreadArgs.resourceId };
+      const dispatch = (suffix: string, shader: EmittedWgsl, workgroups: readonly [number, number, number], buffers: NonNullable<DispatchPassDescriptor["buffers"]>): DispatchPassDescriptor => ({
+        kind: "dispatch",
+        id: `${nodeId}:points:select${suffix}`,
+        shader,
+        entryPoint: "main",
+        workgroups,
+        buffers,
+        uniforms,
+        uniformBinding: "params",
+        nodeId,
+      });
+      const live = counted === undefined ? [] : [{ binding: RESOLVE_LIVE_BINDING, resourceId: counted.buffer }];
+      const shader = instanceSelectWgsl({
+        groups: sources.count,
+        group: { expression: resolvedGroup.expression, binds },
+        ...(counted === undefined ? {} : { counted: true }),
+        ...(wide ? { wide: true } : {}),
+      });
+      const scan = storage.scan;
+      selection = {
+        passes:
+          scan === undefined
+            ? [
+                dispatch("", shader, [1, 1, 1], [
+                  { binding: RESOLVE_RECORDS_BINDING, resourceId: storage.visible.resourceId },
+                  { binding: RESOLVE_ARGS_BINDING, resourceId: storage.args.resourceId },
+                  ...live,
+                  ...sources.bindings(RESOLVE_SOURCE_PREFIX),
+                  spread,
+                ]),
+              ]
+            : [
+                dispatch("", shader, [resolveBlocks(pointset.capacity), 1, 1], [{ binding: RESOLVE_SCAN_BINDING, resourceId: scan.resourceId }, ...live, ...sources.bindings(RESOLVE_SOURCE_PREFIX)]),
+                dispatch(":count", instanceCountWgsl({ shadowArgs: true }), [1, 1, 1], [
+                  { binding: RESOLVE_SCAN_BINDING, resourceId: scan.resourceId },
+                  { binding: RESOLVE_ARGS_BINDING, resourceId: storage.args.resourceId },
+                  spread,
+                ]),
+                dispatch(":list", instanceListWgsl({ visible: 0, shadowArgs: true }), [resolveBlocks(pointset.capacity), 1, 1], [
+                  { binding: RESOLVE_RECORDS_BINDING, resourceId: storage.visible.resourceId },
+                  { binding: RESOLVE_SCAN_BINDING, resourceId: scan.resourceId },
+                ]),
+              ],
+        scratch: [storage.visible.scratch, storage.args.scratch, storage.spreadArgs.scratch, ...(scan === undefined ? [] : [scan.scratch])],
+        payload: { visible: storage.visible.resourceId, drawArgs: storage.args.resourceId, spreadArgs: storage.spreadArgs.resourceId },
+      };
+    }
     /* T1930b: Normals: From Triangles — a Surface over a mesh is shaded by normals summed from
        the triangles it draws, this frame, in place of the `normal` its points carry. A grid
        Surface already takes its normals from its positions, so only a mesh claim acts on it. */
@@ -2242,17 +2309,47 @@ export const geometryNode: NodeDefinition = {
         : { orientAttribute: orientMap }),
       ...(resolvedGroup === undefined || meshShape ? {} : { group: resolvedGroup }),
       ...(pointset.count === undefined ? {} : { count: { buffer: pointset.count.buffer } }),
+      ...(selection === undefined ? {} : { selection: selection.payload }),
       material,
     };
     const built =
       resolve !== undefined
         ? ({ passes: resolve.passes, scratch: resolve.scratch, scene: { out: payload } } as CompiledNodeDescription)
-        : recomputed !== undefined
-          ? ({ passes: [recomputed.pass], scratch: recomputed.scratch, scene: { out: payload } } as CompiledNodeDescription)
-          : ({ passes: [], scene: { out: payload } } as CompiledNodeDescription);
+        : selection !== undefined
+          ? ({ passes: selection.passes, scratch: selection.scratch, scene: { out: payload } } as CompiledNodeDescription)
+          : recomputed !== undefined
+            ? ({ passes: [recomputed.pass], scratch: recomputed.scratch, scene: { out: payload } } as CompiledNodeDescription)
+            : ({ passes: [], scene: { out: payload } } as CompiledNodeDescription);
     return shadowNotes.length === 0 ? built : { ...built, diagnostics: shadowNotes };
   },
 };
+
+/** T1992b: the vertices of a billboard (two triangles): the first of a selecting geometry's indirect arguments. */
+const BILLBOARD_VERTICES = 6;
+
+/**
+ * T1992b — HOW MANY CARDS' WORTH OF VERTICES A SELECTED POINT RUNS IN THE MIRROR: its own
+ * card, then `SELECT_SPREAD - 1` cards that land on one clip-space point outside the view
+ * (zero area, culled before the tiler, as a rejected point's always did). Measured, not
+ * chosen; the reason is the mirror's NEAR PLANE.
+ *
+ * The mirror's picture is clipped at its plane (its depth row is the height above the
+ * plane), so every card that rests on the floor straddles the near plane and the GPU clips
+ * it. On the pom-pom Dust that is most of 336,000 grains of dust in a pile, and the clipping
+ * is most of what the mirror's dust draw costs: with the plane 2 cm lower (nothing
+ * straddles) the draw took 4.3 ms where it took 8.5. On this GPU (M3 Max, Dawn on Metal) the
+ * same clipped cards cost MORE in a dense run: the selected draw (only the drawn points) was
+ * 1.6 ms slower in the mirror than the gated one it replaced (720,000 points, the rejected
+ * collapsed between the drawn), while every other pass got faster. Reading each point's
+ * attributes straight, without the `visible` indirection, changed nothing (pictures and
+ * time alike), so it is the density of clipped primitives, not the fetch. One culled card
+ * after each point's own made the mirror's draw faster than both; the same everywhere else
+ * (no near plane cuts their cards) cost the Depth output 1.3 ms, so only the mirror spreads.
+ * Paired, lockstep, both orders: the whole Dust frame 1.1 to 2.8 ms faster than the gated
+ * draws in every phase, against 1.0 to 1.5 with every pass spread. Two culled cards a point
+ * were no better than one (0.7 to 1.0 ms slower from the collapse on).
+ */
+const SELECT_SPREAD = 2;
 
 /**
  * F1 — how many instances a mesh-instance draw runs, in every pass of every Render: the
@@ -3678,8 +3775,10 @@ export const renderNode: NodeDefinition = {
           if (!options.visibility) return;
           const billboard = payload.mode === "points";
           const instance = payload.instance ?? { shape: "quad" as const, scale: 0.05 };
+          /* T1992b: a selecting geometry's own arguments count its live points too. */
+          const selection = payload.selection;
           let counted = countedByIndex.get(geometryIndex);
-          if (counted === undefined) {
+          if (counted === undefined && selection === undefined) {
             counted = countedDrawSupport(nodeId, payload, {
               vertexCount: 6,
               maxInstances: Math.max(1, payload.capacity),
@@ -3700,22 +3799,24 @@ export const renderNode: NodeDefinition = {
               ...(billboard ? { billboard: true } : { beam: true }),
               ...(instance.spherical === true ? { sphericalPoints: true } : {}),
               ...(payload.colorAttribute === undefined ? {} : { pointColor: true }),
-              ...(payload.group === undefined ? {} : { group: payload.group }),
+              ...(payload.group === undefined || selection !== undefined ? {} : { group: payload.group }),
               ...(payload.scaleAttribute === undefined ? {} : {
                 pointScale: { type: payload.scaleAttribute.type,
                   ...(payload.scaleAttribute.channel === undefined ? {} : { channel: payload.scaleAttribute.channel }) },
               }),
+              ...(selection === undefined ? {} : { selected: true }),
             })),
             target: options.target,
             topology: "triangle-list",
-            instances: counted?.instances ?? payload.capacity,
+            instances: selection === undefined ? counted?.instances ?? payload.capacity : { indirect: selection.drawArgs },
             vertexCount: 6,
             buffers: [
               attributeBinding("positions", position),
               ...(payload.endpoint === undefined ? [] : [attributeBinding("endpoints", payload.endpoint)]),
               ...(payload.colorAttribute === undefined ? [] : [attributeBinding("pointColors", payload.colorAttribute)]),
               ...(payload.scaleAttribute === undefined ? [] : [attributeBinding("pointScales", payload.scaleAttribute)]),
-              ...(payload.group === undefined ? [] : payload.group.binds.map(bind => attributeBinding(`group_${bind.attribute}`, bind))),
+              ...(payload.group === undefined || selection !== undefined ? [] : payload.group.binds.map(bind => attributeBinding(`group_${bind.attribute}`, bind))),
+              ...(selection === undefined ? [] : [{ binding: "visibleSlots", resourceId: selection.visible }]),
             ],
             uniforms: {
               viewProjection: Array.from(viewProjectionMatrix),
@@ -4656,9 +4757,17 @@ export const renderNode: NodeDefinition = {
          * never resurrected into the scene. The args id is scoped per geometry so two
          * counted objects in one render cannot collide — and when a shadow phase ran
          * first, its args dispatch is REUSED, not duplicated (T481).
+         *
+         * T1992b: a geometry that SELECTED its points brings its own arguments (the live
+         * points its Group keeps) and the slots they are at: the draw runs those, ungated.
+         * In the mirror it runs the spread arguments: the same points, each followed by
+         * culled vertices (`SELECT_SPREAD`: the mirror's near plane clips the cards on the
+         * floor, and this GPU clips a dense run of them slower).
          */
+        const selection = payload.selection;
+        const spread = selection !== undefined && view.mirror;
         let counted = countedByIndex.get(index);
-        if (counted === undefined) {
+        if (counted === undefined && selection === undefined) {
           counted = countedDrawSupport(nodeId, payload, {
             vertexCount: billboard || beam ? 6 : 36,
             maxInstances: Math.max(1, payload.capacity),
@@ -4696,18 +4805,20 @@ export const renderNode: NodeDefinition = {
             ...(environmentResource === undefined ? {} : { environment: true, environmentTaps, ...(environmentPrefiltered ? { environmentPrefiltered: true } : {}) }),
             ...(aoActive ? { ambientOcclusion: true } : {}),
             ...(projActive ? { projectors: projectorOptions } : {}),
-            ...(payload.group === undefined ? {} : { group: payload.group }),
+            ...(payload.group === undefined || selection !== undefined ? {} : { group: payload.group }),
             ...(billboard ? { billboard: true } : {}),
             ...(beam ? { beam: true } : {}),
             /* T723: the turn, and the generator rotates the NORMALS with it. */
             ...(payload.orientAttribute === undefined ? {} : { pointOrient: true }),
             ...mirrorPassOption,
             ...physicalOption,
+            ...(selection === undefined ? {} : { selected: true }),
+            ...(spread ? { spread: true } : {}),
           })),
           target: view.target,
           topology: "triangle-list",
-          instances: counted?.instances ?? payload.capacity,
-          vertexCount: billboard || beam ? 6 : 36,
+          instances: selection === undefined ? counted?.instances ?? payload.capacity : { indirect: spread ? selection.spreadArgs : selection.drawArgs },
+          vertexCount: spread ? SELECT_SPREAD * BILLBOARD_VERTICES : billboard || beam ? 6 : 36,
           buffers: [
             attributeBinding("positions", position),
             /* T680: the far end, bound exactly as the colour attribute is — the geometry
@@ -4729,9 +4840,10 @@ export const renderNode: NodeDefinition = {
             // producer's packed buffer since T1076, so several land on one buffer. The compiler's
             // binding-budget check prices these against the BASELINE 8 per stage
             // (§V588), so an over-wide predicate refuses by name before any device sees it.
-            ...(payload.group === undefined
+            ...(payload.group === undefined || selection !== undefined
               ? []
               : payload.group.binds.map((bind) => attributeBinding(`group_${bind.attribute}`, bind))),
+            ...(selection === undefined ? [] : [{ binding: "visibleSlots", resourceId: selection.visible }]),
           ],
           uniforms: {
             viewProjection: view.viewProjection,

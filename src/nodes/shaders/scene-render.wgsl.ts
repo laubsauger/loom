@@ -3129,6 +3129,19 @@ function buildSceneInstancesWgsl(options: {
    * lobe. Reads `lightCount` and the shadow options; no other.
    */
   glass?: GlassShaderOptions;
+  /**
+   * T1992b: the geometry SELECTED its points (`GeometryPayload.selection`): the draw runs
+   * only those, and reads each at `visibleSlots[drawn]`, bound last of all. A selecting
+   * geometry's draw carries no `group`: the selection already applied it. Absent, not one
+   * byte of this shader changes (§V309).
+   */
+  selected?: boolean;
+  /**
+   * T1992b: with `selected`, the draw runs more than a card's six vertices a point (the
+   * mirror's `spreadArgs`, `SELECT_SPREAD` in the Geometry): the ones past the sixth
+   * collapse as a rejected point's do, so the pixels are the six's alone.
+   */
+  spread?: boolean;
 }): EmittedWgsl {
   const diffuseScale = lambertian(options.physical === true);
   const glass = options.glass;
@@ -3196,20 +3209,22 @@ function buildSceneInstancesWgsl(options: {
   );
   /* T642: the group binds come last in the numbering, after every optional texture. */
   const groupBinding = aoBinding + (ambientOcclusion ? 1 : 0) + projectors.bindingCount;
-  const group = groupBlocks(
-    options.group,
-    groupBinding,
-    `    var gated: VertexOut;
+  const gatedReturn = `    var gated: VertexOut;
     gated.position = vec4f(2.0, 2.0, 2.0, 1.0);
     gated.normal = vec3f(0.0, 0.0, 1.0);
     gated.world = vec3f(0.0);
     gated.tint = vec4f(0.0);
-    return gated;`,
-  );
+    return gated;`;
+  const group = groupBlocks(options.group, groupBinding, gatedReturn);
   /* T723: after the group binds, which are themselves last — the two holes below the
      shadow maps went to T680's endpoints and T721's sizes. */
   const orientDeclaration = pointOrient
     ? `@group(0) @binding(${groupBinding + (options.group?.binds.length ?? 0)}) var<storage, read> pointOrients: array<vec4f>;\n`
+    : "";
+  /* T1992b: the selected slots, after everything: the drawn index names a slot through them. */
+  const selected = options.selected === true;
+  const selectedDeclaration = selected
+    ? `@group(0) @binding(${groupBinding + (options.group?.binds.length ?? 0) + (pointOrient ? 1 : 0)}) var<storage, read> visibleSlots: array<u32>;\n`
     : "";
   /**
    * Rotating a vector by a UNIT quaternion, Rodrigues form: two cross products, no
@@ -3354,7 +3369,7 @@ ${pointColor ? "@group(0) @binding(2) var<storage, read> pointColors: array<vec4
        lands in a hole rather than shifting a single existing slot. T721 took the other
        one for the per-point size. */
     beam ? "@group(0) @binding(3) var<storage, read> endpoints: array<vec3f>;\n" : ""
-  }${scaleDeclaration}${shadowBindings}${envDeclarations}${aoDeclarations}${projectors.bindings}${group.bindings}${orientDeclaration}
+  }${scaleDeclaration}${shadowBindings}${envDeclarations}${aoDeclarations}${projectors.bindings}${group.bindings}${orientDeclaration}${selectedDeclaration}
 struct VertexOut {
   @builtin(position) position: vec4f,
   @location(0) normal: vec3f,
@@ -3370,8 +3385,8 @@ ${group.declarations}
 ${INSTANCE_SHAPES_WGSL}
 ${quaternionHelper}
 @vertex
-fn vs(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u32) -> VertexOut {
-${group.gate}${
+fn vs(@builtin(vertex_index) vertex: u32, @builtin(instance_index) ${selected ? "drawn" : "instance"}: u32) -> VertexOut {
+${selected ? "  let instance = visibleSlots[drawn];\n" : ""}${selected && options.spread === true ? `  if (vertex >= 6u) {\n${gatedReturn}\n  }\n` : ""}${group.gate}${
     beam
       ? `  /* T680: corner.y picks the END (−1 = origin, +1 = endpoint), corner.x the SIDE.
      The width axis is the one direction perpendicular to the beam that the camera can

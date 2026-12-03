@@ -352,6 +352,163 @@ fn main(
 }`;
 }
 
+/** What decides whether a slot is drawn: the Group predicate over its attributes, and a counted pointset's live count. */
+interface SlotSelection {
+  readonly group?: { readonly expression: string; readonly binds: ReadonlyArray<{ readonly attribute: string; readonly read: PackedRead }> };
+  readonly counted?: boolean;
+}
+
+/* FRAGMENTS shared by the resolve and the select passes (§T1335b: the brand is for pass text). */
+function groupDeclarationsWgsl(group: SlotSelection["group"]): string {
+  return group === undefined
+    ? ""
+    : `
+struct GroupPoint {
+${group.binds.map((bind) => `  ${bind.attribute}: ${bind.read.type},`).join("\n")}
+};
+
+fn groupMatch(p: GroupPoint) -> bool {
+  return (${group.expression});
+}
+`;
+}
+
+/* Is this slot's instance drawn? Asked twice a slot (count, then place), so it only reads. */
+function acceptedWgsl(options: SlotSelection): string {
+  const group = options.group;
+  return `fn accepted(slot: u32) -> bool {
+${options.counted === true ? `  if (slot >= ${RESOLVE_LIVE_BINDING}[0]) {\n    return false;\n  }\n` : ""}${
+    group === undefined
+      ? "  return true;"
+      : `  var gp: GroupPoint;
+${group.binds.map((bind) => `  gp.${bind.attribute} = group_${bind.attribute}(slot);`).join("\n")}
+  return groupMatch(gp);`
+  }
+}
+`;
+}
+
+/** The one-workgroup compaction (see the header). `resolve`: it also resolves each accepted slot's record. */
+function compactingMainWgsl(accepted: string, resolve: boolean, shadowArgs: boolean): string {
+  return `${accepted}
+/* How many instances each invocation accepted: written by its owner, read after the barrier. */
+var<workgroup> acceptedBy: array<u32, ${RESOLVE_LANES}>;
+
+@compute @workgroup_size(${RESOLVE_LANES})
+fn main(@builtin(local_invocation_index) lane: u32) {
+  /* This invocation's run of slots: [first, last). */
+  let share = (params.count + ${RESOLVE_LANES - 1}u) / ${RESOLVE_LANES}u;
+  let first = min(lane * share, params.count);
+  let last = min(first + share, params.count);
+  var kept = 0u;
+  for (var slot = first; slot < last; slot++) {
+    if (accepted(slot)) {
+${resolve ? "      resolve(slot);\n" : ""}      kept++;
+    }
+  }
+  acceptedBy[lane] = kept;
+  workgroupBarrier();
+  var at = 0u;
+  for (var before = 0u; before < lane; before++) {
+    at += acceptedBy[before];
+  }
+  for (var slot = first; slot < last; slot++) {
+    if (accepted(slot)) {
+      storeVisible(at, slot);
+      at++;
+    }
+  }
+  /* The last invocation has summed every run: its cursor is the count of the whole set. */
+  if (lane == ${RESOLVE_LANES - 1}u) {
+    ${RESOLVE_ARGS_BINDING}[0] = params.vertexCount;
+    ${RESOLVE_ARGS_BINDING}[1] = at;
+    ${RESOLVE_ARGS_BINDING}[2] = 0u;
+    ${RESOLVE_ARGS_BINDING}[3] = 0u;${
+      shadowArgs
+        ? `
+    ${RESOLVE_SHADOW_ARGS_BINDING}[0] = params.shadowVertexCount;
+    ${RESOLVE_SHADOW_ARGS_BINDING}[1] = at;
+    ${RESOLVE_SHADOW_ARGS_BINDING}[2] = 0u;
+    ${RESOLVE_SHADOW_ARGS_BINDING}[3] = 0u;`
+        : ""
+    }
+  }
+}`;
+}
+
+/** T1990b: the wide first pass: a slot an invocation, the block's accepted set as bits. `resolve`: and each accepted slot's record. */
+function wideMainWgsl(accepted: string, resolve: boolean): string {
+  return `${accepted}
+/* Whether each invocation of this block accepted its slot: written by its owner, read after the barrier. */
+var<workgroup> keptBy: array<u32, ${RESOLVE_LANES}>;
+
+@compute @workgroup_size(${RESOLVE_LANES})
+fn main(
+  @builtin(global_invocation_id) gid: vec3u,
+  @builtin(local_invocation_index) lane: u32,
+  @builtin(workgroup_id) block: vec3u,
+) {
+  let slot = gid.x;
+  var kept = 0u;
+  if (slot < params.count) {
+    if (accepted(slot)) {
+${resolve ? "      resolve(slot);\n" : ""}      kept = 1u;
+    }
+  }
+  keptBy[lane] = kept;
+  workgroupBarrier();
+  /* Eight invocations pack the block's 256 answers into eight words, bit i of word w for lane 32w + i. */
+  if (lane < ${BLOCK_WORDS}u) {
+    var word = 0u;
+    for (var bit = 0u; bit < 32u; bit++) {
+      word = word | (keptBy[lane * 32u + bit] << bit);
+    }
+    ${RESOLVE_SCAN_BINDING}[block.x * ${BLOCK_WORDS}u + lane] = word;
+  }
+}`;
+}
+
+/**
+ * T1992b — a SELECT pass: what the compacting resolve does, without a record. A Geometry
+ * whose points are drawn as billboards and that has a Group lists the slots it draws, in
+ * slot order, into `records` (its `visible` list, at offset 0) and writes its draws'
+ * indirect arguments, so a point the Group rejects is in no draw: every pass of every
+ * Render used to run its six vertices to collapse them. Over `RESOLVE_WIDE_FROM` slots it
+ * runs wide, and `instanceCountWgsl` and `instanceListWgsl` (with visible at 0) finish it.
+ * Its uniform block is `CompactParams`: the slots, the vertices a point draws, and in
+ * `shadowVertexCount` the vertices a point draws in the MIRROR: the pass writes a second
+ * set of arguments, the same count with those vertices, into `shadowDrawArgs`, bound after
+ * the sources (wide, the count pass writes it). See `SELECT_SPREAD` in the Geometry for why.
+ */
+export interface InstanceSelectOptions extends SlotSelection {
+  /** How many source buffers are bound, as `source0..`. */
+  readonly groups: number;
+  readonly wide?: boolean;
+}
+
+export const instanceSelectWgsl = generatedOnce("instanceSelectWgsl", buildInstanceSelectWgsl);
+function buildInstanceSelectWgsl(options: InstanceSelectOptions): EmittedWgsl {
+  const wide = options.wide === true;
+  const accessors = [
+    ...(options.group?.binds ?? []).map((bind) => packedAccessorWgsl(`group_${bind.attribute}`, RESOLVE_SOURCE_PREFIX, bind.read)),
+    ...(wide ? [] : [regionStoreWgsl("storeVisible", RESOLVE_RECORDS_BINDING, { type: "u32", offset: 0, stride: 4 })]),
+  ].join("\n\n");
+  const accepted = acceptedWgsl(options);
+  return wgsl`${compactParamsWgsl(true)}
+
+@group(0) @binding(0) var<uniform> params: CompactParams;
+${
+    wide
+      ? `@group(0) @binding(2) var<storage, read_write> ${RESOLVE_SCAN_BINDING}: array<u32>;\n`
+      : `@group(0) @binding(1) var<storage, read_write> ${RESOLVE_RECORDS_BINDING}: array<u32>;\n@group(0) @binding(2) var<storage, read_write> ${RESOLVE_ARGS_BINDING}: array<u32>;\n`
+  }${options.counted === true ? `@group(0) @binding(3) var<storage, read> ${RESOLVE_LIVE_BINDING}: array<u32>;\n` : ""}${packedBindingsWgsl(RESOLVE_SOURCE_PREFIX, options.groups, 4)}${
+    wide ? "" : `@group(0) @binding(${4 + options.groups}) var<storage, read_write> ${RESOLVE_SHADOW_ARGS_BINDING}: array<u32>;\n`
+  }
+${accessors}
+${groupDeclarationsWgsl(options.group)}
+${wide ? wideMainWgsl(accepted, false) : compactingMainWgsl(accepted, false, true)}`;
+}
+
 export const instanceResolveWgsl = generatedOnce("instanceResolveWgsl", buildInstanceResolveWgsl);
 function buildInstanceResolveWgsl(options: InstanceResolveOptions): EmittedWgsl {
   const visible = resolveCompacts(options) ? options.record.visible : undefined;
@@ -387,30 +544,8 @@ function buildInstanceResolveWgsl(options: InstanceResolveOptions): EmittedWgsl 
     ]),
   ].join("\n\n");
   const copyFields = fields.map((field, index) => `\n  storeField${index}(slot, fieldAt${index}(slot)${field.channel === undefined ? "" : `.${field.channel}`});`).join("");
-  const group = options.group;
-  const groupDeclarations =
-    group === undefined
-      ? ""
-      : `
-struct GroupPoint {
-${group.binds.map((bind) => `  ${bind.attribute}: ${bind.read.type},`).join("\n")}
-};
-
-fn groupMatch(p: GroupPoint) -> bool {
-  return (${group.expression});
-}
-`;
-  /* Is this slot's instance drawn? Asked twice a slot (count, then place), so it only reads. */
-  const accepted = `fn accepted(slot: u32) -> bool {
-${options.counted === true ? `  if (slot >= ${RESOLVE_LIVE_BINDING}[0]) {\n    return false;\n  }\n` : ""}${
-    group === undefined
-      ? "  return true;"
-      : `  var gp: GroupPoint;
-${group.binds.map((bind) => `  gp.${bind.attribute} = group_${bind.attribute}(slot);`).join("\n")}
-  return groupMatch(gp);`
-  }
-}
-`;
+  const groupDeclarations = groupDeclarationsWgsl(options.group);
+  const accepted = acceptedWgsl(options);
   const scale = options.scale;
   const size = scale === undefined ? "params.scale.x" : `params.scale.x * scaleAt(slot)${scale.channel === undefined ? "" : `.${scale.channel}`}`;
   /* T1929b: a whole vec3f is a size PER AXIS of the shape's own frame, so each axis takes its
@@ -449,81 +584,9 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   }
 }`;
   /* The compacting pass: see the header. */
-  const compacting = `${accepted}
-/* How many instances each invocation accepted: written by its owner, read after the barrier. */
-var<workgroup> acceptedBy: array<u32, ${RESOLVE_LANES}>;
-
-@compute @workgroup_size(${RESOLVE_LANES})
-fn main(@builtin(local_invocation_index) lane: u32) {
-  /* This invocation's run of slots: [first, last). */
-  let share = (params.count + ${RESOLVE_LANES - 1}u) / ${RESOLVE_LANES}u;
-  let first = min(lane * share, params.count);
-  let last = min(first + share, params.count);
-  var kept = 0u;
-  for (var slot = first; slot < last; slot++) {
-    if (accepted(slot)) {
-      resolve(slot);
-      kept++;
-    }
-  }
-  acceptedBy[lane] = kept;
-  workgroupBarrier();
-  var at = 0u;
-  for (var before = 0u; before < lane; before++) {
-    at += acceptedBy[before];
-  }
-  for (var slot = first; slot < last; slot++) {
-    if (accepted(slot)) {
-      storeVisible(at, slot);
-      at++;
-    }
-  }
-  /* The last invocation has summed every run: its cursor is the count of the whole set. */
-  if (lane == ${RESOLVE_LANES - 1}u) {
-    ${RESOLVE_ARGS_BINDING}[0] = params.vertexCount;
-    ${RESOLVE_ARGS_BINDING}[1] = at;
-    ${RESOLVE_ARGS_BINDING}[2] = 0u;
-    ${RESOLVE_ARGS_BINDING}[3] = 0u;${
-      shadowArgs
-        ? `
-    ${RESOLVE_SHADOW_ARGS_BINDING}[0] = params.shadowVertexCount;
-    ${RESOLVE_SHADOW_ARGS_BINDING}[1] = at;
-    ${RESOLVE_SHADOW_ARGS_BINDING}[2] = 0u;
-    ${RESOLVE_SHADOW_ARGS_BINDING}[3] = 0u;`
-        : ""
-    }
-  }
-}`;
+  const compacting = compactingMainWgsl(accepted, true, shadowArgs);
   /* T1990b, the wide resolve: a slot an invocation, and the block's accepted set as bits. */
-  const wideMain = `${accepted}
-/* Whether each invocation of this block accepted its slot: written by its owner, read after the barrier. */
-var<workgroup> keptBy: array<u32, ${RESOLVE_LANES}>;
-
-@compute @workgroup_size(${RESOLVE_LANES})
-fn main(
-  @builtin(global_invocation_id) gid: vec3u,
-  @builtin(local_invocation_index) lane: u32,
-  @builtin(workgroup_id) block: vec3u,
-) {
-  let slot = gid.x;
-  var kept = 0u;
-  if (slot < params.count) {
-    if (accepted(slot)) {
-      resolve(slot);
-      kept = 1u;
-    }
-  }
-  keptBy[lane] = kept;
-  workgroupBarrier();
-  /* Eight invocations pack the block's 256 answers into eight words, bit i of word w for lane 32w + i. */
-  if (lane < ${BLOCK_WORDS}u) {
-    var word = 0u;
-    for (var bit = 0u; bit < 32u; bit++) {
-      word = word | (keptBy[lane * 32u + bit] << bit);
-    }
-    ${RESOLVE_SCAN_BINDING}[block.x * ${BLOCK_WORDS}u + lane] = word;
-  }
-}`;
+  const wideMain = wideMainWgsl(accepted, true);
   /* Wide: the scan takes binding 2, where the arguments are when one workgroup writes them. */
   const listBindings = wide
     ? `@group(0) @binding(2) var<storage, read_write> ${RESOLVE_SCAN_BINDING}: array<u32>;\n`

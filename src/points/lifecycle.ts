@@ -19,11 +19,11 @@ import { generatedOnce, wgsl } from "../runtime/backend/wgsl.ts";
  *
  * v1 structure, chosen for correctness-first:
  *   1. `scanLocal`   — per-workgroup exclusive scan of the flags, block totals out.
- *   2. `scanBlocks`  — ONE thread serially scans the block totals and writes the alive
- *                      count. Deliberately serial: at 1M points that is 4096 additions
- *                      on one invocation, deterministic and trivially correct. This is
- *                      a known perf lever, not a limitation — swap for a hierarchical
- *                      scan later without touching the pass interface.
+ *   2. `scanBlocks`  — ONE workgroup scans the block totals and writes the alive count.
+ *                      It was one thread, serially, until T1994b: at the Dust's 720,000
+ *                      points that was 0.2 to 0.7 ms a scan. Since then each of 256
+ *                      invocations owns a run of blocks (see `scanBlocksWgsl`); the
+ *                      pass interface did not change.
  *   3. `scatter`     — survivors copy their attributes from slot i to slot
  *                      scanned[i] + blockOffset[block(i)]. ONE pass over the whole
  *                      schema since T1076: the attributes are regions of one packed
@@ -66,7 +66,7 @@ export interface LifecyclePass {
   readonly entryPoint: "main";
   /**
    * How to size the dispatch: "perPoint" = ceil(capacity / workgroup), "single" = one
-   * workgroup (the serial block scan).
+   * workgroup (the block scan, the spawn finalize).
    */
   readonly dispatch: "perPoint" | "single";
   /** Storage bindings in binding-index order; binding 0 is always the params uniform. */
@@ -166,27 +166,61 @@ fn main(
 }`;
 }
 
+/**
+ * T1994b: the exclusive scan of the block totals, by ONE workgroup of 256 invocations. Each
+ * owns a contiguous run of blocks and sums it, the invocations scan those sums in shared
+ * memory (Hillis–Steele, as `scanLocal`), and each then rewrites its run as exclusive
+ * offsets from where its run starts. u32 addition is exact here and associative, so the
+ * offsets and the count are the bytes the serial scan wrote; only the order of the
+ * additions changed, and that order is fixed by the data (§V74). It was one thread adding
+ * the totals in turn: at the pom-pom Dust peak (720,000 slots, 2,813 blocks) 0.21 ms for the
+ * alive scan and 0.64 to 0.72 ms for the spawn scan.
+ */
 function scanBlocksWgsl(targetSlot = 0): EmittedWgsl {
   return wgsl`${PARAMS_WGSL}
 @group(0) @binding(1) var<storage, read_write> blockSums: array<u32>;
 @group(0) @binding(2) var<storage, read_write> aliveCount: array<u32>;
 
-@compute @workgroup_size(1)
-fn main(@builtin(global_invocation_id) gid: vec3u) {
-  if (gid.x != 0u) {
-    return;
-  }
-  /* Serial exclusive scan over block totals — one thread, order fixed, deterministic. */
+/* What each invocation's run of blocks adds up to; inclusive-scanned across invocations. */
+var<workgroup> runTotals: array<u32, ${SCAN_WORKGROUP_SIZE}>;
+
+@compute @workgroup_size(${SCAN_WORKGROUP_SIZE})
+fn main(@builtin(local_invocation_index) lane: u32) {
   let blocks = (params.capacity + ${SCAN_WORKGROUP_SIZE}u - 1u) / ${SCAN_WORKGROUP_SIZE}u;
-  var acc = 0u;
-  var block = 0u;
-  while (block < blocks) {
+  /* This invocation's run of blocks: [first, last), in block order. */
+  let share = (blocks + ${SCAN_WORKGROUP_SIZE}u - 1u) / ${SCAN_WORKGROUP_SIZE}u;
+  let first = min(lane * share, blocks);
+  let last = min(first + share, blocks);
+  var own = 0u;
+  for (var block = first; block < last; block = block + 1u) {
+    own = own + blockSums[block];
+  }
+  runTotals[lane] = own;
+  workgroupBarrier();
+
+  var offset = 1u;
+  while (offset < ${SCAN_WORKGROUP_SIZE}u) {
+    var addend = 0u;
+    if (lane >= offset) {
+      addend = runTotals[lane - offset];
+    }
+    workgroupBarrier();
+    runTotals[lane] += addend;
+    workgroupBarrier();
+    offset = offset << 1u;
+  }
+
+  /* Exclusive = inclusive minus own; then the run, block by block, in order. */
+  var acc = runTotals[lane] - own;
+  for (var block = first; block < last; block = block + 1u) {
     let value = blockSums[block];
     blockSums[block] = acc;
     acc = acc + value;
-    block = block + 1u;
   }
-  aliveCount[${targetSlot}u] = acc;
+  /* The last invocation's cursor has passed every block: the total. */
+  if (lane == ${SCAN_WORKGROUP_SIZE}u - 1u) {
+    aliveCount[${targetSlot}u] = acc;
+  }
 }`;
 }
 
