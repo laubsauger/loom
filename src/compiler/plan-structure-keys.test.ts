@@ -122,6 +122,28 @@ describe("T1176: one pass over the descriptors, and a join that cannot be forged
     expect(collisions).toEqual([]);
   });
 
+  /*
+   * T2011b: a held plan carried its WGSL three times (the passes, `passSignatures`,
+   * `signature`), 6.5 MB a held look on the pom-pom show. The keys name a shader by a digest
+   * (`shader-identity.ts`); the text is in the pass and nowhere else in the plan.
+   */
+  it("no key carries a shader's text, on any shipped example", () => {
+    const carried: string[] = [];
+    let shaders = 0;
+    for (const { fileName, plan } of plans) {
+      for (const pass of plan.passes as ReadonlyArray<{ id: string; shader?: unknown }>) {
+        if (typeof pass.shader !== "string") continue;
+        shaders += 1;
+        // As a key would carry it: escaped, the way `JSON.stringify` writes a string.
+        const text = JSON.stringify(pass.shader).slice(1, -1);
+        const entry = plan.passSignatures.find((signature) => signature.id === pass.id);
+        if (entry === undefined || entry.signature.includes(text) || plan.signature.includes(text)) carried.push(`${fileName} ${pass.id}`);
+      }
+    }
+    expect(shaders).toBeGreaterThan(100);
+    expect(carried).toEqual([]);
+  });
+
   for (const { fileName, text, plan } of plans) {
     it(`${fileName}: the plan carries exactly what the key functions produce`, () => {
       const keys = planStructureKeys(plan.resources, plan.passes);

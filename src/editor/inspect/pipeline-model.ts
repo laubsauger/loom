@@ -1200,10 +1200,10 @@ function passGroups(
     identity.push(field("frame block", pass.sharedBinding));
   }
   /*
-   * No signature row. `passSignatures` embeds the whole WGSL, so it renders as a wall of
-   * shader text — and the question it answers ("did this pass change between two plans")
-   * cannot be asked with one plan on screen. The shader size and the uniform block are
-   * the identity a reader can actually use here.
+   * No signature row. The question `passSignatures` answers ("did this pass change between
+   * two plans") cannot be asked with one plan on screen (it embedded the whole WGSL until
+   * T2011b named the text by a digest). The shader size and the uniform block are the
+   * identity a reader can actually use here.
    */
   if (identity.length > 0) groups.push({ title: "Identity", rows: identity });
 

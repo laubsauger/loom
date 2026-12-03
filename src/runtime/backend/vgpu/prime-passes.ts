@@ -53,7 +53,8 @@ import { drawStateOf } from "./resources.ts";
  *
  * By the document: every state its banks can switch to, each pass once (`primed`, by pass
  * id, kind and bytes). When a warm-up runs to its end, the warm artifacts of passes it did
- * not meet are let go.
+ * not meet are let go. The bytes are held as the plan's own string, never copied into a key
+ * (T2011b: a key of kind, id and WGSL was a second copy of every primed shader).
  */
 export interface PassPrimer {
   /** The device the primed objects belong to; a primer is made per device. */
@@ -107,12 +108,22 @@ export function passSignature(resource: ResourceDescriptor | undefined): TargetS
   return undefined;
 }
 
-const primeKey = (pass: PassDescriptor & { readonly shader: string }): string => `${pass.kind}\u0000${pass.id}\u0000${pass.shader}`;
+type PrimedPass = PassDescriptor & { readonly shader: string };
+/** By pass kind and id, the WGSL texts met or built there. */
+type ByPass = Map<string, Set<string>>;
+const passSlot = (pass: PrimedPass): string => `${pass.kind}\u0000${pass.id}`;
+const holds = (table: ByPass, pass: PrimedPass): boolean => table.get(passSlot(pass))?.has(pass.shader) === true;
+function note(table: ByPass, pass: PrimedPass): void {
+  const slot = passSlot(pass);
+  const texts = table.get(slot);
+  if (texts === undefined) table.set(slot, new Set([pass.shader]));
+  else texts.add(pass.shader);
+}
 
 export function createPassPrimer(gpu: Gpu): PassPrimer {
   const raw = (gpu.device as { gpu?: GPUDevice }).gpu;
-  /** Every pass built ahead on this device, by kind, id and bytes, to its WGSL. */
-  const primed = new Map<string, string>();
+  /** Every pass built ahead on this device: by kind and id, the WGSL texts built there. */
+  const primed: ByPass = new Map();
   let generation = 0;
 
   const build = (pass: PassDescriptor, signature: TargetSignature | undefined, hooks: PrimeHooks): void => {
@@ -154,8 +165,8 @@ export function createPassPrimer(gpu: Gpu): PassPrimer {
     async prime(plans, hooks) {
       const mine = (generation += 1);
       const met = new Set<string>();
-      const queue: Array<{ readonly key: string; readonly shader: string; readonly pass: PassDescriptor; readonly signature: TargetSignature | undefined }> = [];
-      const queued = new Set<string>();
+      const queue: Array<{ readonly pass: PrimedPass; readonly signature: TargetSignature | undefined }> = [];
+      const queued: ByPass = new Map();
       let taken = 0;
       let built = 0;
       let longest = 0;
@@ -185,10 +196,9 @@ export function createPassPrimer(gpu: Gpu): PassPrimer {
           for (const pass of read.passes) {
             if (pass.kind !== "effect" && pass.kind !== "draw" && pass.kind !== "dispatch") continue;
             met.add(pass.shader);
-            const key = primeKey(pass);
-            if (primed.has(key) || queued.has(key) || hooks.live(pass)) continue;
-            queued.add(key);
-            queue.push({ key, shader: pass.shader, pass, signature: pass.kind === "dispatch" ? undefined : passSignature(byId.get(pass.target)) });
+            if (holds(primed, pass) || holds(queued, pass) || hooks.live(pass)) continue;
+            note(queued, pass);
+            queue.push({ pass, signature: pass.kind === "dispatch" ? undefined : passSignature(byId.get(pass.target)) });
           }
           continue;
         }
@@ -198,14 +208,14 @@ export function createPassPrimer(gpu: Gpu): PassPrimer {
           // cost is guessed from its WGSL's length at the rate the builds so far ran.
           const next = queue[0]!;
           const elapsed = hooks.now() - start;
-          if (inSlot > 0 && elapsed + next.shader.length * msPerChar > budget) break;
+          if (inSlot > 0 && elapsed + next.pass.shader.length * msPerChar > budget) break;
           queue.shift();
           const before = hooks.now();
           build(next.pass, next.signature, hooks);
           const took = hooks.now() - before;
-          const rate = took / Math.max(1, next.shader.length);
+          const rate = took / Math.max(1, next.pass.shader.length);
           msPerChar = rate > msPerChar ? rate : (msPerChar + rate) / 2;
-          primed.set(next.key, next.shader);
+          note(primed, next.pass);
           built += 1;
           inSlot += 1;
         }
@@ -214,7 +224,10 @@ export function createPassPrimer(gpu: Gpu): PassPrimer {
       // Run to its end: the artifacts of a state this document no longer reaches go, and so
       // does the note that they were built, so a later warm-up that meets them prepares them again.
       keepWarmShaders(met);
-      for (const [key, shader] of primed) if (!met.has(shader)) primed.delete(key);
+      for (const [slot, texts] of primed) {
+        for (const text of texts) if (!met.has(text)) texts.delete(text);
+        if (texts.size === 0) primed.delete(slot);
+      }
       return report(true);
     },
   };
