@@ -69,9 +69,13 @@ function sheenL(x: number, alpha: number): number {
   return a / (1 + b * Math.pow(x, c)) + d * x + e;
 }
 
-/** Λ of the Charlie visibility, for a direction at `cosine` to the normal. */
+/**
+ * Λ of the Charlie visibility, for a direction at `cosine` to the normal. B328: a cosine a
+ * rounding past 1 (a dot of two unit vectors that nearly agree) reads as 1: pow of the negative
+ * 1 − cosine is NaN, and one such sample put a NaN pixel in the picture.
+ */
 export function sheenLambda(cosine: number, alpha: number): number {
-  return cosine < 0.5 ? Math.exp(sheenL(cosine, alpha)) : Math.exp(2 * sheenL(0.5, alpha) - sheenL(1 - cosine, alpha));
+  return cosine < 0.5 ? Math.exp(sheenL(cosine, alpha)) : Math.exp(2 * sheenL(0.5, alpha) - sheenL(Math.max(1 - cosine, 0), alpha));
 }
 
 /** D · V · N·L for a white sheen of `roughness` (held to the floor, as the shader holds it): what one light of intensity 1 adds. */
@@ -147,8 +151,9 @@ fn sheenL(x: f32, alpha: f32) -> f32 {
   return a / (1.0 + b * pow(x, c)) + d * x + e;
 }
 
+/* B328: a cosine a rounding past 1 reads as 1; pow of the negative 1 - cosine is NaN. */
 fn sheenLambda(cosine: f32, alpha: f32) -> f32 {
   if (cosine < 0.5) { return exp(sheenL(cosine, alpha)); }
-  return exp(2.0 * sheenL(0.5, alpha) - sheenL(1.0 - cosine, alpha));
+  return exp(2.0 * sheenL(0.5, alpha) - sheenL(max(1.0 - cosine, 0.0), alpha));
 }
 `;
