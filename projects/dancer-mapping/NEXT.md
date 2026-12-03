@@ -245,6 +245,14 @@ seconds). Engine side: SPEC T1882b.
 - All eight states looked at on the clip in the app: `liquid`, `honey`, `float`, `gather` differ in how the drawn mass hangs; `scatter` throws dust wide; `frozen` holds still; `burn` reads as red and yellow strokes.
 - Open: few contour levels (the amount peaks near 0.06, three or four lines), so the lines wobble; the bank's 2 s morph also morphs the switch index; no phone panel control; nothing yet for detach, touchable history, extended body, tension, growth, resonance.
 
+## 2026-12-03, end of day: matter states are distinct and on both panels (`dancer-mapping-46`)
+
+- Open `dancer-mapping-46`. Matter is `off` in the file; the show looks are unchanged (95 passes).
+- `presets_matter` now also sets the drawing (`wgsl_matterlook.lines`, `weight`, `dust`, `body`) and `wgsl_mattervel.swirl`, so each state has its own physics AND its own hand: `liquid` many fine lines that run down, `honey` few heavy lines with a fill that clings, `float` rises, `gather` is drawn onto the body, `scatter` is dust only and driven away, `burn` red and yellow, `frozen` stops it (it takes liquid's drawing, so freezing honey redraws it: a freeze toggle beside the bank would be right).
+- The look reads the field through a small tent, so the contours are steadier; the amount now reaches enough for many levels.
+- On the desk panel and on the phone panel (group "Matter", at the bottom). The phone page was NOT looked at on a phone-size screen.
+- Open, in order: the owner's eye on the states; freeze as its own toggle; `scatter` is still a dense field; the first quarter second of the cut from the show into matter was not captured; then detach, touchable history, extended body, tension, growth, resonance.
+
 ## Pick up here (written 2026-11-30, end of session)
 
 State: everything is committed and pushed. Latest file `dancer-mapping-39`. The desktop app is stopped.
