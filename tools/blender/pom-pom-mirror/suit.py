@@ -225,7 +225,7 @@ def inflated_thickness(positions, joints, weights, names):
     return total / np.maximum(weights.sum(1), 1e-9)
 
 
-def inflated_field(points, values, normals, groups, cell, reach, cleft):
+def inflated_field(points, values, normals, groups, cell, reach, cleft, clefts=None, arm_top=None):
     """The suit's field (positive inside): the thickness less the SIGNED distance to the skin (the sign
     from the nearest sample's normal), so a negative thickness is inside the body; and where the shells
     of two sides (CLEFTS) would both reach, a slot along the middle between their skins (|d1 - d2| under
@@ -253,8 +253,12 @@ def inflated_field(points, values, normals, groups, cell, reach, cleft):
                             c, n, d = trees[g].find(here)
                             nearest[g] = (sides[g][n], d)
                     mine = groups[index]
-                    for g1, g2 in CLEFTS:
+                    for g1, g2 in (CLEFTS if clefts is None else clefts):
                         if mine not in (g1, g2):
+                            continue
+                        # A trunk and arm slot only below Arm Top: over the shoulder the two flow into
+                        # one another, and only the armpit is kept apart.
+                        if arm_top is not None and 0 in (g1, g2) and y > arm_top:
                             continue
                         i1, d1 = nearest[g1]
                         i2, d2 = nearest[g2]
@@ -619,6 +623,8 @@ def main():
     ap.add_argument("--fair", type=int, default=6)
     ap.add_argument("--fair-radius", type=float, default=0.09)
     ap.add_argument("--cleft", type=float, default=0.04)
+    ap.add_argument("--arm-cleft-top", type=float, default=None, help="marshmallow: the height (groom frame) above which a trunk and arm cleft stops")
+    ap.add_argument("--clefts", default="", help="marshmallow: the sides kept apart by a slot, e.g. 0-1,0-2,3-4 (trunk and each arm, the legs)")
     args = ap.parse_args(argv)
     for obj in list(bpy.data.objects):
         bpy.data.objects.remove(obj)
@@ -629,7 +635,31 @@ def main():
         return build_pieces(args, positions, normals, triangles, joints, weights, names)
     inflated = args.profile == "suit"
     src, dst, valence = neighbours(count, triangles)
-    if inflated:
+    clefts = [tuple(int(g) for g in pair.split("-")) for pair in args.clefts.split(",") if pair.strip()]
+    if not inflated and clefts:
+        # MARSHMALLOW WITH CLEFTS: the offset by body part, as below, but each pair of sides in
+        # --clefts kept apart by a slot along the middle between their skins (inflated_field's crease),
+        # so the arms are not fused to the trunk nor the thighs to each other: each is its own round
+        # bulge, joined only where the body's own skin joins (over the shoulder, at the armpit and the
+        # crotch), and a raised arm or a wide stance opens a crease instead of stretching a fill.
+        offsets = OFFSETS[args.profile]
+        thickness = np.zeros(count)
+        for k in range(4):
+            thickness += weights[:, k] * np.array([offsets[part_of(n)[0]] for n in names])[joints[:, k]]
+        thickness /= np.maximum(weights.sum(1), 1e-9)
+        for _ in range(60):
+            thickness = 0.5 * thickness + 0.5 * average(thickness, src, dst, valence)
+        group = np.array([GROUP_OF[part_of(names[int(joints[v, int(np.argmax(weights[v]))])])[0]] +
+                          (1 if part_of(names[int(joints[v, int(np.argmax(weights[v]))])])[1] == "_r" and
+                           GROUP_OF[part_of(names[int(joints[v, int(np.argmax(weights[v]))])])[0]] > 0 else 0)
+                          for v in range(count)])
+        points, values = skin_samples(positions, triangles, thickness)
+        sample_normals, _ = skin_samples(normals, triangles, np.zeros(count))
+        sample_normals /= np.maximum(np.linalg.norm(sample_normals, axis=1, keepdims=True), 1e-9)
+        g0 = group[triangles[:, 0]]
+        groups = np.concatenate([group, g0, g0, g0, g0])
+        field, lo = inflated_field(points, values, sample_normals, groups, args.cell, max(offsets.values()) + 3 * args.cell, args.cleft, clefts, args.arm_cleft_top)
+    elif inflated:
         thickness = inflated_thickness(positions, joints, weights, names)
         for _ in range(40):
             thickness = 0.5 * thickness + 0.5 * average(thickness, src, dst, valence)

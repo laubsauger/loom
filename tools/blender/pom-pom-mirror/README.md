@@ -175,6 +175,20 @@ $B --background --factory-startup --python tools/blender/pom-pom-mirror/suit.py 
 
 an offset surface at a thickness per body part (`OFFSETS`), so the fingers fuse into a mitten and the
 armpits, crotch and chin fill; smoothed, remeshed to about 2 cm edges, the trunk faired with a 9 cm kernel.
+
+The show uses `marshmallow-shell-cleft.glb` since 2026-12-03 (10,596 vertices): the same shell with slots
+between the trunk and each arm below the shoulder and between the legs, so a raised arm no longer pulls the
+filled armpit out into a web (about 4 minutes):
+
+```bash
+$B --background --factory-startup --python tools/blender/pom-pom-mirror/suit.py -- \
+   --profile marshmallow --voxel 0.024 --cleft 0.15 --clefts 0-1,0-2,3-4 --arm-cleft-top 1.30 \
+   --out public/media/pom-pom-mirror/marshmallow-shell-cleft.glb
+```
+
+`--clefts` names the sides kept apart by `inflated_field`'s crease (0 trunk, 1 and 2 the arms, 3 and 4 the
+legs); above `--arm-cleft-top` (metres, groom frame) a trunk/arm cleft stops, so the shoulder stays one round
+mass and only the armpit is slotted.
 (The first, smooth suit, `suit-shell.glb`, came from this script's `suit` profile before 2026-12-02's
 inflated one; it is in git history.) Every shell is one closed, consistently wound skin of genus 0, about
 2 minutes, no random numbers. In the groom frame, so a kernel binds it to any body through `canon`. TEXCOORD_0 is data,
