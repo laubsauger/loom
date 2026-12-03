@@ -426,6 +426,7 @@
           "shadowSubdivisions": 1,
           "shape": "box",
           "soft": 1,
+          "softDepth": 0,
           "spherical": false,
           "subdivisions": 1,
           "taper": 1,
