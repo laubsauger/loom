@@ -14402,7 +14402,7 @@
           "mode": "points",
           "spherical": true,
           "soft": 1,
-          "blend": "additive",
+          "blend": "transparent",
           "scale": {
             "mode": "map",
             "bindings": {
@@ -14434,7 +14434,20 @@
               }
             }
           },
-          "softDepth": 0.04
+          "softDepth": 0.04,
+          "opacity": {
+            "mode": "map",
+            "bindings": {
+              "map": {
+                "kind": "map",
+                "attribute": "dens"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.05
+              }
+            }
+          }
         },
         "position": {
           "x": 1120,
