@@ -20,14 +20,16 @@ export const harmonyNode: NodeDefinition = {
   tags: ["music", "harmony", "notes", "generative", "seed", "audio"],
   inputs: [], outputs: [{ id: "out", label: "Music", type: VALUE_PORT }],
   parameters: {
-    seed: { type: "number", label: "Seed", default: 31415, min: 0, max: 2147483647, step: 1 },
-    tempo: { type: "number", label: "Tempo", default: 68, min: 30, max: 180 },
-    initialKey: { type: "number", label: "Initial Key", default: 2, min: 0, max: 11, step: 1, description: "Pitch class: C = 0, C sharp = 1, D = 2, through B = 11." },
+    // §B111: every bound here is a limit. `harmonyAt` throws outside a uint32 seed, [1, 1000]
+    // BPM, a key of 0–11 and [0, 1] for the three amounts, and the piano clamps Volume to [0, 1].
+    seed: { type: "number", label: "Seed", default: 31415, min: 0, max: 2147483647, range: "bounded", step: 1 },
+    tempo: { type: "number", label: "Tempo", default: 68, min: 30, max: 180, range: "bounded" },
+    initialKey: { type: "number", label: "Initial Key", default: 2, min: 0, max: 11, range: "bounded", step: 1, description: "Pitch class: C = 0, C sharp = 1, D = 2, through B = 11." },
     initialMode: { type: "enum", label: "Initial Mode", default: "minor", options: [{ value: "major", label: "Major" }, { value: "minor", label: "Minor" }, { value: "dorian", label: "Dorian" }] },
-    harmonicComplexity: { type: "number", label: "Harmonic Complexity", default: 0.58, min: 0, max: 1 },
-    evolutionRate: { type: "number", label: "Evolution Rate", default: 0.35, min: 0, max: 1 },
-    musicalEnergy: { type: "number", label: "Musical Energy", default: 0.45, min: 0, max: 1 },
-    volume: { type: "number", label: "Volume", default: 0.55, min: 0, max: 1, description: "Live piano output gain. Offline image rendering does not emit sound." },
+    harmonicComplexity: { type: "number", label: "Harmonic Complexity", default: 0.58, min: 0, max: 1, range: "bounded" },
+    evolutionRate: { type: "number", label: "Evolution Rate", default: 0.35, min: 0, max: 1, range: "bounded" },
+    musicalEnergy: { type: "number", label: "Musical Energy", default: 0.45, min: 0, max: 1, range: "bounded" },
+    volume: { type: "number", label: "Volume", default: 0.55, min: 0, max: 1, range: "bounded", description: "Live piano output gain. Offline image rendering does not emit sound." },
   },
   valueEvaluate: ({ values, frame, state }) => {
     const config = harmonyConfig(values);
@@ -90,9 +92,13 @@ export const noteFieldNode: NodeDefinition = {
   inputs: [{ id: "in", label: "Music", type: VALUE_PORT }],
   outputs: [{ id: "out", label: "Field", type: VALUE_PORT }],
   parameters: {
-    spatialComplexity: { type: "number", label: "Spatial Complexity", default: 0.55, min: 0, max: 1 },
-    colorRichness: { type: "number", label: "Color Richness", default: 0.7, min: 0, max: 1 },
-    visualIntensity: { type: "number", label: "Visual Intensity", default: 0.7, min: 0, max: 1 },
+    // §B111: Spatial Complexity widens the attractor ring (1.3 + 0.65 × value) and Visual
+    // Intensity scales it, so past 1 is a wider ring and a brighter field; below 0 collapses or
+    // negates. Color Richness is a mix from grey to spectral colour: above 1 a channel goes
+    // negative, below 0 the hues invert.
+    spatialComplexity: { type: "number", label: "Spatial Complexity", default: 0.55, min: 0, max: 1, range: "floor" },
+    colorRichness: { type: "number", label: "Color Richness", default: 0.7, min: 0, max: 1, range: "bounded" },
+    visualIntensity: { type: "number", label: "Visual Intensity", default: 0.7, min: 0, max: 1, range: "floor" },
   },
   valueEvaluate: ({ inputs, values, frame }) => {
     const music = inputs["in"];
