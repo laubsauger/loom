@@ -86,6 +86,8 @@ What each of these had to learn the hard way is in [TARGET.md](TARGET.md) and in
 
 Black Light (2026-12-03): a global mode, `presets_blacklight` (Room / Black_Light, not scoped, so a look change keeps it), switches the room off and lights each look's additions as fluorescent dyes under three hidden UV lamps, with a halation. Design, dye keys and the recipe for the remaining looks: `BLACKLIGHT.md`.
 
+Fog in Black Light (2026-12-03): UV-reactive fog fluid, cyan on and in the body, fading to violet haze once it leaves (`kernel_fog` `dye`, `dyeLeak`, `dyeSpent`, `dyeDepth`). Evidence `renders/pom-pom-mirror/blacklight-fog/`, start at `numbers-fog.txt`. If the cyan burst after a fling competes with the figure, set Dye Spent to 0.5 s.
+
 ## Second sprint: three more looks (owner, 2026-12-01, not started)
 
 The owner asked for these to be written down for a second sprint with a different agent. Nothing is
