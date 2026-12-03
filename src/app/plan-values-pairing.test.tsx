@@ -3,6 +3,7 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import type { BackendCapabilities, CompiledExecutionPlan } from "@domain/types/backend.ts";
 import type { CompiledGraph } from "@compiler/index.ts";
+import { buildMorphHolds } from "@domain/presets/morph-holds.ts";
 import type { LoomBackend } from "@runtime/backend/index.ts";
 import { setListDocument } from "../examples/documents/set-list.ts";
 import { createAppRuntime } from "./app-runtime.ts";
@@ -226,14 +227,21 @@ describe("B234 — a structural cue across an in-flight compile", () => {
       if ("opacity" in push.values) expect(push.values["opacity"]).toBe(0.25);
     }
 
-    // The install lands: the cue's plan, without the two layers, and the fade starts.
+    // The install lands: the cue's plan, and the fade starts. T1885b: a look that fades out
+    // renders until its fade ends, so the two layers the cue switched off in the DOCUMENT are
+    // held on in its plan for the 2 s (their switch-off is the crossing at the fade's end,
+    // `morph-hold-live.gpu.test.ts`). It is the cue's plan by that hold: the document's record
+    // holds layer_fx at the frame on screen, and the plan cooks it.
     await act(async () => {
       fixture.release();
     });
     await settle();
     const after = fixture.installed();
     expect(after).not.toBe(before);
-    expect(cooks(after, "layerFx")).toBe(false);
+    const cued = runtime.bus.store.getGraph();
+    expect(cued.nodes["layerFx"]?.ui?.bypassed).toBe(true);
+    expect(buildMorphHolds(cued)?.at(runtime.bus.frameClock() ?? null).bypassed.get("layerFx")).toBe(false);
+    expect(cooks(after, "layerFx")).toBe(true);
     expect(cooks(after, "layerRings")).toBe(true);
     let landed: Event[] = [];
     for (let index = 0; index < 4; index += 1) landed = [...landed, ...(await frame(fixture))];

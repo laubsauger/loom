@@ -173,6 +173,27 @@ vi.mock("@compiler/index.ts", async (importOriginal) => {
     ...original,
     compileGraphRetaining: (...args: Parameters<typeof original.compileGraphRetaining>) => ((counts.structuralCompiles += 1), original.compileGraphRetaining(...args)),
     rebaseOnValues: (...args: Parameters<typeof original.rebaseOnValues>) => ((counts.valuesPasses += 1), original.rebaseOnValues(...args)),
+    /*
+     * T2008b: the structural road compiles the document through its compile MEMO, which calls
+     * the compiler from inside `@compiler`, where the two counters above cannot see it. So the
+     * memo is counted where the app takes it: an answer it compiled (in full, or T2009b's rebase
+     * over a held plan) is a structural compile; one it handed back held is not. Without this,
+     * "no structural compile ran for a value" held whatever ran (B325).
+     */
+    createCompileMemo: (...args: Parameters<typeof original.createCompileMemo>) => {
+      const memo = original.createCompileMemo(...args);
+      return {
+        compile: (request: Parameters<typeof memo.compile>[0]) => {
+          const answer = memo.compile(request);
+          if (!answer.reused) counts.structuralCompiles += 1;
+          return answer;
+        },
+        get size() {
+          return memo.size;
+        },
+        clear: () => memo.clear(),
+      };
+    },
   };
 });
 // `requirementDiagnostics` asks this once per node of the document, and nothing else in a render does.
