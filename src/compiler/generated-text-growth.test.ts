@@ -1026,6 +1026,7 @@ const LEDGER: Readonly<Record<string, Row>> = {
   "echo.frames": flat("Cache's ring."),
   "slitScan.frames": flat("Cache's ring, read per pixel."),
   "slitScan.scale": flat("a size ratio of the ring's textures, not a count.", { counts: [0.125, 0.25, 0.5, 1] }),
+  "distance.reach": flat("T1997b: it sets how many flood passes run (about log2 of it), and every one runs the same shader text with its step as a uniform."),
 
   /* point producers */
   ...Object.fromEntries(["pointGenerator", "pointGrid", "pointLine", "pointCircle", "pointSphere", "pointTube", "pointTorus", "pointBox"].flatMap((type) => ["count", "cols", "rows"].map((parameter) => [`${type}.${parameter}`, flat(POINT_COUNT)]))),
