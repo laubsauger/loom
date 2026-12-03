@@ -237,6 +237,14 @@ seconds). Engine side: SPEC T1882b.
 - Seen on the clip: `float` is a white cloth-like mass round the body on black; `burn` turns the same matter to orange glow and eats it. `honey` and `gather` ran without diagnostics, pictures not judged. `scatter`, `frozen` not looked at.
 - Open: with matter on, the room and body below still render (122 passes); bypass them from the bank. The look fills the body's area instead of drawing fine ridges and dots as the references do. Deposit comes from mask change, so a fat or noisy mask deposits everywhere.
 
+## 2026-12-03, afternoon: matter drawn as lines and dust, switched as a scene (`dancer-mapping-45`)
+
+- `layer_matter` is gone. `switch_scene` (index 0 the show as before, 1 the matter picture) sits before `hsv_feed`, and `presets_matter` sets its index. Fixed index, so only the chosen side renders: 95 passes with matter off (as before), 57 with it on, about 2 ms of GPU on mains with the machine quiet.
+- `wgsl_matterlook` is new: thin contour lines of the amount, fine dots where the matter thins out, almost no fill; burning turns the lines red, then yellow. Parameters `lines`, `weight`, `dust`, `body`, `gain`.
+- `wgsl_matter` deposits only in a band on the outline, and its heat no longer depends on how thick the matter was.
+- All eight states looked at on the clip in the app: `liquid`, `honey`, `float`, `gather` differ in how the drawn mass hangs; `scatter` throws dust wide; `frozen` holds still; `burn` reads as red and yellow strokes.
+- Open: few contour levels (the amount peaks near 0.06, three or four lines), so the lines wobble; the bank's 2 s morph also morphs the switch index; no phone panel control; nothing yet for detach, touchable history, extended body, tension, growth, resonance.
+
 ## Pick up here (written 2026-11-30, end of session)
 
 State: everything is committed and pushed. Latest file `dancer-mapping-39`. The desktop app is stopped.
