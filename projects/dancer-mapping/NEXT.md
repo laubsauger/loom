@@ -223,6 +223,13 @@ seconds). Engine side: SPEC T1882b.
 - An agent's `open_project` over unsaved edits waits for an Allow card the owner did not see (B318), so the title can lag behind the content. Open the file from the file menu.
 - Not done (T1998b): the aura and form blurs (`blur_aura`, `blur_form`) rebuilt on the distance; the camera source, where the mask's edge is noisier than the clip's.
 
+## 2026-12-03, later: matter, first version (`dancer-mapping-42`)
+
+- Direction: `DIRECTION.md` (the owner's text). Eight reference pictures are kept outside git in `scratchpad/dancer-mapping-tools/refs/`: a cymatic lattice on dark liquid, a dot vortex round a black hole, a stroboscopic dancer, a chrome liquid figure with band reflections, a body drawn in flow strokes (red to yellow), an aerialist before a red and white fluid wall, a body-only star texture, a white particle swarm on wall and floor. Common to them: black ground, one hue or none, fine detail (dots, lines, ridges).
+- `dancer-mapping-42` adds ONE substance that does not reset when its state changes: `wgsl_mattervel`, `wgsl_matter`, `wgsl_matterlook`, `layer_matter` (T1999b). The states are parameters: `viscosity`, `gravity` (signed), `pull` (signed), `burn`, `freeze` (on both nodes), `deposit`, `fade`.
+- Seen: matter gathers round the moving outline and flows; it draws as white ridges on black. `deposit` 0.25 and `fade` 0.12 were set by eye on a mask that was still relearning the room, so tune them again. NOT tried: thick, reversed gravity, pull, burn, freeze. No bank and no Panel control yet. `layer_matter` is ON in the file.
+- If nothing reacts and the mask stands still, depth has stopped (B319): switch `depth_live` off and on.
+
 ## Pick up here (written 2026-11-30, end of session)
 
 State: everything is committed and pushed. Latest file `dancer-mapping-39`. The desktop app is stopped.
