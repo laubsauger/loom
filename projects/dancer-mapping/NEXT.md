@@ -218,7 +218,10 @@ seconds). Engine side: SPEC T1882b.
 - Seen on `rings`, clip source: bands follow the outline and stay steady over six frames spread across one second.
 - Passes 117 to 129. Frame GPU 11 to 18 ms before and 13 to 18 ms after, both read while another session rendered on the same GPU, so the two are not told apart. Measure again on a quiet machine (T1998b).
 - Start the app with `pnpm desktop:preview` while other sessions edit the engine: it serves a build, so their edits do not reload the page under the show (owner, 2026-12-03).
-- Not done (T1998b): flames that leave the body along the Distance node's Normal; the aura and form blurs (`blur_aura`, `blur_form`) rebuilt on the distance; the camera source, where the mask's edge is noisier than the clip's.
+- `dancer-mapping-41`: fire can leave the body sideways. `wgsl_bodyfield` packs the mask, the direction away from the body (Distance, Vector: Normal) and the distance into the one input `wgsl_firevel` already had. `wgsl_firevel.shed` pushes heat along that direction, fading over `shedReach` texels; 0 is off and every old fire preset holds 0. New fire preset `corona`: `flames` with shed 900. Tried 1500: a wide wall of fire either side.
+- A pinned viewer on `wgsl_fire` (in the app's own layout, not in the file) keeps the fire chain rendering while fire is off: 131 passes. Unpin it before reading costs.
+- An agent's `open_project` over unsaved edits waits for an Allow card the owner did not see (B318), so the title can lag behind the content. Open the file from the file menu.
+- Not done (T1998b): the aura and form blurs (`blur_aura`, `blur_form`) rebuilt on the distance; the camera source, where the mask's edge is noisier than the clip's.
 
 ## Pick up here (written 2026-11-30, end of session)
 
