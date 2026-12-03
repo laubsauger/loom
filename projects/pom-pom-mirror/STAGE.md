@@ -191,3 +191,17 @@ Backlit divided by pi, the haze powers divided by pi. `set.glb` now carries whit
 (B310; before, glTF's default made the cove and riser rough metal), and the stage was rebalanced for it:
 `light_cyc` 8 (Chalk 12), `material_cyc` 0.08 (Chalk 0.1236), cove lamps at 0.3 m, `material_flag` 0.12,
 `light_kick` 1.1. Values above this section that disagree are the Loom-era ones.
+
+## Update 2026-12-03: the figure first, contact, rooms per look
+
+After the independent critique ("the light blade and its floor reflection are the brightest things in
+frame; the grey colourway is flat; the feet float"): the blade is dimmed (`material_blade.gain` 1 to
+0.35, `light_kick` 1.1 to 0.25, `material_strip.gain` 1.2 to 0.6) with a rougher, less mirroring floor
+(roughness 0.3 to 0.38, mirror 2 to 1.3); `light_rim`'s cone narrowed 110 to 60 so its floor glare does
+not take over; `light_top` is now a casting spot above the figure aimed at the feet (at (0, 4.2, -0.8),
+cone 90, inverse-square, intensity 75), giving a soft pool and a real contact shadow; `light_fill`
+0.377 to 0.25. Chalk has more contrast (cyc lamps 12 to 5, floor 0.32, warmer key against cooler fill).
+New rooms after the references: Sky (Leaves), Ochre (Snippets), Salmon (Sequins). On Long Pom-Pom the
+figure now holds 87 % of the brightest pixels (was 1 %), and the darkening round the feet went 11 to
+53 %. The rig and colour-script tables above predate this update. Before/after per look:
+`renders/pom-pom-mirror/stage3/<Look>.jpg`.
