@@ -3142,6 +3142,16 @@ function buildSceneInstancesWgsl(options: {
    * collapse as a rejected point's do, so the pixels are the six's alone.
    */
   spread?: boolean;
+  /**
+   * T2001b: SOFT DEPTH, points and beams drawn additively. The coverage is multiplied by
+   * saturate((scene depth − own depth) ÷ Soft Depth), both linear view depth along
+   * `depthRow`. `map`: the scene depth is the Render's camera depth (`sceneDepthMap`, linear
+   * view distance over the far plane, as the Depth output stores it), bound last of all.
+   * `plane`: a draw in the mirror picture, which has no depth of its own and is clipped at
+   * the plane: the fade is to the plane, along the pixel's ray back toward the viewer (with
+   * `mirrorPass`). Absent, not one byte of this shader changes (§V309).
+   */
+  softDepth?: "map" | "plane";
 }): EmittedWgsl {
   const diffuseScale = lambertian(options.physical === true);
   const glass = options.glass;
@@ -3226,6 +3236,38 @@ function buildSceneInstancesWgsl(options: {
   const selectedDeclaration = selected
     ? `@group(0) @binding(${groupBinding + (options.group?.binds.length ?? 0) + (pointOrient ? 1 : 0)}) var<storage, read> visibleSlots: array<u32>;\n`
     : "";
+  /* T2001b: the scene's camera depth, after everything. */
+  const softDepth = options.cameraDepth === true ? undefined : options.softDepth;
+  const softDepthDeclaration =
+    softDepth === "map"
+      ? `@group(0) @binding(${groupBinding + (options.group?.binds.length ?? 0) + (pointOrient ? 1 : 0) + (selected ? 1 : 0)}) var sceneDepthMap: texture_2d<f32>;\n`
+      : "";
+  const softDepthField =
+    softDepth === undefined
+      ? ""
+      : softDepth === "map"
+        ? "  depthRow: vec4f,          // T2001b: dot(depthRow, vec4f(world, 1)) = view depth\n  softDepth: vec4f,         // x = Soft Depth (world units), y = the depth map's far plane, z = its texels per pixel of this target\n"
+        : "  depthRow: vec4f,          // T2001b: dot(depthRow, vec4f(world, 1)) = view depth\n  softDepth: vec4f,         // x = Soft Depth (world units), y = 1 for an orthographic camera\n";
+  /* The scene depth behind this fragment, from the map; or, in the mirror picture, the depth
+     where this pixel's ray back toward the viewer (toward the mirrored eye; along the view for
+     an orthographic camera) crosses the plane, which is IN FRONT of the fragment there. */
+  const softDepthBlock =
+    softDepth === undefined
+      ? ""
+      : `  /* T2001b: SOFT DEPTH — the coverage rises from 0 where the draw meets the scene. */
+  let softOwn = dot(params.depthRow, vec4f(input.world, 1.0));
+${
+  softDepth === "map"
+    ? `  let softScene = textureLoad(sceneDepthMap, vec2i(input.position.xy * params.softDepth.z), 0).r * params.softDepth.y;
+  cover = cover * clamp((softScene - softOwn) / params.softDepth.x, 0.0, 1.0);
+`
+    : `  let softToEye = select(normalize(params.eye.xyz - input.world), -params.depthRow.xyz, params.softDepth.y > 0.5);
+  let softHeight = max(dot(params.mirrorPlane.xyz, input.world) + params.mirrorPlane.w, 0.0);
+  let softTravel = softHeight / max(-dot(params.mirrorPlane.xyz, softToEye), 1e-4);
+  let softPlane = dot(params.depthRow, vec4f(input.world + softToEye * softTravel, 1.0));
+  cover = cover * clamp((softOwn - softPlane) / params.softDepth.x, 0.0, 1.0);
+`
+}`;
   /**
    * Rotating a vector by a UNIT quaternion, Rodrigues form: two cross products, no
    * matrix and no trig. Right-handed and ACTIVE — q = (0, 0, sin45, cos45) is a +90°
@@ -3359,7 +3401,7 @@ ${Array.from({ length: lightCount }, (_, index) => lightBlock(index)).join("")}`
   specular: vec4f,
   material: vec4f,
   instance: vec4f,          // x = scale (beam: HALF-WIDTH), y = shape (0 quad, 1 box, 2 octahedron), z = beam taper, w = soft profile (T917)
-${billboard ? "  billboardRight: vec4f,\n  billboardUp: vec4f,\n" : ""}${lightField}${shadowFields}${envField}${projectors.fields}${options.mirrorPass === true ? MIRROR_PLANE_FIELD : ""}${options.cameraDepth ? "  depthRow: vec4f,\n  depthRange: vec4f,\n" : ""}};
+${billboard ? "  billboardRight: vec4f,\n  billboardUp: vec4f,\n" : ""}${lightField}${shadowFields}${envField}${projectors.fields}${options.mirrorPass === true ? MIRROR_PLANE_FIELD : ""}${options.cameraDepth ? "  depthRow: vec4f,\n  depthRange: vec4f,\n" : ""}${softDepthField}};
 
 @group(0) @binding(0) var<uniform> params: SceneParams;
 ${options.mirrorPass === true ? MIRROR_TRAVEL_WGSL : ""}@group(0) @binding(1) var<storage, read> positions: array<vec3f>;
@@ -3369,7 +3411,7 @@ ${pointColor ? "@group(0) @binding(2) var<storage, read> pointColors: array<vec4
        lands in a hole rather than shifting a single existing slot. T721 took the other
        one for the per-point size. */
     beam ? "@group(0) @binding(3) var<storage, read> endpoints: array<vec3f>;\n" : ""
-  }${scaleDeclaration}${shadowBindings}${envDeclarations}${aoDeclarations}${projectors.bindings}${group.bindings}${orientDeclaration}${selectedDeclaration}
+  }${scaleDeclaration}${shadowBindings}${envDeclarations}${aoDeclarations}${projectors.bindings}${group.bindings}${orientDeclaration}${selectedDeclaration}${softDepthDeclaration}
 struct VertexOut {
   @builtin(position) position: vec4f,
   @location(0) normal: vec3f,
@@ -3480,9 +3522,9 @@ ${
   let sphereL = normalize(vec3f(cos(litFrom), sin(litFrom), 0.55));
   cover = cover * (0.25 + 0.75 * max(dot(sphereN, sphereL), 0.0));
 `
-      : `  let cover = select(1.0, clamp((1.0 - abs(input.profile.x)) / max(soft, 1e-4), 0.0, 1.0), soft > 0.0);
+      : `  ${softDepth === undefined ? "let" : "var"} cover = select(1.0, clamp((1.0 - abs(input.profile.x)) / max(soft, 1e-4), 0.0, 1.0), soft > 0.0);
 `
-  }${options.cameraDepth ? `  if (cover <= 0.0) { discard; }
+  }${softDepthBlock}${options.cameraDepth ? `  if (cover <= 0.0) { discard; }
   let depth = clamp(dot(params.depthRow, vec4f(input.world, 1.0)) / params.depthRange.x, 0.0, 1.0);
   return vec4f(depth, 0.0, 0.0, 1.0);` : shading}
 }`;

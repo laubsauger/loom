@@ -322,6 +322,11 @@ export interface GeometryPayload {
     readonly soft?: number;
     /** T940b: points mode — draw each billboard as a lit spherical splat. */
     readonly spherical?: boolean;
+    /**
+     * T2001b: points and beams drawn ADDITIVELY only — the world distance over which the
+     * draw's coverage rises from 0 where it meets the scene behind it. Absent: the hard cut.
+     */
+    readonly softDepth?: number;
   };
   /**
    * T721 — a PER-POINT size factor, as an f32 attribute (or one channel of a float

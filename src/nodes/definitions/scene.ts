@@ -1230,6 +1230,28 @@ const GEOMETRY_PARAMETERS: ParameterSchema = {
       "B256, additive geometry only. Off: the Render's Depth output holds what this light glows over, which is what haze, focus and screen-space occlusion want of dust, sparks and glows. On: its own depth is written there, though it still hides nothing and casts nothing — for a light-only Render whose depth a later pass composites by (a beam placed in front of or behind a raymarched room).",
     inactiveWhen: (values) => (values["blend"] === "additive" ? null : "An opaque geometry is always in the Depth output."),
   },
+  /**
+   * T2001b — SOFT DEPTH: an additive splat or beam fades into what stands behind it instead
+   * of being cut along the line where the depth test starts to hide it. Structural (a depth
+   * map is bound, and the Render may sweep one), so 0 is the text and the plan it had.
+   */
+  softDepth: {
+    type: "number",
+    label: "Soft Depth",
+    default: 0,
+    min: 0,
+    max: 1,
+    range: "floor",
+    compileTime: true,
+    inactiveWhen: (values) =>
+      values["mode"] !== "points" && values["mode"] !== "beam"
+        ? "Only points and beams fade into the scene behind them."
+        : values["blend"] === "additive"
+          ? null
+          : "Only Additive light fades into the scene: an opaque splat is the scene.",
+    description:
+      "Points and Beam, Additive only: the distance, IN WORLD UNITS, over which a splat or beam fades out as it nears what is drawn behind it. Coverage is multiplied by (scene depth − its own depth) ÷ Soft Depth, held to 0..1, both measured along the camera's view, so fog that meets the floor or a body dissolves into it instead of being cut along a hard line. 0 is that hard cut, unchanged. The scene depth is the Render's own camera depth of its bodies (no additive geometry): its Depth output when that is on, read and held in floats (a half float holds it to about a thousandth of the distance: 5 mm at 5 m), else one more depth sweep of the scene, shared by every geometry that asks. In the Mirror Plane's picture, which has no depth of its own, the fade is to the plane.",
+  },
   shape: {
     type: "enum",
     label: "Shape",
@@ -2264,6 +2286,10 @@ export const geometryNode: NodeDefinition = {
               soft: Math.min(1, Math.max(0, readNumber(parameters, "soft", 0))),
               /* T940b: points-mode spherical splats. */
               ...(mode === "points" && parameters["spherical"] === true ? { spherical: true } : {}),
+              /* T2001b: additive points and beams only; 0 adds nothing, so the payload is the one it was. */
+              ...((mode === "points" || mode === "beam") && parameters["blend"] === "additive" && readNumber(parameters, "softDepth", 0) > 0
+                ? { softDepth: readNumber(parameters, "softDepth", 0) }
+                : {}),
             },
           }
         : {}),
@@ -2904,7 +2930,7 @@ export const renderNode: NodeDefinition = {
   resolutionPolicy: { kind: "project" },
   formatPolicy: { kind: "project" },
   compile(context: NodeCompileContext, mode: RenderMode = "full"): CompiledNodeDescription {
-    const { nodeId, outputs, parameters, resolution } = readCompileInputs(context);
+    const { nodeId, outputs, parameters, resolution, format } = readCompileInputs(context);
     const outTarget = outputs["out"];
     if (outTarget === undefined) {
       return { passes: [], diagnostics: [missingCompileResource(nodeId, 'output port "out"')] };
@@ -3697,6 +3723,8 @@ export const renderNode: NodeDefinition = {
       readonly linearDepth: boolean;
       /** Camera visibility includes transmissive and emissive surfaces, unlike occlusion. */
       readonly visibility?: boolean;
+      /** T2001b: the bodies alone — additive geometry is out even with In Depth Output (the soft-depth sweep). */
+      readonly bodiesOnly?: boolean;
       /** T1414b: a sweep FROM THE CAMERA (the Depth output, the AO prepass) — shadow-only bodies stay out. */
       readonly fromCamera?: boolean;
       /** T704: store fragment-z (z ÷ w) — a projector's frustum is perspective. */
@@ -3752,7 +3780,7 @@ export const renderNode: NodeDefinition = {
            The one way back in is asked for: `ownDepth`, and only into the Depth OUTPUT (the
            one sweep that states visibility rather than occlusion) — a light-only Render
            whose depth a later pass composites by needs to know where the light is. */
-        if (additiveLight(payload) && !(options.visibility === true && payload.ownDepth === true)) return;
+        if (additiveLight(payload) && !(options.visibility === true && payload.ownDepth === true && options.bodiesOnly !== true)) return;
         if (options.fromCamera === true && payload.castOnly === true) return;
         /* T647: a points-mode billboard casts NO shadow, deliberately — a camera-facing
            card has no light-facing geometry, so a shadow from it would be a lie (and
@@ -4446,13 +4474,15 @@ export const renderNode: NodeDefinition = {
      * this one is a consumable output at the node's resolution (correct beats clever).
      */
     const depthTarget = parameters["depthOutput"] === true ? outputs["depth"] : undefined;
+    /* The camera's view depth row and far plane, as the Depth output stores depth (T2001b reads them too). */
+    const depthView = lookAt(
+      [camera.eye[0], camera.eye[1], camera.eye[2]],
+      [camera.lookAt[0], camera.lookAt[1], camera.lookAt[2]],
+      [0, 1, 0],
+    );
+    const cameraDepthRow = [-(depthView[2] ?? 0), -(depthView[6] ?? 0), -(depthView[10] ?? 0), -(depthView[14] ?? 0)];
+    const depthFar = Math.max(camera.far, 1e-3);
     if (depthTarget !== undefined) {
-      const depthView = lookAt(
-        [camera.eye[0], camera.eye[1], camera.eye[2]],
-        [camera.lookAt[0], camera.lookAt[1], camera.lookAt[2]],
-        [0, 1, 0],
-      );
-      const depthFar = Math.max(camera.far, 1e-3);
       emitDepthSweep({
         prefix: "depthOut",
         visibility: true,
@@ -4461,11 +4491,39 @@ export const renderNode: NodeDefinition = {
         matrix: viewProjectionMatrix,
         linearDepth: true,
         extraUniforms: {
-          depthRow: [-(depthView[2] ?? 0), -(depthView[6] ?? 0), -(depthView[10] ?? 0), -(depthView[14] ?? 0)],
+          depthRow: cameraDepthRow,
           depthRange: [depthFar, 0, 0, 0],
         },
       });
     }
+    /*
+     * T2001b — THE SCENE DEPTH A SOFT-DEPTH DRAW FADES BY: the camera's depth of the Render's
+     * bodies, linear view distance over the far plane. The Depth output IS that sweep, so it
+     * is read when it is drawn and holds floats (a half float keeps the depth to about a
+     * thousandth of itself, 5 mm at 5 m, measured in `scene-soft-depth.gpu.test`; eight bits
+     * would keep a 255th of the far plane),
+     * unless an additive geometry put its own depth there (In Depth Output), which a soft draw
+     * would fade against. Otherwise one sweep of its own into 32-bit floats, shared by every
+     * soft geometry, with every additive geometry left out. Nothing soft: no sweep.
+     */
+    const softDepthMap = (() => {
+      if (!geometries.some(({ payload }) => payload.instance?.softDepth !== undefined && additiveLight(payload))) return undefined;
+      const floats = format === "rgba16float" || format === "r32float";
+      if (depthTarget !== undefined && floats && !geometries.some(({ payload }) => additiveLight(payload) && payload.ownDepth === true)) return depthTarget;
+      const softTarget = `scratch:${nodeId}:softDepth`;
+      scratch.push({ key: "softDepth", scale: 1, format: "r32float", depth: true });
+      emitDepthSweep({
+        prefix: "softDepth",
+        visibility: true,
+        bodiesOnly: true,
+        fromCamera: true,
+        target: softTarget,
+        matrix: viewProjectionMatrix,
+        linearDepth: true,
+        extraUniforms: { depthRow: cameraDepthRow, depthRange: [depthFar, 0, 0, 0] },
+      });
+      return softTarget;
+    })();
 
     const aoEnabled = parameters["ambientOcclusion"] === true;
     const aoTargetId = `scratch:${nodeId}:aoMap`;
@@ -4766,6 +4824,24 @@ export const renderNode: NodeDefinition = {
          */
         const selection = payload.selection;
         const spread = selection !== undefined && view.mirror;
+        /* T2001b: SOFT DEPTH — the picture fades by the camera's scene depth; the mirror picture,
+           which has none of its own, by its plane, along its own (mirrored) view. */
+        const softDepth = additiveLight(payload) ? payload.instance?.softDepth : undefined;
+        const softMode = softDepth === undefined ? undefined : view.mirror ? (mirror === undefined ? undefined : ("plane" as const)) : softDepthMap === undefined ? undefined : ("map" as const);
+        const softTexture = softMode === "map" && softDepthMap !== undefined ? { binding: "sceneDepthMap", resourceId: softDepthMap, sampled: "unfiltered" as const } : undefined;
+        const softUniforms =
+          softMode === undefined || softDepth === undefined
+            ? {}
+            : softMode === "map"
+              ? { depthRow: cameraDepthRow, softDepth: [softDepth, depthFar, ssaa ? 0.5 : 1, 0] }
+              : (() => {
+                  const forward = mirror?.forward ?? [0, 0, 0];
+                  const eye = mirror?.eye ?? [0, 0, 0];
+                  return {
+                    depthRow: [forward[0], forward[1], forward[2], -(forward[0] * (eye[0] ?? 0) + forward[1] * (eye[1] ?? 0) + forward[2] * (eye[2] ?? 0))],
+                    softDepth: [softDepth, camera.ortho ? 1 : 0, 0, 0],
+                  };
+                })();
         let counted = countedByIndex.get(index);
         if (counted === undefined && selection === undefined) {
           counted = countedDrawSupport(nodeId, payload, {
@@ -4814,6 +4890,7 @@ export const renderNode: NodeDefinition = {
             ...physicalOption,
             ...(selection === undefined ? {} : { selected: true }),
             ...(spread ? { spread: true } : {}),
+            ...(softMode === undefined ? {} : { softDepth: softMode }),
           })),
           target: view.target,
           topology: "triangle-list",
@@ -4878,8 +4955,9 @@ export const renderNode: NodeDefinition = {
               : { environment: [environmentIntensity, 0, 0, 0] }),
             ...(projActive ? projectorUniforms : {}),
             ...mirrorPassUniforms,
+            ...softUniforms,
           },
-          ...(casting.length === 0 && environmentResource === undefined && !aoActive && !projActive
+          ...(casting.length === 0 && environmentResource === undefined && !aoActive && !projActive && softTexture === undefined
             ? {}
             : {
                 textures: [
@@ -4894,6 +4972,7 @@ export const renderNode: NodeDefinition = {
                     ? [{ binding: "occlusionMap", resourceId: aoTargetId, sampled: "unfiltered" as const }]
                     : []),
                   ...(projActive ? projectorTextures : []),
+                  ...(softTexture === undefined ? [] : [softTexture]),
                 ],
               }),
           uniformBinding: "params",

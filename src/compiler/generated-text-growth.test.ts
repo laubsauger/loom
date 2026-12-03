@@ -1326,6 +1326,15 @@ const LEDGER: Readonly<Record<string, Row>> = {
     build: (count) => mirrored({}, { mode: "lines", mirrorSubdivisions: count }, 1),
     counts: [1, 2, 3, 4],
   },
+  /* T2001b: a distance, not a count; structural only at 0 (off) against above it. */
+  "geometry.softDepth": {
+    law: "branch",
+    why: "additive points and beams: at 0 the draw's text is the one it had; above 0 it reads the scene's depth and fades by it, one text whatever the distance (a uniform), and the Render sweeps that depth once for every soft geometry.",
+    build: (count) => scene({ geometry: () => ({ mode: "points", blend: "additive", softDepth: count }) }),
+    counts: [0, 0.1, 0.25, 1],
+    /* The Render's depth sweep for its soft geometries, from 0 to above it, and none after. */
+    passes: [1, 0],
+  },
   "geometry.mesh": flat("as Points."),
   "geometry.shadowMesh": flat("as Points: a shadow sweep binds the position and the normal of the mesh it draws, whatever else that mesh carries (T1689b)."),
   "geometry.endpoint": notACount(A_NAME),
