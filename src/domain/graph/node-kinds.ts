@@ -361,7 +361,7 @@ export const NODE_KINDS: Readonly<Record<string, string>> = {
 export const KIND_FAMILIES: Readonly<Record<string, readonly string[]>> = {
   wgsl: ["customWgsl", "customWgslMulti"],
   kernel: ["pointKernel", "pointKernelAdvanced"],
-  material: ["materialUnlit", "materialPhong", "materialPbr", "materialGlass", "materialWgsl"],
+  material: ["materialUnlit", "materialPhong", "materialPbr", "materialGlass", "materialWgsl", "materialHair"],
   in: ["componentIn", "componentInPoints", "componentInValue"],
   out: ["componentOut", "componentOutPoints", "componentOutValue"],
   limit: ["limit", "valueLimit"],
