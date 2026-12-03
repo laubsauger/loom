@@ -98,18 +98,20 @@ describe("the top bar's Perform button", () => {
   it("sits in the transport group, shows the state, and asks for the toggle", () => {
     let asked = 0;
     const view = bar(false, () => (asked += 1));
-    const button = within(screen.getByRole("group", { name: "Transport" })).getByRole("button", { name: "Perform" });
+    // Named as the menu row and the keymap name the command, and not "Perform": that is the
+    // Layout menu's preset, a different control (B326).
+    const button = within(screen.getByRole("group", { name: "Transport" })).getByRole("button", { name: "Perform (hold previews)" });
     expect(button.getAttribute("aria-pressed")).toBe("false");
     fireEvent.click(button);
     expect(asked).toBe(1);
     view.unmount();
     bar(true, () => {});
-    expect(screen.getByRole("button", { name: "Perform" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "Perform (hold previews)" }).getAttribute("aria-pressed")).toBe("true");
   });
 
   it("is disabled, not absent, with nothing to ask", () => {
     bar(false);
-    expect((screen.getByRole("button", { name: "Perform" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Perform (hold previews)" }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
 
