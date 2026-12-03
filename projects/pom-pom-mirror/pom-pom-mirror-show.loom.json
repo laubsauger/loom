@@ -12355,7 +12355,7 @@
             "bindings": {
               "expression": {
                 "kind": "expression",
-                "source": "op('camera_stage').par.eye.x"
+                "source": "op('camera_stage').par.eye.x + (op('switch_stage').par.index > 0.5) * (op('camera_mv').par.eye.x - op('camera_stage').par.eye.x)"
               },
               "static": {
                 "kind": "static",
@@ -12368,7 +12368,7 @@
             "bindings": {
               "expression": {
                 "kind": "expression",
-                "source": "op('camera_stage').par.eye.y"
+                "source": "op('camera_stage').par.eye.y + (op('switch_stage').par.index > 0.5) * (op('camera_mv').par.eye.y - op('camera_stage').par.eye.y)"
               },
               "static": {
                 "kind": "static",
@@ -12381,7 +12381,7 @@
             "bindings": {
               "expression": {
                 "kind": "expression",
-                "source": "op('camera_stage').par.eye.z"
+                "source": "op('camera_stage').par.eye.z + (op('switch_stage').par.index > 0.5) * (op('camera_mv').par.eye.z - op('camera_stage').par.eye.z)"
               },
               "static": {
                 "kind": "static",
