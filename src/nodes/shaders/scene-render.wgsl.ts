@@ -335,6 +335,19 @@ const SCATTER_DRAW_FIELDS = "  emission: vec4f,          // T2003b: rgb = Emissi
 export const SCATTER_WORKGROUP = 64;
 const SCATTER_VARYING = "  /* T2003b: the light scattered at the splat's centre, one value a splat. */\n  @location(5) @interpolate(flat) scatter: vec3f,\n";
 const SCATTER_LIT_FROM_VARYING = "  /* T2003b: with Spherical, the way that light arrives from, on screen (right, up). */\n  @location(6) @interpolate(flat) litFrom: vec2f,\n";
+/**
+ * T940b: a Spherical splat's coverage at `r2d`, its distance from the centre over its radius:
+ * (1 − r) ÷ Soft, and at Soft 0 the hard disc, 1 where r ≤ 1 and 0 outside. Found under T2015b:
+ * Soft 0 took the square profile's "coverage 1", so the whole card was drawn, corners and all.
+ * Above 0 the value is the one it was. Round Lit and Even share it, to the byte.
+ */
+const ROUND_COVER_WGSL = "select(select(0.0, 1.0, r2d <= 1.0), clamp((1.0 - r2d) / max(soft, 1e-4), 0.0, 1.0), soft > 0.0)";
+/**
+ * Where a Spherical splat covers nothing its card draws nothing. An opaque draw replaces what is
+ * there, so without this it wrote its corners black (and their depth) over what was behind;
+ * Additive and Transparent add nothing there either way. The depth sweep discards on its own.
+ */
+const ROUND_DISCARD_WGSL = "  /* Outside the round splat the card draws nothing (an opaque one would write its corners). */\n  if (cover <= 0.0) { discard; }\n";
 const MIRROR_TRAVEL_WGSL = `/* T1915b: how far the mirrored ray runs from the plane to this place, coded t / (1 + t).
    The ray is the one toward the mirrored eye: it crosses the plane where the reflection is seen. */
 fn mirrorTravel(world: vec3f) -> f32 {
@@ -3684,8 +3697,8 @@ ${
     roundLit
       ? `  /* T940b: a round splat with a lit and an unlit side. */
   let r2d = length(input.profile);
-  var cover = select(1.0, clamp((1.0 - r2d) / max(soft, 1e-4), 0.0, 1.0), soft > 0.0);
-${transparent === undefined ? "" : "  let shapeCover = cover;\n"}${
+  var cover = ${ROUND_COVER_WGSL};
+${options.cameraDepth === true ? "" : ROUND_DISCARD_WGSL}${transparent === undefined ? "" : "  let shapeCover = cover;\n"}${
         scatter
           ? `  let sphereN = vec3f(input.profile, sqrt(max(0.0, 1.0 - dot(input.profile, input.profile))));
   /* T2003b: lit from the side its lights arrive from at its centre, as the screen sees it.
@@ -3707,8 +3720,8 @@ ${transparent === undefined ? "" : "  let shapeCover = cover;\n"}${
       : spherical
       ? `  /* T2015b: a round splat, the same on every side (Shade: Even). */
   let r2d = length(input.profile);
-  ${softDepth === undefined ? "let" : "var"} cover = select(1.0, clamp((1.0 - r2d) / max(soft, 1e-4), 0.0, 1.0), soft > 0.0);
-${transparent === undefined ? "" : "  let shapeCover = cover;\n"}`
+  ${softDepth === undefined ? "let" : "var"} cover = ${ROUND_COVER_WGSL};
+${options.cameraDepth === true ? "" : ROUND_DISCARD_WGSL}${transparent === undefined ? "" : "  let shapeCover = cover;\n"}`
       : `  ${softDepth === undefined ? "let" : "var"} cover = select(1.0, clamp((1.0 - abs(input.profile.x)) / max(soft, 1e-4), 0.0, 1.0), soft > 0.0);
 ${transparent === undefined ? "" : "  let shapeCover = cover;\n"}`
   }${softDepthBlock}${options.cameraDepth ? `  if (cover <= 0.0) { discard; }

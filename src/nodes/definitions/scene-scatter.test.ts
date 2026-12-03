@@ -102,7 +102,7 @@ describe("T2003b: the Scatter model in the plan", () => {
     expect(draw).toContain("out.scatter = scatterLights[instance].rgb;");
     expect(draw).not.toContain("litFrom");
     expect(draw).toContain("return vec4f((albedo.rgb * input.scatter + params.emission.rgb * input.tint.rgb) * cover, albedo.a * cover);");
-    const coverage = "cover = select(1.0, clamp((1.0 - r2d) / max(soft, 1e-4), 0.0, 1.0), soft > 0.0);";
+    const coverage = "cover = select(select(0.0, 1.0, r2d <= 1.0), clamp((1.0 - r2d) / max(soft, 1e-4), 0.0, 1.0), soft > 0.0);\n  /* Outside the round splat the card draws nothing (an opaque one would write its corners). */\n  if (cover <= 0.0) { discard; }";
     expect(draw).toContain(coverage);
     expect(String(litDraw(roundLit)?.shader)).toContain(coverage);
   });

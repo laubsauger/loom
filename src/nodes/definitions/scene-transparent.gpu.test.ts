@@ -363,6 +363,38 @@ describe("T2015b: Shade: Even is Spherical's round coverage without the lit side
   }, 120_000);
 });
 
+/*
+ * Spherical at Soft 0 is the HARD DISC its help text promises: coverage 1 where r ≤ 1, 0 outside.
+ * It was the square profile's Soft 0, coverage 1 over the whole card (found under T2015b). The card
+ * at the origin, half-width 16 pixels about (32, 32): pixel (20, 20) is in its corner, just outside
+ * the disc (r = 11.5 √2 / 16 = 1.016), and (21, 21) just inside it (r = 0.928).
+ */
+describe("Spherical at Soft 0 is a hard disc, not the square card", () => {
+  const OUTSIDE = [20, 20] as const;
+  const INSIDE = [21, 21] as const;
+  const texel = (frame: Awaited<ReturnType<typeof frameOf>>, [x, y]: readonly [number, number]): string => {
+    const size = frame.bytes.byteLength / (frame.width * frame.height);
+    return Buffer.from(frame.bytes.subarray((y * frame.width + x) * size, (y * frame.width + x + 1) * size)).toString("hex");
+  };
+  it.each([
+    ["Opaque, Even", { blend: "opaque", shade: "even" }],
+    ["Opaque, Round Lit", { blend: "opaque" }],
+    ["Additive, Even", { blend: "additive", shade: "even" }],
+    ["Transparent, Round Lit", { blend: "transparent" }],
+  ] as const)("%s: the corner just outside the disc is the backdrop, to the bit; just inside, the splat", async (_, geometry) => {
+    const frame = await frameOf({ splats: [{ name: "a", geometry: { spherical: true, soft: 0, ...geometry } }] });
+    /* The backdrop where no card is: the top-left texel. */
+    expect(texel(frame, OUTSIDE)).toBe(texel(frame, [0, 0]));
+    expect(texel(frame, INSIDE)).not.toBe(texel(frame, [0, 0]));
+  }, 120_000);
+
+  it("Opaque, Even: inside the disc an unlit white splat is exactly 1, whole coverage", async () => {
+    const at = decoded(await frameOf({ splats: [{ name: "a", geometry: { spherical: true, soft: 0, blend: "opaque", shade: "even" } }] }));
+    expect(at(...INSIDE)).toEqual([1, 1, 1]);
+    expect(at(32, 32)).toEqual([1, 1, 1]);
+  }, 120_000);
+});
+
 const CAPABILITIES = {
   tier: "B",
   features: [],
