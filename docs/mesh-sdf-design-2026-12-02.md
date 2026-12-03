@@ -334,3 +334,5 @@ one that steps, and ran the 24-substep solver once a frame. A node steps its OWN
 - **A Rebuild pulse** for Build Once (above): needs a scoped buffer reset reachable from a bus command.
 - **A `volume` port kind**, if a second volume producer appears (a fluid, a fog density).
 - **Several bodies.** One node per body, one input per kernel: two dancers need two inputs or a merged mesh.
+- **Parts** landed as the Part attribute (§T2006b, `docs/coat-contact-2026-12-03.md`): the nearest part per cell and
+  the distance to the nearest other part, for coat against coat.

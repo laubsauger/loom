@@ -2,7 +2,16 @@ import type { CompiledNodeDescription, NodeDefinition, PointsetAttributeRef } fr
 import type { DispatchPassDescriptor } from "../../runtime/backend/plan.ts";
 import { BUILD_KEY_UNIFORM } from "../../runtime/backend/plan.ts";
 import { scratchResourceId } from "../../compiler/resources.ts";
-import { MESH_SDF_HEADER_BYTES, meshSdfFillSteps, meshSdfMinimumResolution, meshSdfWords } from "../../points/mesh-sdf.ts";
+import {
+  MESH_SDF_HEADER_BYTES,
+  MESH_SDF_OTHER,
+  MESH_SDF_PART,
+  meshSdfFillSteps,
+  meshSdfMinimumResolution,
+  meshSdfOtherWord,
+  meshSdfPartWord,
+  meshSdfWords,
+} from "../../points/mesh-sdf.ts";
 import { formatTopology, parseTopology } from "../../points/topology.ts";
 import {
   MESH_SDF_CELL_WORKGROUP,
@@ -10,6 +19,7 @@ import {
   meshSdfClearWgsl,
   meshSdfFillWgsl,
   meshSdfFrameWgsl,
+  meshSdfOtherWgsl,
   meshSdfResolveWgsl,
   meshSdfSignWgsl,
   meshSdfSplatWgsl,
@@ -133,6 +143,21 @@ export const meshSdfNode: NodeDefinition = {
         "Build Once: a change of this number rebuilds the field on that frame. Bind it to the mesh source's generation (op('source_body').chan.generation) to rebuild on a new person or a new reference capture, or to anything else that should rebuild it.",
       inactiveWhen: (values) => (values["build"] === "once" ? null : "Build is Every Frame: the field is rebuilt every frame."),
     },
+    /*
+     * T2006b — PARTS, for coat against coat. A strand of the chest that only collides with the
+     * skin lies flat on a forearm crossed over it, inside the forearm's coat: a field of the
+     * whole body tells a point how far the nearest skin is, never whose. With a Part attribute
+     * every cell also keeps which part's surface is nearest and how far the nearest surface of
+     * any OTHER part is (`docs/coat-contact-2026-12-03.md`).
+     */
+    part: {
+      type: "string",
+      label: "Part",
+      default: "",
+      compileTime: true,
+      description:
+        "An f32 or u32 attribute of the mesh that names each vertex's part (0 to 254: the torso, an upper arm, a forearm …); a triangle takes its first vertex's. Set, the field also keeps in every cell the part of the nearest surface and the distance to the nearest surface of any OTHER part, and a Point Kernel reads them with sdfPart(p) and sdfOtherSample(p, part): what a strand needs to keep out of another part's coat (a forearm crossed over the chest) while it lies in its own, and what a strand pinched between two parts needs to sit between both. Costs one more pass over the triangles, about what the splat costs (0.34 ms at 96 on an 18,000-vertex body), and two more Resolution³ arrays of 4 bytes in each half. Empty: no parts, the field as without.",
+    },
   },
   compile(context): CompiledNodeDescription {
     const { nodeId, inputs, parameters } = readCompileInputs(context);
@@ -169,6 +194,21 @@ export const meshSdfNode: NodeDefinition = {
         `Raise Resolution to ${meshSdfMinimumResolution(bandCells)} or more, or lower Band Cells.`,
       );
     }
+
+    /* T2006b: the Part attribute, on the mesh edge, f32 or u32; refused by name otherwise. */
+    const partName = typeof parameters["part"] === "string" ? parameters["part"].trim() : "";
+    const partRef = partName === "" ? undefined : upstream.pairs[partName];
+    if (partName !== "" && (partRef === undefined || (partRef.type !== "f32" && partRef.type !== "u32"))) {
+      const scalars = Object.entries(upstream.pairs)
+        .filter(([, ref]) => ref.type === "f32" || ref.type === "u32")
+        .map(([name]) => name);
+      return refuse(
+        `Part is "${partName}", which ${partRef === undefined ? "the mesh does not carry" : `is ${partRef.type ?? "of no stated type"}, not f32 or u32`} (its f32 and u32 attributes: ${scalars.length === 0 ? "none" : scalars.join(", ")}).`,
+        "Name an f32 or u32 vertex attribute that holds each vertex's part (a kernel over the mesh can write one), or leave Part empty.",
+      );
+    }
+    const partType = partRef?.type as "f32" | "u32" | undefined;
+    const parts = partType !== undefined;
 
     const fill = readFlag(parameters, "fillInterior", true) === 1;
     /* T1966b: Build Once. The passes are BUILDS (`DispatchPassDescriptor.build`): the backend
@@ -221,7 +261,7 @@ export const meshSdfNode: NodeDefinition = {
       {
         kind: "dispatch",
         id: `${nodeId}:sdf:clear`,
-        shader: meshSdfClearWgsl(),
+        shader: meshSdfClearWgsl(parts),
         entryPoint: "main",
         workgroups: [sliceGroups, n, 1],
         buffers: [latticeWrite, { binding: "winding", resourceId: winding }],
@@ -232,7 +272,7 @@ export const meshSdfNode: NodeDefinition = {
       {
         kind: "dispatch",
         id: `${nodeId}:sdf:splat`,
-        shader: meshSdfSplatWgsl(),
+        shader: meshSdfSplatWgsl(partType),
         entryPoint: "main",
         workgroups: [Math.ceil(topology.triangles / MESH_SDF_SPLAT_WORKGROUP), 1, 1],
         buffers: [
@@ -240,11 +280,33 @@ export const meshSdfNode: NodeDefinition = {
           { binding: "indices", resourceId: topology.indexBuffer },
           latticeWrite,
           { binding: "winding", resourceId: winding },
+          ...(partRef === undefined ? [] : [attributeBinding("parts", partRef)]),
         ],
         uniforms,
         uniformBinding: "build",
         nodeId,
       },
+      /* T2006b: once every cell's nearest part is final, the nearest surface of any other part. */
+      ...(partRef === undefined || partType === undefined
+        ? []
+        : [
+            {
+              kind: "dispatch" as const,
+              id: `${nodeId}:sdf:other`,
+              shader: meshSdfOtherWgsl(partType),
+              entryPoint: "main",
+              workgroups: [Math.ceil(topology.triangles / MESH_SDF_SPLAT_WORKGROUP), 1, 1] as const,
+              buffers: [
+                attributeBinding("positions", position),
+                { binding: "indices", resourceId: topology.indexBuffer },
+                latticeWrite,
+                attributeBinding("parts", partRef),
+              ],
+              uniforms,
+              uniformBinding: "build",
+              nodeId,
+            },
+          ]),
       {
         kind: "dispatch",
         id: `${nodeId}:sdf:sign`,
@@ -262,7 +324,7 @@ export const meshSdfNode: NodeDefinition = {
             {
               kind: "dispatch" as const,
               id: `${nodeId}:sdf:resolve`,
-              shader: meshSdfResolveWgsl(),
+              shader: meshSdfResolveWgsl(parts),
               entryPoint: "main",
               workgroups: [sliceGroups, n, 1] as const,
               buffers: [latticeWrite, { binding: "seeds", resourceId: last }],
@@ -294,14 +356,23 @@ export const meshSdfNode: NodeDefinition = {
         // reader leaves it as next frame's read half, which is what `sdfPrevAt` reads. Build
         // Once: one buffer, built once.
         once
-          ? { kind: "buffer", key: POINT_STORAGE_KEY, stride: 4, capacity: meshSdfWords(n) }
-          : { kind: "bufferPair", key: POINT_STORAGE_KEY, stride: 4, capacity: meshSdfWords(n) },
+          ? { kind: "buffer", key: POINT_STORAGE_KEY, stride: 4, capacity: meshSdfWords(n, parts) }
+          : { kind: "bufferPair", key: POINT_STORAGE_KEY, stride: 4, capacity: meshSdfWords(n, parts) },
         { kind: "buffer", key: WINDING_KEY, stride: 4, capacity: cells },
         ...(fill ? [{ kind: "buffer" as const, key: SEEDS_KEY, stride: 4, capacity: cells }] : []),
       ],
       pointsets: {
         out: {
-          pairs: { [MESH_SDF_DISTANCE]: distance },
+          pairs: {
+            [MESH_SDF_DISTANCE]: distance,
+            // T2006b: the part keys and the other-part distances, named so a kernel knows the field has them.
+            ...(parts
+              ? {
+                  [MESH_SDF_PART]: { buffer: lattice, half, offset: meshSdfPartWord(n) * 4, bytes: cells * 4, type: "u32" },
+                  [MESH_SDF_OTHER]: { buffer: lattice, half, offset: meshSdfOtherWord(n) * 4, bytes: cells * 4, type: "f32" },
+                }
+              : {}),
+          },
           capacity: cells,
           topology: formatTopology({ kind: "grid", cols: n, rows: n, sheets: n, wrapU: false, wrapV: false }),
           lattice: { buffer: lattice, half, offset: 0 },
