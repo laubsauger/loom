@@ -487,6 +487,7 @@ export const DIAGNOSTIC_CLASSES: Readonly<Record<string, DiagnosticClassRow>> = 
   "node.port.duplicate": { class: "build" },
   "node.position": { class: "act" },
   "node.resolution.invalid": { class: "act" },
+  "node.scene.blend": { class: "never" },
   "node.scene.camera": { class: "notYet" },
   "node.scene.coverageLines": { class: "degraded" },
   "node.scene.empty": { class: "notYet" },

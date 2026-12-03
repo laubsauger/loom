@@ -31,6 +31,7 @@ import { LIGHT_CONE_EVERYWHERE, LIGHT_NO_CONE } from "../shaders/scene-lights.wg
 import {
   GLASS_BLIT_WGSL,
   SSAA_RESOLVE_WGSL,
+  TRANSPARENT_COMPOSITE_WGSL,
   GLASS_DOWN_WGSL,
   GLASS_PYRAMID_LEVELS,
   GLASS_VBLUR_WGSL,
@@ -1217,9 +1218,11 @@ const GEOMETRY_PARAMETERS: ParameterSchema = {
     options: [
       { value: "opaque", label: "Opaque" },
       { value: "additive", label: "Additive" },
+      /* T2002b: weighted blended order-independent transparency, points and beams. */
+      { value: "transparent", label: "Transparent" },
     ],
     description:
-      "Additive adds this geometry's colour onto what is already drawn — light on light — and stops writing depth so overlapping light sums instead of occluding. In every mode it is light, not a body: it still hides behind what is in front of it, and it leaves the Render's Depth output, its shadows and its ambient occlusion to what it glows over (In Depth Output brings back the first). A Surface drawn additively (T1411b) also comes after every opaque and glass geometry and writes no Normal or Albedo; points, beams and primitive instances draw in Scenes order, so list them after what they glow over.",
+      "Additive adds this geometry's colour onto what is already drawn — light on light — and stops writing depth so overlapping light sums instead of occluding. In every mode it is light, not a body: it still hides behind what is in front of it, and it leaves the Render's Depth output, its shadows and its ambient occlusion to what it glows over (In Depth Output brings back the first). A Surface drawn additively (T1411b) also comes after every opaque and glass geometry and writes no Normal or Albedo; points, beams and primitive instances draw in Scenes order, so list them after what they glow over. Transparent (points and beams, T2002b) adds its colour as Additive does AND hides Opacity of what is behind it — smoke and fog that dim the body behind them, not only brighten it — with no sorting: every transparent geometry of the Render is gathered into one weighted blended layer (McGuire and Bavoil 2013) laid over the finished picture, so two splats read the same whichever is drawn first. It is still light and not a body everywhere else, as Additive is.",
   },
   inDepthOutput: {
     type: "boolean",
@@ -1227,8 +1230,8 @@ const GEOMETRY_PARAMETERS: ParameterSchema = {
     default: false,
     compileTime: true,
     description:
-      "B256, additive geometry only. Off: the Render's Depth output holds what this light glows over, which is what haze, focus and screen-space occlusion want of dust, sparks and glows. On: its own depth is written there, though it still hides nothing and casts nothing — for a light-only Render whose depth a later pass composites by (a beam placed in front of or behind a raymarched room).",
-    inactiveWhen: (values) => (values["blend"] === "additive" ? null : "An opaque geometry is always in the Depth output."),
+      "B256, additive and transparent geometry only. Off: the Render's Depth output holds what this light glows over, which is what haze, focus and screen-space occlusion want of dust, sparks and glows. On: its own depth is written there, though it still hides nothing and casts nothing — for a light-only Render whose depth a later pass composites by (a beam placed in front of or behind a raymarched room).",
+    inactiveWhen: (values) => (values["blend"] === "additive" || values["blend"] === "transparent" ? null : "An opaque geometry is always in the Depth output."),
   },
   /**
    * T2001b — SOFT DEPTH: an additive splat or beam fades into what stands behind it instead
@@ -1246,11 +1249,31 @@ const GEOMETRY_PARAMETERS: ParameterSchema = {
     inactiveWhen: (values) =>
       values["mode"] !== "points" && values["mode"] !== "beam"
         ? "Only points and beams fade into the scene behind them."
-        : values["blend"] === "additive"
+        : values["blend"] === "additive" || values["blend"] === "transparent"
           ? null
-          : "Only Additive light fades into the scene: an opaque splat is the scene.",
+          : "Only Additive or Transparent light fades into the scene: an opaque splat is the scene.",
     description:
-      "Points and Beam, Additive only: the distance, IN WORLD UNITS, over which a splat or beam fades out as it nears what is drawn behind it. Coverage is multiplied by (scene depth − its own depth) ÷ Soft Depth, held to 0..1, both measured along the camera's view, so fog that meets the floor or a body dissolves into it instead of being cut along a hard line. 0 is that hard cut, unchanged. The scene depth is the Render's own camera depth of its bodies (no additive geometry): its Depth output when that is on, read and held in floats (a half float holds it to about a thousandth of the distance: 5 mm at 5 m), else one more depth sweep of the scene, shared by every geometry that asks. In the Mirror Plane's picture, which has no depth of its own, the fade is to the plane.",
+      "Points and Beam, Additive or Transparent: the distance, IN WORLD UNITS, over which a splat or beam fades out as it nears what is drawn behind it. Coverage (and a transparent splat's Opacity with it) is multiplied by (scene depth − its own depth) ÷ Soft Depth, held to 0..1, both measured along the camera's view, so fog that meets the floor or a body dissolves into it instead of being cut along a hard line. 0 is that hard cut, unchanged. The scene depth is the Render's own camera depth of its bodies (no additive or transparent geometry): its Depth output when that is on, read and held in floats (a half float holds it to about a thousandth of the distance: 5 mm at 5 m), else one more depth sweep of the scene, shared by every geometry that asks. In the Mirror Plane's picture, which has no depth of its own, the fade is to the plane.",
+  },
+  /**
+   * T2002b — OPACITY, Blend Transparent only: how much of what is behind a splat its whole
+   * coverage hides. A value (a uniform); its Map is structural, as Size's is.
+   */
+  opacity: {
+    type: "number",
+    label: "Opacity",
+    default: 1,
+    min: 0,
+    max: 1,
+    range: "bounded",
+    inactiveWhen: (values) =>
+      values["blend"] !== "transparent"
+        ? "Only Blend: Transparent hides what is behind it."
+        : values["mode"] === "points" || values["mode"] === "beam"
+          ? null
+          : "Blend: Transparent draws points and beams.",
+    description:
+      "Blend: Transparent, points and beams: the share of what is behind it that a splat hides where its coverage is whole (Soft, Spherical and Soft Depth thin it as they thin the colour). The colour is added as Additive adds it, so 0 hides nothing and is Additive, and 1 hides everything behind it. In Map mode an f32 attribute (or one channel of a float vector) MULTIPLIES this per point, as it does Size: a puff's density, so a puff that has faded out of sight hides nothing either. Splats are gathered without sorting (weighted blended, McGuire and Bavoil 2013): what is behind them is dimmed exactly, by the product of what each hides, and where they overlap their colours are averaged weighted by how much each hides, so their order does not matter and a nearly opaque splat is not hidden by a faint one behind it, but neither hides the other by depth. In the Mirror Plane's picture they are laid over in their own order (no depth there to gather by).",
   },
   shape: {
     type: "enum",
@@ -1497,7 +1520,7 @@ export const geometryNode: NodeDefinition = {
     // retained static. `tint` (T478), `scale` (T721) and `orient` (T723) are the
     // mappable ones — and this list is the reason a new map cannot be half-added: a
     // parameter that grows a map binding without appearing here refuses itself.
-    const MAPPABLE = new Set(["tint", "scale", "orient", "instanceTranslate", "occlusion", "shadeNormal", "lineTangent", "lineAlong", "lineId"]);
+    const MAPPABLE = new Set(["tint", "scale", "opacity", "orient", "instanceTranslate", "occlusion", "shadeNormal", "lineTangent", "lineAlong", "lineId"]);
     const unhonoured = Object.keys(parameterMaps).filter((key) => !MAPPABLE.has(key)).sort();
     if (unhonoured.length > 0) {
       return {
@@ -1505,7 +1528,7 @@ export const geometryNode: NodeDefinition = {
         diagnostics: unhonoured.map((key) => ({
           severity: "error" as const,
           code: "node.parameter.map",
-          message: `Node "${nodeId}": ${key} is in map mode, but geometry maps only "tint", "scale", "orient" and "instanceTranslate", and in Lines mode "occlusion", "shadeNormal", "lineTangent", "lineAlong" and "lineId".`,
+          message: `Node "${nodeId}": ${key} is in map mode, but geometry maps only "tint", "scale", "opacity", "orient" and "instanceTranslate", and in Lines mode "occlusion", "shadeNormal", "lineTangent", "lineAlong" and "lineId".`,
           nodeId,
           suggestion: "Switch it back to Constant, or drive it through the value graph instead.",
         })),
@@ -1746,6 +1769,43 @@ export const geometryNode: NodeDefinition = {
     const resolvedScale = perAxisScale !== undefined ? { map: { ...perAxisScale, type: "vec3f" } } : resolveScalarMap(nodeId, parameterMaps["scale"], pointset, "points", "scale");
     if ("refusal" in resolvedScale) return resolvedScale.refusal;
     const scaleMap = resolvedScale.map;
+    /*
+     * T2002b — BLEND TRANSPARENT draws points and beams: the weighted blended layer gathers
+     * splats and ribbons, and a Surface, a line or an instance drawn so would be a body that
+     * hides nothing by depth. Refused by name (§V288), as is an Opacity map nothing reads.
+     */
+    const transparent = parameters["blend"] === "transparent";
+    if (transparent && mode !== "points" && mode !== "beam") {
+      return {
+        passes: [],
+        diagnostics: [
+          {
+            severity: "error",
+            code: "node.scene.blend",
+            message: `Node "${nodeId}": Blend: Transparent draws points and beams, and this geometry is ${mode === "instances" ? "instances" : mode === "lines" ? "lines" : "a surface"}.`,
+            nodeId,
+            suggestion: "Set Mode to Points or Beam, or Blend to Opaque or Additive.",
+          },
+        ],
+      };
+    }
+    if (parameterMaps["opacity"] !== undefined && !transparent) {
+      return {
+        passes: [],
+        diagnostics: [
+          {
+            severity: "error",
+            code: "node.parameter.map",
+            message: `Node "${nodeId}": opacity is in map mode, but only Blend: Transparent hides what is behind it; this geometry is drawn ${parameters["blend"] === "additive" ? "Additive" : "Opaque"} and would ignore it.`,
+            nodeId,
+            suggestion: "Set Blend to Transparent, or set Opacity back to Constant.",
+          },
+        ],
+      };
+    }
+    const resolvedOpacity = resolveScalarMap(nodeId, parameterMaps["opacity"], pointset, "points", "opacity");
+    if ("refusal" in resolvedOpacity) return resolvedOpacity.refusal;
+    const opacityMap = resolvedOpacity.map;
     if (mode === "lines" && scaleMap !== undefined && !isPackedType(scaleMap.type)) {
       return {
         passes: [],
@@ -2286,10 +2346,13 @@ export const geometryNode: NodeDefinition = {
               soft: Math.min(1, Math.max(0, readNumber(parameters, "soft", 0))),
               /* T940b: points-mode spherical splats. */
               ...(mode === "points" && parameters["spherical"] === true ? { spherical: true } : {}),
-              /* T2001b: additive points and beams only; 0 adds nothing, so the payload is the one it was. */
-              ...((mode === "points" || mode === "beam") && parameters["blend"] === "additive" && readNumber(parameters, "softDepth", 0) > 0
+              /* T2001b: additive points and beams only; 0 adds nothing, so the payload is the one it was.
+                 T2002b: and transparent ones. */
+              ...((mode === "points" || mode === "beam") && (parameters["blend"] === "additive" || transparent) && readNumber(parameters, "softDepth", 0) > 0
                 ? { softDepth: readNumber(parameters, "softDepth", 0) }
                 : {}),
+              /* T2002b: transparent only, so every other payload is the one it was. */
+              ...(transparent ? { opacity: Math.min(1, Math.max(0, readNumber(parameters, "opacity", 1))) } : {}),
             },
           }
         : {}),
@@ -2318,7 +2381,8 @@ export const geometryNode: NodeDefinition = {
               ...(lineFields.length === 0 ? {} : { fields: lineFields }),
             },
           }),
-      ...(parameters["blend"] === "additive" ? { blend: "additive" as const } : {}),
+      ...(parameters["blend"] === "additive" ? { blend: "additive" as const } : transparent ? { blend: "transparent" as const } : {}),
+      ...(opacityMap === undefined ? {} : { opacityAttribute: opacityMap }),
       ...(parameters["inDepthOutput"] === true ? { ownDepth: true as const } : {}),
       ...(parameters["shadowOnly"] === true ? { castOnly: true as const } : {}),
       /* T1988b: on (the default) adds nothing, so every payload is the one it was. */
@@ -4505,9 +4569,11 @@ export const renderNode: NodeDefinition = {
      * unless an additive geometry put its own depth there (In Depth Output), which a soft draw
      * would fade against. Otherwise one sweep of its own into 32-bit floats, shared by every
      * soft geometry, with every additive geometry left out. Nothing soft: no sweep.
+     * T2002b: a transparent geometry always reads it: its draw has no depth attachment of its
+     * own, so it hides behind the bodies by this map, a hard cut where it has no Soft Depth.
      */
     const softDepthMap = (() => {
-      if (!geometries.some(({ payload }) => payload.instance?.softDepth !== undefined && additiveLight(payload))) return undefined;
+      if (!geometries.some(({ payload }) => (payload.instance?.softDepth !== undefined && additiveLight(payload)) || transparentDraw(payload))) return undefined;
       const floats = format === "rgba16float" || format === "r32float";
       if (depthTarget !== undefined && floats && !geometries.some(({ payload }) => additiveLight(payload) && payload.ownDepth === true)) return depthTarget;
       const softTarget = `scratch:${nodeId}:softDepth`;
@@ -4827,19 +4893,27 @@ export const renderNode: NodeDefinition = {
         /* T2001b: SOFT DEPTH — the picture fades by the camera's scene depth; the mirror picture,
            which has none of its own, by its plane, along its own (mirrored) view. */
         const softDepth = additiveLight(payload) ? payload.instance?.softDepth : undefined;
-        const softMode = softDepth === undefined ? undefined : view.mirror ? (mirror === undefined ? undefined : ("plane" as const)) : softDepthMap === undefined ? undefined : ("map" as const);
+        /* T2002b: TRANSPARENT — in the camera's picture the draw accumulates into the Render's
+           transparent layer, which has no depth attachment, so it always reads the scene depth
+           (Soft Depth 0 is the hard cut, in the fragment); in the mirror picture it is laid over
+           in its own order, under the mirror's own depth. */
+        const oit = transparentDraw(payload) ? (view.mirror ? ("over" as const) : ("accumulate" as const)) : undefined;
+        const softMode =
+          oit === "accumulate"
+            ? softDepthMap === undefined ? undefined : ("map" as const)
+            : softDepth === undefined ? undefined : view.mirror ? (mirror === undefined ? undefined : ("plane" as const)) : softDepthMap === undefined ? undefined : ("map" as const);
         const softTexture = softMode === "map" && softDepthMap !== undefined ? { binding: "sceneDepthMap", resourceId: softDepthMap, sampled: "unfiltered" as const } : undefined;
         const softUniforms =
-          softMode === undefined || softDepth === undefined
+          softMode === undefined || (softDepth === undefined && oit !== "accumulate")
             ? {}
             : softMode === "map"
-              ? { depthRow: cameraDepthRow, softDepth: [softDepth, depthFar, ssaa ? 0.5 : 1, 0] }
+              ? { depthRow: cameraDepthRow, softDepth: [softDepth ?? 0, depthFar, ssaa ? 0.5 : 1, 0] }
               : (() => {
                   const forward = mirror?.forward ?? [0, 0, 0];
                   const eye = mirror?.eye ?? [0, 0, 0];
                   return {
                     depthRow: [forward[0], forward[1], forward[2], -(forward[0] * (eye[0] ?? 0) + forward[1] * (eye[1] ?? 0) + forward[2] * (eye[2] ?? 0))],
-                    softDepth: [softDepth, camera.ortho ? 1 : 0, 0, 0],
+                    softDepth: [softDepth ?? 0, camera.ortho ? 1 : 0, 0, 0],
                   };
                 })();
         let counted = countedByIndex.get(index);
@@ -4862,9 +4936,16 @@ export const renderNode: NodeDefinition = {
           /* T917: additive LIGHT — sums onto what is drawn and stops writing depth (it
              still tests), so overlapping beams add instead of fighting the z-buffer. */
           ...(payload.blend === "additive" ? { blend: "additive" as const, depthWrite: false } : {}),
+          /* T2002b: into the transparent layer, summed (it has no depth to write); in the mirror,
+             laid over what is drawn (premultiplied), under the mirror's depth, which it does not write. */
+          ...(oit === "accumulate" ? { blend: "additive" as const } : oit === "over" ? { blend: "premultiplied" as const, depthWrite: false } : {}),
           shader: text(() => sceneInstancesWgsl({
             model,
             lightCount: lights.length,
+            ...(oit === undefined ? {} : { transparent: oit }),
+            ...(payload.opacityAttribute === undefined
+              ? {}
+              : { pointOpacity: { type: payload.opacityAttribute.type, ...(payload.opacityAttribute.channel === undefined ? {} : { channel: payload.opacityAttribute.channel }) } }),
             ...(payload.instance?.spherical === true ? { sphericalPoints: true } : {}),
             ...(payload.colorAttribute === undefined ? {} : { pointColor: true }),
             /* T721: the per-point size factor, structural in the SAME way the tint is —
@@ -4921,6 +5002,7 @@ export const renderNode: NodeDefinition = {
               ? []
               : payload.group.binds.map((bind) => attributeBinding(`group_${bind.attribute}`, bind))),
             ...(selection === undefined ? [] : [{ binding: "visibleSlots", resourceId: selection.visible }]),
+            ...(payload.opacityAttribute === undefined || oit === undefined ? [] : [attributeBinding("pointOpacities", payload.opacityAttribute)]),
           ],
           uniforms: {
             viewProjection: view.viewProjection,
@@ -4956,6 +5038,7 @@ export const renderNode: NodeDefinition = {
             ...(projActive ? projectorUniforms : {}),
             ...mirrorPassUniforms,
             ...softUniforms,
+            ...(oit === undefined ? {} : { opacity: [payload.instance?.opacity ?? 1, 0, 0, 0] }),
           },
           ...(casting.length === 0 && environmentResource === undefined && !aoActive && !projActive && softTexture === undefined
             ? {}
@@ -5277,8 +5360,10 @@ export const renderNode: NodeDefinition = {
         mirror: true,
       };
       const firstDraw = passes.length;
-      for (const entry of mirrored) if (!additiveSurface(entry.payload)) emitGeometry(entry, entry.index, mirrorView);
+      /* T2002b: a transparent geometry is laid over the mirror picture last of all, over everything it veils. */
+      for (const entry of mirrored) if (!additiveSurface(entry.payload) && !transparentDraw(entry.payload)) emitGeometry(entry, entry.index, mirrorView);
       for (const entry of mirrored) if (additiveSurface(entry.payload)) emitGeometry(entry, entry.index, mirrorView);
+      for (const entry of mirrored) if (transparentDraw(entry.payload)) emitGeometry(entry, entry.index, mirrorView);
       /* The camera behind the plane: a value, so the draws stay in the plan and encode nothing (§V453). */
       if (mirror.behind) {
         for (let at = firstDraw; at < passes.length; at += 1) {
@@ -5343,6 +5428,8 @@ export const renderNode: NodeDefinition = {
       if (entry.payload.material.model === "glass") return;
       /* T1411b: additive surfaces draw LAST — see below the glass phase. */
       if (additiveSurface(entry.payload)) return;
+      /* T2002b: transparent geometry is gathered into the transparent layer, after all of it. */
+      if (transparentDraw(entry.payload)) return;
       emitGeometry(entry, index);
     });
 
@@ -5608,6 +5695,63 @@ export const renderNode: NodeDefinition = {
       emitGeometry(entry, index);
     });
 
+    /*
+     * T2002b — THE TRANSPARENT LAYER, last of everything the colour holds: weighted blended
+     * order-independent transparency (McGuire and Bavoil 2013), in one target and one draw a
+     * geometry. A splat of colour C (premultiplied by its coverage, as Additive adds it) and
+     * opacity a adds (C w, a w) to the layer, w = -ln(1 - a) / a, so the layer holds
+     * (sum C w, sum -ln(1 - a)). Their weight is the paper's with no depth term, and with it
+     * the paper's two sums are ONE: sum a w IS the optical depth whose exponential is the
+     * revealage, prod (1 - a) = exp(-sum -ln(1 - a)). So the second target and the second
+     * draw the paper needs (a product, which no additive blend makes) are not needed, and a
+     * splat costs what an additive one costs. The composite lays it over, premultiplied:
+     * colour sum C w x (1 - exp(-A)) / A, alpha 1 - exp(-A), for A = sum a w: one splat is
+     * exactly C + (1 - a) x behind, an opacity of 0 is exactly Additive, and the colours of
+     * overlapping splats are averaged by how much each hides, in any order.
+     * The layer has no depth: each draw tests itself against the scene depth (`softDepthMap`).
+     * Under SSAA it is the supersampled size and the composite is 1:1; under MSAA it is one
+     * sample a pixel, and the composite writes every sample.
+     * The layer reads nothing the colour holds, so it is drawn ahead of the backdrop (after
+     * the mirror phase, whose draws may have counted its points), and the composite closes the
+     * colour's own run of draws instead of opening another pass on it.
+     */
+    const transparentEntries = geometries.map((entry, index) => ({ entry, index })).filter(({ entry }) => transparentDraw(entry.payload));
+    if (transparentEntries.length > 0) {
+      const layer = `scratch:${nodeId}:transparent`;
+      scratch.push({ key: "transparent", scale: ssaa ? 2 : 1, format: "rgba16float" });
+      const layerFrom = passes.length;
+      passes.push({
+        kind: "draw",
+        id: `${nodeId}:transparent:clear`,
+        nodeId,
+        shader: GBUFFER_CLEAR_WGSL,
+        target: layer,
+        topology: "triangle-list",
+        instances: 1,
+        vertexCount: 6,
+        clear: true,
+      } as DrawPassDescriptor);
+      const layerView: DrawView = { ...mainView, id: "transparent", target: layer, samples: 1 };
+      for (const { entry, index } of transparentEntries) emitGeometry(entry, index, layerView);
+      const backdropAt = passes.findIndex((pass) => pass.id === `${nodeId}:backdrop`);
+      if (backdropAt < 0) throw new Error(`Render "${nodeId}": no backdrop pass to draw the transparent layer ahead of.`);
+      passes.splice(backdropAt, 0, ...passes.splice(layerFrom));
+      passes.push({
+        kind: "draw",
+        id: `${nodeId}:transparent:composite`,
+        nodeId,
+        shader: TRANSPARENT_COMPOSITE_WGSL,
+        target,
+        blend: "premultiplied",
+        depthWrite: false,
+        topology: "triangle-list",
+        instances: 1,
+        vertexCount: 6,
+        textures: [{ binding: "layer", resourceId: layer, sampled: "unfiltered" }],
+        clear: false,
+      } as DrawPassDescriptor);
+    }
+
     /* T1604b: the layers, each whole (see `layerDraws`). After the additive phase, so that
        with no glass in the scene the backdrop, the opaque draws and the additive ones are
        ONE run into the colour, with nothing of another target between them. */
@@ -5811,10 +5955,15 @@ const glassSurfaceDraw = (payload: GeometryPayload): boolean => (payload.mode ==
  * B256 — geometry of ANY mode drawn with Blend: Additive: light laid over the picture, not
  * a body. One predicate for every depth sweep, so a new mode cannot be a body by omission.
  * Glass keeps its own path (it refracts what is behind it, and its Blend is not read).
+ * T2002b: Blend: Transparent is light in every sweep too: it hides only what is behind it in
+ * the picture, and that only through the Render's transparent layer.
  */
 function additiveLight(payload: GeometryPayload): boolean {
-  return payload.blend === "additive" && payload.material.model !== "glass";
+  return (payload.blend === "additive" || payload.blend === "transparent") && payload.material.model !== "glass";
 }
+
+/** T2002b: a geometry the Render gathers into its transparent layer (points and beams; the Geometry refuses the rest). */
+const transparentDraw = (payload: GeometryPayload): boolean => payload.blend === "transparent" && payload.material.model !== "glass";
 
 function materialCompile(model: MaterialPayload["model"]) {
   return (context: Parameters<NodeDefinition["compile"]>[0]): CompiledNodeDescription => {

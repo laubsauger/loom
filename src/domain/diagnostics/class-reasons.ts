@@ -435,6 +435,7 @@ export const DIAGNOSTIC_CLASS_REASONS: Readonly<Record<string, string>> = {
   "node.port.duplicate": "a node definition the registry refuses at boot",
   "node.position": "the patch operation's input",
   "node.resolution.invalid": "the patch operation's input",
+  "node.scene.blend": "Blend: Transparent on a geometry that is not points or beams: nothing gathers it",
   "node.scene.camera": "no camera named yet",
   "node.scene.coverageLines": "a material that cuts, on lines: cut in the picture, whole in the shadow and the depth",
   "node.scene.empty": "no geometry named yet",
