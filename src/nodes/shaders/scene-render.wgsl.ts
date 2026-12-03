@@ -335,6 +335,19 @@ const SCATTER_DRAW_FIELDS = "  emission: vec4f,          // T2003b: rgb = Emissi
 export const SCATTER_WORKGROUP = 64;
 const SCATTER_VARYING = "  /* T2003b: the light scattered at the splat's centre, one value a splat. */\n  @location(5) @interpolate(flat) scatter: vec3f,\n";
 const SCATTER_LIT_FROM_VARYING = "  /* T2003b: with Spherical, the way that light arrives from, on screen (right, up). */\n  @location(6) @interpolate(flat) litFrom: vec2f,\n";
+/**
+ * T940b: a Spherical splat's coverage at `r2d`, its distance from the centre over its radius:
+ * (1 − r) ÷ Soft, and at Soft 0 the hard disc, 1 where r ≤ 1 and 0 outside. Found under T2015b:
+ * Soft 0 took the square profile's "coverage 1", so the whole card was drawn, corners and all.
+ * Above 0 the value is the one it was. Round Lit and Even share it, to the byte.
+ */
+const ROUND_COVER_WGSL = "select(select(0.0, 1.0, r2d <= 1.0), clamp((1.0 - r2d) / max(soft, 1e-4), 0.0, 1.0), soft > 0.0)";
+/**
+ * Where a Spherical splat covers nothing its card draws nothing. An opaque draw replaces what is
+ * there, so without this it wrote its corners black (and their depth) over what was behind;
+ * Additive and Transparent add nothing there either way. The depth sweep discards on its own.
+ */
+const ROUND_DISCARD_WGSL = "  /* Outside the round splat the card draws nothing (an opaque one would write its corners). */\n  if (cover <= 0.0) { discard; }\n";
 const MIRROR_TRAVEL_WGSL = `/* T1915b: how far the mirrored ray runs from the plane to this place, coded t / (1 + t).
    The ray is the one toward the mirrored eye: it crosses the plane where the reflection is seen. */
 fn mirrorTravel(world: vec3f) -> f32 {
@@ -3050,7 +3063,7 @@ function buildSceneInstancesWgsl(options: {
    * shader that lights each point ONCE, at its place (the splat's centre): every Light in
    * Single mode (`lightCount`) through a Henyey-Greenstein phase and each casting light's
    * shadow map there (the shadow options), into `scatterLights` (with `sphericalPoints`, the
-   * way that light arrives from beside it). The draw's six vertices and its mirror picture's
+   * way that light arrives from beside it, unless `evenPoints`). The draw's six vertices and its mirror picture's
    * read it, so a splat is lit once a picture and not once a vertex.
    */
   scatterLight?: boolean;
@@ -3144,6 +3157,12 @@ function buildSceneInstancesWgsl(options: {
    * byte changes (§V309).
    */
   sphericalPoints?: boolean;
+  /**
+   * T2015b: with `sphericalPoints`, the Geometry's Shade: Even. The coverage is the round one,
+   * to the byte, and there is no lit side: not the tint alpha's azimuth, and under Scatter not
+   * the way the light arrives (the pass gathers none). Absent, not one byte changes (§V309).
+   */
+  evenPoints?: boolean;
   /** T1940b: the Render's Shading is Physical (`PHYSICAL_DIFFUSE`). Absent: the text byte for byte. */
   physical?: boolean;
   /**
@@ -3195,6 +3214,8 @@ function buildSceneInstancesWgsl(options: {
   const pointColor = options.pointColor === true;
   const billboard = options.billboard === true;
   const spherical = options.sphericalPoints === true && billboard;
+  /* T2015b: a round splat with a lit side (Shade: Round Lit); Shade: Even is the round coverage alone. */
+  const roundLit = spherical && options.evenPoints !== true;
   /* T2003b: the depth sweep shares the vertices and reads no light. */
   const scatter = options.model === "scatter" && options.cameraDepth !== true;
   if (scatter && (!billboard || glass !== undefined)) throw new Error("sceneInstancesWgsl: the Scatter model lights billboards (Geometry Mode: Points) only; the Render refuses it on the rest.");
@@ -3429,7 +3450,7 @@ ${
    * Lambertian card's (T1940b). A volume has no slope, so the lookups' bias is the least a
    * receiver takes (`lambert` 1). Density multiplies the sum; `scatter.x` is g.
    *
-   * With Spherical, it also gathers the way the light arrives from (`toward`: each light's way,
+   * With Spherical (Shade: Round Lit), it also gathers the way the light arrives from (`toward`: each light's way,
    * weighted by the luminance it gives), which the vertex stage hands the fragments as seen on
    * screen: the mote's lit side, where a stock material reads a kernel's azimuth off the tint.
    */
@@ -3449,7 +3470,7 @@ ${POINT_FALLOFF_WGSL}${spotLights.has(index) ? spotConeWgsl(index) : ""}    }
 ${shadowSlotOf(index) >= 0 ? `    let lambert = 1.0;\n${shadowFactor(index, "centre")}` : ""}    let radiance = lightColor.rgb * lightMeta.y * attenuation${shadowSlotOf(index) >= 0 ? " * shadow" : ""};
     let phaseDen = max(1.0 + g2 - 2.0 * g * dot(-toLight, viewDir), 1e-6);
 ${
-  spherical
+  roundLit
     ? `    let term = radiance * ((1.0 - g2) / (phaseDen * sqrt(phaseDen)))${diffuseScale};
     scattered += term;
     *toward += toLight * dot(term, vec3f(0.2126, 0.7152, 0.0722));
@@ -3460,7 +3481,7 @@ ${
 `;
   const scatterFunction = scatter && options.scatterLight === true
     ? `
-fn scatterAt(centre: vec3f${spherical ? ", toward: ptr<function, vec3f>" : ""}) -> vec3f {
+fn scatterAt(centre: vec3f${roundLit ? ", toward: ptr<function, vec3f>" : ""}) -> vec3f {
   let viewDir = normalize(params.eye.xyz - centre);
   let g = params.scatter.x;
   let g2 = g * g;
@@ -3485,7 +3506,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   let index = id.x;
   if (index >= params.points) { return; }
 ${
-  spherical
+  roundLit
     ? `  var toward = vec3f(0.0);
   scatterLights[2u * index] = vec4f(scatterAt(positions[index], &toward), 0.0);
   scatterLights[2u * index + 1u] = vec4f(toward, 0.0);`
@@ -3538,7 +3559,7 @@ ${glassFragmentWgsl(glass, Array.from({ length: lightCount }, (_, index) => ligh
       ? finish("albedo.rgb * cover")
       : scatter
       ? /* T2003b: the light the Scatter pass found at its centre, in this point's colour, and its own glow. */
-        finish(`(albedo.rgb * input.scatter${spherical ? " * litSide" : ""} + params.emission.rgb * input.tint.rgb) * cover`)
+        finish(`(albedo.rgb * input.scatter${roundLit ? " * litSide" : ""} + params.emission.rgb * input.tint.rgb) * cover`)
       : `${aoLookup}  let ambient = params.ambientColor.rgb * params.ambientColor.a${aoTerm};
   var lit = albedo.rgb * ambient;
 ${
@@ -3576,7 +3597,7 @@ struct VertexOut {
      billboard corner), y the ALONG one. What the soft profile falls off over; solid
      shapes carry zero and are untouched. */
   @location(3) profile: vec2f,
-${opacityVarying}${scatter ? `${SCATTER_VARYING}${spherical ? SCATTER_LIT_FROM_VARYING : ""}` : ""}};
+${opacityVarying}${scatter ? `${SCATTER_VARYING}${roundLit ? SCATTER_LIT_FROM_VARYING : ""}` : ""}};
 ${group.declarations}
 
 ${INSTANCE_SHAPES_WGSL}
@@ -3629,8 +3650,9 @@ ${opacityOut}  return out;`
 ${opacityOut}${
           !scatter
             ? ""
-            : spherical
-              ? "  out.scatter = scatterLights[2u * instance].rgb;\n  let toward = scatterLights[2u * instance + 1u].xyz;\n  out.litFrom = vec2f(dot(toward, params.billboardRight.xyz), dot(toward, params.billboardUp.xyz));\n"
+            : roundLit
+              ? /* T2015b: over the way's own length, so `litFrom`'s length is the share of it that lies across the screen. */
+                "  out.scatter = scatterLights[2u * instance].rgb;\n  let toward = scatterLights[2u * instance + 1u].xyz;\n  out.litFrom = vec2f(dot(toward, params.billboardRight.xyz), dot(toward, params.billboardUp.xyz)) / max(length(toward), 1e-30);\n"
               : "  out.scatter = scatterLights[instance].rgb;\n"
         }  return out;`
       : `  let shape = u32(params.instance.y);
@@ -3672,18 +3694,20 @@ fn fs(input: VertexOut) -> @location(0) vec4f {
      so an additive draw sums light and never fringes. */
   let soft = params.instance.w;
 ${
-    spherical
+    roundLit
       ? `  /* T940b: a round splat with a lit and an unlit side. */
   let r2d = length(input.profile);
-  var cover = select(1.0, clamp((1.0 - r2d) / max(soft, 1e-4), 0.0, 1.0), soft > 0.0);
-${transparent === undefined ? "" : "  let shapeCover = cover;\n"}${
+  var cover = ${ROUND_COVER_WGSL};
+${options.cameraDepth === true ? "" : ROUND_DISCARD_WGSL}${transparent === undefined ? "" : "  let shapeCover = cover;\n"}${
         scatter
           ? `  let sphereN = vec3f(input.profile, sqrt(max(0.0, 1.0 - dot(input.profile, input.profile))));
-  /* T2003b: lit from the side its lights arrive from at its centre, as the screen sees it; from
-     straight in front or behind (or no light), from the eye's side. The light it scatters has
-     the side; its own glow does not. */
-  let sphereL = normalize(vec3f(input.litFrom / max(length(input.litFrom), 1e-6), 0.55));
-  let litSide = 0.25 + 0.75 * max(dot(sphereN, sphereL), 0.0);
+  /* T2003b: lit from the side its lights arrive from at its centre, as the screen sees it.
+     T2015b: by the share of that way that lies across the screen (the length of litFrom), so
+     light from straight in front or behind (or none) lights it evenly and the side fades in as
+     the light turns across. The light it scatters has the side; its own glow does not. */
+  let litShare = min(length(input.litFrom), 1.0);
+  let sphereL = normalize(vec3f(input.litFrom / max(litShare, 1e-6), 0.55));
+  let litSide = mix(1.0, 0.25 + 0.75 * max(dot(sphereN, sphereL), 0.0), litShare);
 `
           : `  let sphereN = vec3f(input.profile, sqrt(max(0.0, 1.0 - dot(input.profile, input.profile))));
   /* The alpha is a NORMALIZED azimuth (0..1 = -PI..PI) — the colour pipeline clamps
@@ -3693,6 +3717,11 @@ ${transparent === undefined ? "" : "  let shapeCover = cover;\n"}${
   cover = cover * (0.25 + 0.75 * max(dot(sphereN, sphereL), 0.0));
 `
       }`
+      : spherical
+      ? `  /* T2015b: a round splat, the same on every side (Shade: Even). */
+  let r2d = length(input.profile);
+  ${softDepth === undefined ? "let" : "var"} cover = ${ROUND_COVER_WGSL};
+${options.cameraDepth === true ? "" : ROUND_DISCARD_WGSL}${transparent === undefined ? "" : "  let shapeCover = cover;\n"}`
       : `  ${softDepth === undefined ? "let" : "var"} cover = select(1.0, clamp((1.0 - abs(input.profile.x)) / max(soft, 1e-4), 0.0, 1.0), soft > 0.0);
 ${transparent === undefined ? "" : "  let shapeCover = cover;\n"}`
   }${softDepthBlock}${options.cameraDepth ? `  if (cover <= 0.0) { discard; }

@@ -85,7 +85,33 @@ describe("T2003b: the Scatter model in the plan", () => {
   it("with Spherical the pass also writes the way the light arrives from, which the draw turns to the screen", () => {
     const plan = compileCurveGraph(graph({ geometry: { spherical: true } }), 64);
     expect(String(scatterPass(plan)?.shader)).toContain("scatterLights[2u * index + 1u] = vec4f(toward, 0.0);");
-    expect(String(litDraw(plan)?.shader)).toContain("out.litFrom = vec2f(dot(toward, params.billboardRight.xyz), dot(toward, params.billboardUp.xyz));");
+    /* T2015b: over the way's own length, so the side is as strong as the share of it across the screen. */
+    expect(String(litDraw(plan)?.shader)).toContain("out.litFrom = vec2f(dot(toward, params.billboardRight.xyz), dot(toward, params.billboardUp.xyz)) / max(length(toward), 1e-30);");
+  });
+
+  /* T2015b — Shade: Even is Spherical's round splat with no lit side, so its pass is the plain
+     one (the light, one row a point: no way the light arrives is gathered for nothing) and its
+     draw reads no side; the coverage is the same line as Round Lit's. */
+  it("with Shade: Even the pass is the plain one, the draw has no side, and the coverage is Round Lit's line", () => {
+    const even = compileCurveGraph(graph({ geometry: { spherical: true, shade: "even" } }), 64);
+    const roundLit = compileCurveGraph(graph({ geometry: { spherical: true } }), 64);
+    const square = compileCurveGraph(graph(), 64);
+    expect(said(even, "error")).toBe("");
+    expect(String(scatterPass(even)?.shader)).toBe(String(scatterPass(square)?.shader));
+    const draw = String(litDraw(even)?.shader);
+    expect(draw).toContain("out.scatter = scatterLights[instance].rgb;");
+    expect(draw).not.toContain("litFrom");
+    expect(draw).toContain("return vec4f((albedo.rgb * input.scatter + params.emission.rgb * input.tint.rgb) * cover, albedo.a * cover);");
+    const coverage = "cover = select(select(0.0, 1.0, r2d <= 1.0), clamp((1.0 - r2d) / max(soft, 1e-4), 0.0, 1.0), soft > 0.0);\n  /* Outside the round splat the card draws nothing (an opaque one would write its corners). */\n  if (cover <= 0.0) { discard; }";
+    expect(draw).toContain(coverage);
+    expect(String(litDraw(roundLit)?.shader)).toContain(coverage);
+  });
+
+  it("Shade is inert without Spherical, and Round Lit is what a document without it draws: the same plan, to the byte", () => {
+    const passes = (geometry: Record<string, unknown>): string => JSON.stringify(compileCurveGraph(graph({ geometry }), 64).passes);
+    expect(passes({ shade: "even" })).toBe(passes({}));
+    expect(passes({ spherical: true, shade: "roundLit" })).toBe(passes({ spherical: true }));
+    expect(passes({ spherical: true, shade: "even" })).not.toBe(passes({ spherical: true }));
   });
 
   it("every value of the model is a value: changing one changes no shader text", () => {

@@ -309,8 +309,10 @@ describe("T2003b: per point, and with the Geometry's Blend and Spherical", () =>
      0.25 + 0.75 x max(N . L, 0), N the mote's normal at the pixel and L the way its light arrives
      from as the screen sees it, lifted toward the eye (0.55 out of the screen), as T940b's mote is
      lit from a kernel's azimuth. Here that way is the lights': the tint's alpha (0.25, an azimuth
-     from below to a stock material) changes nothing. */
-  const motes = (light: Record<string, unknown>, scatter: Record<string, unknown> = {}) =>
+     from below to a stock material) changes nothing. T2015b: the side is mixed in by the share s
+     of that way that lies across the screen (1 - s) + s x (0.25 + 0.75 x max(N . L, 0)), so light
+     along the view lights it evenly. */
+  const motes = (light: Record<string, unknown>, scatter: Record<string, unknown> = {}, geometry: Record<string, unknown> = {}) =>
     picture({
       splats: [
         {
@@ -318,34 +320,80 @@ describe("T2003b: per point, and with the Geometry's Blend and Spherical", () =>
           name: "a",
           at: [LEFT, RIGHT],
           attributes: [{ name: "tint", type: "vec4f", values: [[1, 1, 1, 0.25], [1, 1, 1, 0.25]] }],
-          geometry: { spherical: true, soft: 1, tint: { mode: "map", bindings: { map: { kind: "map", attribute: "tint" }, static: { kind: "static", value: [1, 1, 1, 1] } } } },
+          geometry: { spherical: true, soft: 1, tint: { mode: "map", bindings: { map: { kind: "map", attribute: "tint" }, static: { kind: "static", value: [1, 1, 1, 1] } } }, ...geometry },
         },
       ],
       scatter: { anisotropy: 0, ...scatter },
       lights: { light_key: light },
     });
-  /** A mote of light `value` at x = -1 or +1, lit from `screen` (right, up) on the screen, glowing `glow` on every side. */
-  const mote = (centre: Vec3, value: number, screen: readonly [number, number], glow = 0) => {
-    const light = unit([screen[0], screen[1], 0.55]);
+  /**
+   * A mote of light `value` at x = -1 or +1, glowing `glow` on every side. `screen` (right, up) is
+   * the way its light arrives from (a unit vector) as the screen sees it: its length is the share
+   * across the screen. `null`: Shade: Even, no side.
+   */
+  const mote = (centre: Vec3, value: number, screen: readonly [number, number] | null, glow = 0) => {
+    const share = screen === null ? 0 : Math.hypot(screen[0], screen[1]);
+    const light = screen === null || share === 0 ? ([0, 0, 1] as Vec3) : unit([screen[0] / share, screen[1] / share, 0.55]);
     return (column: number, row: number): Rgb => {
       const x = (-2 + (column + 0.5) / 16 - centre[0]) / 0.5;
       const y = (2 - (row + 0.5) / 16 - centre[1]) / 0.5;
       const r = Math.hypot(x, y);
       const normal: Vec3 = [x, y, Math.sqrt(Math.max(0, 1 - r * r))];
-      return grey(Math.min(1, Math.max(0, 1 - r)) * (value * (0.25 + 0.75 * Math.max(dot(normal, light), 0)) + glow));
+      const side = 1 - share + share * (0.25 + 0.75 * Math.max(dot(normal, light), 0));
+      return grey(Math.min(1, Math.max(0, 1 - r)) * (value * side + glow));
     };
   };
+  /* The lamp at (3, 0, 0), inverse square: 3.2 / 16 at the left mote and 3.2 / 4 at the right. Emission 0.1 on every side. */
+  const LAMP_RIGHT = { kind: "point", position: [3, 0, 0], falloff: "inverseSquare", intensity: 3.2 } as const;
 
   it("Spherical: a lamp to the right lights each mote by its own falloff, on its right, and not by the tint's alpha; its glow has no side", async () => {
-    /* The lamp at (3, 0, 0), inverse square: 3.2 / 16 at the left mote and 3.2 / 4 at the right. Emission 0.1 on every side. */
-    const at = await motes({ kind: "point", position: [3, 0, 0], falloff: "inverseSquare", intensity: 3.2 }, { emissionStrength: 0.1 });
+    const at = await motes(LAMP_RIGHT, { emissionStrength: 0.1 });
     expect(wrongPixels(at, -1, mote(LEFT, 0.2, [1, 0], 0.1))).toEqual([]);
     expect(wrongPixels(at, 1, mote(RIGHT, 0.8, [1, 0], 0.1))).toEqual([]);
   }, 120_000);
 
-  it("Spherical: a sun straight behind lights the motes from the eye's side, brightest in the middle", async () => {
-    const at = await motes({ kind: "directional", direction: [0, 0, 1], intensity: 0.8 });
+  /* T2015b: was "from the eye's side, brightest in the middle": a way with no length on the screen
+     gave the side of a fixed lift toward the eye, and one just off the axis a whole side, picked by
+     a vector of almost no length. */
+  it.each([
+    ["straight behind", [0, 0, 1]],
+    ["straight in front", [0, 0, -1]],
+  ] as const)("Spherical: a sun %s has no side on the screen, so the motes are lit evenly", async (_, direction) => {
+    const at = await motes({ kind: "directional", direction, intensity: 0.8 });
     expect(wrongPixels(at, -1, mote(LEFT, 0.8, [0, 0]))).toEqual([]);
     expect(wrongPixels(at, 1, mote(RIGHT, 0.8, [0, 0]))).toEqual([]);
+  }, 120_000);
+
+  it("Spherical: a sun halfway between the right and the eye lights the side by its share across the screen, cos 45 degrees", async () => {
+    /* It arrives from (1, 0, 1) / sqrt 2: on the screen (sqrt 1/2, 0). */
+    const at = await motes({ kind: "directional", direction: [-1, 0, -1], intensity: 0.8 });
+    expect(wrongPixels(at, -1, mote(LEFT, 0.8, [Math.SQRT1_2, 0]))).toEqual([]);
+    expect(wrongPixels(at, 1, mote(RIGHT, 0.8, [Math.SQRT1_2, 0]))).toEqual([]);
+  }, 120_000);
+
+  it("Shade: Even, under the same lamp: the same round splat with no dark side, where Round Lit's left half is dark", async () => {
+    const roundLit = await motes(LAMP_RIGHT, { emissionStrength: 0.1 });
+    const even = await motes(LAMP_RIGHT, { emissionStrength: 0.1 }, { shade: "even" });
+    expect(wrongPixels(even, -1, mote(LEFT, 0.2, null, 0.1))).toEqual([]);
+    expect(wrongPixels(even, 1, mote(RIGHT, 0.8, null, 0.1))).toEqual([]);
+    /* Read off the pictures: a pixel left of the right mote's centre and its mirror to the right (columns
+       44 and 51, row 31): Even's two are one value, Round Lit's left one is darker than its right and than Even's. */
+    const [left, right] = [44, 51] as const;
+    expect(Math.abs((even(left, 31)[0] ?? NaN) - (even(right, 31)[0] ?? NaN))).toBeLessThanOrEqual(2 * TOLERANCE_CROSS_GPU_HDR * (even(right, 31)[0] ?? NaN));
+    expect(roundLit(left, 31)[0]).toBeLessThan(0.75 * (roundLit(right, 31)[0] ?? NaN));
+    expect(roundLit(left, 31)[0]).toBeLessThan(0.75 * (even(left, 31)[0] ?? NaN));
+  }, 120_000);
+
+  it("Shade: Even under Blend Transparent: the scattered light and the Opacity both take the round coverage", async () => {
+    const at = await picture({
+      splats: [{ name: "a", at: RIGHT, geometry: { spherical: true, shade: "even", soft: 1, blend: "transparent", opacity: 0.5 } }],
+      scatter: { anisotropy: 0.6, density: 0.1 },
+      lights: { light_sun: { kind: "directional", direction: [0, 0, 1], intensity: 1 } },
+      render: { background: [0.5, 0.5, 0.5, 1] },
+    });
+    const behind = at(30, 32)[0] ?? NaN;
+    const light = 0.1 * phase(0.6, cosineAt([0, 0, 1], RIGHT));
+    const round = mote(RIGHT, 1, null);
+    expect(wrongPixels(at, 1, (column, row) => grey((round(column, row)[0] ?? NaN) * light + (1 - 0.5 * (round(column, row)[0] ?? NaN)) * behind), 2 * TOLERANCE_CROSS_GPU_HDR)).toEqual([]);
   }, 120_000);
 });

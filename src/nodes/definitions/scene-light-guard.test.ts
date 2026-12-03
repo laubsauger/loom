@@ -373,12 +373,16 @@ describe("B260: no lit fragment function chains more sources than the threshold"
  * (surface) 0a30e1c7e99402f8, every feature, instanced (surface) 8ae2e917d13005f8, pbr file
  * mesh with surface rows (surface) 882b3be7e1385d85, pbr mesh instances (surface)
  * 533bd896e271481b, phong Material WGSL on a mesh (surface) 0a1b8f7b777bb996.
+ *
+ * The Spherical Soft 0 fix (found under T2015b, 2026-12-03) made it for pbr billboards,
+ * spherical: Soft 0 is the hard disc, and the card draws nothing outside it (a discard). No
+ * light block moved. Before: 2215c8101ed245ef.
  */
 const TEXT_AT_AND_BELOW_THE_THRESHOLD: Readonly<Record<string, string>> = {
   "instances: every feature": "0a2452df9f320a11", // VNB11, T1967b
   "instances: lambert boxes": "03903930417c5c01", // T1967b
   "instances: pbr beams": "831d2ff6f09be149", // T1967b
-  "instances: pbr billboards, spherical": "2215c8101ed245ef", // T1967b
+  "instances: pbr billboards, spherical": "6ff1be7089a3ca91", // T1967b, Spherical Soft 0 (T2015b)
   "instances: pbr boxes": "51f3a2178b9aa1c3", // T1967b
   "instances: pbr boxes, many projectors": "4ed97fd0c42a7e32", // VNB11, T1967b
   "instances: phong boxes": "4b09c61be7ec190f", // T1967b

@@ -1171,8 +1171,26 @@ const GEOMETRY_PARAMETERS: ParameterSchema = {
     default: false,
     compileTime: true,
     description:
-      "T940b: points mode — each billboard reads as a tiny lit sphere: a round splat (coverage (1 − r) ÷ Soft of its radius, hard at Soft 0) times a shaded side, 0.25 + 0.75 × the lambert of a sphere lit from the azimuth the tint attribute's ALPHA carries (0..1 is −π..π; a kernel writes the direction light arrives from); under a Material · Scatter, from the side the Render's lights arrive from at the splat's centre, and the alpha is not read (T2003b). Squares become motes. Works over a counted pointset (a Point Kernel (Advanced)): only live points are drawn.",
+      "T940b: points mode — each billboard reads as a tiny lit sphere: a round splat (coverage (1 − r) ÷ Soft of its radius, hard at Soft 0) times a shaded side, 0.25 + 0.75 × the lambert of a sphere lit from the azimuth the tint attribute's ALPHA carries (0..1 is −π..π; a kernel writes the direction light arrives from); under a Material · Scatter, from the side the Render's lights arrive from at the splat's centre, and the alpha is not read (T2003b). There the side is as strong as the share of that light's way that lies across the screen: light from straight in front or behind lights the mote evenly (T2015b). Squares become motes. Shade: Even keeps the round splat and drops the shaded side. Works over a counted pointset (a Point Kernel (Advanced)): only live points are drawn.",
     inactiveWhen: (values) => (values["mode"] === "points" ? null : "Only points draw spherical splats."),
+  },
+  /**
+   * T2015b — SHADE: a Spherical splat with or without its lit side. Round Lit is the default
+   * and adds nothing to the payload, so every stored document draws what it drew.
+   */
+  shade: {
+    type: "enum",
+    label: "Shade",
+    default: "roundLit",
+    compileTime: true,
+    options: [
+      { value: "roundLit", label: "Round Lit" },
+      { value: "even", label: "Even" },
+    ],
+    inactiveWhen: (values) =>
+      values["mode"] !== "points" ? "Only points draw spherical splats." : values["spherical"] === true ? null : "Only a Spherical splat has a lit side.",
+    description:
+      "Points with Spherical: how the round splat is shaded. Round Lit is Spherical's mote, with a lit and a dark side. Even is the same round splat, coverage (1 − r) ÷ Soft, with no side: its colour (under a Material · Scatter, the light at its centre) times that coverage; the tint's alpha is not read as a direction. For many small motes seen together, such as a coat of fog, where a dark side on each adds grain. Opacity, Soft Depth, the mirror picture and the Depth output take the same coverage in both.",
   },
   taper: {
     type: "number",
@@ -1426,7 +1444,7 @@ export const geometryNode: NodeDefinition = {
    * for on every call, for all 107 nodes.
    */
   description:
-    "Binds a point set and a material into one renderable object a Render lists by name. Mode decides what the points become: Surface skins them into a mesh over their grid topology, or draws a mesh's triangles (Normals: From Triangles recomputes its smooth normals each frame from the positions, for a mesh a Point Kernel deformed); INSTANCES draws one primitive at every point — N copies of one shape from ONE node, never N nodes — a quad, box or octahedron, or with Shape: Mesh ANY MESH wired to Shape Mesh (a Mesh File In with Frame: Object), lit, shadowed and Material · WGSL-shaded as a Surface is; Size, Orient, Tint and Instance Translate take per-point values in Map mode; Points draws a camera-facing billboard per point: a square splat of half-width Size, with Soft a falloff across it and with Spherical a round, shaded mote; a population that is born and dies (a Point Kernel (Advanced), which carries a live count) is drawn by Instances and by Points, its live points only; Beam draws a quad spanning position to the Endpoint attribute, for streaks and rays; LINES draws every strip of the points' claim (Topology: Strips, a Curve, a Rope, a kernel's strips; a grid's rows) as a ribbon that turns to face the camera, 125,000 lines of 8 points in one draw: hair, fur, cables, trails. Size is the radius (Map: an f32 per point multiplies it, the `width` of the line there), Tip Width and Taper From thin it toward the last point, Min Pixel Width keeps a thin line whole, Density draws a share of the lines (Keep Coverage widens the rest), and Subdivisions 2 to 4 draws each line as a smooth curve through its points. Lines are lit as round tubes by a PBR, Phong or Unlit material and as FIBERS by a Material · Hair, take Material · WGSL (which reads s.tangent, s.along, s.across) and the object Transform. What a line's points carry reaches the material by name, in Map mode: Tint, Occlusion (light kept per point), Shade Normal (the body's normal, so a coat has form), Tangent, Along and Id; each has a default when unmapped. Lines CAST AND RECEIVE SHADOWS (the ribbon faces the light in the light's own map; Shadow Density sets how dark a coat of very thin lines casts), and are in the Depth output and the occlusion prepass. A casting point light draws the lines six times, once a cube face: use a directional key for a dense coat. Tint multiplies the material's base colour per object (1,1,1,1 = inherit, visibly). Translate, Rotate, Scale and Pivot move a Surface or mesh instances as ONE OBJECT: a matrix on every draw (colour, G-buffer, shadows), not a kernel; primitives, points and beams ignore them. Blend: Opaque is a body; Additive is light: no depth, no shadow.",
+    "Binds a point set and a material into one renderable object a Render lists by name. Mode decides what the points become: Surface skins them into a mesh over their grid topology, or draws a mesh's triangles (Normals: From Triangles recomputes its smooth normals each frame from the positions, for a mesh a Point Kernel deformed); INSTANCES draws one primitive at every point — N copies of one shape from ONE node, never N nodes — a quad, box or octahedron, or with Shape: Mesh ANY MESH wired to Shape Mesh (a Mesh File In with Frame: Object), lit, shadowed and Material · WGSL-shaded as a Surface is; Size, Orient, Tint and Instance Translate take per-point values in Map mode; Points draws a camera-facing billboard per point: a square splat of half-width Size, with Soft a falloff across it and with Spherical a round, shaded mote (Shade: Even, round and evenly lit); a population that is born and dies (a Point Kernel (Advanced), which carries a live count) is drawn by Instances and by Points, its live points only; Beam draws a quad spanning position to the Endpoint attribute, for streaks and rays; LINES draws every strip of the points' claim (Topology: Strips, a Curve, a Rope, a kernel's strips; a grid's rows) as a ribbon that turns to face the camera, 125,000 lines of 8 points in one draw: hair, fur, cables, trails. Size is the radius (Map: an f32 per point multiplies it, the `width` of the line there), Tip Width and Taper From thin it toward the last point, Min Pixel Width keeps a thin line whole, Density draws a share of the lines (Keep Coverage widens the rest), and Subdivisions 2 to 4 draws each line as a smooth curve through its points. Lines are lit as round tubes by a PBR, Phong or Unlit material and as FIBERS by a Material · Hair, take Material · WGSL (which reads s.tangent, s.along, s.across) and the object Transform. What a line's points carry reaches the material by name, in Map mode: Tint, Occlusion (light kept per point), Shade Normal (the body's normal, so a coat has form), Tangent, Along and Id; each has a default when unmapped. Lines CAST AND RECEIVE SHADOWS (the ribbon faces the light in the light's own map; Shadow Density sets how dark a coat of very thin lines casts), and are in the Depth output and the occlusion prepass. A casting point light draws the lines six times, once a cube face: use a directional key for a dense coat. Tint multiplies the material's base colour per object (1,1,1,1 = inherit, visibly). Translate, Rotate, Scale and Pivot move a Surface or mesh instances as ONE OBJECT: a matrix on every draw (colour, G-buffer, shadows), not a kernel; primitives, points and beams ignore them. Blend: Opaque is a body; Additive is light: no depth, no shadow.",
   // T1214: the tags named one of the four modes. A library search for "instances" or
   // "beam" found Render Instances and nothing else — this node does both.
   tags: ["3d", "scene", "geometry", "material", "surface", "instances", "points", "beam", "lines", "strands", "hair", "fur", "ribbon", "curve"],
@@ -2346,8 +2364,8 @@ export const geometryNode: NodeDefinition = {
               ...(mode === "beam" ? { taper: Math.min(1, Math.max(0, readNumber(parameters, "taper", 1))) } : {}),
               /* T917: the soft profile rides the instance vec4's spare w — zero new plumbing. */
               soft: Math.min(1, Math.max(0, readNumber(parameters, "soft", 0))),
-              /* T940b: points-mode spherical splats. */
-              ...(mode === "points" && parameters["spherical"] === true ? { spherical: true } : {}),
+              /* T940b: points-mode spherical splats. T2015b: Round Lit adds nothing, so the payload is the one it was. */
+              ...(mode === "points" && parameters["spherical"] === true ? { spherical: true, ...(parameters["shade"] === "even" ? { shade: "even" as const } : {}) } : {}),
               /* T2001b: additive points and beams only; 0 adds nothing, so the payload is the one it was.
                  T2002b: and transparent ones. */
               ...((mode === "points" || mode === "beam") && (parameters["blend"] === "additive" || transparent) && readNumber(parameters, "softDepth", 0) > 0
@@ -3893,7 +3911,7 @@ export const renderNode: NodeDefinition = {
             shader: text(() => sceneInstancesWgsl({
               model: "unlit", lightCount: 0, cameraDepth: true,
               ...(billboard ? { billboard: true } : { beam: true }),
-              ...(instance.spherical === true ? { sphericalPoints: true } : {}),
+              ...(instance.spherical === true ? { sphericalPoints: true, ...(instance.shade === "even" ? { evenPoints: true } : {}) } : {}),
               ...(payload.colorAttribute === undefined ? {} : { pointColor: true }),
               ...(payload.group === undefined || selection !== undefined ? {} : { group: payload.group }),
               ...(payload.scaleAttribute === undefined ? {} : {
@@ -4960,7 +4978,8 @@ export const renderNode: NodeDefinition = {
             ? {
                 resourceId: pointBufferId(nodeId, `${view.mirror ? "scatterMirror" : "scatter"}${index}`),
                 key: `${view.mirror ? "scatterMirror" : "scatter"}${index}`,
-                spherical: payload.instance?.spherical === true,
+                /* T2015b: the way the light arrives, which only a Round Lit mote's side reads. */
+                spherical: payload.instance?.spherical === true && payload.instance.shade !== "even",
               }
             : undefined;
         if (scatterLight !== undefined) {
@@ -5015,7 +5034,7 @@ export const renderNode: NodeDefinition = {
             ...(payload.opacityAttribute === undefined
               ? {}
               : { pointOpacity: { type: payload.opacityAttribute.type, ...(payload.opacityAttribute.channel === undefined ? {} : { channel: payload.opacityAttribute.channel }) } }),
-            ...(payload.instance?.spherical === true ? { sphericalPoints: true } : {}),
+            ...(payload.instance?.spherical === true ? { sphericalPoints: true, ...(payload.instance.shade === "even" ? { evenPoints: true } : {}) } : {}),
             ...(payload.colorAttribute === undefined ? {} : { pointColor: true }),
             /* T721: the per-point size factor, structural in the SAME way the tint is —
                a binding either exists or it does not, and the shader is generated for it. */
