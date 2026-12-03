@@ -4300,7 +4300,7 @@
               },
               "static": {
                 "kind": "static",
-                "value": 0.0016
+                "value": 0.0018
               }
             },
             "mode": "map"
@@ -14340,7 +14340,7 @@
               }
             }
           },
-          "softDepth": 0.08,
+          "softDepth": 0.04,
           "opacity": {
             "mode": "map",
             "bindings": {
@@ -14353,7 +14353,8 @@
                 "value": 0.05
               }
             }
-          }
+          },
+          "shade": "even"
         },
         "position": {
           "x": 1120,
