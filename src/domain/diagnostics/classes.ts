@@ -513,6 +513,8 @@ export const DIAGNOSTIC_CLASSES: Readonly<Record<string, DiagnosticClassRow>> = 
   "node.scene.normals": { class: "notYet" },
   "node.scene.override": { class: "never" },
   "node.scene.reference": { class: "never" },
+  "node.scene.scatter": { class: "never" },
+  "node.scene.scatterProjectors": { class: "degraded" },
   "node.scene.shadowCasters": { class: "advice" },
   "node.scene.shadowMesh": { class: "notYet" },
   "node.scene.shadowMeshFit": { class: "advice" },

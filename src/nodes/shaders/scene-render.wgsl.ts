@@ -325,6 +325,16 @@ export const GRID_TANGENT_BINDING = 105;
 export const MIRROR_TEXTURE_BINDING = 160;
 /** T1915b: what a draw in the mirror picture declares beside its params block. `params.eye` is the MIRRORED eye. */
 const MIRROR_PLANE_FIELD = "  mirrorPlane: vec4f,      // T1915b: xyz = the plane's unit normal, w = minus its distance along it\n";
+/**
+ * T2003b: the Scatter model's rows (`scatterUniforms`): the pass's phase and density and its
+ * point count, the draw's emission; and the light the draw's vertex stage hands a splat's fragments.
+ */
+const SCATTER_PASS_FIELDS = "  scatter: vec4f,           // T2003b: x = Anisotropy (g), y = Density\n  points: u32,              // T2003b: the points lit (the capacity)\n";
+const SCATTER_DRAW_FIELDS = "  emission: vec4f,          // T2003b: rgb = Emission x Emission Strength\n";
+/** T2003b: the Scatter pass's workgroup: one invocation a point. */
+export const SCATTER_WORKGROUP = 64;
+const SCATTER_VARYING = "  /* T2003b: the light scattered at the splat's centre, one value a splat. */\n  @location(5) @interpolate(flat) scatter: vec3f,\n";
+const SCATTER_LIT_FROM_VARYING = "  /* T2003b: with Spherical, the way that light arrives from, on screen (right, up). */\n  @location(6) @interpolate(flat) litFrom: vec2f,\n";
 const MIRROR_TRAVEL_WGSL = `/* T1915b: how far the mirrored ray runs from the plane to this place, coded t / (1 + t).
    The ray is the one toward the mirrored eye: it crosses the plane where the reflection is seen. */
 fn mirrorTravel(world: vec3f) -> f32 {
@@ -3028,8 +3038,22 @@ ${gatedReturn}
 
 export const sceneInstancesWgsl = generatedOnce("sceneInstancesWgsl", buildSceneInstancesWgsl);
 function buildSceneInstancesWgsl(options: {
-  model: "unlit" | "lambert" | "phong" | "pbr";
+  /**
+   * T2003b: `scatter` (Material · Scatter, billboards only): the draw reads each splat's light
+   * from `scatterLights`, which the Scatter pass (`scatterLight`) wrote once a point. Absent,
+   * not one byte of the other models' text changes (§V309).
+   */
+  model: "unlit" | "lambert" | "phong" | "pbr" | "scatter";
   lightCount: number;
+  /**
+   * T2003b: with model `scatter`, the text is the SCATTER PASS instead of the draw: a compute
+   * shader that lights each point ONCE, at its place (the splat's centre): every Light in
+   * Single mode (`lightCount`) through a Henyey-Greenstein phase and each casting light's
+   * shadow map there (the shadow options), into `scatterLights` (with `sphericalPoints`, the
+   * way that light arrives from beside it). The draw's six vertices and its mirror picture's
+   * read it, so a splat is lit once a picture and not once a vertex.
+   */
+  scatterLight?: boolean;
   /** Camera visibility depth uses the identical ribbon/billboard vertices and coverage. */
   cameraDepth?: boolean;
   /** T478: a vec4f attribute multiplies the base colour per point (the geometry's mapped tint). */
@@ -3171,6 +3195,9 @@ function buildSceneInstancesWgsl(options: {
   const pointColor = options.pointColor === true;
   const billboard = options.billboard === true;
   const spherical = options.sphericalPoints === true && billboard;
+  /* T2003b: the depth sweep shares the vertices and reads no light. */
+  const scatter = options.model === "scatter" && options.cameraDepth !== true;
+  if (scatter && (!billboard || glass !== undefined)) throw new Error("sceneInstancesWgsl: the Scatter model lights billboards (Geometry Mode: Points) only; the Render refuses it on the rest.");
   const beam = options.beam === true;
   const pointOrient = options.pointOrient === true;
   /* T721: binding 4 is the other half of the hole T680 documented below — 3 took the
@@ -3202,7 +3229,7 @@ function buildSceneInstancesWgsl(options: {
   const shadowBindings = shadows
     .map((_, slot) => `@group(0) @binding(${5 + slot}) var shadowMap${slot}: texture_2d<f32>;\n`)
     .join("");
-  const environment = options.environment === true && lit(options.model);
+  const environment = options.environment === true && options.model !== "scatter" && lit(options.model);
   /* T1289: the shipped default is 8 — measured enough to read as a blur at roughness 1
      without the cost of a pyramid, and cheap enough that a scene already paying for
      shadows does not notice it. Clamped because a tap count is a loop bound in generated
@@ -3218,7 +3245,8 @@ function buildSceneInstancesWgsl(options: {
   const envField = environment ? "  environment: vec4f,   // x = intensity\n" : "";
   /* T624 — see the surface generator: bound after the environment, ambient and
      environment only, byte-identical when absent. */
-  const ambientOcclusion = options.ambientOcclusion === true && options.model !== "unlit";
+  /* T2003b: a puff is not a surface the opaque scene's occlusion map describes. */
+  const ambientOcclusion = options.ambientOcclusion === true && options.model !== "unlit" && options.model !== "scatter";
   const aoBinding = envBinding + (environment ? 1 : 0) + (prefiltered ? 1 : 0);
   const aoDeclarations = ambientOcclusion
     ? `@group(0) @binding(${aoBinding}) var occlusionMap: texture_2d<f32>;\n`
@@ -3226,7 +3254,8 @@ function buildSceneInstancesWgsl(options: {
   const aoTerm = ambientOcclusion ? " * occlusion" : "";
   /* T704: projector textures after the AO map — see the surface generator. */
   const projectors = projectorBlocks(
-    options.model === "unlit" ? [] : options.projectors ?? [],
+    /* T2003b: a projector lights a surface by its texture there; the Render says a puff takes none. */
+    options.model === "unlit" || options.model === "scatter" ? [] : options.projectors ?? [],
     aoBinding + (ambientOcclusion ? 1 : 0),
     options.physical === true,
   );
@@ -3269,6 +3298,10 @@ function buildSceneInstancesWgsl(options: {
       ? ""
       : `@group(0) @binding(${groupBinding + (options.group?.binds.length ?? 0) + (pointOrient ? 1 : 0) + (selected ? 1 : 0) + (softDepth === "map" ? 1 : 0)}) var<storage, read> pointOpacities: array<${pointOpacity.type}>;\n`;
   const opacityField = transparent === undefined ? "" : "  opacity: vec4f,           // T2002b: x = Opacity\n";
+  /* T2003b: the Scatter pass's light, after everything (the opacities too). */
+  const scatterDeclaration = scatter
+    ? `@group(0) @binding(${groupBinding + (options.group?.binds.length ?? 0) + (pointOrient ? 1 : 0) + (selected ? 1 : 0) + (softDepth === "map" ? 1 : 0) + (pointOpacity === undefined ? 0 : 1)}) var<storage, read> scatterLights: array<vec4f>;\n`
+    : "";
   const opacityVarying = transparent === undefined ? "" : "  /* T2002b: the point's Opacity, one value a splat. */\n  @location(4) @interpolate(flat) opacity: f32,\n";
   const opacityOut =
     transparent === undefined
@@ -3332,15 +3365,16 @@ ${FRESNEL_WGSL}  lit += envColor * params.specular.rgb * envFresnel * params.env
 ${prefiltered ? IRRADIANCE_PREFILTERED_WGSL : IRRADIANCE_WGSL}  lit += irradiance * albedo.rgb * (1.0 - envFresnel) * (1.0 - params.material.x) * params.environment.x${aoTerm};
 `
     : "";
-  /* T1285: the same text the surface generator emits, from the same function (§V349). */
-  const shadowFactor = (index: number): string => {
+  /* T1285: the same text the surface generator emits, from the same function (§V349).
+     T2003b: `place` is where the light is looked for: the fragment, or a splat's centre. */
+  const shadowFactor = (index: number, place = "input.world"): string => {
     const slot = shadowSlotOf(index);
     if (slot < 0) return "";
     return pointSlots.has(slot)
-      ? pointShadowFactorWgsl(slot, options.shadowSoftness?.[slot] ?? 0, options.shadowBias?.[slot] ?? 0)
+      ? pointShadowFactorWgsl(slot, options.shadowSoftness?.[slot] ?? 0, options.shadowBias?.[slot] ?? 0, undefined, place)
       : spotSlots.has(slot)
-      ? spotShadowFactorWgsl(slot, options.shadowSoftness?.[slot] ?? 0, options.shadowBias?.[slot] ?? 0)
-      : shadowFactorWgsl(slot, options.shadowSoftness?.[slot] ?? 0, options.shadowBias?.[slot] ?? 0);
+      ? spotShadowFactorWgsl(slot, options.shadowSoftness?.[slot] ?? 0, options.shadowBias?.[slot] ?? 0, undefined, place)
+      : shadowFactorWgsl(slot, options.shadowSoftness?.[slot] ?? 0, options.shadowBias?.[slot] ?? 0, undefined, place);
   };
   const lightField = Array.from({ length: lightCount }, (_, index) =>
     `  light${index}Meta: vec4f,\n  light${index}Color: vec4f,\n  light${index}Vector: vec4f,\n`,
@@ -3385,6 +3419,80 @@ ${
         : "")
 }${lightGuard.close}  }
 `;
+  /**
+   * T2003b — THE SCATTER MODEL: the light a puff sends toward the eye, worked out ONCE at its
+   * centre. Each Light in Single mode as every block reads it (its kind, falloff, range and a
+   * casting spot's cone), through its shadow map at the centre, times the Henyey-Greenstein
+   * phase normalised to average 1 over the sphere, (1 − g²) ÷ (1 + g² − 2g cos θ)^1.5, where
+   * cos θ = (the way the light travels) · (the way to the eye); then the ambient, which a phase
+   * that averages 1 scatters unchanged. Physical shading puts its ÷ π on each light's term, the
+   * Lambertian card's (T1940b). A volume has no slope, so the lookups' bias is the least a
+   * receiver takes (`lambert` 1). Density multiplies the sum; `scatter.x` is g.
+   *
+   * With Spherical, it also gathers the way the light arrives from (`toward`: each light's way,
+   * weighted by the luminance it gives), which the vertex stage hands the fragments as seen on
+   * screen: the mote's lit side, where a stock material reads a kernel's azimuth off the tint.
+   */
+  const scatterBlock = (index: number): string => `  {
+    let lightMeta = params.light${index}Meta;
+    let lightColor = params.light${index}Color;
+    let lightVector = params.light${index}Vector;
+${lightGuard.open}    var toLight: vec3f;
+    var attenuation = 1.0;
+    if (lightMeta.x < 0.5) {
+      toLight = normalize(-lightVector.xyz);
+    } else {
+      let offset = lightVector.xyz - centre;
+      let distance = max(length(offset), 1e-4);
+      toLight = offset / distance;
+${POINT_FALLOFF_WGSL}${spotLights.has(index) ? spotConeWgsl(index) : ""}    }
+${shadowSlotOf(index) >= 0 ? `    let lambert = 1.0;\n${shadowFactor(index, "centre")}` : ""}    let radiance = lightColor.rgb * lightMeta.y * attenuation${shadowSlotOf(index) >= 0 ? " * shadow" : ""};
+    let phaseDen = max(1.0 + g2 - 2.0 * g * dot(-toLight, viewDir), 1e-6);
+${
+  spherical
+    ? `    let term = radiance * ((1.0 - g2) / (phaseDen * sqrt(phaseDen)))${diffuseScale};
+    scattered += term;
+    *toward += toLight * dot(term, vec3f(0.2126, 0.7152, 0.0722));
+`
+    : `    scattered += radiance * ((1.0 - g2) / (phaseDen * sqrt(phaseDen)))${diffuseScale};
+`
+}${lightGuard.close}  }
+`;
+  const scatterFunction = scatter && options.scatterLight === true
+    ? `
+fn scatterAt(centre: vec3f${spherical ? ", toward: ptr<function, vec3f>" : ""}) -> vec3f {
+  let viewDir = normalize(params.eye.xyz - centre);
+  let g = params.scatter.x;
+  let g2 = g * g;
+  var scattered = params.ambientColor.rgb * params.ambientColor.a;
+${Array.from({ length: lightCount }, (_, index) => scatterBlock(index)).join("")}  return scattered * params.scatter.y;
+}
+`
+    : "";
+  /* T2003b: the Scatter pass: each point's light, once, where it is. */
+  if (scatterFunction !== "") {
+    return wgsl`struct SceneParams {
+  eye: vec4f,
+  ambientColor: vec4f,
+${lightField}${shadowFields}${SCATTER_PASS_FIELDS}};
+
+@group(0) @binding(0) var<uniform> params: SceneParams;
+@group(0) @binding(1) var<storage, read> positions: array<vec3f>;
+@group(0) @binding(2) var<storage, read_write> scatterLights: array<vec4f>;
+${shadowBindings}${scatterFunction}
+@compute @workgroup_size(${SCATTER_WORKGROUP})
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  let index = id.x;
+  if (index >= params.points) { return; }
+${
+  spherical
+    ? `  var toward = vec3f(0.0);
+  scatterLights[2u * index] = vec4f(scatterAt(positions[index], &toward), 0.0);
+  scatterLights[2u * index + 1u] = vec4f(toward, 0.0);`
+    : "  scatterLights[index] = vec4f(scatterAt(positions[index]), 0.0);"
+}
+}`;
+  }
   /* T1983b: GLASS primitives — the glass draw's own vertex stage, these light blocks. */
   if (glass !== undefined) {
     return wgsl`struct SceneParams {
@@ -3428,6 +3536,9 @@ ${glassFragmentWgsl(glass, Array.from({ length: lightCount }, (_, index) => ligh
   const shading =
     options.model === "unlit"
       ? finish("albedo.rgb * cover")
+      : scatter
+      ? /* T2003b: the light the Scatter pass found at its centre, in this point's colour, and its own glow. */
+        finish(`(albedo.rgb * input.scatter${spherical ? " * litSide" : ""} + params.emission.rgb * input.tint.rgb) * cover`)
       : `${aoLookup}  let ambient = params.ambientColor.rgb * params.ambientColor.a${aoTerm};
   var lit = albedo.rgb * ambient;
 ${
@@ -3445,7 +3556,7 @@ ${Array.from({ length: lightCount }, (_, index) => lightBlock(index)).join("")}`
   specular: vec4f,
   material: vec4f,
   instance: vec4f,          // x = scale (beam: HALF-WIDTH), y = shape (0 quad, 1 box, 2 octahedron), z = beam taper, w = soft profile (T917)
-${billboard ? "  billboardRight: vec4f,\n  billboardUp: vec4f,\n" : ""}${lightField}${shadowFields}${envField}${projectors.fields}${options.mirrorPass === true ? MIRROR_PLANE_FIELD : ""}${options.cameraDepth ? "  depthRow: vec4f,\n  depthRange: vec4f,\n" : ""}${softDepthField}${opacityField}};
+${billboard ? "  billboardRight: vec4f,\n  billboardUp: vec4f,\n" : ""}${lightField}${shadowFields}${envField}${projectors.fields}${options.mirrorPass === true ? MIRROR_PLANE_FIELD : ""}${options.cameraDepth ? "  depthRow: vec4f,\n  depthRange: vec4f,\n" : ""}${softDepthField}${opacityField}${scatter ? SCATTER_DRAW_FIELDS : ""}};
 
 @group(0) @binding(0) var<uniform> params: SceneParams;
 ${options.mirrorPass === true ? MIRROR_TRAVEL_WGSL : ""}@group(0) @binding(1) var<storage, read> positions: array<vec3f>;
@@ -3455,7 +3566,7 @@ ${pointColor ? "@group(0) @binding(2) var<storage, read> pointColors: array<vec4
        lands in a hole rather than shifting a single existing slot. T721 took the other
        one for the per-point size. */
     beam ? "@group(0) @binding(3) var<storage, read> endpoints: array<vec3f>;\n" : ""
-  }${scaleDeclaration}${shadowBindings}${envDeclarations}${aoDeclarations}${projectors.bindings}${group.bindings}${orientDeclaration}${selectedDeclaration}${softDepthDeclaration}${opacityDeclaration}
+  }${scaleDeclaration}${shadowBindings}${envDeclarations}${aoDeclarations}${projectors.bindings}${group.bindings}${orientDeclaration}${selectedDeclaration}${softDepthDeclaration}${opacityDeclaration}${scatterDeclaration}
 struct VertexOut {
   @builtin(position) position: vec4f,
   @location(0) normal: vec3f,
@@ -3465,7 +3576,7 @@ struct VertexOut {
      billboard corner), y the ALONG one. What the soft profile falls off over; solid
      shapes carry zero and are untouched. */
   @location(3) profile: vec2f,
-${opacityVarying}};
+${opacityVarying}${scatter ? `${SCATTER_VARYING}${spherical ? SCATTER_LIT_FROM_VARYING : ""}` : ""}};
 ${group.declarations}
 
 ${INSTANCE_SHAPES_WGSL}
@@ -3515,7 +3626,13 @@ ${opacityOut}  return out;`
   out.world = world;
   out.tint = ${pointColor ? "pointColors[instance]" : "vec4f(1.0)"};
   out.profile = corner;
-${opacityOut}  return out;`
+${opacityOut}${
+          !scatter
+            ? ""
+            : spherical
+              ? "  out.scatter = scatterLights[2u * instance].rgb;\n  let toward = scatterLights[2u * instance + 1u].xyz;\n  out.litFrom = vec2f(dot(toward, params.billboardRight.xyz), dot(toward, params.billboardUp.xyz));\n"
+              : "  out.scatter = scatterLights[instance].rgb;\n"
+        }  return out;`
       : `  let shape = u32(params.instance.y);
   let count = shapeVertexCount(shape);
   let v = min(vertex, count - 1u);
@@ -3559,13 +3676,23 @@ ${
       ? `  /* T940b: a round splat with a lit and an unlit side. */
   let r2d = length(input.profile);
   var cover = select(1.0, clamp((1.0 - r2d) / max(soft, 1e-4), 0.0, 1.0), soft > 0.0);
-${transparent === undefined ? "" : "  let shapeCover = cover;\n"}  let sphereN = vec3f(input.profile, sqrt(max(0.0, 1.0 - dot(input.profile, input.profile))));
+${transparent === undefined ? "" : "  let shapeCover = cover;\n"}${
+        scatter
+          ? `  let sphereN = vec3f(input.profile, sqrt(max(0.0, 1.0 - dot(input.profile, input.profile))));
+  /* T2003b: lit from the side its lights arrive from at its centre, as the screen sees it; from
+     straight in front or behind (or no light), from the eye's side. The light it scatters has
+     the side; its own glow does not. */
+  let sphereL = normalize(vec3f(input.litFrom / max(length(input.litFrom), 1e-6), 0.55));
+  let litSide = 0.25 + 0.75 * max(dot(sphereN, sphereL), 0.0);
+`
+          : `  let sphereN = vec3f(input.profile, sqrt(max(0.0, 1.0 - dot(input.profile, input.profile))));
   /* The alpha is a NORMALIZED azimuth (0..1 = -PI..PI) — the colour pipeline clamps
      alpha to unit range, so the angle rides inside it and rescales here. */
   let litFrom = input.tint.a * 6.28318530717958647692 - 3.14159265358979323846;
   let sphereL = normalize(vec3f(cos(litFrom), sin(litFrom), 0.55));
   cover = cover * (0.25 + 0.75 * max(dot(sphereN, sphereL), 0.0));
 `
+      }`
       : `  ${softDepth === undefined ? "let" : "var"} cover = select(1.0, clamp((1.0 - abs(input.profile.x)) / max(soft, 1e-4), 0.0, 1.0), soft > 0.0);
 ${transparent === undefined ? "" : "  let shapeCover = cover;\n"}`
   }${softDepthBlock}${options.cameraDepth ? `  if (cover <= 0.0) { discard; }

@@ -363,6 +363,7 @@ export const NODE_REPRODUCIBILITY: Readonly<Record<string, Reproducibility>> = {
   materialPbr: "pure",
   materialGlass: "pure",
   materialHair: "pure",
+  materialScatter: "pure",
   // T1355b: authored surface code; its only clock is frameU (absTime), which offline is f(frame).
   materialWgsl: "pure",
   // Structure: no state, no clock, no device.
