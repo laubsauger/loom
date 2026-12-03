@@ -233,7 +233,7 @@ describe("T1238 — the node library, the shell chrome and the top bar do not re
     fireEvent.click(screen.getByRole("button", { name: "Layout" }));
     expect(screen.getByRole("button", { name: "Save as…" })).toBeDefined();
     expect(layoutRenders.count).toBeGreaterThan(layoutMounted);
-    fireEvent.click(screen.getByRole("button", { name: /^Perform/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Perform" }));
     expect(screen.getByRole("tab", { name: "viewer" })).toBeDefined();
     expect(leafRenders.count).toBeGreaterThan(leavesMounted);
 

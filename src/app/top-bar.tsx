@@ -27,7 +27,9 @@ export interface TopBarProps {
   /**
    * T1919b: Perform (`perform-mode.ts`). A MODE of the session, like loop, so it sits with
    * the transport: the editor stops drawing its own pictures (preview tiles, the graph
-   * background) and the viewer and the outputs go on. The button shows the state.
+   * background) and the viewer and the outputs go on. The button shows the state. Its
+   * accessible name is the command's label everywhere else, "Perform (hold previews)"
+   * (B326): the Layout menu's "Perform" preset is a different control.
    */
   onTogglePerform?: (() => void) | undefined;
   performing?: boolean;
@@ -169,7 +171,7 @@ export function TopBar({
         <Tooltip label={performing ? "Leave Perform: node previews draw again" : "Perform: hold node previews, keep the viewer and outputs"}>
           <Button
             className={styles.transportButton}
-            aria-label="Perform"
+            aria-label="Perform (hold previews)"
             aria-pressed={performing}
             data-testid="perform-mode"
             onClick={onTogglePerform ?? undefined}

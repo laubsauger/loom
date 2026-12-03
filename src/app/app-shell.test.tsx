@@ -898,8 +898,9 @@ describe("T436 — named layouts", () => {
     expect(screen.getByRole("button", { name: /^Default/ }).getAttribute("aria-current")).toBe(
       "true",
     );
-    // T1125: exactly two ship — the patching shell and the playing one.
-    expect(screen.getByRole("button", { name: /^Perform/ })).toBeDefined();
+    // T1125: exactly two ship — the patching shell and the playing one. By its exact name:
+    // the top bar's Perform MODE toggle is a different control and must not share it (B326).
+    expect(screen.getByRole("button", { name: "Perform" })).toBeDefined();
     // T470: Classic is gone.
     expect(screen.queryByRole("button", { name: /^Classic/ })).toBeNull();
   });
@@ -917,7 +918,7 @@ describe("T436 — named layouts", () => {
     );
 
     await openMenu(user);
-    await user.click(screen.getByRole("button", { name: /^Perform/ }));
+    await user.click(screen.getByRole("button", { name: "Perform" }));
 
     /*
      * The distinction the preset is FOR, read back off the shell: in Default the graph is
@@ -948,7 +949,7 @@ describe("T436 — named layouts", () => {
     render(<AppShell storage={createMemoryStorage()} />);
 
     await openMenu(user);
-    await user.click(screen.getByRole("button", { name: /^Perform/ }));
+    await user.click(screen.getByRole("button", { name: "Perform" }));
     await openMenu(user);
     // The same rule the Default row has always had, asserted for the row T1125 added:
     // there is no store entry to edit, so the verbs are off.
