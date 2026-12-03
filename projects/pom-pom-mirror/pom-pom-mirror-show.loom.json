@@ -5199,7 +5199,7 @@
             "bindings": {
               "expression": {
                 "kind": "expression",
-                "source": "pow(op('slider_dyeshare').chan.share, 3)"
+                "source": "op('slider_dyeshare').chan.share ^ 3"
               },
               "static": {
                 "kind": "static",
@@ -9289,7 +9289,7 @@
             "bindings": {
               "expression": {
                 "kind": "expression",
-                "source": "pow(op('slider_dyeshare').chan.share, 3)"
+                "source": "op('slider_dyeshare').chan.share ^ 3"
               },
               "static": {
                 "kind": "static",
@@ -10360,7 +10360,7 @@
             "bindings": {
               "expression": {
                 "kind": "expression",
-                "source": "pow(op('slider_dyeshare').chan.share, 3)"
+                "source": "op('slider_dyeshare').chan.share ^ 3"
               },
               "static": {
                 "kind": "static",
