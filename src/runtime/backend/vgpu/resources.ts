@@ -8,6 +8,7 @@ import { preparedPassShader } from "./prepared-shader.ts";
 import type { WarmEffectSource } from "./warm-effects.ts";
 import type {
   BufferBindingDescriptor,
+  DrawPassDescriptor,
   EffectPassDescriptor,
   PassDescriptor,
   ResourceDescriptor,
@@ -15,6 +16,26 @@ import type {
   UniformValues,
 } from "../plan.ts";
 import { initialSharedUniforms, type SharedUniformValues } from "../shared-uniforms.ts";
+
+/**
+ * A draw pass's pipeline state as vgpu's `draw` takes it: everything but the shader, the set
+ * and the label. One function, so the build and the warm-up (`prime-passes.ts`) ask the
+ * device for the same pipeline.
+ */
+export function drawStateOf(pass: DrawPassDescriptor) {
+  return {
+    // Topology rides on a minimal geometry descriptor — vgpu has no top-level
+    // topology option; a buffer-less GeometryLike carries it for vertex-pulling
+    // draws (positions come from storage buffers, not vertex buffers).
+    geometry: { topology: pass.topology, vertexCount: pass.vertexCount ?? 6 },
+    ...(typeof pass.instances === "number" ? { instances: pass.instances } : {}),
+    ...(pass.blend === undefined ? {} : { blend: pass.blend }),
+    /* T917: additive light draws stop writing depth; they still test against it. */
+    ...(pass.depthWrite === false || pass.depthEqual === true
+      ? { depth: { ...(pass.depthWrite === false ? { write: false } : {}), ...(pass.depthEqual === true ? { compare: "equal" as const } : {}) } }
+      : {}),
+  };
+}
 
 /**
  * Builds every GPU object a plan needs — targets, ping-pong pairs, samplers, uniform
@@ -1026,16 +1047,7 @@ export function buildResources(
             shader: preparedPassShader(pass.shader, pass.id),
             set: bag,
             label: pass.id,
-            // Topology rides on a minimal geometry descriptor — vgpu has no top-level
-            // topology option; a buffer-less GeometryLike carries it for vertex-pulling
-            // draws (positions come from storage buffers, not vertex buffers).
-            geometry: { topology: pass.topology, vertexCount: pass.vertexCount ?? 6 },
-            ...(typeof pass.instances === "number" ? { instances: pass.instances } : {}),
-            ...(pass.blend === undefined ? {} : { blend: pass.blend }),
-            /* T917: additive light draws stop writing depth; they still test against it. */
-            ...(pass.depthWrite === false || pass.depthEqual === true
-              ? { depth: { ...(pass.depthWrite === false ? { write: false } : {}), ...(pass.depthEqual === true ? { compare: "equal" as const } : {}) } }
-              : {}),
+            ...drawStateOf(pass),
           });
           compilePipeline(
             () => created.compileSync(resolveTarget()),

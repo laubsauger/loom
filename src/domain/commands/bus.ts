@@ -22,7 +22,7 @@ import type { GraphComponentDefinition } from "../types/components.ts";
 import { isComponentInstance } from "../components/instance.ts";
 import { isNodePath } from "../components/addressing.ts";
 import { keyReads } from "../graph/parameter-dependencies.ts";
-import { channelDependenciesOf, referenceCycleDiagnostics, referenceCyclesThrough } from "../graph/reference-cycles.ts";
+import { channelDependenciesOf, referenceCycleDiagnostics, referenceCyclesThroughAny } from "../graph/reference-cycles.ts";
 import type { IdFactory } from "../graph/ids.ts";
 import type { GraphStore, GraphStoreView, HistoryOutcome } from "../graph/store.ts";
 import { createCapabilityGrantStore, type CapabilityGrantStore } from "./grants.ts";
@@ -156,8 +156,11 @@ export interface ReferenceCycleHost {
   /** Definition-only edits project their proposed published schema without registering it. */
   readonly definition?: GraphComponentDefinition;
 }
-/** A null node target checks the definition's whole affected instance subtree. */
-export type ReferenceCycleValidator = (graph: GraphDocument, nodeId: string | null, host?: ReferenceCycleHost) => RuntimeDiagnostic[];
+/**
+ * A null node target checks the definition's whole affected instance subtree. T2008b: a list
+ * is the nodes one patch wrote, asked once for the rings through any of them.
+ */
+export type ReferenceCycleValidator = (graph: GraphDocument, nodeId: string | readonly string[] | null, host?: ReferenceCycleHost) => RuntimeDiagnostic[];
 
 /** `CommandContext.session`: what a handler on a session bus can ask of where it runs. */
 export interface CommandSession {
@@ -790,12 +793,13 @@ export function createCommandBus(options: CommandBusOptions = {}): LoomBus {
       if (validateReferenceCycles !== undefined) return validateReferenceCycles(graph, nodeId, host);
       if (parent !== undefined) return parent.referenceCycles(graph, nodeId, host);
       if (Object.values(graph.nodes).some(isComponentInstance) && Object.values(graph.nodes).some(node => keyReads(node.parameters).some(read => read.node !== null && isNodePath(read.node)))) {
-        return [{ severity: "error", code: "parameter.referenceProjection.missing", ...(nodeId === null ? {} : { nodeId }),
+        const named = typeof nodeId === "string" ? nodeId : nodeId?.[0];
+        return [{ severity: "error", code: "parameter.referenceProjection.missing", ...(named === undefined ? {} : { nodeId: named }),
           message: "Path reference cycle validation requires the component-aware graph projection.",
           suggestion: "Attach the composition root's reference cycle validator before editing component paths." }];
       }
       const channels = (node: GraphDocument["nodes"][string]) => channelDependenciesOf(registry.get(node.type));
-      return nodeId === null ? referenceCycleDiagnostics(graph, channels) : referenceCyclesThrough(graph, nodeId, channels);
+      return nodeId === null ? referenceCycleDiagnostics(graph, channels) : referenceCyclesThroughAny(graph, typeof nodeId === "string" ? [nodeId] : nodeId, channels);
     },
 
     attachFrame(read: () => FrameEvaluationInput | undefined): void {

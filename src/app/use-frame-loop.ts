@@ -271,6 +271,14 @@ export interface FrameLoopOptions {
    */
   readonly warmPlan?: ((loop?: WarmLoop | null) => CompiledGraph | null) | null | undefined;
   /**
+   * T2007b — every state the document's banks switch to, from `useGraphCompile`, present when
+   * `compiled` is a document the compile memo did not know. Once it is installed and has run
+   * for a second, its plans go to `backend.primePasses`, which builds them on the device
+   * between frames; a later install that brings one replaces the run, one that does not
+   * (a switch to a known look) leaves it running.
+   */
+  readonly warmLooks?: (() => AsyncIterator<CompiledGraph | null>) | null | undefined;
+  /**
    * §T1537b — the timeline's structure, from `useGraphCompile`: which segment `compiled` is
    * and which segment a frame needs. Null or absent: every frame takes the installed plan.
    *
@@ -391,6 +399,17 @@ export function useFrameLoop(options: FrameLoopOptions): FrameLoopResult {
   /** §T1507b: read when a structural compile is scheduled, beside the plan it belongs to. */
   const warmPlanRef = useRef(options.warmPlan ?? null);
   warmPlanRef.current = options.warmPlan ?? null;
+  /** T2007b: read beside `warmPlanRef`; the pending start of a look warm-up, cleared by a newer one. */
+  const warmLooksRef = useRef(options.warmLooks ?? null);
+  warmLooksRef.current = options.warmLooks ?? null;
+  const warmLooksStart = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /**
+   * T2007b: the warm-up waits here for idle time, one slot after each rendered frame: half of
+   * what is left of the frame's period once it is encoded. Paused, no frame renders and the
+   * warm-up waits.
+   */
+  const warmSlots = useRef<Array<(ms: number) => void>>([]);
+  const frameStartedAt = useRef(0);
   /** §T1537b: the newest structure link, read per frame. */
   const timelineRef = useRef<TimelineStructureLink | null>(options.timeline ?? null);
   timelineRef.current = options.timeline ?? null;
@@ -830,6 +849,7 @@ export function useFrameLoop(options: FrameLoopOptions): FrameLoopResult {
       // dirty mark (§V159), so a push after `render` marks a frame that has already
       // decided to skip, and the value shows up one frame late (§V157).
       onBeforeFrame: (inputs) => {
+        frameStartedAt.current = performance.now();
         advanceChannelsRef.current?.(inputs);
         pushAnimatedValues(inputs);
       },
@@ -839,6 +859,12 @@ export function useFrameLoop(options: FrameLoopOptions): FrameLoopResult {
         latestFrameRef.current = inputs;
         observeRef.current?.(inputs.frame);
         askAhead(inputs.frame, maybeLap(inputs.frame.frameIndex));
+        // T2007b: the idle time this frame leaves, to the warm-up waiting for it.
+        const waiting = warmSlots.current.shift();
+        if (waiting !== undefined) {
+          const spare = 1000 / fpsRef.current - (performance.now() - frameStartedAt.current);
+          setTimeout(() => waiting(Math.max(0, spare) / 2), 0);
+        }
       },
       // §T1537b: playback holds a frame whose structure is still installing — and asks for it.
       ready: (frame) => {
@@ -1203,6 +1229,7 @@ export function useFrameLoop(options: FrameLoopOptions): FrameLoopResult {
 
     const generation = (generationRef.current += 1);
     const warmPlan = warmPlanRef.current;
+    const warmLooks = warmLooksRef.current;
     // T1652b: until this lands (or a newer one does), the values lane's door is shut.
     pendingInstallRef.current = true;
     // §B235: queued behind the compile already in flight, never beside it — two compiles
@@ -1289,6 +1316,22 @@ export function useFrameLoop(options: FrameLoopOptions): FrameLoopResult {
          * warm-up, and the switch's own compile reports whatever is wrong with it.
          */
         wakeInstallWaiters();
+        /*
+         * T2007b — every look of the document built on the device, after a second of this
+         * document on screen (its first frames carry their own first-frame work), in the idle
+         * time each frame leaves (`warmSlots`). A document the memo knew (a look switch)
+         * brings no `warmLooks`, and the run in flight goes on.
+         */
+        if (warmLooks !== null && backend.primePasses !== undefined) {
+          const primePasses = backend.primePasses.bind(backend);
+          const slot = (): Promise<number> => new Promise((resolve) => warmSlots.current.push(resolve));
+          if (warmLooksStart.current !== null) clearTimeout(warmLooksStart.current);
+          void primePasses(null, { slot });
+          warmLooksStart.current = setTimeout(() => {
+            warmLooksStart.current = null;
+            void primePasses(warmLooks(), { slot }).catch(() => undefined);
+          }, 1000);
+        }
         if (warmPlan !== null && backend.warmPasses !== undefined) {
           const warmPasses = backend.warmPasses.bind(backend);
           setTimeout(() => {

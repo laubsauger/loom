@@ -118,7 +118,12 @@ interface PatchRun {
   holds: (capability: CapabilityClass) => boolean;
   readonly internalGraph: FlatGraph | undefined;
   readonly authoredGraph: GraphDocument;
-  readonly referenceCycles: (graph: GraphDocument, nodeId: NodeId) => RuntimeDiagnostic[];
+  readonly referenceCycles: (graph: GraphDocument, nodeIds: readonly NodeId[]) => RuntimeDiagnostic[];
+  /**
+   * T2008b: the nodes this patch's operations asked the reference-cycle gate about, in the
+   * order asked, checked ONCE when every operation has run (`refuseReferenceCycles`).
+   */
+  readonly cycleChecks: Set<NodeId>;
   /** T1821b: ties this patch created, so one it leaves unused is reported rather than vanishing. */
   readonly createdTies: Set<TieId>;
 }
@@ -160,7 +165,8 @@ export function applyGraphPatch(
     holds: context.holds,
     internalGraph,
     authoredGraph: context.graph,
-    referenceCycles: context.referenceCycles,
+    referenceCycles: (graph, nodeIds) => context.referenceCycles(graph, nodeIds),
+    cycleChecks: new Set(),
     createdTies: new Set(),
   };
 
@@ -172,6 +178,7 @@ export function applyGraphPatch(
         for (const [index, operation] of patch.operations.entries()) {
           executeOperation(operation, index, draft, context.registry, context.ids, run);
         }
+        refuseReferenceCycles(draft, run);
         // §V1040: a tie exists only while a wire passes it. Only a patch that can take a
         // wire off a tie pays for the walk; a parameter drag never does.
         if (draft.ties !== undefined && patch.operations.some((operation) => UNROUTING_OPERATIONS.has(operation.op))) {
@@ -401,6 +408,25 @@ export function dropUnusedTies(draft: GraphDocument): TieId[] {
   return dropped;
 }
 
+/**
+ * §V152/§V244, T2008b: the reference-cycle gate, asked ONCE per patch about every node its
+ * operations named (`run.cycleChecks`), on the draft as the patch leaves it. Every ring
+ * through one of them refuses the patch, a ring the patch closed and a ring already in the
+ * document alike (§V264: editing a node inside the loop is refused); a ring through none of
+ * them is not this patch's. One draft copy and, with component instances, one flattening per
+ * patch: asked per node, a look recall writing forty nodes paid both forty times (10 ms of a
+ * 13 ms recall on the pom-pom show, 2026-12-03). A ring that one operation closes and a
+ * later one opens again never reaches the document, so it is not refused.
+ */
+function refuseReferenceCycles(draft: GraphDocument, run: PatchRun): void {
+  if (run.cycleChecks.size === 0) return;
+  const cycles = run.referenceCycles(current(draft), [...run.cycleChecks]);
+  if (cycles.length > 0) {
+    run.diagnostics.push(...cycles);
+    throw new PatchAbort();
+  }
+}
+
 function executeOperation(
   operation: GraphPatchOperation,
   index: number,
@@ -491,15 +517,12 @@ function executeOperation(
    * no check — they are already reported as stranded references, which is the right shape
    * for them.
    *
-   * Scoped to one node, per §V264: a document that arrives holding a cycle must stay
-   * repairable, and refusing every unrelated edit is a gate that blocks its own fix.
+   * Scoped to the nodes written, per §V264: a document that arrives holding a cycle must
+   * stay repairable, and refusing every unrelated edit is a gate that blocks its own fix.
+   * T2008b: asked once per patch, when every operation has run (`refuseReferenceCycles`).
    */
   const refuseReferenceCycle = (nodeId: NodeId): void => {
-    const cycles = run.referenceCycles(current(draft), nodeId);
-    if (cycles.length > 0) {
-      run.diagnostics.push(...cycles);
-      throw new PatchAbort();
-    }
+    run.cycleChecks.add(nodeId);
   };
 
   switch (operation.op) {

@@ -53,8 +53,9 @@ import { preparedPassShader } from "./prepared-shader.ts";
  * with one difference for kernels: vgpu's `compute()` creates its own module and pipeline
  * synchronously, outside the shared module cache and pipeline store, so a kernel's
  * pipeline would be compiled synchronously in the warm task and would not outlive the
- * program that drops it. Not built here; a look made of points or 3D still builds those
- * passes on the switch.
+ * program that drops it. Not built here; since T2007b a bank's looks have every pass
+ * (kernels and draws too) built ahead by `prime-passes.ts`, which holds nothing but the
+ * prepared shaders and leaves the modules and pipelines in vgpu's device stores.
  */
 export const MAX_WARM_EFFECTS = 32;
 

@@ -52,8 +52,22 @@ export function nodeNames(graph: GraphDocument): Map<string, NodeId> {
   return names;
 }
 
+/**
+ * T2008b: the names of a FROZEN node record (every document the store hands out), built once
+ * per record. A look recall asks a name per target, and built the whole table every time
+ * (2.5 ms of a recall on the pom-pom show, 2026-12-03). A record that is not frozen (an
+ * immer draft, a test literal) may still change, so it is read afresh.
+ */
+const NAMES_OF_FROZEN = new WeakMap<GraphDocument["nodes"], Map<string, NodeId>>();
+
 export function nodeByName(graph: GraphDocument, name: string): NodeId | undefined {
-  return nodeNames(graph).get(name);
+  if (!Object.isFrozen(graph.nodes)) return nodeNames(graph).get(name);
+  let names = NAMES_OF_FROZEN.get(graph.nodes);
+  if (names === undefined) {
+    names = nodeNames(graph);
+    NAMES_OF_FROZEN.set(graph.nodes, names);
+  }
+  return names.get(name);
 }
 
 /**
