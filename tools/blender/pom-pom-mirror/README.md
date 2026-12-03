@@ -81,6 +81,21 @@ The checks: the body's identity with the fixture (POSITION, NORMAL, JOINTS_0, WE
 bind matrices, nodes), and per clip, skinned as Loom skins it, the floor (penetration, planted float, foot
 slide), airborne time, roam, speeds and accelerations of hands, feet, head and pelvis, the pelvis' angular
 speed per axis, and what a portrait frame must hold. The fixture's `loop` is the baseline.
+`--area cx,cz,hx,hz,from,to` also reports how long the pelvis stays outside a performance area.
+
+A performance on a song's timeline (the music video's `mv2.glb`, clip `mv`):
+
+```bash
+$B --background --factory-startup --python tools/blender/pom-pom-mirror/retarget.py -- \
+   --mixamo <folder of Mixamo FBX clips> --choreo <edit list .json> [--centre 0,-0.6] \
+   --out public/media/pom-pom-mirror/dances/mv2.glb
+```
+
+bakes ONE clip whose time is the song's time. The edit list names each move's clip, its start (song
+seconds), its blend and its anchors (source seconds pinned to song seconds: a dance beat onto a beat, a
+jump's touchdown onto a hit, the flight left at 1.0x), the performance area and the windows the body may be
+re-centred in (jump flights). The `.json` written beside the GLB is the edit list plus what each move
+became (source range, speed); it can be fed back to `--choreo` to bake the same clip again.
 
 ## Attached shapes: leaves and scales (T1893b)
 

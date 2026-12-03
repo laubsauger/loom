@@ -191,7 +191,7 @@ def rotvec(R):
     return v * scale[..., None]
 
 
-def clip_numbers(body, name, chunk=96):
+def clip_numbers(body, name, chunk=96, area=None):
     times, T, Q, S = body.clip(name)
     F = len(times)
     dt = 1.0 / FPS
@@ -218,9 +218,9 @@ def clip_numbers(body, name, chunk=96):
     out["box_x"] = (float(lo[:, 0].min()), float(hi[:, 0].max()))
     out["box_z"] = (float(lo[:, 2].min()), float(hi[:, 2].max()))
     out["top"] = float(hi[:, 1].max())
-    out["top_t"] = float(hi[:, 1].argmax() * dt)
+    out["top_t"] = float(times[0] + hi[:, 1].argmax() * dt)
     out["reach"] = float(reach.max())
-    out["reach_t"] = float(reach.argmax() * dt)
+    out["reach_t"] = float(times[0] + reach.argmax() * dt)
     out["width_max"] = float((hi[:, 0] - lo[:, 0]).max())
 
     # roam: the pelvis' floor point
@@ -229,10 +229,19 @@ def clip_numbers(body, name, chunk=96):
     out["roam_x"] = (float(pel[:, 0].min()), float(pel[:, 0].max()))
     out["roam_z"] = (float(pel[:, 2].min()), float(pel[:, 2].max()))
     out["out_of_2m"] = float((np.abs(pel[:, 0]) > 1.0).mean())
+    sel = None if area is None else (times >= area[4]) & (times <= area[5])
+    if sel is not None and sel.any():  # (centre x, centre z, half x, half z, from, to): the pelvis against an area
+        cx, cz, hx, hz, a0, a1 = area
+        ex = np.maximum(np.abs(pel[sel, 0] - cx) - hx, 0)
+        ez = np.maximum(np.abs(pel[sel, 2] - cz) - hz, 0)
+        worst = int(np.argmax(np.hypot(ex, ez)))
+        out["area"] = {"outside": float(((ex > 0) | (ez > 0)).mean()), "worst": [float(ex.max()), float(ez.max())],
+                       "worst_t": float(times[sel][worst]), "x": [float(pel[sel, 0].min()), float(pel[sel, 0].max())],
+                       "z": [float(pel[sel, 2].min()), float(pel[sel, 2].max())]}
 
     # floor
     out["penetration"] = float(min(0.0, ymin.min()))
-    out["penetration_t"] = float(ymin.argmin() * dt)
+    out["penetration_t"] = float(times[0] + ymin.argmin() * dt)
     out["below_5mm_frames"] = int((ymin < -0.005).sum())
     air = ymin > AIR
     spans = _spans(air)
@@ -283,7 +292,7 @@ def clip_numbers(body, name, chunk=96):
     R = R / np.linalg.norm(R, axis=-2, keepdims=True)
     w = rotvec(R[1:] @ np.swapaxes(R[:-1], -1, -2)) / dt
     out["pelvis_w"] = tuple(float(np.degrees(np.abs(w[:, k]).max())) for k in range(3))
-    out["pelvis_w_t"] = tuple(float((np.abs(w[:, k]).argmax() + 0.5) * dt) for k in range(3))
+    out["pelvis_w_t"] = tuple(float(times[0] + (np.abs(w[:, k]).argmax() + 0.5) * dt) for k in range(3))
     heading = np.unwrap(np.arctan2(R[:, 0, 2], R[:, 2, 2]))
     out["yaw_total"] = float(np.degrees(heading.max() - heading.min()))
     return out
@@ -328,6 +337,7 @@ def main():
     ap.add_argument("--fixture", required=True)
     ap.add_argument("--out", help="numbers.txt")
     ap.add_argument("--json", help="the numbers as JSON too")
+    ap.add_argument("--area", help="cx,cz,hx,hz,from,to: report the pelvis against this area (metres, seconds)")
     ap.add_argument("files", nargs="+")
     args = ap.parse_args(argv)
     text, every = [], {}
@@ -344,12 +354,18 @@ def main():
         text.append("   " + HEADER)
         numbers = []
         for anim in glb.json["animations"]:
-            n = clip_numbers(body, anim["name"])
+            n = clip_numbers(body, anim["name"], area=[float(x) for x in args.area.split(",")] if args.area else None)
             every[f"{os.path.basename(path)}:{anim['name']}"] = n
             numbers.append(n)
             text.append("   " + row(n))
         text.append("   " + FRAME_HEADER)
         text.extend("   " + frame_row(n) for n in numbers)
+        for n in numbers:
+            if "area" in n:
+                a = n["area"]
+                text.append(f"   {n['clip']}: pelvis outside the area {a['outside'] * 100:.1f} % of the time, farthest out "
+                            f"x {a['worst'][0]:.2f} z {a['worst'][1]:.2f} m at {a['worst_t']:.2f} s; pelvis x {a['x'][0]:+.2f}..{a['x'][1]:+.2f} "
+                            f"z {a['z'][0]:+.2f}..{a['z'][1]:+.2f} m")
         print("\n".join(text[-(3 + 2 * len(numbers)):]), flush=True)
     text.append("")
     text.append("Columns: roam = farthest the pelvis' floor point gets from the origin; outside = share of frames the pelvis is more")

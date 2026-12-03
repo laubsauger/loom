@@ -37,6 +37,15 @@
 # The reel plays the clips in a row, each starting where the last ended (no slide), over 0.3 s blends of
 # every joint's world rotation (slerp) and the pelvis, ankle and sole aims (lerp), centred as one and then
 # solved like a clip, so a blend keeps its feet on the floor too.
+#
+# --choreo EDIT.json bakes ONE clip (--clip, default `mv`) on a song's timeline instead of a set: its keys
+# are in song seconds (from the edit list's `start`, the pose before it held), each move's source time is
+# warped by its anchors (a dance beat or a landing pinned to a song moment, linear between), the source is
+# resampled at the warped times and retargeted as above, the moves chain and blend like the reel, and the
+# body is re-centred on the edit list's performance area (`centre`, overridable with --centre x,z) only
+# inside the edit list's re-centre windows (jump flights, where no foot slides). The edit list format is
+# described at choreograph(); the clip's .json beside the GLB repeats it with what each move became.
+# --sheet-at t1,t2,... draws a contact sheet at those clip times.
 import argparse
 import json
 import math
@@ -392,7 +401,8 @@ def transfer(tg, src, label):
         below = min(src["P0"][t][1] for t in toes) - src["P0"][f"{S}Foot"][1]
         heel = src["P"][f"{S}Foot"] + D[f"foot_{s}"] @ np.array([0.0, below, 0.0])
         proxy[s] = np.min([heel[:, 1]] + [src["P"][t][:, 1] for t in toes], axis=0)
-    floor = np.percentile(np.concatenate(list(proxy.values())), 10)
+    # (an excerpt of a clip uses its whole clip's floor, which the choreography passes in as soleFloor)
+    floor = src["soleFloor"] if "soleFloor" in src else np.percentile(np.concatenate(list(proxy.values())), 10)
     # within SNAP of that floor the sole stands on it (mocap toes wobble a centimetre or so while a foot is
     # down); from 3 x SNAP up it follows the source exactly, smoothly in between
     soles = {}
@@ -400,7 +410,8 @@ def transfer(tg, src, label):
         h = np.maximum(scale * (proxy[s] - floor), 0.0)
         soles[s] = h * smoothstep(SNAP, 3 * SNAP, h)
     return {"label": label, "frames": F, "R": R, "pelvis": mid - R[pelvis] @ m_off, "ankles": ankles,
-            "soles": soles, "scale": float(scale), "align": align, "lean": round(float(lean.max()), 1)}
+            "soles": soles, "scale": float(scale), "align": align, "lean": round(float(lean.max()), 1),
+            "soleFloor": float(floor)}
 
 
 def shifted(state, offset):
@@ -565,6 +576,133 @@ def two_bone(R, P, a, b, c, target, l1, l2, straight):
     return dist - clamped
 
 # --------------------------------------------------------------------------------------------
+# Choreography: one clip on a song's timeline, from an edit list (--choreo)
+# --------------------------------------------------------------------------------------------
+#
+# The edit list (JSON) holds the timeline in song seconds (`start`, `end`), the performance area (`centre` x, z
+# and `half` x, z, metres), the windows the body may be re-centred in (`recentre`: [[a, b], ...], song seconds;
+# put them on jump flights, where a shift slides no foot), and the moves in time order. A move is
+#   {"label", "clip": FBX path under --mixamo, "start": song seconds, "blend": seconds,
+#    "anchors": [[source seconds, song seconds], ...], "loop": false, ...}
+# and plays from its start until the next move's start, blended over `blend` seconds centred on its start.
+# Its anchors warp time: source time is linear in song time between two anchors (and beyond the first and
+# last at the speed of the span next to them), so each anchored source moment (a dance beat, a landing)
+# lands on its song moment. The source is resampled at the warped times (rotations slerped between its
+# 30 fps keys, positions lerped) and retargeted frame by frame as a clip is; a `loop` clip wraps. Moves
+# chain like the reel (each starts where the last is, no slide); then, between re-centre windows, each
+# stretch of the path is moved as a whole so the middle of its floor box sits on the area's centre, the
+# move happening inside the window; and the whole timeline is solved like a clip.
+
+def resample(src, times, loop):
+    """The source sampled at fractional times (seconds): rotations slerped, positions lerped."""
+    n = src["frames"]
+    if loop:
+        times = np.mod(times, (n - 1) / FPS)
+    f = np.clip(np.asarray(times) * FPS, 0, n - 1)
+    i0 = np.minimum(np.floor(f).astype(int), n - 2)
+    w = (f - i0)[:, None]
+    out = {k: src[k] for k in ("R0", "P0", "restLift")}
+    out["frames"] = len(f)
+    out["R"], out["P"] = {}, {}
+    for b in src["R"]:
+        q = continuous(mat_to_quat(src["R"][b]))
+        out["R"][b] = quat_to_mat(slerp(q[i0], q[i0 + 1], w))
+        out["P"][b] = src["P"][b][i0] * (1 - w) + src["P"][b][i0 + 1] * w
+    return out
+
+
+def warp(anchors, t):
+    """Source seconds for song seconds t: linear between anchors, the end spans' speeds beyond them."""
+    a = np.array(sorted(anchors, key=lambda p: p[1]), dtype=float)
+    if len(a) == 1:
+        a = np.vstack([a, a[0] + 1.0])
+    s = np.interp(t, a[:, 1], a[:, 0])
+    lo, hi = t < a[0, 1], t > a[-1, 1]
+    s[lo] = a[0, 0] + (t[lo] - a[0, 1]) * (a[1, 0] - a[0, 0]) / (a[1, 1] - a[0, 1])
+    s[hi] = a[-1, 0] + (t[hi] - a[-1, 1]) * (a[-1, 0] - a[-2, 0]) / (a[-1, 1] - a[-2, 1])
+    return s
+
+
+def choreograph(tg, edit, mixamo):
+    """The timeline state for an edit list (see above), and what happened to each move."""
+    t0, t1 = edit["start"], edit["end"]
+    F = int(round((t1 - t0) * FPS)) + 1
+    t = t0 + np.arange(F) / FPS
+    moves = edit["moves"]
+    sources, floors, report = {}, {}, []
+    parts = []
+    for m, mv in enumerate(moves):
+        if mv["clip"] not in sources:
+            sources[mv["clip"]] = sample_fbx(os.path.join(mixamo, mv["clip"]))
+            floors[mv["clip"]] = transfer(tg, sources[mv["clip"]], mv["clip"])["soleFloor"]
+        src = sources[mv["clip"]]
+        a = mv["start"] - (mv.get("blend", 0.3) / 2 if m else 0.0)
+        b = moves[m + 1]["start"] + moves[m + 1].get("blend", 0.3) / 2 if m + 1 < len(moves) else t1
+        fr = np.where((t >= a - 1e-6) & (t <= b + 1e-6))[0]
+        s = warp(mv["anchors"], t[fr])
+        dur = (src["frames"] - 1) / FPS
+        clamped = int(((s < 0) | (s > dur)).sum()) if not mv.get("loop") else 0
+        rs = resample(src, s, mv.get("loop", False))
+        rs["soleFloor"] = floors[mv["clip"]]
+        st = transfer(tg, rs, mv["label"])
+        speed = np.diff(s) * FPS
+        own = (t[fr] >= mv["start"]) & (t[fr] < (moves[m + 1]["start"] if m + 1 < len(moves) else t1))
+        report.append({"label": mv["label"], "source": [round(float(s[own][0]), 3), round(float(s[own][-1]), 3)],
+                       "speed": [round(float(speed[own[1:]].min()), 2), round(float(speed[own[1:]].max()), 2)],
+                       "frozenFrames": clamped})
+        parts.append((fr, st))
+
+    # chain: each move starts where the last is, blended over its blend window
+    R = {n: np.zeros((F, 3, 3)) for n in parts[0][1]["R"]}
+    pelvis, soles = np.zeros((F, 3)), {s: np.zeros(F) for s, _ in SIDES}
+    ankles = {s: np.zeros((F, 3)) for s, _ in SIDES}
+    offset = np.zeros(3)
+    for m, (fr, st) in enumerate(parts):
+        here = {"pelvis": st["pelvis"], "ankles": st["ankles"]}
+        if m:
+            c = int(np.argmin(np.abs(t[fr] - moves[m]["start"])))
+            g = fr[c]
+            offset = pelvis[g] - here["pelvis"][c]
+            offset[1] = 0.0
+            blend = moves[m].get("blend", 0.3)
+            w = np.clip((t[fr] - (moves[m]["start"] - blend / 2)) / max(blend, 1e-6), 0, 1)
+            w = w * w * (3 - 2 * w)
+        else:
+            w = np.ones(len(fr))
+        for n in R:
+            qa, qb = mat_to_quat(R[n][fr]), mat_to_quat(st["R"][n])
+            R[n][fr] = quat_to_mat(slerp(qa, qb, w[:, None]))
+        pelvis[fr] = pelvis[fr] * (1 - w[:, None]) + (here["pelvis"] + offset) * w[:, None]
+        for s, _ in SIDES:
+            ankles[s][fr] = ankles[s][fr] * (1 - w[:, None]) + (here["ankles"][s] + offset) * w[:, None]
+            soles[s][fr] = soles[s][fr] * (1 - w) + st["soles"][s] * w
+
+    # re-centre: each stretch between windows moved as a whole onto the area's centre, inside the windows
+    centre = np.array([edit["centre"][0], 0.0, edit["centre"][1]])
+    windows = sorted(edit.get("recentre", []))
+    cuts = [t0] + [x for w_ in windows for x in w_] + [t1]
+    shift = []
+    for i in range(0, len(cuts), 2):
+        sel = (t >= cuts[i]) & (t <= cuts[i + 1])
+        p = pelvis[sel]
+        mid = np.array([(p[:, 0].min() + p[:, 0].max()) / 2, 0.0, (p[:, 2].min() + p[:, 2].max()) / 2])
+        shift.append(centre - mid)
+    drift = np.zeros((F, 3))
+    for i in range(len(shift)):
+        a, b = cuts[2 * i], cuts[2 * i + 1]
+        drift[(t >= a) & (t <= b)] = shift[i]
+        if i + 1 < len(shift):
+            wa, wb = cuts[2 * i + 1], cuts[2 * i + 2]
+            sel = (t > wa) & (t < wb)
+            u = (t[sel] - wa) / (wb - wa)
+            drift[sel] = shift[i] + (shift[i + 1] - shift[i]) * (u * u * (3 - 2 * u))[:, None]
+    pelvis = pelvis + drift
+    ankles = {s: a + drift for s, a in ankles.items()}
+    state = {"label": "mv", "frames": F, "R": R, "pelvis": pelvis, "ankles": ankles, "soles": soles}
+    return state, report, [[round(float(x), 3) for x in v[[0, 2]]] for v in shift]
+
+
+# --------------------------------------------------------------------------------------------
 # The GLB: the fixture's JSON and binary up to the end of its skin, then the new animations
 # --------------------------------------------------------------------------------------------
 
@@ -603,7 +741,7 @@ def write_glb(tg, clips, path, extras):
 
     for c in clips:
         F = c["frames"]
-        times = add(np.arange(F, dtype=np.float64)[:, None] / FPS, "SCALAR", minmax=True)
+        times = add(c.get("t0", 0.0) + np.arange(F, dtype=np.float64)[:, None] / FPS, "SCALAR", minmax=True)
         anim = {"name": c["label"], "channels": [], "samplers": []}
         for n in tg.order:
             anim["samplers"].append({"input": times, "output": add(c["Q"][:, n], "VEC4"), "interpolation": "LINEAR"})
@@ -633,7 +771,7 @@ def write_glb(tg, clips, path, extras):
 TILE = (300, 420)
 
 
-def sheet(path, out_dir, tiles=12):
+def sheet(path, out_dir, tiles=12, at=None):
     import bpy
     body = Body(Glb(path))
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -698,6 +836,8 @@ def sheet(path, out_dir, tiles=12):
                   int(np.abs(np.diff(np.unwrap(np.arctan2(world_m[:, body.index['pelvis'], 0, 2],
                                                          world_m[:, body.index['pelvis'], 2, 2])))).argmax())}
         picks = sorted(picks)
+        if at:  # explicit times, in the clip's own seconds (a --choreo clip's are song seconds)
+            picks = [int(round((x - times[0]) * FPS)) for x in at if times[0] <= x <= times[-1]]
         mats = body.skin_mats(world_m[picks])
         posed = body.skin(mats)
         rows = []
@@ -718,7 +858,7 @@ def sheet(path, out_dir, tiles=12):
                 a, e = math.radians(ang), math.radians(10)  # 10 degrees from above, so the floor shows
                 cam.location = (cx + 8 * math.sin(a) * math.cos(e), -cz - 8 * math.cos(a) * math.cos(e), cy + 8 * math.sin(e))
                 cam.rotation_euler = (math.radians(80), 0, a)
-                txt.data.body = f"{clip} {f / FPS:.2f}s {kind}"
+                txt.data.body = f"{clip} {times[0] + f / FPS:.2f}s {kind}"
                 tile = os.path.join(out_dir, "tiles", f"{clip}-{kind}-{f:04d}.png")
                 scene.render.filepath = tile
                 bpy.ops.render.render(write_still=True)
@@ -743,14 +883,45 @@ def main():
     ap.add_argument("--out", help="the GLB to write (a new name: existing files are never overwritten)")
     ap.add_argument("--sheet", help="folder for the contact sheets of --out (or of --sheet-only)")
     ap.add_argument("--sheet-only", help="make the sheets of this existing GLB, retarget nothing")
+    ap.add_argument("--sheet-at", help="t1,t2,...: the sheet's frames at these clip times instead of its own picks")
+    ap.add_argument("--choreo", help="an edit list (JSON): bake ONE clip on its song timeline instead of a set")
+    ap.add_argument("--clip", default="mv", help="the --choreo clip's name")
+    ap.add_argument("--centre", help="x,z: the performance area's centre in metres (overrides the edit list's)")
     args = ap.parse_args(argv)
     if args.sheet_only:
-        sheet(os.path.abspath(args.sheet_only), os.path.abspath(args.sheet))
+        sheet(os.path.abspath(args.sheet_only), os.path.abspath(args.sheet),
+              at=[float(x) for x in args.sheet_at.split(",")] if args.sheet_at else None)
         return
     out = os.path.abspath(args.out)
     if os.path.exists(out):
         raise SystemExit(f"{out} exists; write to a new name")
     tg = Target(os.path.abspath(args.fixture))
+    if args.choreo:
+        with open(args.choreo) as f:  # (a clip's own .json works too: what a bake added is dropped)
+            edit = {k: v for k, v in json.load(f).items()
+                    if k not in ("clip", "report", "shifts", "ikShortfall", "bodyLift", "handRaise")}
+        if args.centre:
+            edit["centre"] = [float(x) for x in args.centre.split(",")]
+        state, report, shifts = choreograph(tg, edit, args.mixamo)
+        c = solve(tg, state)
+        c["label"], c["t0"] = args.clip, float(edit["start"])
+        for r in report:
+            print(f"MOVE {r['label'][:34]:34s} source {r['source'][0]:7.3f}-{r['source'][1]:7.3f} s  speed "
+                  f"{r['speed'][0]:4.2f}-{r['speed'][1]:4.2f}  frozen {r['frozenFrames']}", flush=True)
+        p = c["pelvis"]
+        print(f"CLIP {args.clip} {c['frames']} frames from {edit['start']} s, shifts {shifts}, IK short {c['ik_short']}, "
+              f"lift {c['lift']}, hands {c['hands']}, pelvis x {p[:, 0].min():+.2f}..{p[:, 0].max():+.2f} "
+              f"z {p[:, 2].min():+.2f}..{p[:, 2].max():+.2f}", flush=True)
+        extras = {"choreo": {k: v for k, v in edit.items() if k != "moves"}, "fps": FPS, "clip": args.clip}
+        write_glb(tg, [c], out, extras)
+        with open(os.path.splitext(out)[0] + ".json", "w") as f:
+            json.dump(dict(edit, clip=args.clip, report=report, shifts=shifts, ikShortfall=c["ik_short"],
+                           bodyLift=c["lift"], handRaise=c["hands"]), f, indent=1)
+            f.write("\n")
+        print("WROTE", out, os.path.getsize(out), "bytes", flush=True)
+        if args.sheet:
+            sheet(out, os.path.abspath(args.sheet))
+        return
     states, clips, info = [], [], []
     for label, rel in SETS[args.set]:
         src = sample_fbx(os.path.join(args.mixamo, rel))
