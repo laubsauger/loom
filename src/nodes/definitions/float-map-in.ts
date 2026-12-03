@@ -70,12 +70,12 @@ const FLOAT_MAP_PARAMETERS: ParameterSchema = {
       inactiveWhen: values => values["interpretation"] === "depth" ? null : "Backend choice applies only to prepared depth.",
     },
     depthFieldOfView: {
-      type: "number", label: "Field of view", group: "Preparation", default: DEFAULT_DEPTH_PRO2_FIELD_OF_VIEW, min: 1, max: 170, range: "soft", step: 0.1, unit: "degrees",
+      type: "number", label: "Field of view", group: "Preparation", default: DEFAULT_DEPTH_PRO2_FIELD_OF_VIEW, min: 1, max: 170, range: "bounded", step: 0.1, unit: "degrees",
       description: "Horizontal field of view of the reference photo, in degrees. Depth Pro 2 turns it into the focal length its metres are scaled by: a wider view reads nearer. Photo preparation fills it from the photo's 35 mm equivalent focal length when the file records one.",
       inactiveWhen: values => values["interpretation"] === "depth" && isDepthPro2PhotoModel(values["depthModel"]) ? null : "Field of view applies only to Depth Pro 2.",
     },
     depthSeed: {
-      type: "number", label: "Depth seed", group: "Preparation", default: 2025, min: 0, max: 4294967295, step: 1,
+      type: "number", label: "Depth seed", group: "Preparation", default: 2025, min: 0, max: 4294967295, range: "bounded", step: 1,
       description: "Reproducible Marigold noise seed for the next explicit run. Changing it invalidates native depth and dependent refinement.",
       inactiveWhen: values => values["interpretation"] === "depth" && values["depthModel"] === MARIGOLD_MODEL_ID ? null : "Seed applies only to Marigold.",
     },
@@ -93,17 +93,17 @@ const FLOAT_MAP_PARAMETERS: ParameterSchema = {
       inactiveWhen: values => values["interpretation"] === "depth" ? null : "Refinement applies only to depth.",
     },
     refineRadius: {
-      type: "number", label: "Refinement radius", group: "Preparation", default: 2, min: 1, max: 4, step: 1,
+      type: "number", label: "Refinement radius", group: "Preparation", default: 2, min: 1, max: 4, range: "bounded", step: 1,
       description: "Neighborhood radius in each progressive refinement pass, measured in stage pixels.",
       inactiveWhen: values => values["interpretation"] === "depth" && values["refinementTarget"] !== "off" ? null : "Select a refined output first.",
     },
     refineSpatialSigma: {
-      type: "number", label: "Refinement smoothing", group: "Preparation", default: 2, min: 0.25, max: 8, step: 0.25,
+      type: "number", label: "Refinement smoothing", group: "Preparation", default: 2, min: 0.25, max: 8, range: "bounded", step: 0.25,
       description: "Spatial sigma for each depth refinement pass. Larger values smooth a wider neighborhood.",
       inactiveWhen: values => values["interpretation"] === "depth" && values["refinementTarget"] !== "off" ? null : "Select a refined output first.",
     },
     refineColorSigma: {
-      type: "number", label: "Refinement edge sensitivity", group: "Preparation", default: 0.1, min: 0.005, max: 1, step: 0.005,
+      type: "number", label: "Refinement edge sensitivity", group: "Preparation", default: 0.1, min: 0.005, max: 1, range: "bounded", step: 0.005,
       description: "RGB guidance sigma. Lower values separate photograph edges more strongly; shadows and paint are not necessarily geometry.",
       inactiveWhen: values => values["interpretation"] === "depth" && values["refinementTarget"] !== "off" ? null : "Select a refined output first.",
     },

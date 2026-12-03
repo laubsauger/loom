@@ -82,12 +82,16 @@ const hasBounds = (parameter: NumericParameter): boolean =>
  * same meaning, so it gains a slider and loses nothing.
  */
 const CYCLIC = [
+  // T1891b: the live body turns about the vertical through its Stage Point by cos/sin — 370 is 10.
+  "bodyMeshIn.turn",
   // T706: a camera bank wraps — rolling past 180 is the same horizon from the other side.
   "camera.roll",
   // T704: same bank, same wrap, on the projector's throw axis.
   "projector.roll",
   // T1423b: the CRT Tube's camera banks like the Camera node's; the flare's ring turns like any angle.
   "crtTube.roll",
+  // T1826b: Fit's Rotate is the Transform node's, bit for bit.
+  "fit.r",
   "flare.ringAngle",
   "hsv.hueoffset",
   "lfo.phase",
@@ -118,6 +122,8 @@ const BOUNDED_DEGREES: Readonly<Record<string, string>> = {
   "crtTube.fov": "the projection matrix is singular at 0° and at 180°",
   "crtTube.pitch": "±80° off the face's normal: at 90° the camera sees the glass edge-on and the tube vanishes",
   "crtTube.yaw": "same as pitch: past ±80° the glass is edge-on, never a wrap",
+  "floatMapIn.depthFieldOfView":
+    "a photo's horizontal field of view, which Depth Pro 2 turns into a focal length of (width ÷ 2) ÷ tan(fov ÷ 2): infinite at 0°, zero at 180°; the recipe refuses outside 1–170°",
   "pointCurve.maxTurn":
     "a cap on how far ONE arc may turn: 360° is a full circle, the most a single constant-curvature span can be, never a wrap",
   "pointCurveFrames.twist":
