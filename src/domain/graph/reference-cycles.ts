@@ -248,16 +248,40 @@ export function referenceGraphWithPages(graph: GraphDocument, pages: Iterable<Gr
  * that went through the bus can never hold one.
  */
 export function referenceCyclesThrough(graph: GraphDocument, nodeId: NodeId, channels: ChannelDependencies = NO_CHANNELS): RuntimeDiagnostic[] {
-  const node = graph.nodes[nodeId];
-  if (node === undefined) return [];
+  return referenceCyclesThroughAny(graph, [nodeId], channels);
+}
+
+/**
+ * T2008b — the rings that pass through ANY of `nodeIds`, the nodes one patch wrote: the patch
+ * gate asks once per patch, not once per node. A look recall writes forty nodes, and asking
+ * forty times copied the draft forty times (and, with component instances, flattened it forty
+ * times): 10 ms of a 13 ms recall on the pom-pom show. A ring through several of them is
+ * said once, named from the first that is on it.
+ */
+export function referenceCyclesThroughAny(graph: GraphDocument, nodeIds: readonly NodeId[], channels: ChannelDependencies = NO_CHANNELS): RuntimeDiagnostic[] {
   /*
-   * A ring through this node leaves it by an `op()` read, so that is checked first: one
-   * node's parameters parsed instead of the whole document's. Not a micro-optimisation:
-   * this runs on every `addNode`, and a node from the palette, or fifty pasted, carry no
-   * reference at all.
+   * A ring through a node leaves it by an `op()` read, so that is checked first: one node's
+   * parameters parsed instead of the whole document's. Not a micro-optimisation: this runs
+   * on every `addNode`, and a node from the palette, or fifty pasted, carry no reference.
    */
-  if (!dependenciesFrom(graph, node, nodeId).some((dependency) => dependency.kind === "reference")) return [];
-  return rings(keyEdges(graph, channels), nodeId)
-    .filter((ring) => ring.some((edge) => nodeOf(edge.from) === nodeId))
-    .map(cycleDiagnostic);
+  const asked = nodeIds.filter((nodeId) => {
+    const node = graph.nodes[nodeId];
+    return node !== undefined && dependenciesFrom(graph, node, nodeId).some((dependency) => dependency.kind === "reference");
+  });
+  if (asked.length === 0) return [];
+  const edges = keyEdges(graph, channels);
+  // A document with no ring at all, the common case, is one pass.
+  if (rings(edges).length === 0) return [];
+  const said = new Set<string>();
+  const found: RuntimeDiagnostic[] = [];
+  for (const nodeId of asked) {
+    for (const ring of rings(edges, nodeId)) {
+      if (!ring.some((edge) => nodeOf(edge.from) === nodeId)) continue;
+      const members = [...new Set(ring.map((edge) => edge.from))].sort().join("\u0000");
+      if (said.has(members)) continue;
+      said.add(members);
+      found.push(cycleDiagnostic(ring));
+    }
+  }
+  return found;
 }

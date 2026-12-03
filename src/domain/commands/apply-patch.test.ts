@@ -10,6 +10,7 @@ import { COMPONENT_OVERRIDES_STATE_KEY } from "../components/instance.ts";
 import { createGraphStore } from "../graph/store.ts";
 import { createTestRegistry } from "../../nodes/registry/test-nodes.ts";
 import { createDomainBus } from "./index.ts";
+import { referenceCyclesThroughAny } from "../graph/reference-cycles.ts";
 
 /**
  * `graph.applyPatch` invariants: §V13 §V14 §V32 §V33 §V34 §V35 §V36 §V40.
@@ -1097,33 +1098,67 @@ describe("graph.applyPatch — op() reference cycles refused at write time (T331
   });
 
   /**
-   * T2008b — a write is asked the cycle question when it READS something its node did not:
-   * a ring's edges are reads, so a write with no new read closes none. A look recall writes
-   * forty nodes, and asking each one copied and walked the whole document (10 ms of a 13 ms
-   * recall on the pom-pom show). Held on a ring that ARRIVED with the document (§V264): a
-   * value written on a node it passes through is not this edit's ring and lands; a write
-   * that adds a read on that node is still asked, and the ring through it refuses it.
+   * T2008b, §V264 — the gate is asked ONCE per patch, about every node the patch wrote, on
+   * the draft as the patch leaves it. Held on a ring that ARRIVED with the document: a write
+   * on a node inside it is refused (§V264's last clause), a write beside it lands (the repair
+   * case), and a look recall's forty writes ask the gate once, not forty times (asking per
+   * node copied the draft per node: 10 ms of a 13 ms recall on the pom-pom show).
    */
-  it("T2008b — a write reading nothing new lands on a node a document's ring passes through; one that adds a read is still asked", async () => {
+  describe("T2008b — one cycle check per patch, §V264 kept", () => {
     const read = (source: string) => ({ mode: "expression", bindings: { expression: { kind: "expression", source }, static: { kind: "static", value: 0 } } });
-    const solid = (id: string, other: string) => ({
-      id, type: "test.solid", definitionVersion: 1, position: { x: 0, y: 0 }, label: id,
-      parameters: { amount: read(`op('${other}').par.amount`) },
+    const solid = (id: string, parameters: Record<string, unknown> = {}) => ({
+      id, type: "test.solid", definitionVersion: 1, position: { x: 0, y: 0 }, label: id, parameters,
     });
-    const store = createGraphStore({ initialGraph: { revision: 1, nodes: { solid1: solid("solid1", "solid2"), solid2: solid("solid2", "solid1") }, edges: {}, groups: {} } as never });
-    const { bus } = createDomainBus({ store, registry: createTestRegistry().view() });
-    const write = (parameters: Record<string, unknown>) =>
-      bus.execute("graph.applyPatch", patch(store.view.getRevision(), [{ op: "setParameters", nodeId: "solid1", parameters } as never]), ctx());
+    /** `solid1` and `solid2` read each other (a ring the file arrived with); `solid3` reads nothing. */
+    function ringed(extra: Record<string, ReturnType<typeof solid>> = {}) {
+      const nodes = {
+        solid1: solid("solid1", { amount: read("op('solid2').par.amount") }),
+        solid2: solid("solid2", { amount: read("op('solid1').par.amount") }),
+        solid3: solid("solid3"),
+        ...extra,
+      };
+      const store = createGraphStore({ initialGraph: { revision: 1, nodes, edges: {}, groups: {} } as never });
+      const { bus } = createDomainBus({ store, registry: createTestRegistry().view() });
+      const write = (operations: GraphPatchOperation[]) => bus.execute("graph.applyPatch", patch(store.view.getRevision(), operations), ctx());
+      return { bus, store, write };
+    }
 
-    const value = await write({ color: [1, 0, 0, 1] });
-    expect(value.diagnostics.filter((d) => d.code === "parameter.referenceCycle")).toEqual([]);
-    expect(value.status).toBe("applied");
-    // The bare value moved the slot's retained static and kept the read: still no new read.
-    expect((await write({ amount: 0.25 })).status).toBe("applied");
+    it("refuses a write on a node INSIDE a ring the document already holds, even one that reads nothing new", async () => {
+      const { store, write } = ringed();
+      const before = store.view.getGraph();
+      const result = await write([{ op: "setParameters", nodeId: "solid1", parameters: { color: [1, 0, 0, 1] } } as never]);
+      expect(result.status).toBe("rejected");
+      expect(result.diagnostics.find((d) => d.code === "parameter.referenceCycle")?.message).toContain("solid1.amount");
+      expect(store.view.getGraph()).toBe(before);
+    });
 
-    const reading = await write({ amount: read("op('solid2').par.amount + op('solid2').par.label") });
-    expect(reading.status).toBe("rejected");
-    expect(reading.diagnostics.some((d) => d.code === "parameter.referenceCycle")).toBe(true);
+    it("accepts a write on a node beside the ring: the file stays repairable", async () => {
+      const { write } = ringed();
+      const result = await write([{ op: "setParameters", nodeId: "solid3", parameters: { color: [0, 1, 0, 1], amount: 0.25 } } as never]);
+      expect(result.diagnostics.filter((d) => d.code === "parameter.referenceCycle")).toEqual([]);
+      expect(result.status).toBe("applied");
+    });
+
+    it("asks the gate once for a forty-node recall, about all forty, and still refuses the one inside the ring", async () => {
+      const many = Object.fromEntries(Array.from({ length: 40 }, (_, index) => [`look${index}`, solid(`look${index}`, { amount: read("op('solid3').par.amount") })]));
+      const { bus, write } = ringed(many);
+      const asked: Array<readonly string[]> = [];
+      bus.attachReferenceCycleValidator((graph, nodeId) => {
+        const ids = typeof nodeId === "string" ? [nodeId] : nodeId ?? [];
+        asked.push(ids);
+        // The bus's own rule for a document with no component instance.
+        return referenceCyclesThroughAny(graph, ids, () => null);
+      });
+      const recall = Object.keys(many).map((id) => ({ op: "setParameters", nodeId: id, parameters: { color: [0.5, 0.5, 0.5, 1] } }) as never);
+      const result = await write(recall);
+      expect(result.status).toBe("applied");
+      expect(asked).toEqual([Object.keys(many)]);
+
+      asked.length = 0;
+      const inside = await write([...recall, { op: "setParameters", nodeId: "solid2", parameters: { color: [1, 1, 1, 1] } } as never]);
+      expect(inside.status).toBe("rejected");
+      expect(asked).toHaveLength(1);
+    });
   });
 
   it("still accepts an acyclic cross-node reference", async () => {
