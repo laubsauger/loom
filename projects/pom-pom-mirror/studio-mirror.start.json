@@ -1,0 +1,6 @@
+{
+  "open": "pom-pom-mirror-show.loom.json",
+  "recall": ["presets_source=Live", "presets_mirror=On"],
+  "play": true,
+  "discardUnsaved": true
+}
