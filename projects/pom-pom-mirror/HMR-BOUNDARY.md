@@ -176,6 +176,53 @@ still a dropout (`depth_stale_s`); a scan of all 12 Femto recordings (18,141 fra
 dropout that empties the whole plane. Zeros now travel 21.4 m of 22.6 and keep feet locked 77 % of the
 time (table above). Pull hmr-studio to get it.
 
+## On the studio's Windows box (2026-12-04)
+
+The show ran live for the first time on the studio's NVIDIA box: Femto Bolt above the mirror ->
+depthcam-studio -> a shared-memory ring -> HMR Studio (TensorRT) -> `body_live` in Loom's desktop app.
+
+### Run it
+
+Start the camera, then HMR Studio, then the desktop app (`pnpm desktop:preview`). In the app: open
+`pom-pom-mirror-show.loom.json`, recall `Live` on `presets_source` (`panel_operator`, Body), press
+Play. HMR Studio must start after the camera, and again after every camera restart: it holds the
+ring the camera created.
+
+### Mirror
+
+`presets_mirror` (`panel_operator`, Body, beside `presets_source`): `Off` | `On`. `On` switches
+`transform_mirror` in, a horizontal flip of the finished picture between `switch_stage` and
+`output_stage`. Use it when the picture is projected from behind with the camera facing the
+visitor, so the figure moves as a reflection does. `Off` bypasses the node: 123 passes, and the
+frame is byte-identical to the show before the switch existed. `On` is 124 passes, and its frame
+flipped back equals `Off` exactly.
+
+### Measured
+
+HMR Studio on an RTX 4090 through TensorRT: 5 to 6 ms a frame with nobody in view. A first start
+builds the engines (about 6 minutes); later starts take under 20 s.
+
+Frames delivered by HMR Studio, counted per 250 ms window, nobody in view:
+
+| camera to HMR Studio | min | p10 | median | max |
+|---|---|---|---|---|
+| WebRTC on the same box (`--remote`) | 14.8 | 22.2 | 29.8 | 45.3 |
+| shared-memory ring (`--shm`) | 27.0 | 29.7 | 30.0 | 33.6 |
+
+Over WebRTC the mesh jumped, paused and caught up, and lagged the body by close to a second. On
+the ring, `pnpm body:record` on the box took 451 frames in 14.95 s (30.10 a second), arrival
+intervals p05 28.2, median 33.2, p95 38.2, max 54.2 ms, no empty answers. On one box, use the ring.
+
+Not measured: the delay from the lens to the picture, and Loom's frame time on that box.
+
+### Found on the way (all fixed in HMR Studio)
+
+- The body lay on its back. HMR Studio read the camera server's calibrated floor, then replaced it
+  with a fit of the first twelve live depth frames: with a person 1.2 m from the lens the largest
+  plane is not the floor. It now keeps the camera server's floor.
+- Its NVIDIA install had no CUDA libraries and no TensorRT, and installed the CPU build of
+  onnxruntime over the GPU build.
+
 ## When it glitches
 
 A glitch seen in the studio can only be found afterwards if the stream was recorded while it happened.
