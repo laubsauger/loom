@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout, clearTimeout } from 'node:timers';
+import process from 'node:process';
 import unattended from '../unattended-start.cjs';
 
 /*
@@ -13,9 +14,9 @@ import unattended from '../unattended-start.cjs';
  */
 const PROJECT = 'examples/E82-Set-List.loom.json';
 
-function launch({ executable, entry, env, root, onStarted }, argv, until) {
+function launch({ executable, entry, env, root, onStarted }, argv, until, extraEnv = {}) {
   const { start } = unattended.parseStartArguments(argv, { cwd: root, readFile: path => readFileSync(path, 'utf8') });
-  const child = spawn(executable, [entry], { env: { ...env, LOOM_DESKTOP_START_OPTIONS: JSON.stringify(start) }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(executable, [entry], { env: { ...env, LOOM_DESKTOP_START_OPTIONS: JSON.stringify(start), ...extraEnv }, stdio: ['ignore', 'pipe', 'pipe'] });
   onStarted(child);
   return new Promise((resolve, reject) => {
     let out = '';
@@ -28,6 +29,7 @@ function launch({ executable, entry, env, root, onStarted }, argv, until) {
       if (!line || showing) return;
       showing = JSON.parse(line[1]);
       if (until === 'showing') child.kill('SIGTERM');
+      else if (typeof until === 'function') until();
     });
     child.stderr.on('data', chunk => { err += String(chunk); });
     child.once('error', reject);
@@ -68,6 +70,15 @@ export async function verifyUnattendedStart(host) {
   const notProject = await launch(host, ['--open', 'package.json'], 'exit');
   assert.equal(notProject.code, 1, notProject.out + notProject.err);
   assert.match(notProject.err, /LOOM_DESKTOP_FAILED Start: .*not a project this build can open/);
+
+  // A launcher killed outright runs no handler (every kill on Windows): the app, shown and
+  // playing, ends itself rather than run on with nothing owning it. A stand-in process
+  // is its launcher here, killed once the app is showing.
+  const owner = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+  const gone = await launch(host, ['--open', PROJECT, '--play'], () => owner.kill('SIGKILL'), { LOOM_DESKTOP_LAUNCHER_PID: String(owner.pid) });
+  assert.equal(gone.code, 1, gone.out + gone.err);
+  assert.notEqual(gone.showing, undefined, 'the app was shown before its launcher went');
+  assert.match(gone.err, /LOOM_DESKTOP_FAILED The launcher that owns this app is gone/);
 
   console.log('LOOM_DESKTOP_UNATTENDED_START_PASS');
 }

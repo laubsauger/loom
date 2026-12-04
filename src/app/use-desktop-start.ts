@@ -36,6 +36,10 @@ export interface DesktopStartRequest {
   readonly play: boolean;
   /** Fill the screen with the viewer. Main has already put the window on the display. */
   readonly present: boolean;
+  /** The launcher said unsaved work in the app may be replaced (`--discard-unsaved`). */
+  readonly discardUnsaved: boolean;
+  /** How long one frame may take to arrive. Main's own deadline is derived from it. */
+  readonly frameTimeoutMs: number;
 }
 
 export interface DesktopStartHost {
@@ -93,17 +97,28 @@ export interface DesktopStartOptions {
    * whether to save (measured: the question held a manager's SIGTERM until its kill).
    */
   readonly onRecalled?: () => void;
+  /**
+   * The open project when it holds work no file has (a restored session does), by the
+   * name the top bar shows; null when it is clean. `project.open` with text in hand does
+   * not ask before replacing it, and nobody is there to answer, so the start refuses
+   * instead unless the launcher said to discard.
+   */
+  readonly unsaved: () => string | null;
   readonly host?: DesktopStartHost | null;
-  /** How long a frame may take to arrive before the start is called failed. */
-  readonly frameTimeoutMs?: number;
 }
 
-const FRAME_TIMEOUT_MS = 90_000;
+/** The sentence a start ends with when the app holds unsaved work, or null to go on. */
+export function unsavedStartRefusal(unsaved: string | null, request: Pick<DesktopStartRequest, "fileName" | "discardUnsaved">): string | null {
+  if (unsaved === null || request.discardUnsaved) return null;
+  return `"${unsaved}" is open with unsaved changes, and opening ${request.fileName} would replace them. Save or discard them in the app, or start with --discard-unsaved.`;
+}
 
 /** Returns the frame observer: call it for every frame the loop renders. */
-export function useDesktopStart({ runtime, bootSettled, onRecalled, host, frameTimeoutMs = FRAME_TIMEOUT_MS }: DesktopStartOptions): () => void {
+export function useDesktopStart({ runtime, bootSettled, onRecalled, unsaved, host }: DesktopStartOptions): () => void {
   const onRecalledRef = useRef(onRecalled);
   onRecalledRef.current = onRecalled;
+  const unsavedRef = useRef(unsaved);
+  unsavedRef.current = unsaved;
   const hostRef = useRef<DesktopStartHost | null | undefined>(host);
   if (hostRef.current === undefined) hostRef.current = typeof window === "undefined" ? null : desktopStartHost(window);
   const runtimeRef = useRef(runtime);
@@ -125,6 +140,7 @@ export function useDesktopStart({ runtime, bootSettled, onRecalled, host, frameT
     // The open replaces the runtime; the rest runs on the one the file became.
     if (start === null || start === undefined || asked === null || stage.current !== "opened" || current.documentIdentity === openedFrom.current) return;
     stage.current = "applying";
+    const frameTimeoutMs = asked.frameTimeoutMs;
     const nextFrame = (): Promise<void> =>
       new Promise((resolve, reject) => {
         const timer = setTimeout(
@@ -160,7 +176,7 @@ export function useDesktopStart({ runtime, bootSettled, onRecalled, host, frameT
       .finally(() => {
         stage.current = "done";
       });
-  }, [frameTimeoutMs]);
+  }, []);
 
   useEffect(() => {
     const start = hostRef.current;
@@ -173,6 +189,12 @@ export function useDesktopStart({ runtime, bootSettled, onRecalled, host, frameT
         return;
       }
       const current = runtimeRef.current;
+      const refused = unsavedStartRefusal(unsavedRef.current(), asked);
+      if (refused !== null) {
+        stage.current = "done";
+        await start.failed(refused);
+        return;
+      }
       request.current = asked;
       openedFrom.current = current.documentIdentity;
       const opened = await current.bus.execute("project.open", { text: asked.text, fileName: asked.fileName }, current.invocation);

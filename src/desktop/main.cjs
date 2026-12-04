@@ -1,4 +1,4 @@
-/* global require, module, process, console, setTimeout, clearTimeout, __dirname */
+/* global require, module, process, console, setTimeout, clearTimeout, setInterval, __dirname */
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { app, BrowserWindow, session, dialog, ipcMain, sharedTexture, systemPreferences, shell, screen } = require('electron');
 const { isAbsolute, join } = require('node:path');
@@ -92,6 +92,17 @@ async function fail(message) {
   catch (error) { console.error('LOOM_NATIVE_PREPARATION_SHUTDOWN_FAILED', String(error)); }
   app.exit(1);
 }
+/*
+ * T2026b: the launcher owns this app, its renderer server and its native services. A
+ * launcher that is killed outright (every kill on Windows, SIGKILL elsewhere) runs no
+ * handler, and the app would go on showing with nothing serving or owning it. So the app
+ * looks for its launcher once a second and ends when it is gone.
+ */
+const launcher = Number(process.env.LOOM_DESKTOP_LAUNCHER_PID);
+if (Number.isInteger(launcher) && launcher > 0) setInterval(() => {
+  try { process.kill(launcher, 0); }
+  catch (error) { if (error.code !== 'EPERM') void fail('The launcher that owns this app is gone'); }
+}, 1000);
 app.on('web-contents-created', (_event, contents) => {
   contents.on('will-navigate', (event, url) => {
     if (!allowNavigation(url, origin)) {
@@ -186,6 +197,9 @@ module.exports.startDesktop = () => {
   }
   unattended.installUnattendedStart({ ipcMain, origin, start, display, readFile: path => readFileSync(path, 'utf8'),
     presented: () => !window.isDestroyed() && window.isFullScreen() && screen.getDisplayMatching(window.getBounds()).id === display.id,
+    // The start is over, shown or failed: the editor asks for full screen like any page again.
+    ended: () => { if (display && !window.isDestroyed()) permissions.revokeStartFullscreen(window.webContents); },
+    sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
     print: line => console.log(line), fail, schedule: setTimeout, cancel: clearTimeout });
   // The window opens on the display it will fill: the viewer's full screen is this window's.
   const window = new BrowserWindow({ width: 1600, height: 1000, title: 'Loom Development', webPreferences: appPreferences,

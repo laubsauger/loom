@@ -92,6 +92,8 @@ server = await startDesktopRenderer({ root, smoke, production, signal: startupAb
   if (interrupted) throw new Error('Desktop startup interrupted; owned artifacts retired');
   const env = { ...process.env, LOOM_DESKTOP_URL: server.url, LOOM_DESKTOP_PROFILE: profile };
   if (selfInput) env.LOOM_DESKTOP_SELF_INPUT = '1';
+  // The app ends itself when this launcher is gone (a kill no handler sees, as on Windows).
+  env.LOOM_DESKTOP_LAUNCHER_PID = String(process.pid);
   delete env.LOOM_DESKTOP_START_OPTIONS; // only this launcher's own arguments grant a start
   if (start) env.LOOM_DESKTOP_START_OPTIONS = JSON.stringify(start);
   if (nativeAddon) env.LOOM_NATIVE_OUTPUT_ADDON = nativeAddon;

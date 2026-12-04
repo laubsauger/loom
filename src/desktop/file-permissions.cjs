@@ -56,6 +56,7 @@ function installFilePermissions({ session, origin, confirm, report, requestSyste
   const fullscreenOutputs = new WeakSet();
   // T2026b: a start that names a display fills it with the viewer before anybody has
   // clicked. Granted to the editor window main names, for its own main frame only.
+  // Main takes it back when the start is over, shown or failed: it is a start's, not the app's.
   const startFullscreen = new WeakSet();
   const automaticFullscreen = (contents, details) => !contents?.isDestroyed() && details?.isMainFrame === true && (
     (fullscreenOutputs.has(contents) && contents.getURL() === 'about:blank' && contents.mainFrame.origin === origin &&
@@ -89,7 +90,8 @@ function installFilePermissions({ session, origin, confirm, report, requestSyste
     report('Denied restricted filesystem path');
     callback('deny');
   });
-  return { ...media, allowStartFullscreen(editor) { startFullscreen.add(editor); }, observeOutputWindows(editor) {
+  return { ...media, allowStartFullscreen(editor) { startFullscreen.add(editor); },
+    revokeStartFullscreen(editor) { startFullscreen.delete(editor); }, observeOutputWindows(editor) {
     editor.on('did-create-window', (child, details) => {
       if (details.url === 'about:blank' && isPerformWindowName(details.frameName) &&
           details.options.fullscreen === true && allowNavigation(editor.getURL(), origin)) {

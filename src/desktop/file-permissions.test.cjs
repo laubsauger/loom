@@ -157,6 +157,11 @@ test('a start that names a display lets the editor it names fill the screen unas
   verify(h.contents, false, { ...frame, requestingUrl: 'https://example.com/' });
   const other = { getURL: () => `${origin}/`, isDestroyed: () => false };
   verify(other, false);
+  // The start is over: the grant goes with it, so a script in the editor asks like any page.
+  h.permissions.revokeStartFullscreen(h.contents);
+  verify(h.contents, false);
+  h.permissions.allowStartFullscreen(h.contents);
+  verify(h.contents, true);
   h.contents.getURL = () => 'https://example.com/';
   verify(h.contents, false);
 });

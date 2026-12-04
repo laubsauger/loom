@@ -13,9 +13,9 @@ const { isAbsolute, resolve, dirname, basename } = require('node:path');
  * asks main for "the start", and main reads the one path the launcher was given.
  */
 
-const FLAGS = new Set(['--open', '--recall', '--play', '--display', '--start']);
-const USAGE = 'Start options: --open <project.loom.json> [--recall <bank>=<preset>]... [--play] [--display <number or name>], ' +
-  'or --start <file.json> holding {"open": "...", "recall": ["bank=preset"], "play": true, "display": 2}';
+const FLAGS = new Set(['--open', '--recall', '--play', '--display', '--start', '--discard-unsaved']);
+const USAGE = 'Start options: --open <project.loom.json> [--recall <bank>=<preset>]... [--play] [--display <number or name>] [--discard-unsaved], ' +
+  'or --start <file.json> holding {"open": "...", "recall": ["bank=preset"], "play": true, "display": 2, "discardUnsaved": false}';
 
 class StartOptionsError extends Error {}
 const refuse = message => { throw new StartOptionsError(message); };
@@ -35,11 +35,12 @@ function parseDisplay(value) {
 }
 
 /** The options as the launcher hands them to main: one absolute path, checked values. */
-function startOptions({ open, recall = [], play = false, display = null }, base) {
+function startOptions({ open, recall = [], play = false, display = null, discardUnsaved = false }, base) {
   if (typeof open !== 'string' || open.trim() === '') refuse(`A start needs a project to open. ${USAGE}`);
   if (!Array.isArray(recall)) refuse('"recall" is a list of "bank=preset" entries');
   if (typeof play !== 'boolean') refuse('"play" is true or false');
-  return { file: resolve(base, open), recalls: recall.map(parseRecall), play,
+  if (typeof discardUnsaved !== 'boolean') refuse('"discardUnsaved" is true or false');
+  return { file: resolve(base, open), recalls: recall.map(parseRecall), play, discardUnsaved,
     display: display === null || display === undefined ? null : parseDisplay(display) };
 }
 
@@ -59,6 +60,7 @@ function parseStartArguments(argv, { cwd, readFile }) {
     if (!FLAGS.has(flag)) { rest.push(flag); continue; }
     any = true;
     if (flag === '--play') { flags.play = true; continue; }
+    if (flag === '--discard-unsaved') { flags.discardUnsaved = true; continue; }
     const value = argv[index + 1];
     if (value === undefined || value.startsWith('--')) refuse(`${flag} needs a value. ${USAGE}`);
     index += 1;
@@ -69,7 +71,7 @@ function parseStartArguments(argv, { cwd, readFile }) {
   }
   if (!any) return { rest, start: null };
   if (startFile === undefined) return { rest, start: startOptions(flags, cwd) };
-  if (flags.open !== undefined || flags.play !== undefined || flags.display !== undefined || flags.recall.length > 0)
+  if (flags.open !== undefined || flags.play !== undefined || flags.display !== undefined || flags.discardUnsaved !== undefined || flags.recall.length > 0)
     refuse('--start names a file that holds every start option; give it alone');
   const path = resolve(cwd, startFile);
   let text;
@@ -79,7 +81,7 @@ function parseStartArguments(argv, { cwd, readFile }) {
   try { stored = JSON.parse(text); }
   catch (error) { refuse(`The start file ${path} is not JSON: ${error.message}`); }
   if (stored === null || typeof stored !== 'object' || Array.isArray(stored)) refuse(`The start file ${path} must hold one JSON object`);
-  const unknown = Object.keys(stored).filter(key => !['open', 'recall', 'play', 'display'].includes(key));
+  const unknown = Object.keys(stored).filter(key => !['open', 'recall', 'play', 'display', 'discardUnsaved'].includes(key));
   if (unknown.length > 0) refuse(`The start file ${path} has unknown entries: ${unknown.join(', ')}. ${USAGE}`);
   return { rest, start: startOptions(stored, dirname(path)) };
 }
@@ -99,10 +101,11 @@ function readStartOptions(value) {
   if (value === undefined || value === '') return null;
   const stored = JSON.parse(value);
   if (typeof stored?.file !== 'string' || !isAbsolute(stored.file) || !Array.isArray(stored.recalls) ||
-      typeof stored.play !== 'boolean' || (stored.display !== null && typeof stored.display !== 'string') ||
+      typeof stored.play !== 'boolean' || typeof stored.discardUnsaved !== 'boolean' || (stored.display !== null && typeof stored.display !== 'string') ||
       !stored.recalls.every(each => typeof each?.bank === 'string' && typeof each?.preset === 'string'))
     throw new Error('Desktop start options are malformed');
-  return { file: stored.file, recalls: stored.recalls.map(({ bank, preset }) => ({ bank, preset })), play: stored.play, display: stored.display };
+  return { file: stored.file, recalls: stored.recalls.map(({ bank, preset }) => ({ bank, preset })), play: stored.play,
+    discardUnsaved: stored.discardUnsaved, display: stored.display };
 }
 
 /**
@@ -126,19 +129,51 @@ function resolveDisplay(wanted, displays) {
 }
 
 /**
+ * How long each step of a start may take, in ONE place. The page's waits are handed to it
+ * with the start (`take`), and main's deadlines are derived from them, so main's is always
+ * the outer one: a slow healthy start is ended by the step that was slow, with its own
+ * sentence, never by a shorter outer clock.
+ */
+const START_LIMITS = Object.freeze({
+  /** From main installing the start to the app asking for it: the page load and the boot. */
+  askMs: 120000,
+  /** The page's wait for one frame. It waits twice: after the recalls, and before SHOWING. */
+  frameMs: 90000,
+  /** The window's transition to full screen, which outlasts the page's request. */
+  fullscreenMs: 15000,
+  /** What the commands between the waits may take on top. */
+  slackMs: 30000,
+});
+const shownWithinMs = limits => 2 * limits.frameMs + limits.fullscreenMs + limits.slackMs;
+
+/**
  * Main's half. `take` hands the app's main frame the start once (a reload does not start
  * again); `showing` prints the line a manager gates on; `failed` ends the app non-zero.
  * `display` is resolved by the caller before any window exists; `presented` answers
- * whether the app window is full screen on it.
+ * whether the app window is full screen on it, and is asked until it is or the limit
+ * passes, because the window's own transition ends after the page's request resolves.
+ * `ended` runs once when the start is over, shown or failed.
+ *
+ * The clock starts HERE, not at `take`: a page that never asks (it did not load, or its
+ * boot never settled) must end the start too.
  */
-function installUnattendedStart({ ipcMain, origin, start, display, presented, readFile, print, fail, schedule, cancel, timeoutMs = 180000 }) {
+function installUnattendedStart({ ipcMain, origin, start, display, presented, ended = () => {}, readFile, print, fail, schedule, cancel,
+  sleep, now = Date.now, limits = START_LIMITS }) {
   let state = start ? 'waiting' : 'none';
   let timer;
+  const seconds = ms => Math.round(ms / 1000);
+  const finish = () => { state = 'ended'; cancel(timer); ended(); };
+  const end = message => { if (state === 'none' || state === 'ended') return; finish(); fail(`Start: ${message}`); };
+  if (start) timer = schedule(() => end(`the app did not ask for its start within ${seconds(limits.askMs)} seconds of launching`), limits.askMs);
   const authorize = event => {
-    if (!event.sender || event.sender.isDestroyed() || event.senderFrame !== event.sender.mainFrame ||
-      event.sender.getURL() !== `${origin}/`) throw new Error('The start requires the app main frame');
+    const sender = event.sender;
+    if (sender && !sender.isDestroyed() && event.senderFrame === sender.mainFrame && sender.getURL() === `${origin}/`) return;
+    // The app window itself, at an address that is not the app: the start cannot go on,
+    // and a refusal the page cannot report would leave the box up and showing nothing.
+    if (sender && !sender.isDestroyed() && event.senderFrame === sender.mainFrame)
+      end(`the app window is at ${sender.getURL()}, not at ${origin}/`);
+    throw new Error('The start requires the app main frame');
   };
-  const end = message => { state = 'ended'; cancel(timer); fail(`Start: ${message}`); };
   ipcMain.handle('loom-start-take', event => {
     authorize(event);
     if (state !== 'waiting') return null;
@@ -146,16 +181,29 @@ function installUnattendedStart({ ipcMain, origin, start, display, presented, re
     try { text = readFile(start.file); }
     catch (error) { end(`the project ${start.file} cannot be read: ${error.message}`); return null; }
     state = 'taken';
-    timer = schedule(() => end(`${basename(start.file)} showed no frame within ${Math.round(timeoutMs / 1000)} seconds`), timeoutMs);
-    return { fileName: basename(start.file), text, recalls: start.recalls, play: start.play, present: display !== null };
+    cancel(timer);
+    const within = shownWithinMs(limits);
+    timer = schedule(() => end(`${basename(start.file)} was not showing within ${seconds(within)} seconds of being opened`), within);
+    return { fileName: basename(start.file), text, recalls: start.recalls, play: start.play, present: display !== null,
+      discardUnsaved: start.discardUnsaved, frameTimeoutMs: limits.frameMs };
   });
-  ipcMain.handle('loom-start-showing', event => {
+  ipcMain.handle('loom-start-showing', async event => {
     authorize(event);
     if (state !== 'taken') throw new Error('No start is in progress');
-    // The page says the viewer went full screen; main looks at the window itself.
-    if (display !== null && !presented()) { end(`the window is not full screen on display ${display.number} "${display.name}"`); return; }
-    state = 'ended';
-    cancel(timer);
+    if (display !== null) {
+      // The page says the viewer went full screen; main looks at the window itself.
+      const until = now() + limits.fullscreenMs;
+      while (!presented()) {
+        if (state !== 'taken') return;
+        if (now() >= until) {
+          end(`the window did not become full screen on display ${display.number} "${display.name}" within ${seconds(limits.fullscreenMs)} seconds`);
+          return;
+        }
+        await sleep(100);
+      }
+      if (state !== 'taken') return;
+    }
+    finish();
     print(`LOOM_DESKTOP_SHOWING ${JSON.stringify({ file: start.file, recalls: start.recalls, play: start.play,
       display: display === null ? null : { number: display.number, name: display.name, bounds: display.bounds } })}`);
   });
@@ -166,4 +214,4 @@ function installUnattendedStart({ ipcMain, origin, start, display, presented, re
   });
 }
 
-module.exports = { USAGE, StartOptionsError, parseStartArguments, checkStartFile, readStartOptions, orderedDisplays, resolveDisplay, installUnattendedStart };
+module.exports = { USAGE, StartOptionsError, parseStartArguments, checkStartFile, readStartOptions, orderedDisplays, resolveDisplay, START_LIMITS, installUnattendedStart };

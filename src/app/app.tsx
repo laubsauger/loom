@@ -1585,6 +1585,7 @@ export function App({
     runtime,
     bootSettled: autosave.restoreChecked && sessionChecked,
     onRecalled: () => markStartSaved.current(),
+    unsaved: () => (dirty.isDirty() ? (project.fileName ?? runtime.project.name) : null),
   });
 
   /**
