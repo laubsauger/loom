@@ -58,6 +58,7 @@ export const DIAGNOSTIC_CLASS_REASONS: Readonly<Record<string, string>> = {
   "bridge/proxy-lost": "the MCP bridge's connection",
   "bridge/timeout": "the MCP bridge's connection",
   "bodyMesh.notConnected": "the capture command's input",
+  "bodyMesh.people": "what this session's HMR Studio sends",
   "bodyMesh.record": "the record command's input, or what it did",
   "bodyMesh.stream": "what this session's HMR Studio sends",
   "bodyMesh.take": "this session's device, helper or file",

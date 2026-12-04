@@ -13,6 +13,13 @@
  *   hmr-studio 46fcb84 the header carries `frameId` (the source frame's number) and `ts` (its
  *   time on HMR Studio's own clock, seconds); an older HMR Studio sends neither.
  * - `studio-y-up` is right, up, minus forward, metres, floor at y = 0.
+ * - T2028b: `ready` carries the mesh options in force as `meshOptions` (`maxPersons`,
+ *   `detectorStride`, `smoothing`, …). `{"type":"mesh-options","options":{…}}` sets them and is
+ *   answered `{"type":"mesh-configured","options":{…}}` or
+ *   `{"type":"error","request":"mesh-options","message":…}`. As read on 2026-12-04 `options` is
+ *   the COMPLETE set (a key left out returns to its default), so Loom always sends back the
+ *   whole set it was told, with one number changed: that is right whether the sender replaces
+ *   the set or patches it. A rig replay answers nothing.
  */
 
 /** The address a Body Mesh In dials unless told otherwise: HMR Studio's default port. */
@@ -67,6 +74,19 @@ export interface HmrReady {
   readonly faces: Uint32Array;
   readonly family: string;
   readonly coordinates: string;
+  /** T2028b: the sender's mesh options in force, whole and as sent; absent from a sender that does not report them. */
+  readonly meshOptions?: Readonly<Record<string, unknown>>;
+}
+
+/** The options a `ready` or a `mesh-configured` carries, when it carries an object of them. */
+export function readHmrMeshOptions(value: unknown): Readonly<Record<string, unknown>> | undefined {
+  return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+}
+
+/** How many people a sender with these options sends at most, when they say. */
+export function hmrMaxPersons(options: Readonly<Record<string, unknown>> | undefined): number | undefined {
+  const most = options?.["maxPersons"];
+  return typeof most === "number" && Number.isFinite(most) ? most : undefined;
 }
 
 /** A text message, read to its `type`. Throws {@link HmrProtocolError} on text that is not a typed JSON object. */
@@ -100,6 +120,7 @@ export function readHmrReady(message: Readonly<Record<string, unknown>>): HmrRea
     faces: indices,
     family: typeof message["family"] === "string" ? message["family"] : "",
     coordinates: typeof message["coordinates"] === "string" ? message["coordinates"] : "",
+    ...(readHmrMeshOptions(message["meshOptions"]) === undefined ? {} : { meshOptions: readHmrMeshOptions(message["meshOptions"]) as Readonly<Record<string, unknown>> }),
   };
 }
 

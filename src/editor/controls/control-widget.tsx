@@ -5,7 +5,7 @@ import type { EditPhase } from "@ui/controls/types.ts";
 import { ShareFill } from "@ui/primitives/share-fill.tsx";
 import type { StoredParameter } from "@domain/types/parameters.ts";
 import { isParameterSlot, storedStaticValue } from "@domain/parameters/slots.ts";
-import { controlDefaultState, type ControlDefaultState } from "@nodes/definitions/controls.ts";
+import { PAD_MARK_KEYS, controlDefaultState, padMarkShares, type ControlDefaultState } from "@nodes/definitions/controls.ts";
 import { controlCaption, formatControlValue as format } from "./board-fit.ts";
 import { ControlValuesContext, type ControlValuesReader } from "./control-values-context.ts";
 import styles from "./control-widget.module.css";
@@ -41,6 +41,12 @@ import styles from "./control-widget.module.css";
  * while it is away; a toggle a dot while its state is not its default. From
  * `controlDefaultState`, the answer `control.reset` itself reads. A control that holds no
  * default, and a key the document drives, draw no mark: there is nothing to go back to.
+ *
+ * T2030b — an XY pad with Mark on draws a SECOND, READ-ONLY mark at Mark X, Mark Y
+ * (`padMarkShares`): a ring with a dot, under the puck. Its numbers are the document's (an
+ * expression on a channel, usually), sampled as a driven value is; nothing here writes them,
+ * so a drag cannot move it. A driven mark with no sample yet (a node body on the canvas has no
+ * reader) is not drawn: its retained number is not where the thing is.
  */
 
 /** Writes a control's keys as ONE patch — an XY drag moves x and y in one undo group. */
@@ -65,6 +71,8 @@ const VALUE_KEYS: Readonly<Record<string, readonly string[]>> = {
   slider: ["value"], toggle: ["on"], button: ["held", "presses"], xyPad: ["x", "y"],
 };
 const NO_VALUE_KEYS: readonly string[] = [];
+/** T2030b: what a widget samples while the document drives it: its value keys, and a pad's mark. */
+const SAMPLED_KEYS: Readonly<Record<string, readonly string[]>> = { ...VALUE_KEYS, xyPad: [...(VALUE_KEYS["xyPad"] as readonly string[]), ...PAD_MARK_KEYS] };
 
 interface LiveValues {
   readonly reader: ControlValuesReader;
@@ -74,7 +82,7 @@ interface LiveValues {
 
 function useControlValues({ nodeId, type, parameters }: ControlWidgetProps) {
   const reader = useContext(ControlValuesContext);
-  const keys = VALUE_KEYS[type] ?? NO_VALUE_KEYS;
+  const keys = SAMPLED_KEYS[type] ?? NO_VALUE_KEYS;
   const active = reader !== null && keys.some((key) => isDriven(parameters[key]));
   const [sample, setSample] = useState<LiveValues | null>(null);
   const retained = useMemo(() => Object.fromEntries(Object.entries(parameters).map(([key, value]) =>
@@ -317,11 +325,13 @@ function XYPad({ nodeId, parameters, values, live, write, caption, className, si
   // On a board the pad fills its rect and the header is laid over its top edge.
   const board = size === "board";
   // T1619b: the ring is drawn only when BOTH axes hold a default: half a place is no place.
-  const markX = defaultMark(defaults, "x");
-  const markY = defaultMark(defaults, "y");
-  const homeX = markShare(markX, min, min + span);
-  const homeY = markShare(markY, min, min + span);
-  const away = markX?.away === true || markY?.away === true;
+  const defaultX = defaultMark(defaults, "x");
+  const defaultY = defaultMark(defaults, "y");
+  const homeX = markShare(defaultX, min, min + span);
+  const homeY = markShare(defaultY, min, min + span);
+  const away = defaultX?.away === true || defaultY?.away === true;
+  // T2030b: the read-only mark. A driven one is drawn from its sample only, never from the number retained under it.
+  const mark = !live && PAD_MARK_KEYS.some((key) => isDriven(parameters[key])) ? null : padMarkShares(values);
   return (
     <div className={className} data-control="xy" data-control-node={nodeId}>
       {board ? null : head}
@@ -329,6 +339,9 @@ function XYPad({ nodeId, parameters, values, live, write, caption, className, si
         {board ? <div className={styles.overlay}>{head}</div> : null}
         {homeX === null || homeY === null ? null : (
           <div className={`${styles.home} ${away ? styles.away : ""}`} style={{ left: `${homeX * 100}%`, bottom: `${homeY * 100}%` }} data-default-mark={away ? "away" : "at"} aria-hidden="true" />
+        )}
+        {mark === null ? null : (
+          <div className={styles.mark} style={{ backgroundPosition: `${mark.x * 100}% ${(1 - mark.y) * 100}%` }} data-pad-mark={`${mark.x},${mark.y}`} aria-hidden="true" />
         )}
         {/* T1669b: where the puck is DRAWN in a box that does not move (`.puck`). */}
         <div className={styles.puck} style={{ backgroundPosition: `${((x - min) / span) * 100}% ${(1 - (y - min) / span) * 100}%` }} />

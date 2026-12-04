@@ -112,6 +112,28 @@
   background-repeat: no-repeat;
   pointer-events: none;
 }
+/*
+ * T2030b — a pad's read-only mark (Mark X, Mark Y): a ring with a dot at its middle, in the
+ * text colour, so it is neither the puck (a filled disc in the signal colour) nor the default
+ * (a hairline ring, dim). Drawn where it stands in a box that does not move, as the puck is
+ * (T1669b): it follows a channel.
+ */
+.mark {
+  position: absolute;
+  inset: calc((var(--space-4) + 4px) / -2);
+  background-image: radial-gradient(
+    circle closest-side,
+    var(--text) 20%,
+    transparent 28%,
+    transparent 64%,
+    var(--text) 72%,
+    var(--text) calc(100% - 0.5px),
+    transparent 100%
+  );
+  background-size: calc(var(--space-4) + 4px) calc(var(--space-4) + 4px);
+  background-repeat: no-repeat;
+  pointer-events: none;
+}
 /* T1619b — a pad's default: a ring the puck sits in while it is there, and leaves behind. */
 .home {
   position: absolute;

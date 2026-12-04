@@ -8,6 +8,7 @@ import {
   TAKE_STEP,
   TakeFormatError,
   bodyTakeRequests,
+  createTakeDeck,
   createTakePlayer,
   createTakeRecorder,
   readTake,
@@ -551,5 +552,185 @@ describe("a person back after a long loss, and a lasting rise in latency (T1995b
     expect(shown.size).toBeGreaterThan(70);
     for (const [seq, stamp] of shown) expect(stamp, `sample ${seq}`).toBe(alone[seq - 1]);
     expect(holding(frames)).toEqual([]);
+  });
+});
+
+describe("where the person stands and where the body is drawn (T2030b)", () => {
+  const period = 31.25;
+  /**
+   * A person walking LEFT a quarter of a metre a period for eight samples, then gone from four
+   * frames. No joint is named here, so the anchor is the quad's middle: (0.5 − index / 4, 0.5, 0).
+   */
+  const arrivals = (): Array<{ at: number; persons: FakePerson[] }> => [
+    ...Array.from({ length: 8 }, (_, index) => ({ at: index * period, persons: [{ trackId: 1, joints: JOINTS, vertices: quad(-index / 4, 0) }] })),
+    ...Array.from({ length: 4 }, (_, offset) => ({ at: (offset + 8) * period, persons: [] })),
+  ];
+  const playout = { interpolate: true, delayMs: 62.5 };
+  const timing = { speed: 1, offsetSeconds: 0, loop: false };
+  const taken = (): BodyTake => {
+    const recorder = createTakeRecorder({ startedAt: 0, source: "test", ready: READY });
+    for (const { at, persons } of arrivals()) recorder.add({ kind: "frame", at, frame: frameOf(persons) });
+    return readTake(recorder.finish());
+  };
+  /** Halfway between samples k and k + 1, the delay behind: the pose shown is their even mix. */
+  const between = (k: number): number => 62.5 + (k + 0.5) * period;
+
+  it("a take's person walks left and roomX moves left by the same metres, on the frame the pose does, as the live session's did", () => {
+    const player = createTakePlayer(taken(), { playout });
+    const clock = { t: 0 };
+    const live = createHmrBodySession({ now: () => clock.t, playout });
+    live.ready(READY);
+    const pending = arrivals();
+    const room: number[][] = [];
+    for (const k of [1, 2, 4, 6]) {
+      const at = between(k);
+      while (pending.length > 0 && pending[0]!.at <= at) {
+        const { at: arrived, persons } = pending.shift()!;
+        clock.t = arrived;
+        live.frame(frameOf(persons), arrived);
+      }
+      clock.t = at;
+      live.present(at);
+      const fromLive = live.channels();
+      const fromTake = player.channelsFor({ absTimeSeconds: at / 1000 }, timing);
+      expect([fromTake.roomX, fromTake.roomY, fromTake.roomZ, fromTake.x, fromTake.y, fromTake.z]).toEqual([fromLive.roomX, fromLive.roomY, fromLive.roomZ, fromLive.x, fromLive.y, fromLive.z]);
+      room.push([fromTake.roomX, fromTake.roomY, fromTake.roomZ]);
+    }
+    // The middle of the even mix of samples k and k + 1: 0.5 − (k + 0.5) / 4, at hip height 0.5.
+    expect(room).toEqual([[0.125, 0.5, 0], [-0.125, 0.5, 0], [-0.625, 0.5, 0], [-1.125, 0.5, 0]]);
+  });
+
+  it("draws x, y, z where Recenter, Turn and Stage Point put the hips", () => {
+    const player = createTakePlayer(taken(), { playout });
+    const at = { absTimeSeconds: between(2) / 1000 };
+    const drawn = (placement: Parameters<typeof player.channelsFor>[2]): number[] => {
+      const { x, y, z } = player.channelsFor(at, timing, placement);
+      return [x, y, z];
+    };
+    // In the room the hips are at (−0.125, 0.5, 0); the reference (the first sample) at (0.5, 0.5, 0).
+    // Off: Stage Point is an offset. Reference: the walk since the reference, from Stage Point.
+    // Follow: on the mark. Height is kept by all three.
+    expect(drawn({ recenter: "off", point: [2, 0.25, -1], turnDegrees: 0 })).toEqual([1.875, 0.75, -1]);
+    expect(drawn({ recenter: "reference", point: [2, 0.25, -1], turnDegrees: 0 })).toEqual([1.375, 0.75, -1]);
+    expect(drawn({ recenter: "follow", point: [2, 0.25, -1], turnDegrees: 0 })).toEqual([2, 0.75, -1]);
+    // Turn 90 turns +X toward −Z about Stage Point: 0.625 m left of the reference is 0.625 m toward +Z.
+    const turned = drawn({ recenter: "reference", point: [2, 0, -1], turnDegrees: 90 });
+    expect(turned[0]).toBeCloseTo(2, 12);
+    expect(turned[2]).toBeCloseTo(-1 + 0.625, 12);
+    // With no placement named, the node's defaults: Reference at the origin.
+    expect(player.channelsFor(at, timing).x).toBe(-0.625);
+  });
+
+  it("holds the place while the pose is held, with tracked at 0, and reads 0 before anyone", () => {
+    const player = createTakePlayer(taken(), { playout });
+    // Before any sample nothing is drawn: every place reads 0, whatever Stage Point says.
+    const nobody = createHmrBodySession({ now: () => 0, playout });
+    nobody.ready(READY);
+    nobody.present(10);
+    const first = nobody.channels({ recenter: "off", point: [2, 0, -1], turnDegrees: 0 });
+    expect([first.roomX, first.roomY, first.roomZ, first.x, first.y, first.z, first.playout]).toEqual([0, 0, 0, 0, 0, 0, 0]);
+    // The last sample (index 7) stands at 0.5 − 7 / 4 = −1.25; the person is gone from 250 ms on.
+    // The pose held is the one the playout stopped on, half a period of the walk past it (the
+    // extrapolation's end, which is the pose drawn): −1.25 − 0.125.
+    for (const ms of [400, 430, 1000]) {
+      const held = player.channelsFor({ absTimeSeconds: ms / 1000 }, timing, { recenter: "off", point: [0, 0, 0], turnDegrees: 0 });
+      expect([ms, held.tracked, held.playout, held.roomX, held.roomY, held.x]).toEqual([ms, 0, PLAYOUT_HOLD, -1.375, 0.5, -1.375]);
+    }
+  });
+});
+
+/**
+ * T2028b — one take, one replay per timing. Two Body Mesh In nodes on one file used to be two
+ * players, each decoding every frame of every person. What a host counts is the decodes
+ * (`take.frame`), and what a consumer reads is that a shared player shows what a lone one shows.
+ */
+describe("nodes that play one take share its replay (T2028b)", () => {
+  const period = 31.25;
+  const timing = { speed: 1, offsetSeconds: 0, loop: false };
+  const playout = { interpolate: true, delayMs: 62.5 };
+  const left = (index: number): FakePerson => ({ trackId: 1, joints: JOINTS, vertices: quad(-index / 4, 0) });
+  const right = (index: number): FakePerson => ({ trackId: 2, joints: JOINTS.map(([x, y, z]) => [x + 3, y, z] as const), vertices: quad(3 + index / 4, 0) });
+  /** Eight frames of two people walking apart, and a count of the frames decoded from it. */
+  const counted = (): { take: BodyTake; decodes: () => number } => {
+    const recorder = createTakeRecorder({ startedAt: 0, source: "test", ready: READY });
+    for (let index = 0; index < 8; index += 1) recorder.add({ kind: "frame", at: index * period, frame: frameOf([left(index), right(index)]) });
+    const read = readTake(recorder.finish());
+    let decodes = 0;
+    return { take: { ...read, frame: (index) => ((decodes += 1), read.frame(index)) }, decodes: () => decodes };
+  };
+  /** The x of the newest sample's first vertex (three joints come before it). */
+  const newestX = (player: ReturnType<typeof createTakePlayer>): number => new Float32Array(player.session().newest()!.bytes.slice(BODY_HEADER_BYTES).buffer)[9]!;
+
+  it("two players at one timing decode each frame once, and each shows its own person as a lone player would", () => {
+    const { take, decodes } = counted();
+    const deck = createTakeDeck(take);
+    const first = deck.attach({ playout });
+    const other = deck.attach({ playout, selection: { by: "track", trackId: 2 } });
+    // Both asked for the take's first instant: the second joins the first one's replay (which
+    // starts again for it, so that frame is decoded twice).
+    first.channelsFor({ absTimeSeconds: 0 }, timing);
+    other.channelsFor({ absTimeSeconds: 0 }, timing);
+    expect([deck.replays(), decodes()]).toEqual([1, 2]);
+    const frame = { absTimeSeconds: (7 * period) / 1000 };
+    const shownFirst = first.channelsFor(frame, timing);
+    const shownOther = other.channelsFor(frame, timing);
+    // From there on each frame is decoded ONCE for the two of them: seven more, not fourteen.
+    expect([deck.replays(), decodes()]).toEqual([1, 9]);
+    expect([newestX(first), newestX(other)]).toEqual([-7 / 4, 3 + 7 / 4]);
+    // What each shows is what a player alone on the take shows at that frame.
+    const { take: again } = counted();
+    const alone = createTakePlayer(again, { playout }).channelsFor(frame, timing);
+    const aloneOther = createTakePlayer(again, { playout, selection: { by: "track", trackId: 2 } }).channelsFor(frame, timing);
+    expect(shownFirst).toEqual(alone);
+    expect(shownOther).toEqual(aloneOther);
+  });
+
+  it("Person Index 0 and 1 on one take are two people: when the first leaves, their player holds and does not take the second", () => {
+    // Both for six frames, then the left one gone for ten (past the dropout bound of four).
+    const recorder = createTakeRecorder({ startedAt: 0, source: "test", ready: READY });
+    for (let index = 0; index < 16; index += 1) {
+      recorder.add({ kind: "frame", at: index * period, frame: frameOf(index < 6 ? [left(0), right(0)] : [right(0)], undefined, { frameId: 100 + index }) });
+    }
+    const deck = createTakeDeck(readTake(recorder.finish()));
+    // As a host attaches them: with the node's timing, so both are on one replay before any
+    // frame is asked for and the FIRST frame rendered (here the take's last) is already right.
+    const first = deck.attach({ playout, timing });
+    const other = deck.attach({ playout, timing, selection: { by: "index", index: 1 } });
+    expect(deck.replays()).toBe(1);
+    const frame = { absTimeSeconds: (15 * period) / 1000 };
+    const shownFirst = first.channelsFor(frame, timing);
+    const shownOther = other.channelsFor(frame, timing);
+    // Each decided alone, the first player picked again after four frames and both showed track 2.
+    expect([newestX(first), newestX(other)]).toEqual([0, 3]);
+    expect(shownFirst).toMatchObject({ tracked: 0, trackId: 1, generation: 1 });
+    expect(shownOther).toMatchObject({ tracked: 1, trackId: 2, generation: 1 });
+    // A player at another timing is another replay with its own table: alone there at index 1,
+    // it reads slot 1 of that replay (slot 0 exists, unread, and holds the first person).
+    const apart = deck.attach({ playout, selection: { by: "index", index: 1 } });
+    expect(apart.channelsFor({ absTimeSeconds: (3 * period) / 1000 }, { ...timing, offsetSeconds: 0.001 })).toMatchObject({ tracked: 1, trackId: 2 });
+    expect(deck.replays()).toBe(2);
+  });
+
+  it("a player asked for another timing is another replay; one that lets go leaves the others playing", () => {
+    const { take } = counted();
+    const deck = createTakeDeck(take);
+    const first = deck.attach({ playout });
+    const other = deck.attach({ playout });
+    const frame = { absTimeSeconds: (4 * period) / 1000 };
+    first.channelsFor(frame, timing);
+    other.channelsFor(frame, { ...timing, offsetSeconds: (2 * period) / 1000 });
+    // Take Offset two periods on: the other node is two samples ahead of the first, on its own replay.
+    expect(deck.replays()).toBe(2);
+    expect([newestX(first), newestX(other)]).toEqual([-4 / 4, -6 / 4]);
+    // Brought to the first one's timing it joins that replay and shows what the first shows.
+    other.channelsFor(frame, timing);
+    expect(deck.replays()).toBe(1);
+    expect(newestX(other)).toBe(newestX(first));
+    first.release();
+    expect(deck.replays()).toBe(1);
+    expect(other.channelsFor({ absTimeSeconds: (6 * period) / 1000 }, timing).tracked).toBe(1);
+    expect(newestX(other)).toBe(-6 / 4);
+    other.release();
+    expect(deck.replays()).toBe(0);
   });
 });

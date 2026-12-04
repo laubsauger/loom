@@ -738,6 +738,8 @@ function bodyTakeFeeds(project: PreparedProject, graph: GraphDocument): { takes:
       notes.push(`Body Mesh In "${nameOf(node)}" is Live: this render has no stream, so it draws nothing. Record a take (pnpm body:record) and set its Source to Take to render a body.`);
     }
   }
+  /** T2028b: a file is read once: the nodes that play it are handed the same bytes, and so share its deck. */
+  const read = new Map<string, Uint8Array>();
   for (const request of requests) {
     if (request.file === "") {
       notes.push(`Body Mesh In "${request.label}" is set to Take and names no take. It draws nothing in this render.`);
@@ -746,7 +748,9 @@ function bodyTakeFeeds(project: PreparedProject, graph: GraphDocument): { takes:
     const local = localMediaFile(request.file, project.directory);
     if ("reason" in local) throw new Error(`Body Mesh In "${request.label}"'s take ${local.reason}. Nothing would be drawn for it, so the render stops here.`);
     try {
-      takes[request.nodeId] = new Uint8Array(readFileSync(local.path));
+      const bytes = read.get(local.path) ?? new Uint8Array(readFileSync(local.path));
+      read.set(local.path, bytes);
+      takes[request.nodeId] = bytes;
     } catch (error) {
       throw new Error(`Body Mesh In "${request.label}": ${local.path} could not be read (${error instanceof Error ? error.message : String(error)}).`, { cause: error });
     }

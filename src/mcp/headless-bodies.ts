@@ -5,12 +5,12 @@ import { storedStaticValue } from "../domain/parameters/slots.ts";
 import type { RuntimeDiagnostic } from "../domain/types/diagnostics.ts";
 import type { GraphDocument, GraphNode } from "../domain/types/graph.ts";
 import type { GraphPatchOperation } from "../domain/types/patch.ts";
-import { bodyTakeRequests, createTakePlayer, readTake, takeFacts } from "../devices/body-take.ts";
+import { bodyTakeRequests, readTake, takeDeckFor, takeFacts, type BodyTake } from "../devices/body-take.ts";
 import { playoutFromParameters } from "../devices/body-playout.ts";
 import { HMR_STUDIO_BRIDGE_URL } from "../devices/hmr-studio-protocol.ts";
 import {
   bodySourceFeeds,
-  createHmrStudioClient,
+  createHmrStreamPool,
   liveFrameClock,
   selectionFromParameters,
   type BodyFeed,
@@ -72,6 +72,8 @@ const measure = (nodeId: string, facts: Fact): GraphPatchOperation => {
 
 export function createHeadlessBodies(options: { readonly directory: string; readonly onChange: () => void }): HeadlessBodies {
   const clients = new Map<string, HmrStudioClient>();
+  /** T2028b: one stream per address, shared by every node that names it. */
+  const streams = createHmrStreamPool({ now: () => performance.now() });
   const registered: Array<() => void> = [];
   let registeredKey: string | null = null;
   /** What the last registration found (a take that would not read), kept until it runs again. */
@@ -90,7 +92,8 @@ export function createHeadlessBodies(options: { readonly directory: string; read
       const live = Object.values(nodes).filter((node) => node.type === "bodyMeshIn" && storedStaticValue(node.parameters["source"]) !== "take");
       const problems: RuntimeDiagnostic[] = [];
 
-      // Live: one client per node and address, kept across syncs (a socket is not a recompile).
+      // Live: one client per node and address, kept across syncs (a socket is not a recompile);
+      // T2028b: the clients of one address read one socket.
       const wanted = new Map<string, GraphNode>(live.map((node) => {
         const url = storedStaticValue(node.parameters["url"]);
         return [`${node.id}|${typeof url === "string" && url.trim() !== "" ? url.trim() : HMR_STUDIO_BRIDGE_URL}`, node];
@@ -103,7 +106,7 @@ export function createHeadlessBodies(options: { readonly directory: string; read
       for (const [key, node] of wanted) {
         let client = clients.get(key);
         if (client === undefined) {
-          client = createHmrStudioClient({ url: key.slice(key.indexOf("|") + 1), now: () => performance.now(), onChange: options.onChange });
+          client = streams.open({ url: key.slice(key.indexOf("|") + 1), onChange: options.onChange });
           clients.set(key, client);
         }
         client.session.select(selectionFromParameters(node.parameters));
@@ -114,6 +117,8 @@ export function createHeadlessBodies(options: { readonly directory: string; read
         if (client.state() !== "open" && error !== undefined) {
           problems.push({ severity: "warning", code: "bodyMesh.unreachable", message: `Body Mesh In "${node.label ?? node.id}": ${error} This helper dials again every second.`, nodeId: node.id });
         }
+        const people = client.stream.peopleProblem();
+        if (people !== undefined) problems.push({ severity: "warning", code: "bodyMesh.people", message: `Body Mesh In "${node.label ?? node.id}": ${people}`, nodeId: node.id });
       }
 
       // What is registered follows the requests and the facts they are sized for.
@@ -132,6 +137,8 @@ export function createHeadlessBodies(options: { readonly directory: string; read
             registered.push(backend.registerMediaSource(ids[source], { currentFrame: (frame) => (ready() ? feeds[source](frame) : undefined) }));
           }
         };
+        /** T2028b: each file read once: the nodes that play it share its deck. */
+        const read = new Map<string, BodyTake>();
         for (const request of takes) {
           if (request.file === "") {
             problems.push({ severity: "warning", code: "bodyMesh.take", message: `Body Mesh In "${request.label}" is set to Take and names no take.`, nodeId: request.nodeId });
@@ -143,14 +150,17 @@ export function createHeadlessBodies(options: { readonly directory: string; read
             continue;
           }
           try {
-            const take = readTake(new Uint8Array(await readFile(local.path)));
+            const take = read.get(local.path) ?? readTake(new Uint8Array(await readFile(local.path)));
+            read.set(local.path, take);
             const facts = takeFacts(take);
             if (!sizedFor(nodes[request.nodeId], facts)) {
               // The write changes the key: the next sync registers at the take's size.
               problems.push(...(await target.applyPatch(measure(request.nodeId, facts))));
               continue;
             }
-            feed(request.nodeId, createTakePlayer(take, { selection: request.selection, playout: request.playout }).feeds(() => request.timing), () => true);
+            const player = takeDeckFor(take).attach({ selection: request.selection, playout: request.playout, timing: request.timing });
+            registered.push(() => player.release());
+            feed(request.nodeId, player.feeds(() => request.timing), () => true);
           } catch (error) {
             problems.push({ severity: "warning", code: "bodyMesh.take", message: `Body Mesh In "${request.label}": ${local.path} could not be read (${error instanceof Error ? error.message : String(error)}).`, nodeId: request.nodeId });
           }

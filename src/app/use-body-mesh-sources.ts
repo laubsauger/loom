@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
 
 import type { RuntimeDiagnostic } from "@domain/types/diagnostics.ts";
 import type { GraphDocument } from "@domain/types/graph.ts";
+import { NO_FLATTENING, parameterReadOptions, resolveParameters, type LiveParameterReads } from "@domain/parameters/index.ts";
 import type { ChannelResolver } from "@domain/parameters/resolve.ts";
+import type { FrameEvaluationInput } from "@domain/types/frame.ts";
 import type { GraphPatchOperation } from "@domain/types/patch.ts";
 import { enteredThrough } from "@domain/components/addressing.ts";
 import { storedStaticValue } from "@domain/parameters/slots.ts";
@@ -13,21 +15,24 @@ import { bodySourceIdsFor } from "@/points/body-stream.ts";
 import { HMR_STUDIO_BRIDGE_URL } from "@devices/hmr-studio-protocol.ts";
 import {
   BODY_CHANNEL_NAMES,
+  BODY_PLACED_CHANNELS,
   bodyFrameChannels,
+  placementFromParameters,
   bodySourceFeeds,
   selectionFromParameters,
-  createHmrStudioClient,
+  createHmrStreamPool,
   liveFrameClock,
   type BodyChannels,
   type BodyFeed,
   type BodyFrameClock,
+  type BodyPlacement,
   type BodySelection,
   type BodySourceKey,
   type BodyTopology,
   type HmrStudioClient,
 } from "@devices/hmr-studio.ts";
 import { playoutFromParameters, type PlayoutSettings } from "@devices/body-playout.ts";
-import { bodyTakeRequests, createTakePlayer, readTake, takeFacts, type BodyTake, type BodyTakeRequest } from "@devices/body-take.ts";
+import { bodyTakeRequests, readTake, takeDeckFor, takeFacts, type BodyTake, type BodyTakeRequest } from "@devices/body-take.ts";
 import type { AppRuntime } from "./app-runtime.ts";
 import { bodyMeshSessionsFor, registerBodyMeshCommands, type BodyTakeSaved } from "./body-mesh-sessions.ts";
 
@@ -35,8 +40,10 @@ import { bodyMeshSessionsFor, registerBodyMeshCommands, type BodyTakeSaved } fro
  * T1891b — BODY MESH IN, wired: the app half of `bodyMeshIn`.
  *
  * For each Body Mesh In that is part of the picture (in the compiled plan's order, so a node
- * a Layer prunes holds no socket), this opens one HMR Studio client (`devices/hmr-studio.ts`)
- * and:
+ * a Layer prunes holds no socket), this opens one HMR Studio client (`devices/hmr-studio.ts`).
+ * T2028b: the clients of one Address share ONE stream (one socket, one pull, each frame parsed
+ * once), opened by the first node on it and closed with the last; nodes that play one take file
+ * share its deck the same way. Per node, it:
  *
  *  - registers its six fed buffers with the backend (§V1025). A buffer is offered bytes only
  *    when they are exactly the size the INSTALLED plan allocated, so a sample of a topology
@@ -51,6 +58,12 @@ import { bodyMeshSessionsFor, registerBodyMeshCommands, type BodyTakeSaved } fro
  *    is what recompiles the node at the stream's size;
  *  - answers `<name>:<channel>` for the channels (`BODY_CHANNEL_NAMES`), so
  *    `op('body_dancer').chan.generation` and the Info port read them;
+ *  - T2030b: answers `x`, `y` and `z` (where the hips are DRAWN) with the node's Recenter,
+ *    Stage Point and Turn as the one read path resolves them at the frame (`reads`: the
+ *    compile's channels, so a Stage Point an XY Pad drives is the placed one). A value node
+ *    that reads them is evaluated before the frame's own value channels exist, so it sees a
+ *    Stage Point another value node drives as of the frame before; a parameter of the picture
+ *    reads this frame's. `roomX`, `roomY` and `roomZ` need no placement and are never late;
  *  - reports, per node, why it shows nothing: HMR Studio not answering, a protocol problem.
  *
  * T1922b — a node whose Source is Take opens no socket: its take is fetched (as a Mesh File
@@ -126,6 +139,8 @@ export function useBodyMeshSources(
   backend: LoomBackend | null,
   graph: GraphDocument,
   compiled: CompiledGraph | null,
+  /** T2030b: what the node's own placement is read with (`app.tsx`'s `liveReads`). Absent: no channels, no fade. */
+  reads?: LiveParameterReads,
 ): BodyMeshWiring {
   const bus = runtime.bus;
   const sessions = bodyMeshSessionsFor(bus);
@@ -171,10 +186,11 @@ export function useBodyMeshSources(
     if (key === "") return;
     const opened: Array<{ nodeId: string; client: HmrStudioClient; clock: BodyFrameClock }> = [];
     const clockOf = clocks.current;
+    // T2028b: one stream per address, whatever number of nodes name it.
+    const streams = (sessions.streams ??= createHmrStreamPool({ now: () => performance.now() }));
     for (const request of requestsRef.current) {
-      const client = createHmrStudioClient({
+      const client = streams.open({
         url: request.url,
-        now: () => performance.now(),
         selection: request.selection,
         playout: request.playout,
         onChange: changed,
@@ -192,7 +208,7 @@ export function useBodyMeshSources(
         if (clockOf.get(nodeId) === clock) clockOf.delete(nodeId);
       }
     };
-  }, [key, clients]);
+  }, [key, clients, sessions]);
 
   // The person and the playout asked for, each render: calls on the session, never a new socket.
   useEffect(() => {
@@ -244,12 +260,12 @@ export function useBodyMeshSources(
     // Runs after the effect above has opened this key's clients (effects run in order).
   }, [backend, key, clients, registerFeeds]);
 
-  // T1922b: each take, fetched once per document and file, played by its own player.
+  // T1922b: each take, fetched once per document and file, played by its node's player.
   useEffect(() => {
     if (backend === null || takeKey === "") return;
     let cancelled = false;
     const unregisters: Array<() => void> = [];
-    const opened: string[] = [];
+    const opened: Array<{ nodeId: string; release: () => void }> = [];
     void (async () => {
       for (const request of takeRequestsRef.current) {
         let loading = takeFiles.current.get(request.file);
@@ -271,9 +287,10 @@ export function useBodyMeshSources(
         }
         if (cancelled) return;
         takeProblems.current.delete(request.nodeId);
-        const player = createTakePlayer(take, { selection: request.selection, playout: request.playout });
+        // T2028b: the players of one file come from its one deck (one replay per timing).
+        const player = takeDeckFor(take).attach({ selection: request.selection, playout: request.playout, timing: request.timing });
         sessions.takes.set(request.nodeId, player);
-        opened.push(request.nodeId);
+        opened.push({ nodeId: request.nodeId, release: () => player.release() });
         const timing = (): BodyTakeRequest["timing"] =>
           takeRequestsRef.current.find((entry) => entry.nodeId === request.nodeId)?.timing ?? request.timing;
         unregisters.push(...registerFeeds(request.nodeId, player.feeds(timing)));
@@ -284,7 +301,10 @@ export function useBodyMeshSources(
     return () => {
       cancelled = true;
       for (const unregister of unregisters) unregister();
-      for (const nodeId of opened) sessions.takes.delete(nodeId);
+      for (const { nodeId, release } of opened) {
+        sessions.takes.delete(nodeId);
+        release();
+      }
     };
   }, [backend, takeKey, documentIdentity, registerFeeds, sessions]);
 
@@ -326,6 +346,31 @@ export function useBodyMeshSources(
     }
   }, [tick, key, takeKey, clients, bus, compiled]);
 
+  const readsRef = useRef(reads);
+  readsRef.current = reads;
+  /** T2030b: the nodes whose placement is being resolved now. A Stage Point that reads its own node's `x` reads nothing. */
+  const placing = useRef(new Set<string>());
+  /** T2030b: the node's Recenter, Stage Point and Turn at `frame`, as its compile reads them. */
+  const placementAt = (nodeId: string, frame: FrameEvaluationInput | undefined): BodyPlacement | undefined => {
+    const current = runtimeRef.current;
+    const flat = current.flattened.current().graph;
+    const node = flat.nodes[nodeId as keyof typeof flat.nodes];
+    if (node === undefined || placing.current.has(nodeId)) return undefined;
+    placing.current.add(nodeId);
+    try {
+      const options = parameterReadOptions({
+        graph: flat,
+        registry: current.registry,
+        frame,
+        channels: readsRef.current?.channels(),
+        flattening: readsRef.current?.flattening() ?? NO_FLATTENING,
+      });
+      return placementFromParameters(resolveParameters(node, current.registry.get(node.type), options).values);
+    } finally {
+      placing.current.delete(nodeId);
+    }
+  };
+
   const resolver = useCallback<ChannelResolver>((channel, context) => {
     const at = channel.lastIndexOf(":");
     if (at <= 0) return undefined;
@@ -333,18 +378,24 @@ export function useBodyMeshSources(
     if (!BODY_CHANNEL_NAMES.includes(field)) return undefined;
     const label = channel.slice(0, at);
     const live = requestsRef.current.find((entry) => entry.label === label);
+    const take = live === undefined ? takeRequestsRef.current.find((entry) => entry.label === label) : undefined;
+    const nodeId = live?.nodeId ?? take?.nodeId;
+    if (nodeId === undefined) return undefined;
+    // T2030b: only the placed channels ask for the placement, and one being placed answers nothing.
+    const placed = BODY_PLACED_CHANNELS.includes(field);
+    const placement = placed ? placementAt(nodeId, context.frame) : undefined;
+    if (placed && placement === undefined) return undefined;
     const held = bodyMeshSessionsFor(runtimeRef.current.bus);
     if (live !== undefined) {
       // T1943b: this frame presented first, on its buffers' clock (the value graph reads before the frame renders).
       const session = held.clients.get(live.nodeId)?.session;
       const clock = clocks.current.get(live.nodeId);
-      return session === undefined || clock === undefined ? undefined : bodyFrameChannels(session, clock)(context.frame)[field];
+      return session === undefined || clock === undefined ? undefined : bodyFrameChannels(session, clock)(context.frame, placement)[field];
     }
-    const take = takeRequestsRef.current.find((entry) => entry.label === label);
     const player = take === undefined ? undefined : held.takes.get(take.nodeId);
     if (take === undefined || player === undefined) return undefined;
     // The take at this frame's clock: the value graph reads it before the frame renders.
-    return player.channelsFor(context.frame, take.timing)[field];
+    return player.channelsFor(context.frame, take.timing, placement)[field];
   }, []);
 
   const diagnostics = useMemo((): readonly RuntimeDiagnostic[] => {
@@ -365,6 +416,9 @@ export function useBodyMeshSources(
       } else if (problem !== undefined) {
         found.push({ severity: "warning", code: "bodyMesh.stream", message: `Body Mesh In "${request.label}": ${problem}`, nodeId: request.nodeId });
       }
+      // T2028b: the sender sends fewer people than the nodes on this address read.
+      const people = client.stream.peopleProblem();
+      if (people !== undefined) found.push({ severity: "warning", code: "bodyMesh.people", message: `Body Mesh In "${request.label}": ${people}`, nodeId: request.nodeId });
       if (sessions.recording.has(request.nodeId)) {
         found.push({ severity: "info", code: "bodyMesh.record", message: `Body Mesh In "${request.label}" is recording ${request.recordSeconds} s of the stream.`, nodeId: request.nodeId });
       }
