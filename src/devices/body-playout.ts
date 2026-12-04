@@ -348,10 +348,11 @@ export interface PlayoutFeed {
  * The two GPU slots a pose pass mixes, and the selector that says which is which and how far
  * between. A sample is uploaded once, into the slot the pair does not need, when the pair first
  * needs it; the selector ({@link BODY_SELECTOR_BYTES}) changes every frame. T1996b: its fifth
- * word is the playout's `moving`: a held pose's velocity is zero.
+ * word is the playout's `moving`: a held pose's velocity is zero. T2028b: its sixth is `gone`: the
+ * pose shown is the last of a person who has left (what Body Mesh In's Lost: Hide draws nothing for).
  */
 export interface GpuSlots {
-  assign(playout: BodyPlayout): void;
+  assign(playout: BodyPlayout, gone?: boolean): void;
   slot(index: 0 | 1): PlayoutFeed | undefined;
   selector(): PlayoutFeed | undefined;
   /** These bytes are about to be overwritten: a slot that holds them is emptied. */
@@ -376,18 +377,20 @@ export function createGpuSlots(): GpuSlots {
   };
 
   return {
-    assign(playout) {
+    assign(playout, gone = false) {
       const from = place(playout.from, playout.to);
       const to = place(playout.to, playout.from);
       const words = [from, to];
       const weight = Math.fround(playout.weight);
       const moving = playout.moving ? 1 : 0;
-      if (assigned && view.getUint32(0, true) === words[0] && view.getUint32(4, true) === words[1] && view.getFloat32(8, true) === weight && view.getFloat32(16, true) === moving) return;
+      const left = gone ? 1 : 0;
+      if (assigned && view.getUint32(0, true) === words[0] && view.getUint32(4, true) === words[1] && view.getFloat32(8, true) === weight && view.getFloat32(16, true) === moving && view.getUint32(20, true) === left) return;
       view.setUint32(0, from, true);
       view.setUint32(4, to, true);
       view.setFloat32(8, weight, true);
       view.setUint32(12, 1, true);
       view.setFloat32(16, moving, true);
+      view.setUint32(20, left, true);
       selectorVersion += 1;
       assigned = true;
     },

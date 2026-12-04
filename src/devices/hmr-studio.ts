@@ -313,6 +313,14 @@ export function createHmrBodySession(options: {
    * close): a return may glide across. Set at the loss, cleared by a stall, a close or a sample.
    */
   let mayGlide = false;
+  /**
+   * T2028b: the person has LEFT. The newest sample's `seq` at the first frame that found them
+   * missing longer than the dropout bound (the slot table's rule 4: their slot is free). A pose
+   * held from a sample no newer than this is the last of someone gone, which the selector says
+   * (`gone`) and Lost: Hide draws nothing for. A sample that comes later is newer, so the body is
+   * back on the frame the playout shows it, not while the old pose still waits for it.
+   */
+  let goneSeq: number | undefined;
   let captureWanted = true;
   let lastTrackId: number | undefined;
   let score = 0;
@@ -513,6 +521,14 @@ export function createHmrBodySession(options: {
       }
       if (person === undefined) {
         lose(true);
+        // T2028b: gone longer than a dropout, by the bound and the count the slot table frees a
+        // slot on (`body-slots.ts`, `kept`): frame numbers while they advance, else the arrival
+        // clock against the fitted period. A stall or a closed socket sends no frame: it holds.
+        const within = lost !== undefined && lost >= 1 ? lost <= GAP_PERIODS : period !== undefined && since !== undefined && since <= GAP_PERIODS * period;
+        if (lastSampleAt !== undefined && !within && goneSeq !== seq) {
+          goneSeq = seq;
+          version += 1;
+        }
         return;
       }
       if (faces === undefined) {
@@ -633,7 +649,8 @@ export function createHmrBodySession(options: {
       if (key === shownKey) return shown;
       shownKey = key;
       shown = choosePlayout(ring, at, settings, cadence.period());
-      if (shown !== undefined) slots.assign(shown);
+      // T2028b: a pose that stands still on a sample from before the person left.
+      if (shown !== undefined) slots.assign(shown, goneSeq !== undefined && shown.to.seq <= goneSeq && !shown.moving);
       return shown;
     },
     feeds: {
