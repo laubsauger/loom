@@ -1,4 +1,5 @@
 import {
+  BODY_HEADER,
   BODY_HEADER_BYTES,
   bodyAdjacency,
   bodySampleWords,
@@ -177,11 +178,69 @@ export interface BodyChannels {
   readonly intervalMs: number;
   readonly delayMs: number;
   readonly playout: number;
+  /** T2030b: the hips' midpoint of the pose shown, in HMR Studio's floor frame (metres), before any placement. */
+  readonly roomX: number;
+  readonly roomY: number;
+  readonly roomZ: number;
+  /** T2030b: the same point where the node draws it: after Recenter, Turn and Stage Point. */
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
 }
 
 export const BODY_CHANNEL_NAMES: readonly (keyof BodyChannels)[] = [
   "connected", "persons", "tracked", "trackId", "score", "ageMs", "frames", "generation", "intervalMs", "delayMs", "playout",
+  "roomX", "roomY", "roomZ", "x", "y", "z",
 ];
+
+/** T2030b: the channels that depend on the node's placement (the others are the stream's alone). */
+export const BODY_PLACED_CHANNELS: readonly (keyof BodyChannels)[] = ["x", "y", "z"];
+
+/** T2030b — Body Mesh In's Recenter, Stage Point and Turn, as its pose pass reads them. */
+export interface BodyPlacement {
+  readonly recenter: "off" | "reference" | "follow";
+  /** Stage Point, metres. */
+  readonly point: readonly [number, number, number];
+  readonly turnDegrees: number;
+}
+
+/** The node's defaults. */
+export const DEFAULT_PLACEMENT: BodyPlacement = { recenter: "reference", point: [0, 0, 0], turnDegrees: 0 };
+
+/** A Body Mesh In's placement from its RESOLVED parameters (the values its compile reads). */
+export function placementFromParameters(parameters: Readonly<Record<string, unknown>>): BodyPlacement {
+  const recenter = parameters["recenter"];
+  const point = parameters["stagePoint"];
+  const turn = parameters["turn"];
+  const axis = (index: number): number => {
+    const value = Array.isArray(point) ? (point[index] as unknown) : undefined;
+    return typeof value === "number" && Number.isFinite(value) ? value : 0;
+  };
+  return {
+    recenter: recenter === "off" || recenter === "follow" ? recenter : "reference",
+    point: [axis(0), axis(1), axis(2)],
+    turnDegrees: typeof turn === "number" && Number.isFinite(turn) ? turn : 0,
+  };
+}
+
+/**
+ * T2030b — where the pose pass draws a point of the body (`place` in
+ * `nodes/shaders/body-mesh.wgsl.ts`, the same steps in the same order): Recenter takes the
+ * anchor's x and z away, keeping height; then Turn about the vertical; then Stage Point.
+ * `anchor` is undefined with Recenter Off.
+ */
+export function placeBodyPoint(
+  p: readonly [number, number, number],
+  anchor: readonly [number, number, number] | undefined,
+  placement: BodyPlacement,
+): [number, number, number] {
+  const qx = p[0] - (anchor?.[0] ?? 0);
+  const qz = p[2] - (anchor?.[2] ?? 0);
+  const turn = (placement.turnDegrees * Math.PI) / 180;
+  const cos = Math.cos(turn);
+  const sin = Math.sin(turn);
+  return [cos * qx + sin * qz + placement.point[0], p[1] + placement.point[1], cos * qz - sin * qx + placement.point[2]];
+}
 
 /** The feeds of one presented frame: the two slots, the selector. */
 export interface BodyFrameFeeds {
@@ -219,7 +278,11 @@ export interface HmrBodySession {
   reference(): BodyFeed | undefined;
   indices(): BodyFeed | undefined;
   adjacency(): BodyFeed | undefined;
-  channels(): BodyChannels;
+  /**
+   * The channels of the pose last presented. T2030b: `placement` is the node's Recenter, Stage
+   * Point and Turn, which `x`, `y` and `z` are placed with (the node's defaults when absent).
+   */
+  channels(placement?: BodyPlacement): BodyChannels;
   problem(): string | undefined;
 }
 
@@ -428,6 +491,34 @@ export function createHmrBodySession(options: { readonly now: () => number; read
 
   const shownGeneration = (): number => (shown === undefined ? generation : shown.to.generation);
 
+  /** A sample's anchor, as its header carries it (f32, what the pose pass reads). */
+  const anchorIn = (bytes: Uint8Array): [number, number, number] => {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, BODY_HEADER_BYTES);
+    return [0, 1, 2].map((axis) => view.getFloat32((BODY_HEADER.anchor + axis) * 4, true)) as [number, number, number];
+  };
+
+  /**
+   * T2030b — the anchor of the pose SHOWN: the two samples' anchors mixed by the playout's
+   * weight, as the pose pass mixes them. A held pose holds it; undefined before the first pose.
+   */
+  const shownAnchor = (): [number, number, number] | undefined => {
+    if (shown === undefined) return undefined;
+    const from = anchorIn(shown.from.bytes);
+    const to = anchorIn(shown.to.bytes);
+    const weight = Math.fround(shown.weight);
+    return [0, 1, 2].map((axis) => (from[axis] as number) * (1 - weight) + (to[axis] as number) * weight) as [number, number, number];
+  };
+
+  /**
+   * T2030b — where the pose pass puts that anchor. Its own rule for what Recenter takes away:
+   * the reference's anchor under Reference once one is captured, else the pose's own.
+   */
+  const drawnAnchor = (room: [number, number, number] | undefined, placement: BodyPlacement): [number, number, number] => {
+    if (room === undefined) return [0, 0, 0];
+    const anchor = placement.recenter === "off" ? undefined : placement.recenter === "reference" && referenceBytes !== undefined ? anchorIn(referenceBytes) : room;
+    return placeBodyPoint(room, anchor, placement);
+  };
+
   return {
     ready(ready) {
       if (sameIndices(faces, ready.faces) && ready.family === family) return;
@@ -611,19 +702,29 @@ export function createHmrBodySession(options: { readonly now: () => number; read
         : undefined,
     adjacency: () =>
       adjacency !== undefined ? { frameId: topologyVersion, bytes: new Uint8Array(adjacency.buffer, adjacency.byteOffset, adjacency.byteLength) } : undefined,
-    channels: () => ({
-      connected: open ? 1 : 0,
-      persons,
-      tracked: tracked ? 1 : 0,
-      trackId: lastTrackId ?? -1,
-      score,
-      ageMs: lastSampleAt === undefined ? 0 : now() - lastSampleAt,
-      frames,
-      generation: shownGeneration(),
-      intervalMs: cadence.period() ?? 0,
-      delayMs: playoutDelay(settings, cadence.period()),
-      playout: shown?.mode ?? PLAYOUT_NONE,
-    }),
+    channels: (placement = DEFAULT_PLACEMENT) => {
+      const room = shownAnchor();
+      const drawn = drawnAnchor(room, placement);
+      return {
+        connected: open ? 1 : 0,
+        persons,
+        tracked: tracked ? 1 : 0,
+        trackId: lastTrackId ?? -1,
+        score,
+        ageMs: lastSampleAt === undefined ? 0 : now() - lastSampleAt,
+        frames,
+        generation: shownGeneration(),
+        intervalMs: cadence.period() ?? 0,
+        delayMs: playoutDelay(settings, cadence.period()),
+        playout: shown?.mode ?? PLAYOUT_NONE,
+        roomX: room?.[0] ?? 0,
+        roomY: room?.[1] ?? 0,
+        roomZ: room?.[2] ?? 0,
+        x: drawn[0],
+        y: drawn[1],
+        z: drawn[2],
+      };
+    },
     problem: () => problem,
   };
 }
@@ -664,10 +765,10 @@ export function liveFrameClock(now: () => number): BodyFrameClock {
  * this it read what the previous frame's render had chosen. Asked with no frame (a compile
  * between frames), the channels are as the last presentation left them.
  */
-export function bodyFrameChannels(session: HmrBodySession, clock: BodyFrameClock): (frame?: object) => BodyChannels {
-  return (frame) => {
+export function bodyFrameChannels(session: HmrBodySession, clock: BodyFrameClock): (frame?: object, placement?: BodyPlacement) => BodyChannels {
+  return (frame, placement) => {
     if (frame !== undefined) session.present(clock(frame));
-    return session.channels();
+    return session.channels(placement);
   };
 }
 

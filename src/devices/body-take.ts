@@ -6,6 +6,7 @@ import {
   createHmrBodySession,
   selectionFromParameters,
   type BodyChannels,
+  type BodyPlacement,
   type BodyFeed,
   type BodySelection,
   type BodySourceKey,
@@ -514,14 +515,14 @@ export interface TakePlayer {
    * before the first sample.
    */
   pictureAt(absTimeSeconds: number, timing: TakeTiming): number | undefined;
-  /** The channels at the time last sought, generation and frames counted across laps. */
-  channels(): BodyChannels;
+  /** The channels at the time last sought, generation and frames counted across laps. T2030b: `placement` as the session's. */
+  channels(placement?: BodyPlacement): BodyChannels;
   /**
    * T1927b — the channels of a rendered frame: the take sought to the frame's absolute clock and
    * presented there, as the feeds answer that frame, so a value graph that reads them before the
    * frame renders reads the pose the frame draws. With no frame, as last sought.
    */
-  channelsFor(frame: object | undefined, timing: TakeTiming): BodyChannels;
+  channelsFor(frame: object | undefined, timing: TakeTiming, placement?: BodyPlacement): BodyChannels;
 }
 
 /** The absolute clock (s) a take's feeds and channels read off a rendered frame. */
@@ -660,18 +661,18 @@ export function createTakePlayer(take: BodyTake, options: { readonly selection?:
       };
     },
     channels,
-    channelsFor(frame, timing) {
+    channelsFor(frame, timing, placement) {
       if (frame !== undefined) {
         const time = takeTimeAt(frameSeconds(frame), timing, take.header.durationMs);
         seek(time.lap, time.ms);
         session.present(time.ms);
       }
-      return channels();
+      return channels(placement);
     },
   };
 
-  function channels(): BodyChannels {
-    const live = session.channels();
+  function channels(placement?: BodyPlacement): BodyChannels {
+    const live = session.channels(placement);
     // A lap counts on from the last: a network that resets on generation resets at the loop.
     const perLap = take.header.events + 1;
     return { ...live, generation: live.generation + lap * perLap, frames: live.frames + lap * take.header.frames };

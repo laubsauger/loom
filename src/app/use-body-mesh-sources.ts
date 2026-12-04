@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
 
 import type { RuntimeDiagnostic } from "@domain/types/diagnostics.ts";
 import type { GraphDocument } from "@domain/types/graph.ts";
+import { NO_FLATTENING, parameterReadOptions, resolveParameters, type LiveParameterReads } from "@domain/parameters/index.ts";
 import type { ChannelResolver } from "@domain/parameters/resolve.ts";
+import type { FrameEvaluationInput } from "@domain/types/frame.ts";
 import type { GraphPatchOperation } from "@domain/types/patch.ts";
 import { enteredThrough } from "@domain/components/addressing.ts";
 import { storedStaticValue } from "@domain/parameters/slots.ts";
@@ -13,7 +15,9 @@ import { bodySourceIdsFor } from "@/points/body-stream.ts";
 import { HMR_STUDIO_BRIDGE_URL } from "@devices/hmr-studio-protocol.ts";
 import {
   BODY_CHANNEL_NAMES,
+  BODY_PLACED_CHANNELS,
   bodyFrameChannels,
+  placementFromParameters,
   bodySourceFeeds,
   selectionFromParameters,
   createHmrStudioClient,
@@ -21,6 +25,7 @@ import {
   type BodyChannels,
   type BodyFeed,
   type BodyFrameClock,
+  type BodyPlacement,
   type BodySelection,
   type BodySourceKey,
   type BodyTopology,
@@ -51,6 +56,12 @@ import { bodyMeshSessionsFor, registerBodyMeshCommands, type BodyTakeSaved } fro
  *    is what recompiles the node at the stream's size;
  *  - answers `<name>:<channel>` for the channels (`BODY_CHANNEL_NAMES`), so
  *    `op('body_dancer').chan.generation` and the Info port read them;
+ *  - T2030b: answers `x`, `y` and `z` (where the hips are DRAWN) with the node's Recenter,
+ *    Stage Point and Turn as the one read path resolves them at the frame (`reads`: the
+ *    compile's channels, so a Stage Point an XY Pad drives is the placed one). A value node
+ *    that reads them is evaluated before the frame's own value channels exist, so it sees a
+ *    Stage Point another value node drives as of the frame before; a parameter of the picture
+ *    reads this frame's. `roomX`, `roomY` and `roomZ` need no placement and are never late;
  *  - reports, per node, why it shows nothing: HMR Studio not answering, a protocol problem.
  *
  * T1922b — a node whose Source is Take opens no socket: its take is fetched (as a Mesh File
@@ -126,6 +137,8 @@ export function useBodyMeshSources(
   backend: LoomBackend | null,
   graph: GraphDocument,
   compiled: CompiledGraph | null,
+  /** T2030b: what the node's own placement is read with (`app.tsx`'s `liveReads`). Absent: no channels, no fade. */
+  reads?: LiveParameterReads,
 ): BodyMeshWiring {
   const bus = runtime.bus;
   const sessions = bodyMeshSessionsFor(bus);
@@ -326,6 +339,31 @@ export function useBodyMeshSources(
     }
   }, [tick, key, takeKey, clients, bus, compiled]);
 
+  const readsRef = useRef(reads);
+  readsRef.current = reads;
+  /** T2030b: the nodes whose placement is being resolved now. A Stage Point that reads its own node's `x` reads nothing. */
+  const placing = useRef(new Set<string>());
+  /** T2030b: the node's Recenter, Stage Point and Turn at `frame`, as its compile reads them. */
+  const placementAt = (nodeId: string, frame: FrameEvaluationInput | undefined): BodyPlacement | undefined => {
+    const current = runtimeRef.current;
+    const flat = current.flattened.current().graph;
+    const node = flat.nodes[nodeId as keyof typeof flat.nodes];
+    if (node === undefined || placing.current.has(nodeId)) return undefined;
+    placing.current.add(nodeId);
+    try {
+      const options = parameterReadOptions({
+        graph: flat,
+        registry: current.registry,
+        frame,
+        channels: readsRef.current?.channels(),
+        flattening: readsRef.current?.flattening() ?? NO_FLATTENING,
+      });
+      return placementFromParameters(resolveParameters(node, current.registry.get(node.type), options).values);
+    } finally {
+      placing.current.delete(nodeId);
+    }
+  };
+
   const resolver = useCallback<ChannelResolver>((channel, context) => {
     const at = channel.lastIndexOf(":");
     if (at <= 0) return undefined;
@@ -333,18 +371,24 @@ export function useBodyMeshSources(
     if (!BODY_CHANNEL_NAMES.includes(field)) return undefined;
     const label = channel.slice(0, at);
     const live = requestsRef.current.find((entry) => entry.label === label);
+    const take = live === undefined ? takeRequestsRef.current.find((entry) => entry.label === label) : undefined;
+    const nodeId = live?.nodeId ?? take?.nodeId;
+    if (nodeId === undefined) return undefined;
+    // T2030b: only the placed channels ask for the placement, and one being placed answers nothing.
+    const placed = BODY_PLACED_CHANNELS.includes(field);
+    const placement = placed ? placementAt(nodeId, context.frame) : undefined;
+    if (placed && placement === undefined) return undefined;
     const held = bodyMeshSessionsFor(runtimeRef.current.bus);
     if (live !== undefined) {
       // T1943b: this frame presented first, on its buffers' clock (the value graph reads before the frame renders).
       const session = held.clients.get(live.nodeId)?.session;
       const clock = clocks.current.get(live.nodeId);
-      return session === undefined || clock === undefined ? undefined : bodyFrameChannels(session, clock)(context.frame)[field];
+      return session === undefined || clock === undefined ? undefined : bodyFrameChannels(session, clock)(context.frame, placement)[field];
     }
-    const take = takeRequestsRef.current.find((entry) => entry.label === label);
     const player = take === undefined ? undefined : held.takes.get(take.nodeId);
     if (take === undefined || player === undefined) return undefined;
     // The take at this frame's clock: the value graph reads it before the frame renders.
-    return player.channelsFor(context.frame, take.timing)[field];
+    return player.channelsFor(context.frame, take.timing, placement)[field];
   }, []);
 
   const diagnostics = useMemo((): readonly RuntimeDiagnostic[] => {

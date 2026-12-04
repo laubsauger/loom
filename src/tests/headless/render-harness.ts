@@ -20,7 +20,7 @@ import { createVgpuBackend } from "../../runtime/backend/vgpu/vgpu-backend.ts";
 import { createValueGraphSession } from "../../domain/channels/value-graph.ts";
 import { buildMorphIndex } from "../../domain/presets/morph-index.ts";
 import { buildTimelineStructure, type TimelineStructureState } from "../../domain/presets/timeline-cues.ts";
-import type { ChannelResolver } from "../../domain/parameters/resolve.ts";
+import { resolveParameters, type ChannelResolver } from "../../domain/parameters/resolve.ts";
 import { createUniformAnimator } from "../../app/animate-parameters.ts";
 import type { AudioFeatures } from "../../domain/types/frame.ts";
 import type { FeatureTrackRecorder } from "../../domain/audio/feature-track.ts";
@@ -28,7 +28,7 @@ import type { GpuHost } from "../../runtime/backend/vgpu/gpu-host.ts";
 import type { AccumulatedSum, LinearDecode, OutputAccumulator } from "../../runtime/backend/backend-types.ts";
 import type { ColorSpace } from "../../domain/types/ports.ts";
 import { analyzeChannelEntries, analyzeOperationOf, createAnalyzeChannels } from "../../runtime/execution/analyze-channels.ts";
-import { NO_INSTANCES, NO_PAGES } from "../../domain/parameters/node-references.ts";
+import { NO_INSTANCES, NO_PAGES, parameterReadOptions } from "../../domain/parameters/node-references.ts";
 import { createFrameDriver } from "../../runtime/execution/frame-driver.ts";
 import { inferenceSourceIdFor } from "../../runtime/execution/inference-sources.ts";
 import { offlineTransport } from "../../runtime/execution/offline-transport.ts";
@@ -36,7 +36,7 @@ import { documentTempo } from "../../domain/tempo/project-tempo.ts";
 import { createPointerSource, type PointerState } from "../../runtime/execution/pointer.ts";
 import { OUTPUT_NODE_ID, paritySettings } from "../fixtures/parity-graphs.ts";
 import { bodyTakeRequests, createTakePlayer, readTake, takeFacts, type BodyTake, type TakePlayer, type TakeTiming } from "../../devices/body-take.ts";
-import { BODY_CHANNEL_NAMES, type BodyChannels, type BodySourceKey } from "../../devices/hmr-studio.ts";
+import { BODY_CHANNEL_NAMES, BODY_PLACED_CHANNELS, placementFromParameters, type BodyChannels, type BodySourceKey } from "../../devices/hmr-studio.ts";
 import { bodySourceIdsFor } from "../../points/body-stream.ts";
 
 /**
@@ -1280,7 +1280,7 @@ export async function renderHeadless(unmeasured: HeadlessRenderRequest): Promise
     }
     // T1922b: a take's six sources, played at each rendered frame's absolute clock.
     /** T1927b: each take's player by its node's name, for its channels. */
-    const bodyPlayers = new Map<string, { readonly player: TakePlayer; readonly timing: TakeTiming }>();
+    const bodyPlayers = new Map<string, { readonly player: TakePlayer; readonly timing: TakeTiming; readonly nodeId: string }>();
     for (const [nodeId, take] of bodyTakes) {
       const node = logicalGraph.nodes[nodeId as keyof typeof logicalGraph.nodes];
       if (node?.type !== "bodyMeshIn") throw new Error(`bodyTakes: "${nodeId}" is not a Body Mesh In node.`);
@@ -1296,7 +1296,7 @@ export async function renderHeadless(unmeasured: HeadlessRenderRequest): Promise
       for (const key of Object.keys(feeds) as BodySourceKey[]) {
         backend.registerMediaSource(ids[key], { currentFrame: (frame) => feeds[key](frame) });
       }
-      bodyPlayers.set(asked.label, { player, timing: asked.timing });
+      bodyPlayers.set(asked.label, { player, timing: asked.timing, nodeId });
     }
     /**
      * T1927b — `<name>:<channel>` of a take's Body Mesh In, the app's body resolver offline: the
@@ -1304,6 +1304,13 @@ export async function renderHeadless(unmeasured: HeadlessRenderRequest): Promise
      * the frame renders describe one moment. A colon, a take's node name and one of its channel
      * names, so it shadows nothing.
      */
+    /**
+     * T2030b — what a body's own placement is read with, as the app's `liveReads` hands it: the
+     * channels of the newest frame whose value graph has been evaluated (this frame's once the
+     * plan's parameters are read; the frame before's while the value graph itself reads).
+     */
+    let bodyReadChannels: ChannelResolver | undefined;
+    const bodyPlacing = new Set<string>();
     const bodyChannels: ChannelResolver | null =
       bodyPlayers.size === 0
         ? null
@@ -1311,7 +1318,26 @@ export async function renderHeadless(unmeasured: HeadlessRenderRequest): Promise
             const at = name.lastIndexOf(":");
             const field = name.slice(at + 1) as keyof BodyChannels;
             const entry = at <= 0 || !BODY_CHANNEL_NAMES.includes(field) ? undefined : bodyPlayers.get(name.slice(0, at));
-            return entry?.player.channelsFor(context.frame, entry.timing)[field];
+            if (entry === undefined) return undefined;
+            if (!BODY_PLACED_CHANNELS.includes(field)) return entry.player.channelsFor(context.frame, entry.timing)[field];
+            // T2030b: x, y, z are placed with the node's Recenter, Stage Point and Turn at this frame.
+            const node = logicalGraph.nodes[entry.nodeId as keyof typeof logicalGraph.nodes];
+            if (node === undefined || bodyPlacing.has(entry.nodeId)) return undefined;
+            bodyPlacing.add(entry.nodeId);
+            try {
+              const catalogue = registry(request.nodes, request.components);
+              const options = parameterReadOptions({
+                graph: logicalGraph,
+                registry: catalogue,
+                frame: context.frame,
+                channels: bodyReadChannels,
+                flattening: { morphs, instanceChannels: flattened?.instanceChannels ?? NO_INSTANCES, instancePages: flattened?.instancePages ?? NO_PAGES },
+              });
+              const placement = placementFromParameters(resolveParameters(node, catalogue.get(node.type), options).values);
+              return entry.player.channelsFor(context.frame, entry.timing, placement)[field];
+            } finally {
+              bodyPlacing.delete(entry.nodeId);
+            }
           };
     // T715: the inference feed, beside the media one and claiming a different prefix.
     const registerInference = (segmentPlan: CompiledGraph): void =>
@@ -1502,6 +1528,7 @@ export async function renderHeadless(unmeasured: HeadlessRenderRequest): Promise
                 analyze === null && bodyChannels === null
                   ? evaluated.resolver
                   : (name, context) => analyze?.resolver(name, context) ?? bodyChannels?.(name, context) ?? evaluated.resolver(name, context);
+              bodyReadChannels = channels;
               if (analyze !== null) {
                 // T1530b: Operation AT THIS FRAME, before the sample that reads its reduction.
                 let changed = false;
