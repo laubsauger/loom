@@ -8,7 +8,7 @@ import { effectiveParameterSchema } from "../../domain/parameters/resolve.ts";
 import { createNodeRegistry } from "../registry/registry.ts";
 import { allNodeDefinitions } from "./index.ts";
 import type { GraphNode } from "../../domain/types/graph.ts";
-import { controlDefaultState, controlNameOf, controlSliderNode, panelTitle, parsePanelLayout, surfaceNameOf } from "./controls.ts";
+import { controlDefaultState, controlNameOf, controlSliderNode, padMarkShares, panelTitle, parsePanelLayout, presetHolds, surfaceNameOf } from "./controls.ts";
 
 /**
  * T1388b — a live control publishes what it shows under the name it was given, and that
@@ -173,5 +173,28 @@ describe("T1619b — a control's default, and whether it is away from it", () =>
     expect(moved).not.toBe(declared);
     expect(effectiveParameterSchema(controlSliderNode, { value: 0.6, defaultValue: 0.8 })).toBe(moved);
     expect((moved["value"] as { default?: unknown }).default).toBe(0.8);
+  });
+});
+
+describe("T2030b — an XY pad's mark is shown, never a value of the pad", () => {
+  it("the pad publishes its X and Y and nothing of the mark, and no preset holds the mark", () => {
+    const out = evaluate({ xy: { type: "xyPad", label: "pad1", parameters: { channel: "spot", x: 0.5, y: -1, min: -2, max: 2, mark: true, markX: 1.5, markY: -0.5 } } });
+    // A network that reads the pad reads where the hand put it; the mark is another node's number.
+    expect(out.get("pad1")).toEqual({ spotX: 0.5, spotY: -1 });
+    // Recalling a look must not move or hide what shows where the performer is.
+    for (const key of ["mark", "markX", "markY"]) expect([key, presetHolds("xyPad", key, true)]).toEqual([key, false]);
+    expect(presetHolds("xyPad", "x", true)).toBe(true);
+  });
+
+  it("the mark's place is a share of the pad's own Min..Max, held at the edge, and absent while Mark is off or a number is missing", () => {
+    const pad = { min: -2, max: 2, mark: true, markX: -1, markY: 1 };
+    expect(padMarkShares(pad)).toEqual({ x: 0.25, y: 0.75 });
+    expect(padMarkShares({ ...pad, markX: -9, markY: 2.5 })).toEqual({ x: 0, y: 1 });
+    // A pad whose range runs downward draws the mark as it draws its puck: from Min to Max.
+    expect(padMarkShares({ ...pad, min: 2, max: -2 })).toEqual({ x: 0.75, y: 0.25 });
+    expect(padMarkShares({ ...pad, mark: false })).toBeNull();
+    expect(padMarkShares({ min: -2, max: 2, markX: -1, markY: 1 })).toBeNull();
+    expect(padMarkShares({ ...pad, markY: Number.NaN })).toBeNull();
+    expect(padMarkShares({ ...pad, markX: undefined })).toBeNull();
   });
 });

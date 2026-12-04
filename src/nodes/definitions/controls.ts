@@ -374,8 +374,51 @@ const XY_PARAMETERS: ParameterSchema = {
   max: { type: "number", label: "Max", default: 1 },
   defaultX: { type: "number", label: "Default X", default: UNSET_NUMBER, description: defaultDescription("the pad's X") },
   defaultY: { type: "number", label: "Default Y", default: UNSET_NUMBER, description: defaultDescription("the pad's Y") },
+  // T2030b: a second, read-only mark. Authoring, like the range: no preset holds it, no hand moves it.
+  mark: {
+    type: "boolean",
+    label: "Mark",
+    default: false,
+    description:
+      "Draws a second, read-only mark on the pad at Mark X, Mark Y: something the pad does not set, shown on the same plan as what it does (where a tracked performer stands, on the pad that places their body). Dragging the pad never moves it, and it is not published.",
+  },
+  markX: {
+    type: "number",
+    label: "Mark X",
+    default: UNSET_NUMBER,
+    description: "The mark's X in the pad's own Min..Max, drawn at the edge when it is outside. Usually an expression, such as op('body_live').chan.roomX.",
+    inactiveWhen: (values) => (values["mark"] === true ? null : "Mark is off."),
+  },
+  markY: {
+    type: "number",
+    label: "Mark Y",
+    default: UNSET_NUMBER,
+    description: "The mark's Y in the pad's own Min..Max (up is more, as the pad's Y), drawn at the edge when it is outside.",
+    inactiveWhen: (values) => (values["mark"] === true ? null : "Mark is off."),
+  },
 };
 const XY_SCHEMAS = new Map<string, ParameterSchema>();
+
+/** T2030b: the keys a pad's mark is read from. A surface that shows a driven one samples these. */
+export const PAD_MARK_KEYS: readonly string[] = ["mark", "markX", "markY"];
+
+/**
+ * T2030b — WHERE A PAD'S MARK IS DRAWN, from the pad's RESOLVED values: each axis as a share
+ * of the pad, 0 at Min and 1 at Max, held at the edge when the number is outside. Null when
+ * Mark is off or a number is missing: half a place is no place. The one answer for every
+ * surface that draws a pad.
+ */
+export function padMarkShares(values: Readonly<Record<string, unknown>>): { readonly x: number; readonly y: number } | null {
+  if (values["mark"] !== true) return null;
+  const x = values["markX"];
+  const y = values["markY"];
+  if (typeof x !== "number" || !Number.isFinite(x) || typeof y !== "number" || !Number.isFinite(y)) return null;
+  const min = num(values["min"], 0);
+  // The widget's own span: a pad with no range draws everything at its Min.
+  const span = num(values["max"], 1) - min || 1;
+  const share = (value: number): number => Math.min(1, Math.max(0, (value - min) / span));
+  return { x: share(x), y: share(y) };
+}
 
 export const controlXYNode: NodeDefinition = {
   type: "xyPad",
@@ -383,7 +426,8 @@ export const controlXYNode: NodeDefinition = {
   version: 2,
   title: "XY Pad",
   category: "value",
-  description: "Two numbers from one drag, published as <channel>X and <channel>Y, each between Min and Max. CLOCKLESS.",
+  description:
+    "Two numbers from one drag, published as <channel>X and <channel>Y, each between Min and Max. With Mark on it also draws a second, read-only mark at Mark X, Mark Y in the same range (ordinary numbers that take an expression): where something the pad does not set stands on the plan the pad sets, held at the edge when it is outside. A drag never moves the mark and the pad does not publish it. CLOCKLESS.",
   tags: ["control", "xy", "pad", "2d", "ui", "panel", "live", "perform"],
   inputs: [],
   outputs: [{ id: "out", label: "Out", type: VALUE_PORT }],
