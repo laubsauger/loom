@@ -25,7 +25,7 @@ function harness() {
     notify: () => {},
     confirm: async (_contents, options) => { prompts.push(options); return false; } });
   permissions.observeOutputWindows(contents);
-  return { session, contents, reports, prompts,
+  return { session, contents, reports, prompts, permissions,
     check: (...args) => check(...args),
     request: (permission = 'fileSystem', requested = details, from = contents) => {
       const replies = [];
@@ -139,4 +139,24 @@ test('only fullscreen Window Outs opened by the editor can enter fullscreen with
   verify(output, false);
   h.contents.getURL = () => 'https://example.com/';
   verify(open('loom-perform-63', true), false);
+});
+
+test('a start that names a display lets the editor it names fill the screen unasked, and nothing else (T2026b)', () => {
+  const h = harness();
+  const permission = 'automatic-fullscreen';
+  const frame = { requestingUrl: `${origin}/`, isMainFrame: true };
+  const verify = (contents, allowed, request = frame) => {
+    assert.equal(h.check(contents, permission, origin, request), allowed);
+    assert.deepEqual(h.request(permission, request, contents), [allowed]);
+  };
+  // Without the start's grant the editor is refused, as every ordinary launch is.
+  verify(h.contents, false);
+  h.permissions.allowStartFullscreen(h.contents);
+  verify(h.contents, true);
+  verify(h.contents, false, { ...frame, isMainFrame: false });
+  verify(h.contents, false, { ...frame, requestingUrl: 'https://example.com/' });
+  const other = { getURL: () => `${origin}/`, isDestroyed: () => false };
+  verify(other, false);
+  h.contents.getURL = () => 'https://example.com/';
+  verify(h.contents, false);
 });

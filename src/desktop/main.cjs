@@ -1,12 +1,15 @@
 /* global require, module, process, console, setTimeout, clearTimeout, __dirname */
 /* eslint-disable @typescript-eslint/no-require-imports */
-const { app, BrowserWindow, session, dialog, ipcMain, sharedTexture, systemPreferences, shell } = require('electron');
+const { app, BrowserWindow, session, dialog, ipcMain, sharedTexture, systemPreferences, shell, screen } = require('electron');
 const { isAbsolute, join } = require('node:path');
 const { readFileSync, writeFileSync } = require('node:fs');
 const { webPreferences, validateOrigin, allowNavigation, allowPopup, performWindowOptions } = require('./policy.cjs');
 const { installFilePermissions } = require('./file-permissions.cjs');
 const { installUnloadGate } = require('./unload-gate.cjs');
 const origin = validateOrigin(process.env.LOOM_DESKTOP_URL);
+const unattended = require('./unattended-start.cjs');
+// T2026b: what the launcher was asked to start with, or null.
+const start = unattended.readStartOptions(process.env.LOOM_DESKTOP_START_OPTIONS);
 const { createMarigoldExecutor } = require('../devices/native/marigold-executor.mjs');
 const marigoldDirectory = process.env.LOOM_MARIGOLD_DIRECTORY ?? join(__dirname, '../../.cache/marigold-v2');
 const nativePreparation = require('./native-preparation.cjs').installNativePreparation({ ipcMain, origin,
@@ -175,8 +178,20 @@ module.exports.startDesktop = () => {
           ? systemPreferences.getMediaAccessStatus(entry.id) : 'managed-by-browser',
     }));
   });
-  const window = new BrowserWindow({ width: 1600, height: 1000, title: 'Loom Development', webPreferences: appPreferences });
+  // T2026b: a display that does not exist ends the start here, before any window.
+  let display = null;
+  if (start?.display) {
+    try { display = unattended.resolveDisplay(start.display, unattended.orderedDisplays(screen.getAllDisplays(), screen.getPrimaryDisplay().id)); }
+    catch (error) { await fail(`Start: ${error.message}`); return; }
+  }
+  unattended.installUnattendedStart({ ipcMain, origin, start, display, readFile: path => readFileSync(path, 'utf8'),
+    presented: () => !window.isDestroyed() && window.isFullScreen() && screen.getDisplayMatching(window.getBounds()).id === display.id,
+    print: line => console.log(line), fail, schedule: setTimeout, cancel: clearTimeout });
+  // The window opens on the display it will fill: the viewer's full screen is this window's.
+  const window = new BrowserWindow({ width: 1600, height: 1000, title: 'Loom Development', webPreferences: appPreferences,
+    ...(display ? { x: display.bounds.x, y: display.bounds.y } : {}) });
   permissions.observeOutputWindows(window.webContents);
+  if (display) permissions.allowStartFullscreen(window.webContents);
   installUnloadGate({ window, inputs: {
     retireOwner: owner => Promise.all([nativePreparation.retireOwner(owner), nativeInput?.retireOwner(owner), nativeNdiInput?.retireOwner(owner),
       nativeOutput?.retireOwner(owner), nativeNdiOutput?.retireOwner(owner), nativeInference?.retireOwner(owner)]),

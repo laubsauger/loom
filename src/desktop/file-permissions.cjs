@@ -54,9 +54,13 @@ function installFilePermissions({ session, origin, confirm, report, requestSyste
   // Opening the popup consumes the editor's user activation. Electron checks
   // automatic-fullscreen on the new document when it calls requestFullscreen().
   const fullscreenOutputs = new WeakSet();
-  const automaticFullscreen = (contents, details) => fullscreenOutputs.has(contents) &&
-    !contents.isDestroyed() && contents.getURL() === 'about:blank' && contents.mainFrame.origin === origin &&
-    details?.isMainFrame === true && details.requestingUrl === 'about:blank';
+  // T2026b: a start that names a display fills it with the viewer before anybody has
+  // clicked. Granted to the editor window main names, for its own main frame only.
+  const startFullscreen = new WeakSet();
+  const automaticFullscreen = (contents, details) => !contents?.isDestroyed() && details?.isMainFrame === true && (
+    (fullscreenOutputs.has(contents) && contents.getURL() === 'about:blank' && contents.mainFrame.origin === origin &&
+      details.requestingUrl === 'about:blank') ||
+    (startFullscreen.has(contents) && contents.getURL() === `${origin}/` && details.requestingUrl === `${origin}/`));
   session.setPermissionCheckHandler((contents, permission, requestingOrigin, details) => {
     if (permission === 'automatic-fullscreen') {
       return allowNavigation(requestingOrigin, origin) && automaticFullscreen(contents, details);
@@ -85,7 +89,7 @@ function installFilePermissions({ session, origin, confirm, report, requestSyste
     report('Denied restricted filesystem path');
     callback('deny');
   });
-  return { ...media, observeOutputWindows(editor) {
+  return { ...media, allowStartFullscreen(editor) { startFullscreen.add(editor); }, observeOutputWindows(editor) {
     editor.on('did-create-window', (child, details) => {
       if (details.url === 'about:blank' && isPerformWindowName(details.frameName) &&
           details.options.fullscreen === true && allowNavigation(editor.getURL(), origin)) {
