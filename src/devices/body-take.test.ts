@@ -685,6 +685,32 @@ describe("nodes that play one take share its replay (T2028b)", () => {
     expect(shownOther).toEqual(aloneOther);
   });
 
+  it("Person Index 0 and 1 on one take are two people: when the first leaves, their player holds and does not take the second", () => {
+    // Both for six frames, then the left one gone for ten (past the dropout bound of four).
+    const recorder = createTakeRecorder({ startedAt: 0, source: "test", ready: READY });
+    for (let index = 0; index < 16; index += 1) {
+      recorder.add({ kind: "frame", at: index * period, frame: frameOf(index < 6 ? [left(0), right(0)] : [right(0)], undefined, { frameId: 100 + index }) });
+    }
+    const deck = createTakeDeck(readTake(recorder.finish()));
+    // As a host attaches them: with the node's timing, so both are on one replay before any
+    // frame is asked for and the FIRST frame rendered (here the take's last) is already right.
+    const first = deck.attach({ playout, timing });
+    const other = deck.attach({ playout, timing, selection: { by: "index", index: 1 } });
+    expect(deck.replays()).toBe(1);
+    const frame = { absTimeSeconds: (15 * period) / 1000 };
+    const shownFirst = first.channelsFor(frame, timing);
+    const shownOther = other.channelsFor(frame, timing);
+    // Each decided alone, the first player picked again after four frames and both showed track 2.
+    expect([newestX(first), newestX(other)]).toEqual([0, 3]);
+    expect(shownFirst).toMatchObject({ tracked: 0, trackId: 1, generation: 1 });
+    expect(shownOther).toMatchObject({ tracked: 1, trackId: 2, generation: 1 });
+    // A player at another timing is another replay with its own table: alone there at index 1,
+    // it reads slot 1 of that replay (slot 0 exists, unread, and holds the first person).
+    const apart = deck.attach({ playout, selection: { by: "index", index: 1 } });
+    expect(apart.channelsFor({ absTimeSeconds: (3 * period) / 1000 }, { ...timing, offsetSeconds: 0.001 })).toMatchObject({ tracked: 1, trackId: 2 });
+    expect(deck.replays()).toBe(2);
+  });
+
   it("a player asked for another timing is another replay; one that lets go leaves the others playing", () => {
     const { take } = counted();
     const deck = createTakeDeck(take);

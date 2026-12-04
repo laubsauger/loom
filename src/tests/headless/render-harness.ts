@@ -1293,7 +1293,7 @@ export async function renderHeadless(unmeasured: HeadlessRenderRequest): Promise
       }
       const asked = bodyTakeRequests({ [nodeId]: node })[0];
       if (asked === undefined) throw new Error(`bodyTakes: "${nodeId}" is fed a take and its Source is not Take.`);
-      const player = takeDeckFor(take).attach({ selection: asked.selection, playout: asked.playout });
+      const player = takeDeckFor(take).attach({ selection: asked.selection, playout: asked.playout, timing: asked.timing });
       const feeds = player.feeds(() => asked.timing);
       const ids = bodySourceIdsFor(nodeId);
       for (const key of Object.keys(feeds) as BodySourceKey[]) {

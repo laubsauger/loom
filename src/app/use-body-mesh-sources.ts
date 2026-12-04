@@ -288,7 +288,7 @@ export function useBodyMeshSources(
         if (cancelled) return;
         takeProblems.current.delete(request.nodeId);
         // T2028b: the players of one file come from its one deck (one replay per timing).
-        const player = takeDeckFor(take).attach({ selection: request.selection, playout: request.playout });
+        const player = takeDeckFor(take).attach({ selection: request.selection, playout: request.playout, timing: request.timing });
         sessions.takes.set(request.nodeId, player);
         opened.push({ nodeId: request.nodeId, release: () => player.release() });
         const timing = (): BodyTakeRequest["timing"] =>

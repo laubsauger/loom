@@ -19,6 +19,7 @@ import {
   type PlayoutSample,
   type PlayoutSettings,
 } from "./body-playout.ts";
+import { PROBATION_FRAMES, RETURN_REACH_M, RETURN_SPEED_MPS, createBodySlotTable, returnReach, type BodySlotTable } from "./body-slots.ts";
 import { createBodySmoother, sameSmoothing } from "./body-smoothing.ts";
 import {
   HMR_STUDIO_COORDINATES,
@@ -65,6 +66,11 @@ import {
  *    numbers, and as far from the held pose as {@link RETURN_SPEED_MPS} carries a person in the
  *    time between ({@link returnReach}): still one motion. Any sample that arrives while the
  *    playout holds is reached by a glide from the pose on screen (a bridge sample), not a jump.
+ *  - T2028b: WHO Person By Index shows is no longer the session's to decide: it reads a slot of
+ *    its stream's table (`body-slots.ts`), which applies the rules below once for every node on
+ *    the stream, so two nodes never show one person. A session built alone owns a table of its
+ *    own. What stays here is how the pose it is handed is shown: discontinuity, return and
+ *    glide, cadence, smoothing, reference, playout.
  *  - T1949b: Person By Index FOLLOWS the track it shows. HMR Studio orders a frame's persons by
  *    the detector's score, and a fragment of the person (a box over their upper or lower half)
  *    can score above the whole person for one to three frames; ByteTrack also flips one body
@@ -94,27 +100,8 @@ export const RING_SAMPLES = 16;
 /** How long after a closed socket the client dials again. */
 export const HMR_RETRY_MS = 1000;
 
-/**
- * T1942b — how far (metres) any joint or vertex of a person found again after a short dropout
- * may lie from its last sample for the playout to glide across. Twice the largest move measured
- * at such a return (18.8 cm), the 99th percentile of the person's own move over four frame
- * numbers (40.7 cm), under half a loop cut (97.6 cm). At the default delay of two periods the
- * glide's one catch-up step is at most half of it (a return four frame numbers on is due two
- * periods before it arrives): 20 cm, the stream's own 99.9th-percentile step in one frame (21.3 cm).
- */
-export const RETURN_REACH_M = 0.4;
-
-/**
- * T1995b — how fast (m/s) any joint or vertex of a person may have moved while they were
- * missing, for their return to be the same motion; and how fast the glide from the held pose
- * shows it. Measured on three takes of HMR Studio's replay (20, 10 and 110 s, the person's own
- * samples a given number of frame numbers apart, the farthest any point moved): at the 99th
- * percentile 48.2 cm over 5, 68.0 over 8 and 80.2 over 10 (2.4 to 2.9 m/s), under 3 m/s at every
- * gap of five or more; at four periods of a 30 Hz stream 3 m/s is {@link RETURN_REACH_M}, the
- * bound T1942b measured. The largest moves are beyond it (106.9 cm over 8 on the 110 s take,
- * whose stream also jumps 33.1 cm in a single frame): such a return still rises, as before.
- */
-export const RETURN_SPEED_MPS = 3;
+// T2028b: the same-body bounds live with the slot table that applies them across slots.
+export { PROBATION_FRAMES, RETURN_REACH_M, RETURN_SPEED_MPS, returnReach };
 
 /**
  * T1995b — the most frame numbers (or, without them, fitted periods) after the person's last
@@ -125,20 +112,6 @@ export const RETURN_SPEED_MPS = 3;
  * tells a body from a place.
  */
 export const RETURN_GAP_PERIODS = 10;
-
-/** T1995b — how far (m) a returning person may lie from the held pose after `elapsedMs` missing. */
-export function returnReach(elapsedMs: number): number {
-  return Math.max(RETURN_REACH_M, (RETURN_SPEED_MPS * elapsedMs) / 1000);
-}
-
-/**
- * T1949b — the frames a track must be seen in (its run: no gap longer than the dropout bound)
- * before Person By Index takes it into a free slot. On two takes of HMR Studio's replay (115 s,
- * 3,448 frames) every detection of a fragment of the person (a box over their upper or lower
- * half) lived one to three frames; four keeps all of them out, for a new person shown three frames (100 ms
- * at 30 Hz) after they are first seen.
- */
-export const PROBATION_FRAMES = 4;
 
 export type BodySelection =
   | { readonly by: "index"; readonly index: number }
@@ -258,6 +231,10 @@ export interface HmrBodySession {
   /** The socket opened or closed. A close holds the person, stale. */
   connected(open: boolean): void;
   select(selection: BodySelection): void;
+  /** T2028b: the person asked for, as last selected (its stream sizes the slot table by it). */
+  selection(): BodySelection;
+  /** T2028b: the source's fitted period (ms), undefined at the start of a run: what the slot table bounds a dropout by on a stream without frame numbers. */
+  period(): number | undefined;
   /** Interpolate and Delay, as the node asks. */
   configure(settings: PlayoutSettings): void;
   /** Takes the next sample of the chosen person as the reference. */
@@ -295,9 +272,20 @@ const sameIndices = (a: Uint32Array | undefined, b: Uint32Array): boolean => {
   return true;
 };
 
-export function createHmrBodySession(options: { readonly now: () => number; readonly selection?: BodySelection; readonly playout?: PlayoutSettings }): HmrBodySession {
+export function createHmrBodySession(options: {
+  readonly now: () => number;
+  readonly selection?: BodySelection;
+  readonly playout?: PlayoutSettings;
+  /**
+   * T2028b: the slot table of the stream this session reads, which that stream tells of every
+   * frame BEFORE its sessions. Absent, the session is alone and owns a table sized for its index.
+   */
+  readonly slots?: BodySlotTable;
+}): HmrBodySession {
   const now = options.now;
   let selection: BodySelection = options.selection ?? { by: "index", index: 0 };
+  const ownsSlots = options.slots === undefined;
+  const table = options.slots ?? createBodySlotTable(selection.by === "index" ? selection.index + 1 : 1);
   let settings: PlayoutSettings = options.playout ?? DEFAULT_PLAYOUT;
   let faces: Uint32Array | undefined;
   let family = "";
@@ -330,13 +318,6 @@ export function createHmrBodySession(options: { readonly now: () => number; read
   let lastSampleAt: number | undefined;
   /** HMR Studio's frame number of the last frame that carried the chosen person. */
   let lastFrameId: number | undefined;
-  /**
-   * T1949b — every track in view and its run: the frame it was last seen in (the session's count
-   * of frames, which a replay's loop does not send back) and how many frames of the run saw it.
-   * A track missing from more frames than the dropout bound leaves the book; back, it starts a
-   * new run. The track last shown stays: it proved itself by being shown.
-   */
-  const runs = new Map<number, { last: number; seen: number }>();
   let problem: string | undefined;
   const cadence = createCadence();
   const slots = createGpuSlots();
@@ -373,42 +354,6 @@ export function createHmrBodySession(options: { readonly now: () => number; read
       most = Math.max(most, dx * dx + dy * dy + dz * dz);
     }
     return Math.sqrt(most);
-  };
-
-  /**
-   * T1949b — counts the frame's tracks into their runs. In the session's first frame they count
-   * as established: they were there before the session looked, for as long as nobody knows.
-   */
-  const countRuns = (frame: HmrMeshFrame): void => {
-    for (const [trackId, run] of runs) if (trackId !== lastTrackId && frames - run.last > GAP_PERIODS) runs.delete(trackId);
-    for (const person of frame.persons) {
-      if (person.trackId === undefined) continue;
-      const run = runs.get(person.trackId);
-      if (run === undefined) runs.set(person.trackId, { last: frames, seen: frames === 1 ? PROBATION_FRAMES : 1 });
-      else if (run.last !== frames) runs.set(person.trackId, { last: frames, seen: run.seen + 1 });
-    }
-  };
-
-  /** A person Person By Index may take into a free slot: seen in enough frames, or carrying no track id to count. */
-  const established = (person: HmrPerson): boolean =>
-    person.trackId === undefined || (runs.get(person.trackId)?.seen ?? 0) >= PROBATION_FRAMES;
-
-  /**
-   * T1949b — while the followed track is missing: the person nearest the held pose, when every
-   * joint and vertex of them lies within {@link RETURN_REACH_M} of it (the same body, a new id).
-   */
-  const sameBody = (frame: HmrMeshFrame): HmrPerson | undefined => {
-    let nearest: HmrPerson | undefined;
-    let reach = RETURN_REACH_M;
-    for (const person of frame.persons) {
-      if (person.vertices !== vertices || person.joints !== joints) continue;
-      const distance = reachFromHeld(frame, person);
-      if (distance <= reach) {
-        nearest = person;
-        reach = distance;
-      }
-    }
-    return nearest;
   };
 
   /**
@@ -524,6 +469,7 @@ export function createHmrBodySession(options: { readonly now: () => number; read
       if (sameIndices(faces, ready.faces) && ready.family === family) return;
       faces = ready.faces;
       family = ready.family;
+      if (ownsSlots) table.model(family);
       if (vertices > 0) retopologize(vertices, joints);
     },
     frame(frame, at = now()) {
@@ -533,39 +479,33 @@ export function createHmrBodySession(options: { readonly now: () => number; read
         problem = `The stream sends ${frame.coordinates} coordinates; Loom asked for ${HMR_STUDIO_COORDINATES}.`;
         return;
       }
-      countRuns(frame);
       /** Frame numbers since the chosen person's last sample, when the stream numbers its frames. */
       const lost = frame.frameId !== undefined && lastFrameId !== undefined ? frame.frameId - lastFrameId : undefined;
       // A frame number that went back (HMR Studio's replay looped, or it restarted) or leapt past
       // the return window (T1995b) is a cut.
       const leapt = lost !== undefined && (lost < 1 || lost > RETURN_GAP_PERIODS);
-      // T1942b: the same person back after a short dropout, near where they were, glides across.
-      // Short: within GAP_PERIODS frame numbers, or, from a stream that sends none, within that
-      // many fitted periods of the last sample's arrival. (T1995b widens it for the same track id.)
       const period = cadence.period();
       const since = lastSampleAt === undefined ? undefined : at - lastSampleAt;
-      const recent = period !== undefined && since !== undefined && since <= GAP_PERIODS * period;
-      const soon = lost !== undefined ? lost >= 1 && lost <= GAP_PERIODS : recent;
-      // T1949b: Person By Index follows the track it shows until that track has been gone
-      // longer than the same bound, counted in frame numbers while they advance (a replay's
-      // loop sends them back: then by the arrival clock).
-      const following = selection.by === "index" && !mustSnap && ring.length > 0 && lastTrackId !== undefined &&
-        (frame.frameId !== undefined && lastFrameId !== undefined && frame.frameId > lastFrameId ? frame.frameId - lastFrameId <= GAP_PERIODS : recent);
       const wanted = selection;
       let person: HmrPerson | undefined;
       /** T1949b: another id at the held pose while the followed one is missing: the same body. */
       let renamed = false;
       if (wanted.by === "track") {
         person = frame.persons.find((candidate) => candidate.trackId === wanted.trackId);
-      } else if (following) {
-        person = frame.persons.find((candidate) => candidate.trackId === lastTrackId);
-        // Only across frames without them: a stall or a close in between is a cut.
-        if (person === undefined && (tracked || mayGlide) && soon) {
-          person = sameBody(frame);
-          renamed = person !== undefined;
-        }
       } else {
-        person = frame.persons.filter(established)[wanted.index];
+        // T2028b: Person By Index reads its slot. The table follows the track a slot shows
+        // (T1949b), takes another id at the held pose as the same body, and frees the slot for
+        // the next established person when its own has been gone longer than the dropout bound
+        // (T1942b) — once, across every slot of the stream. Alone, this session tells its own.
+        // A stream tells its table first; a frame handed straight to the session is told here.
+        if (!table.told(frame)) {
+          if (table.people() <= wanted.index) table.resize(wanted.index + 1);
+          table.frame(frame, at, () => period);
+        }
+        const pick = table.pick(wanted.index);
+        person = pick.person;
+        // A choice just made (mustSnap) is a cut whatever the slot's own history.
+        renamed = pick.renamed && !mustSnap;
       }
       if (person === undefined) {
         lose(true);
@@ -619,8 +559,6 @@ export function createHmrBodySession(options: { readonly now: () => number; read
       lastSampleAt = at;
       tracked = true;
       lastTrackId = person.trackId;
-      // T1949b: a track shown (by a free pick, by its id or as the same body renamed) is established.
-      if (person.trackId !== undefined) runs.set(person.trackId, { last: frames, seen: Math.max(runs.get(person.trackId)?.seen ?? 0, PROBATION_FRAMES) });
       score = person.score;
       problem = undefined;
       if (discontinuous) {
@@ -653,17 +591,24 @@ export function createHmrBodySession(options: { readonly now: () => number; read
       }
     },
     empty() {
+      if (ownsSlots) table.stall();
       lose(false);
     },
     connected(state) {
       open = state;
-      if (!state) lose(false);
+      if (!state) {
+        if (ownsSlots) table.stall();
+        lose(false);
+      }
     },
     select(next) {
       if (sameSelection(selection, next)) return;
       selection = next;
       mustSnap = true;
+      if (ownsSlots && next.by === "index") table.resize(next.index + 1);
     },
+    selection: () => selection,
+    period: () => cadence.period(),
     configure(next) {
       if (next.interpolate === settings.interpolate && next.delayMs === settings.delayMs && sameSmoothing(next.smoothing, settings.smoothing)) return;
       settings = next;
@@ -820,6 +765,10 @@ export interface HmrStreamReader {
  * (its own person, ring, cadence, smoothing, reference and playout); every session is handed the
  * same parsed frame, so N nodes on one address cost one socket, one pull and one encode a frame
  * on the sender, not N.
+ *
+ * The stream owns the SLOT TABLE (`body-slots.ts`): Person By Index k reads slot k, the table
+ * has as many slots as the highest index any attached session asks for plus one, and it is told
+ * of each frame before the sessions are, so two nodes on one address never show one person.
  */
 export interface HmrStudioStream {
   readonly url: string;
@@ -838,6 +787,8 @@ export interface HmrStudioStream {
   detach(session: HmrBodySession): void;
   /** Sessions attached. */
   readers(): number;
+  /** T2028b: the slot table every By Index session on this stream reads. */
+  readonly slots: BodySlotTable;
   close(): void;
 }
 
@@ -886,6 +837,29 @@ export function createHmrStudioStream(options: {
   let preview = options.preview === true;
   let model: HmrReady | undefined;
   const listeners = new Set<(event: BodyStreamEvent) => void>();
+  /** T2028b: who each slot holds, decided once a frame for every session here. */
+  const slots = createBodySlotTable(0);
+  /** The highest slot any session reads, plus one: slots 0 to k exist when a node reads slot k. */
+  const sizeSlots = (): void => {
+    let people = 0;
+    for (const session of sessions.keys()) {
+      const asked = session.selection();
+      if (asked.by === "index") people = Math.max(people, asked.index + 1);
+    }
+    slots.resize(people);
+  };
+  /** The fitted period as the slot's own reader knows it; with no reader (or none fitted yet), as any session does. */
+  const periodOf = (slot: number): number | undefined => {
+    let any: number | undefined;
+    for (const session of sessions.keys()) {
+      const period = session.period();
+      if (period === undefined) continue;
+      const asked = session.selection();
+      if (asked.by === "index" && asked.index === slot) return period;
+      any ??= period;
+    }
+    return any;
+  };
   const changed = (): void => {
     options.onChange?.();
     for (const hear of sessions.values()) hear?.();
@@ -956,10 +930,12 @@ export function createHmrStudioStream(options: {
           if (type === "ready") {
             const ready = readHmrReady(message);
             model = ready;
+            slots.model(ready.family);
             for (const session of sessions.keys()) session.ready(ready);
             emit({ kind: "ready", at, ready });
             pull();
           } else if (type === "depth-empty") {
+            slots.stall();
             for (const session of sessions.keys()) session.empty();
             emit({ kind: "empty", at });
             pull();
@@ -971,6 +947,9 @@ export function createHmrStudioStream(options: {
         } else if (event.data instanceof ArrayBuffer) {
           // Parsed once, whoever reads it: each session copies only its own person out of it.
           const frame = parseHmrMeshFrame(event.data);
+          // The table first: it decides who each slot holds, then every session reads its own.
+          sizeSlots();
+          slots.frame(frame, at, periodOf);
           for (const session of sessions.keys()) session.frame(frame, at);
           emit({ kind: "frame", at, frame });
           pull();
@@ -991,6 +970,7 @@ export function createHmrStudioStream(options: {
       socket = undefined;
       state = "closed";
       error ??= `HMR Studio closed the connection at ${options.url}.`;
+      slots.stall();
       for (const session of sessions.keys()) session.connected(false);
       emit({ kind: "closed", at: options.now() });
       changed();
@@ -1017,6 +997,7 @@ export function createHmrStudioStream(options: {
     attach(reader = {}) {
       const session = createHmrBodySession({
         now: options.now,
+        slots,
         ...(reader.selection === undefined ? {} : { selection: reader.selection }),
         ...(reader.playout === undefined ? {} : { playout: reader.playout }),
       });
@@ -1030,6 +1011,7 @@ export function createHmrStudioStream(options: {
       sessions.delete(session);
     },
     readers: () => sessions.size,
+    slots,
     close() {
       closed = true;
       if (retry !== undefined) clearTimeout(retry);
@@ -1037,6 +1019,7 @@ export function createHmrStudioStream(options: {
       const ws = socket;
       socket = undefined;
       ws?.close();
+      slots.stall();
       for (const session of sessions.keys()) session.connected(false);
     },
   };

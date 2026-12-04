@@ -156,7 +156,7 @@ export function createHeadlessBodies(options: { readonly directory: string; read
               problems.push(...(await target.applyPatch(measure(request.nodeId, facts))));
               continue;
             }
-            const player = takeDeckFor(take).attach({ selection: request.selection, playout: request.playout });
+            const player = takeDeckFor(take).attach({ selection: request.selection, playout: request.playout, timing: request.timing });
             registered.push(() => player.release());
             feed(request.nodeId, player.feeds(() => request.timing), () => true);
           } catch (error) {

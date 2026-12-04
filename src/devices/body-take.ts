@@ -1,6 +1,7 @@
 import { storedStaticValue } from "../domain/parameters/slots.ts";
 import type { StoredParameter } from "../domain/types/parameters.ts";
 import { playoutFromParameters, type PlayoutSettings } from "./body-playout.ts";
+import { createBodySlotTable, type BodySlotTable } from "./body-slots.ts";
 import { sameSmoothing } from "./body-smoothing.ts";
 import {
   createHmrBodySession,
@@ -549,11 +550,19 @@ export function createTakePlayer(take: BodyTake, options: { readonly selection?:
  * the nodes that play one file. Players asked for the same Take Speed, Take Offset and Take Loop
  * share a replay: each event is decoded once and handed to every player's session at the one
  * recorded time. A player asked for another timing is another replay of the same bytes.
+ *
+ * A replay owns the slot table its players read (`body-slots.ts`), as a stream does: Person By
+ * Index k is slot k of the replay, so two nodes on one take at one timing show two people.
  */
 export interface TakeDeck {
   readonly take: BodyTake;
-  /** A node's player on the take. `release()` it when the node lets go. */
-  attach(options?: { readonly selection?: BodySelection; readonly playout?: PlayoutSettings }): TakePlayer;
+  /**
+   * A node's player on the take. `release()` it when the node lets go. `timing` is the node's
+   * Take Speed, Offset and Loop as it stands: given, the player joins that timing's replay NOW,
+   * before any frame is asked for, so the first frame a host renders already has every node of
+   * the timing on one slot table (a frame stays a function of its time, however it was reached).
+   */
+  attach(options?: { readonly selection?: BodySelection; readonly playout?: PlayoutSettings; readonly timing?: TakeTiming }): TakePlayer;
   /** Replays running now: one per timing in use. */
   replays(): number;
 }
@@ -579,6 +588,8 @@ interface TakeReplay {
   lap: number;
   at: number;
   views: TakeView[];
+  /** Who each slot holds at this point of the replay; new whenever the replay starts again. */
+  table: BodySlotTable;
 }
 
 /** One node's player: its own session (person, ring, playout, reference) on a shared replay. */
@@ -598,9 +609,17 @@ const timingKey = (timing: TakeTiming): string => `${timing.speed}|${timing.offs
 export function createTakeDeck(take: BodyTake): TakeDeck {
   const replays: TakeReplay[] = [];
 
+  /** A replay's table, told the take's model family as a stream's is by `ready`. */
+  const tableOf = (): BodySlotTable => {
+    const table = createBodySlotTable(0);
+    table.model(take.ready.family);
+    return table;
+  };
+
   const fresh = (view: TakeView): HmrBodySession => {
     const made = createHmrBodySession({
       now: () => view.replay.clock,
+      slots: view.replay.table,
       ...(view.selection === undefined ? {} : { selection: view.selection }),
       ...(view.playout === undefined ? {} : { playout: view.playout }),
     });
@@ -610,6 +629,7 @@ export function createTakeDeck(take: BodyTake): TakeDeck {
 
   const restart = (replay: TakeReplay): void => {
     replay.next = 0;
+    replay.table = tableOf();
     for (const view of replay.views) {
       view.session = fresh(view);
       view.starts += 1;
@@ -630,6 +650,14 @@ export function createTakeDeck(take: BodyTake): TakeDeck {
       if (event.kind === TAKE_FRAME) {
         // Decoded once, whoever plays it: each view's session copies only its own person out.
         const frame = take.frame(index);
+        // The table first, sized by the highest slot any player reads, then each player's session.
+        let people = 0;
+        for (const view of replay.views) {
+          const asked = view.session.selection();
+          if (asked.by === "index") people = Math.max(people, asked.index + 1);
+        }
+        replay.table.resize(people);
+        replay.table.frame(frame, event.at, (slot) => periodOf(replay, slot));
         for (const view of replay.views) {
           const session = view.session;
           const before = session.newest()?.frameId;
@@ -643,12 +671,30 @@ export function createTakeDeck(take: BodyTake): TakeDeck {
             view.sampleEvents.set(after, index);
           }
         }
-      } else if (event.kind === TAKE_EMPTY) for (const view of replay.views) view.session.empty();
-      else if (event.kind === TAKE_OPEN) for (const view of replay.views) view.session.connected(true);
-      else if (event.kind === TAKE_CLOSED) for (const view of replay.views) view.session.connected(false);
+      } else if (event.kind === TAKE_EMPTY) {
+        replay.table.stall();
+        for (const view of replay.views) view.session.empty();
+      } else if (event.kind === TAKE_OPEN) for (const view of replay.views) view.session.connected(true);
+      else if (event.kind === TAKE_CLOSED) {
+        replay.table.stall();
+        for (const view of replay.views) view.session.connected(false);
+      }
       replay.next += 1;
     }
     replay.clock = ms;
+  };
+
+  /** The fitted period as the slot's own player knows it; with none (or none fitted yet), as any player does. */
+  const periodOf = (replay: TakeReplay, slot: number): number | undefined => {
+    let any: number | undefined;
+    for (const view of replay.views) {
+      const period = view.session.period();
+      if (period === undefined) continue;
+      const asked = view.session.selection();
+      if (asked.by === "index" && asked.index === slot) return period;
+      any ??= period;
+    }
+    return any;
   };
 
   const leave = (view: TakeView): void => {
@@ -673,7 +719,7 @@ export function createTakeDeck(take: BodyTake): TakeDeck {
       return from;
     }
     leave(view);
-    const to = target ?? { key, clock: 0, next: 0, lap: 0, at: Number.NEGATIVE_INFINITY, views: [] };
+    const to = target ?? { key, clock: 0, next: 0, lap: 0, at: Number.NEGATIVE_INFINITY, views: [], table: tableOf() };
     if (target === undefined) replays.push(to);
     to.views.push(view);
     view.replay = to;
@@ -700,7 +746,7 @@ export function createTakeDeck(take: BodyTake): TakeDeck {
   };
 
   const attach: TakeDeck["attach"] = (options = {}) => {
-    const replay: TakeReplay = { key: undefined, clock: 0, next: 0, lap: 0, at: Number.NEGATIVE_INFINITY, views: [] };
+    const replay: TakeReplay = { key: undefined, clock: 0, next: 0, lap: 0, at: Number.NEGATIVE_INFINITY, views: [], table: tableOf() };
     const view: TakeView = {
       selection: options.selection,
       playout: options.playout,
@@ -712,6 +758,7 @@ export function createTakeDeck(take: BodyTake): TakeDeck {
     view.session = fresh(view);
     replay.views.push(view);
     replays.push(replay);
+    if (options.timing !== undefined) timed(view, options.timing);
 
     const channels = (placement?: BodyPlacement): BodyChannels => {
       const live = view.session.channels(placement);
