@@ -64,8 +64,10 @@ const FRAMES = [0, 1, 30] as const;
  * WHAT STILL WAITS AT A FRAME in a shipped document, by document and by the node's name.
  *
  * Each is a read of a channel a LIVE publisher supplies (a Person Mask's and a Matte's
- * `coverage` and `ready`, through the vision helper), which no process without that helper
- * has. A strict render of these files stops on them, which is the truth about that render.
+ * `coverage` and `ready`, through the vision helper; T2030b: a live Body Mesh In's `roomX`
+ * and `roomZ`, from HMR Studio's stream, which the show's Spot pad marks the performer
+ * with), which no process without that publisher has. A strict render of these files stops
+ * on them, which is the truth about that render.
  * Held exactly, in both directions: a new one is a reference that resolves to nothing
  * here, and must be looked at before it ships (a misspelt channel reads the same way).
  */
@@ -73,6 +75,7 @@ const WAITING_AT_A_FRAME: Readonly<Record<string, readonly string[]>> = {
   "examples/E52-Presence.loom.json": ["level_wash parameter.reference.channel"],
   "examples/E53-Two-Cuts.loom.json": ["level_washC parameter.reference.channel", "level_washW parameter.reference.channel"],
   "examples/components/MatteCut.loom.json": ["cache_history parameter.reference.channel"],
+  "projects/pom-pom-mirror/pom-pom-mirror-show.loom.json": ["xypad_spot parameter.reference.channel"],
 };
 
 describe("no shipped document holds something that can never take effect (T1641b)", () => {

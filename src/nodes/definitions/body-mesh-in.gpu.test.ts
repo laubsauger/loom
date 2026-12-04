@@ -521,6 +521,33 @@ describe("Body Mesh In on Dawn, fed over a socket (T1891b, T1922b)", () => {
     expect((await stage.read()).position).toEqual(shifted(quad(), [-0.5, 0, 0]));
   });
 
+  it("says where the body is drawn: x, y, z are the middle of the body the frame draws, roomX, roomY, roomZ its middle before placement (T2030b)", async () => {
+    const stage = await onStage();
+    // The anchor is the quad's middle (no named hips): the middle of the four drawn vertices is where it was put.
+    const middle = (read: Read): number[] => [0, 1, 2].map((axis) => read.position.reduce((sum, vertex) => sum + vertex[axis]!, 0) / 4);
+    await stage.build({ recenter: "reference", stagePoint: [2, 0.25, -1], turn: 180, delay: 0.0625 });
+    // Walking left a quarter of a metre a period; the frame shows the even mix of samples 2 and 3.
+    await stage.stream(0, [quad(0, 0), quad(-0.25, 0), quad(-0.5, 0), quad(-0.75, 0)]);
+    stage.frame(140.625);
+    let channels = stage.client.session.channels({ recenter: "reference", point: [2, 0.25, -1], turnDegrees: 180 });
+    expect([channels.roomX, channels.roomY, channels.roomZ]).toEqual([-0.125, 0.5, 0]);
+    // 0.625 m left of the reference (0.5), turned half round about Stage Point: 0.625 m to its right.
+    // (To f32, as the device computes: sin 180° is 1.2e-16, not 0.)
+    expect([channels.x, channels.y, channels.z].map(Math.fround)).toEqual([2.625, 0.75, -1]);
+    expect(middle(await stage.read())).toEqual([2.625, 0.75, -1]);
+
+    // A quarter turn, Follow and Off: the channels and the drawn middle agree to f32's rounding of cos 90°.
+    for (const [recenter, turn] of [["reference", 90], ["follow", 90], ["off", 0]] as const) {
+      await stage.build({ recenter, stagePoint: [2, 0.25, -1], turn, delay: 0.0625 });
+      stage.frame(140.625);
+      channels = stage.client.session.channels({ recenter, point: [2, 0.25, -1], turnDegrees: turn });
+      const drawn = middle(await stage.read());
+      [channels.x, channels.y, channels.z].forEach((value, axis) => expect(value, `${recenter} axis ${axis}`).toBeCloseTo(drawn[axis]!, 6));
+    }
+    // Off and no turn is exact, and is not the room's own number: Stage Point is an offset.
+    expect([channels.x, channels.y, channels.z]).toEqual([1.875, 0.75, -1]);
+  });
+
   it("a take recorded from the live stream replays, at the frame clock, exactly the positions the live body showed for the same arrivals", async () => {
     const stage = await onStage();
     // T1996b: with Smoothing on, as a node has it: the filter's state is the samples before, and

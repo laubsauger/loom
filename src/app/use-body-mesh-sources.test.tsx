@@ -3,6 +3,7 @@ import { cleanup, renderHook, waitFor } from "@testing-library/react";
 import { useSyncExternalStore } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { graphOf, node } from "@domain/components/test-support.ts";
+import type { ChannelResolver } from "@domain/parameters/resolve.ts";
 import { testDocument, testSettings } from "@domain/project/test-support.ts";
 import type { CompiledExecutionPlan, FrameInputs } from "@domain/types/backend.ts";
 import type { LoomBackend, MediaSource } from "@runtime/backend/index.ts";
@@ -65,12 +66,23 @@ describe("a live Body Mesh In's channels in the app (T1943b)", () => {
     vi.spyOn(performance, "now").mockImplementation(() => clock.t);
     const graph = graphOf(
       [
-        node("body", "bodyMeshIn", { vertices: 4, triangles: 2, joints: "0:joint0 1:joint1 2:joint2", recenter: "off", delay: 0.0625 }, { label: "body_live" }),
+        node(
+          "body",
+          "bodyMeshIn",
+          {
+            vertices: 4, triangles: 2, joints: "0:joint0 1:joint1 2:joint2", recenter: "off", delay: 0.0625,
+            // T2030b: Stage Point's x is DRIVEN (the show's XY Pad drives it so): stored 0, read 2.
+            stagePoint: [0, 0, 0],
+            "stagePoint.x": { mode: "expression", bindings: { expression: { kind: "expression", source: "op('constant_spot').chan.value" }, static: { kind: "static", value: 0 } } } as never,
+          },
+          { label: "body_live" },
+        ),
+        node("spot", "constant", { value: 2 }, { label: "constant_spot" }),
         node("geo", "geometry", { mode: "surface" }, { label: "geometry_body" }),
         node("cam", "camera", { eye: [0, 0, 6], lookAt: [0, 0, 0] }, { label: "camera_front" }),
         node("shot", "render", { scenes: "geometry_body", camera: "camera_front" }, { label: "render_shot" }),
         node("out", "output", {}, { label: "output_main" }),
-        node("expr", "valueExpression", { defaults: "generation = -1; playout = -1", expressions: "generation = generation; playout = playout" }, { label: "expression_generation" }),
+        node("expr", "valueExpression", { defaults: "generation = -1; playout = -1; roomX = -9; x = -9", expressions: "generation = generation; playout = playout; roomX = roomX; x = x" }, { label: "expression_generation" }),
       ],
       {
         e1: { id: "e1", source: { nodeId: "body", portId: "out" }, target: { nodeId: "geo", portId: "points" } },
@@ -97,12 +109,19 @@ describe("a live Body Mesh In's channels in the app (T1943b)", () => {
       },
     } as unknown as LoomBackend;
 
+    const valuesRef: { resolver: ChannelResolver | undefined } = { resolver: undefined };
     try {
       const hook = renderHook(() => {
         useSyncExternalStore(runtime.bus.store.subscribe, runtime.bus.store.getGraph);
         const compile = useGraphCompile(runtime, TIER_B_CAPABILITIES);
-        const bodies = useBodyMeshSources(runtime, backend, compile.flatGraph, compile.compiled);
-        return { bodies, values: useValueGraph(runtime, bodies.resolver) };
+        // T2030b: the app's `liveReads`: the value graph's channels (the compile's chain carries them) and the flattening.
+        const bodies = useBodyMeshSources(runtime, backend, compile.flatGraph, compile.compiled, {
+          channels: () => valuesRef.resolver,
+          flattening: () => runtime.flattened.current(),
+        });
+        const values = useValueGraph(runtime, bodies.resolver);
+        valuesRef.resolver = values.resolver;
+        return { bodies, values };
       });
       await waitFor(() => expect(sources.size).toBe(6));
       const session = bodyMeshSessionsFor(runtime.bus).clients.get("body")!.session;
@@ -128,14 +147,14 @@ describe("a live Body Mesh In's channels in the app (T1943b)", () => {
         onBeforeFrame: (inputs) => hook.result.current.values.evaluate(inputs),
       });
       driver.setPlan({} as CompiledExecutionPlan);
-      const read: Array<{ generation: number | undefined; playout: number | undefined; shown: number }> = [];
+      const read: Array<{ generation: number | undefined; playout: number | undefined; shown: number; roomX: number | undefined; x: number | undefined; drawnX: number }> = [];
       // Presented at 150 and 170 the body is the first run's (shown at 87.5, 107.5); from 187.5 the
       // body shown is the sample after the cut (at 125), held: generation 2, playout 3 (holding).
       for (const at of [150, 170, 187.5, 200]) {
         clock.t = at;
         driver.step();
         const bag = hook.result.current.values.channels().get("expr");
-        read.push({ generation: bag?.["generation"], playout: bag?.["playout"], shown: hook.result.current.bodies.resolver("body_live:playout", {} as never) as number });
+        read.push({ generation: bag?.["generation"], playout: bag?.["playout"], shown: hook.result.current.bodies.resolver("body_live:playout", {} as never) as number, roomX: bag?.["roomX"], x: bag?.["x"], drawnX: hook.result.current.bodies.resolver("body_live:x", {} as never) as number });
       }
       expect(drawn).toEqual([1, 1, 2, 2]);
       // What the value graph read on each frame is the generation that frame drew, and the
@@ -143,6 +162,15 @@ describe("a live Body Mesh In's channels in the app (T1943b)", () => {
       expect(read.map((entry) => entry.generation)).toEqual(drawn);
       expect(read.map((entry) => entry.playout)).toEqual(read.map((entry) => entry.shown));
       expect(read.map((entry) => entry.playout)).toEqual([1, 1, 3, 3]);
+      // T2030b: where the person stands (the quad's middle: 0.5, then 3 m on after the cut), on the
+      // frame the body moves there; and where it is drawn, with the Stage Point the constant drives
+      // (Recenter Off: an offset of 2), not the 0 the document stores.
+      expect(read.map((entry) => entry.roomX)).toEqual([0.5, 0.5, 3.5, 3.5]);
+      expect(read.map((entry) => entry.drawnX)).toEqual([2.5, 2.5, 5.5, 5.5]);
+      // Through Info and a value node the same, from the second frame: a value node is evaluated
+      // before its frame's value channels exist, so it places with the Stage Point of the frame
+      // before (the channel's help says so), and the first frame has none.
+      expect(read.slice(1).map((entry) => entry.x)).toEqual([2.5, 5.5, 5.5]);
       hook.unmount();
     } finally {
       runtime.dispose();

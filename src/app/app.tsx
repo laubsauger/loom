@@ -945,7 +945,7 @@ export function App({
   // T1353b: Mesh File In — reads the file, feeds its buffers, writes its measured size.
   const meshes = useMeshSources(runtime, backend ?? null, fileReferences.graph);
   // T1891b: Body Mesh In — HMR Studio's live body, fed into its buffers, its facts measured.
-  const bodies = useBodyMeshSources(runtime, backend ?? null, compile.flatGraph, compile.compiled);
+  const bodies = useBodyMeshSources(runtime, backend ?? null, compile.flatGraph, compile.compiled, liveReads);
   bodyResolverRef.current = bodies.resolver;
 
   // T214/§V125: an expression on a pulse parameter fires it on its rising edge. The
