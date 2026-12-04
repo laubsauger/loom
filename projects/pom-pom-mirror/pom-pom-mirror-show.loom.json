@@ -4361,6 +4361,17 @@
           "nodeId": "nd_panel_operator",
           "portId": "controls"
         }
+      },
+      "ed_live_mirror_window": {
+        "id": "ed_live_mirror_window",
+        "source": {
+          "nodeId": "nd_live_transform_mirror",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_window_mirror",
+          "portId": "input"
+        }
       }
     },
     "groups": {},
@@ -18857,6 +18868,24 @@
           "y": 2120
         },
         "type": "xyPad"
+      },
+      "nd_window_mirror": {
+        "definitionVersion": 1,
+        "id": "nd_window_mirror",
+        "label": "window_mirror",
+        "parameters": {
+          "width": 1920,
+          "height": 1080,
+          "fit": "fill",
+          "screen": "",
+          "fullscreen": true,
+          "hideCursor": true
+        },
+        "position": {
+          "x": 2500,
+          "y": 240
+        },
+        "type": "window"
       }
     },
     "revision": 0
