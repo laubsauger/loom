@@ -53,6 +53,11 @@ export interface FakeHmrStudio {
   send(persons: ReadonlyArray<FakePerson>, picture?: Uint8Array, header?: Readonly<Record<string, unknown>>): Promise<void>;
   /** T1922b: the pulls that asked for the picture (`preview: true`). */
   picturePulls(): number;
+  /** T2028b: the mesh options in force, and every `mesh-options` request received, as sent. */
+  meshOptions(): Readonly<Record<string, unknown>> | undefined;
+  optionRequests(): ReadonlyArray<Readonly<Record<string, unknown>>>;
+  /** Answers the next pull with `{"type":"error"}` (an error that answers a PULL). */
+  sendError(message: string): Promise<void>;
   /** Answers the next pull with `depth-empty`. */
   sendEmpty(): Promise<void>;
   /** Closes every client's socket (the client is expected to dial again). */
@@ -106,7 +111,21 @@ export function encodeFakeMeshFrame(persons: ReadonlyArray<FakePerson>, extra: R
   return Buffer.concat([length, json, body, ...(picture === undefined ? [] : [Buffer.from(picture)])]);
 }
 
-export async function startFakeHmrStudio(options: { readonly faces: readonly number[]; readonly family?: string }): Promise<FakeHmrStudio> {
+/** What HMR Studio puts back for every option a `mesh-options` leaves out (`model.py`, read 2026-12-04). */
+export const FAKE_MESH_DEFAULTS: Readonly<Record<string, unknown>> = { maxPersons: 4, detectorStride: 1, smoothing: "studio-euro", betaScale: 1 };
+/** The most people HMR Studio accepts (`model.py`); more is answered with an error. */
+export const FAKE_MOST_PERSONS = 4;
+
+export async function startFakeHmrStudio(options: {
+  readonly faces: readonly number[];
+  readonly family?: string;
+  /** T2028b: the options the sender starts with and reports in `ready`; without them `ready` carries none. */
+  readonly meshOptions?: Readonly<Record<string, unknown>>;
+  /** T2028b: a rig replay: `mesh-options` is ignored and answered with nothing. */
+  readonly deaf?: boolean;
+}): Promise<FakeHmrStudio> {
+  let meshOptions = options.meshOptions;
+  const optionRequests: Array<Readonly<Record<string, unknown>>> = [];
   const sockets = new Set<Socket>();
   let pending: Socket[] = [];
   let pullCount = 0;
@@ -155,10 +174,22 @@ export async function startFakeHmrStudio(options: { readonly faces: readonly num
           return;
         }
         if (opcode !== 0x1) continue;
-        const message = JSON.parse(payload.toString("utf8")) as { type?: string; preview?: boolean };
+        const message = JSON.parse(payload.toString("utf8")) as { type?: string; preview?: boolean; options?: Record<string, unknown> };
         if (message.type === "model") {
           modelCount += 1;
-          socket.write(frameOf(0x1, Buffer.from(JSON.stringify({ type: "ready", faces: options.faces, family: options.family ?? "test", coordinates: "studio-y-up" }))));
+          socket.write(frameOf(0x1, Buffer.from(JSON.stringify({ type: "ready", faces: options.faces, family: options.family ?? "test", coordinates: "studio-y-up", ...(meshOptions === undefined ? {} : { meshOptions }) }))));
+        } else if (message.type === "mesh-options") {
+          optionRequests.push(message.options ?? {});
+          if (options.deaf === true) continue;
+          // The sender's own semantics: the set REPLACES the one in force; a key left out is its default.
+          const next = { ...FAKE_MESH_DEFAULTS, ...message.options };
+          const most = next["maxPersons"];
+          if (typeof most !== "number" || most < 1 || most > FAKE_MOST_PERSONS) {
+            socket.write(frameOf(0x1, Buffer.from(JSON.stringify({ type: "error", request: "mesh-options", message: `maxPersons must be between 1 and ${FAKE_MOST_PERSONS}` }))));
+          } else {
+            meshOptions = next;
+            socket.write(frameOf(0x1, Buffer.from(JSON.stringify({ type: "mesh-configured", options: next }))));
+          }
         } else if (message.type === "depth-step") {
           pullCount += 1;
           if (message.preview === true) picturePulls += 1;
@@ -197,6 +228,11 @@ export async function startFakeHmrStudio(options: { readonly faces: readonly num
     },
     async send(persons, picture, header = {}) {
       (await nextPull()).write(frameOf(0x2, encodeFakeMeshFrame(persons, header, picture)));
+    },
+    meshOptions: () => meshOptions,
+    optionRequests: () => optionRequests,
+    async sendError(message) {
+      (await nextPull()).write(frameOf(0x1, Buffer.from(JSON.stringify({ type: "error", message }))));
     },
     async sendEmpty() {
       (await nextPull()).write(frameOf(0x1, Buffer.from(JSON.stringify({ type: "depth-empty" }))));

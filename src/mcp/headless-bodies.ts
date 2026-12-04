@@ -117,6 +117,8 @@ export function createHeadlessBodies(options: { readonly directory: string; read
         if (client.state() !== "open" && error !== undefined) {
           problems.push({ severity: "warning", code: "bodyMesh.unreachable", message: `Body Mesh In "${node.label ?? node.id}": ${error} This helper dials again every second.`, nodeId: node.id });
         }
+        const people = client.stream.peopleProblem();
+        if (people !== undefined) problems.push({ severity: "warning", code: "bodyMesh.people", message: `Body Mesh In "${node.label ?? node.id}": ${people}`, nodeId: node.id });
       }
 
       // What is registered follows the requests and the facts they are sized for.

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { BODY_HEADER_WORDS, bodyAdjacency } from "../points/body-stream.ts";
 import { DEFAULT_SMOOTHING } from "./body-smoothing.ts";
-import { createHmrBodySession, createHmrStreamPool, createHmrStudioClient, type HmrStudioClient } from "./hmr-studio.ts";
+import { HMR_PEOPLE_ANSWER_MS, HMR_RETRY_MS, createHmrBodySession, createHmrStreamPool, createHmrStudioClient, type HmrStudioClient } from "./hmr-studio.ts";
 import { encodeFakeMeshFrame, startFakeHmrStudio, type FakeHmrStudio, type FakePerson } from "./hmr-studio.fixture.ts";
 import { MHR70_JOINT_NAMES, formatHmrJointTable, parseHmrMeshFrame, HmrProtocolError } from "./hmr-studio-protocol.ts";
 import { BODY_CHANNEL_NAMES } from "./hmr-studio.ts";
@@ -529,5 +529,129 @@ describe("one stream per address, shared by every node on it (T2028b)", () => {
     // A frame on one address reaches only the node on it.
     expect(first.session.channels().frames).toBe(1);
     expect(other.session.channels().frames).toBe(0);
+  });
+});
+
+/**
+ * T2028b — the count asked of the sender. HMR Studio sends at most `maxPersons` people, and a
+ * node that reads slot 1 of a sender at 1 would wait for ever. The stream asks, once, for as
+ * many as its slots: with the sender's WHOLE option set, because the sender replaces the set
+ * (a bare `{maxPersons}` put the detector stride back to 1 and the smoothing back to default).
+ * What is asserted is the sender's side: the requests it received and the options it ends with.
+ */
+describe("the stream asks the sender for as many people as its slots read (T2028b)", () => {
+  const OWN = { maxPersons: 1, detectorStride: 3, smoothing: "none", betaScale: 0.5, shoulderWidth: 0.25 };
+  const a: FakePerson = { trackId: 3, joints: JOINTS, vertices: quad(0) };
+  const opened: HmrStudioClient[] = [];
+  afterEach(() => {
+    for (const held of opened.splice(0)) held.close();
+  });
+  const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+  /** A sender and `indices.length` By Index nodes on it, past the first pull. */
+  const nodes = async (sender: FakeHmrStudio, indices: readonly number[]): Promise<{ pool: ReturnType<typeof createHmrStreamPool>; held: HmrStudioClient[] }> => {
+    const pool = createHmrStreamPool({ now: () => 0 });
+    const held = indices.map((index) => pool.open({ url: sender.url, selection: { by: "index", index } }));
+    opened.push(...held);
+    await until(() => sender.pulls() === 1, "the first pull (after ready)");
+    return { pool, held };
+  };
+
+  it("two nodes on a sender at one person: ONE request, the sender's own options with maxPersons 2, the stride still 3", async () => {
+    fake = await startFakeHmrStudio({ faces: QUAD_FACES, meshOptions: OWN });
+    const sender = fake;
+    const { held } = await nodes(sender, [0, 1]);
+    await until(() => sender.meshOptions()?.["maxPersons"] === 2, "the sender configured for two");
+    for (let frame = 1; frame <= 3; frame += 1) {
+      await sender.send([a]);
+      await until(() => sender.pulls() === frame + 1, "the pull after a frame");
+    }
+    expect(sender.optionRequests()).toEqual([{ ...OWN, maxPersons: 2 }]);
+    // What the sender ends with: every option it had, and two people. A patch would leave stride 1.
+    expect(sender.meshOptions()).toEqual({ ...OWN, maxPersons: 2 });
+    expect(held[0]!.stream.peopleProblem()).toBeUndefined();
+    expect(sender.pulls()).toBe(4);
+  });
+
+  it("a third slot read later raises it again, from the set the sender answered with; a slot let go lowers nothing", async () => {
+    fake = await startFakeHmrStudio({ faces: QUAD_FACES, meshOptions: OWN });
+    const sender = fake;
+    const { pool, held } = await nodes(sender, [0, 1]);
+    await until(() => sender.meshOptions()?.["maxPersons"] === 2, "the sender configured for two");
+    const third = pool.open({ url: sender.url, selection: { by: "index", index: 2 } });
+    opened.push(third);
+    await until(() => sender.meshOptions()?.["maxPersons"] === 3, "the sender configured for three");
+    third.close();
+    held[1]!.close();
+    await sender.send([a]);
+    await until(() => sender.pulls() === 2, "the pull after a frame");
+    expect(sender.optionRequests()).toEqual([{ ...OWN, maxPersons: 2 }, { ...OWN, maxPersons: 3 }]);
+  });
+
+  it("a refusal is a named warning and NOT a failed pull: the sender still gets one pull a frame", async () => {
+    fake = await startFakeHmrStudio({ faces: QUAD_FACES, meshOptions: OWN });
+    const sender = fake;
+    // Slot 4 is a fifth person: HMR Studio accepts four.
+    const { held } = await nodes(sender, [0, 4]);
+    const stream = held[0]!.stream;
+    await until(() => stream.peopleProblem() !== undefined, "the refusal");
+    expect(stream.peopleProblem()).toBe(`HMR Studio at ${sender.url} refused 5 people: maxPersons must be between 1 and 4. It is sending up to 1.`);
+    // An error that answers a pull is asked again a second later. This one answered no pull.
+    await pause(HMR_RETRY_MS + 200);
+    expect(sender.pulls()).toBe(1);
+    for (let frame = 1; frame <= 3; frame += 1) {
+      await sender.send([a]);
+      await until(() => sender.pulls() === frame + 1, "the pull after a frame");
+    }
+    await pause(50);
+    // One pull a frame, the refused count not asked again, the sender's options untouched, the stream running.
+    expect([sender.pulls(), sender.optionRequests().length, sender.meshOptions()]).toEqual([4, 1, OWN]);
+    expect(held[0]!.session.channels()).toMatchObject({ connected: 1, tracked: 1, frames: 3 });
+  });
+
+  it("a sender that answers nothing (a rig replay) is named after two seconds, and the stream goes on", async () => {
+    fake = await startFakeHmrStudio({ faces: QUAD_FACES, meshOptions: OWN, deaf: true });
+    const sender = fake;
+    const { held } = await nodes(sender, [0, 1]);
+    const stream = held[0]!.stream;
+    await pause(HMR_PEOPLE_ANSWER_MS - 400);
+    expect(stream.peopleProblem()).toBeUndefined();
+    await until(() => stream.peopleProblem() !== undefined, "the unanswered request");
+    expect(stream.peopleProblem()).toBe(`HMR Studio at ${sender.url} did not answer a request for 2 people. Start it with \`--max-persons 2\`.`);
+    await sender.send([a]);
+    await until(() => sender.pulls() === 2, "the pull after a frame");
+    expect([sender.optionRequests().length, held[0]!.session.channels().tracked]).toEqual([1, 1]);
+  });
+
+  it("a sender whose ready names no options is sent none (a bare count would reset its others) and is named at once", async () => {
+    fake = await startFakeHmrStudio({ faces: QUAD_FACES });
+    const sender = fake;
+    const { held } = await nodes(sender, [0, 1]);
+    await sender.send([a]);
+    await until(() => sender.pulls() === 2, "the pull after a frame");
+    expect(sender.optionRequests()).toEqual([]);
+    expect(held[0]!.stream.peopleProblem()).toBe(`HMR Studio at ${sender.url} did not answer a request for 2 people. Start it with \`--max-persons 2\`.`);
+  });
+
+  it("the legitimate cases: one node asks nothing; a sender already at two is asked nothing; an error that answers a pull still retries", async () => {
+    fake = await startFakeHmrStudio({ faces: QUAD_FACES, meshOptions: OWN });
+    const lone = fake;
+    const one = await nodes(lone, [0]);
+    await lone.send([a]);
+    await until(() => lone.pulls() === 2, "the pull after a frame");
+    expect([lone.optionRequests(), one.held[0]!.stream.peopleProblem()]).toEqual([[], undefined]);
+    for (const held of opened.splice(0)) held.close();
+    await lone.close();
+
+    fake = await startFakeHmrStudio({ faces: QUAD_FACES, meshOptions: { ...OWN, maxPersons: 2 } });
+    const sender = fake;
+    const two = await nodes(sender, [0, 1]);
+    await sender.send([a]);
+    await until(() => sender.pulls() === 2, "the pull after a frame");
+    expect([sender.optionRequests(), two.held[0]!.stream.peopleProblem()]).toEqual([[], undefined]);
+    // An error in answer to the pull: no pull at once (it must not spin), one a second later.
+    await sender.sendError("the model is loading");
+    await pause(200);
+    expect(sender.pulls()).toBe(2);
+    await until(() => sender.pulls() === 3, "the retried pull", HMR_RETRY_MS + 1500);
   });
 });

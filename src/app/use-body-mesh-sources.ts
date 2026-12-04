@@ -416,6 +416,9 @@ export function useBodyMeshSources(
       } else if (problem !== undefined) {
         found.push({ severity: "warning", code: "bodyMesh.stream", message: `Body Mesh In "${request.label}": ${problem}`, nodeId: request.nodeId });
       }
+      // T2028b: the sender sends fewer people than the nodes on this address read.
+      const people = client.stream.peopleProblem();
+      if (people !== undefined) found.push({ severity: "warning", code: "bodyMesh.people", message: `Body Mesh In "${request.label}": ${people}`, nodeId: request.nodeId });
       if (sessions.recording.has(request.nodeId)) {
         found.push({ severity: "info", code: "bodyMesh.record", message: `Body Mesh In "${request.label}" is recording ${request.recordSeconds} s of the stream.`, nodeId: request.nodeId });
       }

@@ -86,6 +86,26 @@ const ENTRY_POINTS = [
  */
 const NOT_CONSTRUCTED: ReadonlyArray<{ name: string; reason: string }> = [
   {
+    name: "createHmrStudioStream",
+    reason:
+      "T2028b: composed by createHmrStreamPool in the SAME module, one stream per address. The app (`use-body-mesh-sources.ts`) and the helper (`headless-bodies.ts`) construct the pool; hmr-studio.test.ts counts the sockets the pool's streams open.",
+  },
+  {
+    name: "createHmrStudioClient",
+    reason:
+      "T2028b: one reader on a stream of its own. The product reads through createHmrStreamPool (same module); this form is what `pnpm body:record` (`src/tooling/body-record.ts`) and the one-node tests dial with.",
+  },
+  {
+    name: "createTakeDeck",
+    reason:
+      "T2028b: composed by takeDeckFor in the SAME module, one deck per take. The app, the helper and the render harness call takeDeckFor; body-take.test.ts proves two views share a replay.",
+  },
+  {
+    name: "createTakePlayer",
+    reason:
+      "T2028b: one view on a deck of its own. The product attaches through takeDeckFor (same module); this form is what `src/tooling/body-frames.ts` and the one-node tests play a take with.",
+  },
+  {
     name: "createLinkCredentialSource",
     reason:
       "constructed once beside its declaration as `pageLinkCredential` (`src/devices/transport/link-credential.ts`), the page's one source: `use-mcp-transports.ts` publishes the broker's credential into it and `device-client.ts` reads it. The factory itself is exported for tests that must not share the page's.",

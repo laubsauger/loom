@@ -109,6 +109,7 @@ export const DIAGNOSTIC_CLASSES: Readonly<Record<string, DiagnosticClassRow>> = 
   "bridge/proxy-lost": { class: "act" },
   "bridge/timeout": { class: "act" },
   "bodyMesh.notConnected": { class: "act" },
+  "bodyMesh.people": { class: "elsewhereHost" },
   "bodyMesh.record": { class: "act" },
   "bodyMesh.stream": { class: "elsewhereHost" },
   "bodyMesh.take": { class: "elsewhereHost" },

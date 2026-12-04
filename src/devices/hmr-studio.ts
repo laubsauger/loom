@@ -29,6 +29,8 @@ import {
   parseHmrMeshFrame,
   parseHmrText,
   readHmrReady,
+  readHmrMeshOptions,
+  hmrMaxPersons,
   type HmrMeshFrame,
   type HmrPerson,
   type HmrReady,
@@ -99,6 +101,8 @@ export const RING_SAMPLES = 16;
 
 /** How long after a closed socket the client dials again. */
 export const HMR_RETRY_MS = 1000;
+/** T2028b: how long a request for more people waits for its answer before the stream says so (a rig replay answers nothing). */
+export const HMR_PEOPLE_ANSWER_MS = 2000;
 
 // T2028b: the same-body bounds live with the slot table that applies them across slots.
 export { PROBATION_FRAMES, RETURN_REACH_M, RETURN_SPEED_MPS, returnReach };
@@ -789,6 +793,8 @@ export interface HmrStudioStream {
   readers(): number;
   /** T2028b: the slot table every By Index session on this stream reads. */
   readonly slots: BodySlotTable;
+  /** T2028b: why the sender is not sending as many people as the slots read here, as a sentence; undefined when it is. */
+  peopleProblem(): string | undefined;
   close(): void;
 }
 
@@ -848,6 +854,53 @@ export function createHmrStudioStream(options: {
     }
     slots.resize(people);
   };
+
+  /**
+   * T2028b — THE COUNT ASKED OF THE SENDER: the slots read here, when that is more than the
+   * sender sends. Raised only, never lowered and never restored: every `mesh-options` builds
+   * the sender a new tracker (every id starts again), so it is sent only when Loom needs it.
+   */
+  let senderOptions: Readonly<Record<string, unknown>> | undefined;
+  /** The count of the request in flight, and the timer that gives up on its answer. */
+  let asking: number | undefined;
+  let answerBy: ReturnType<typeof setTimeout> | undefined;
+  /** The highest count the sender refused or did not answer: not asked again on this socket. */
+  let declined = 0;
+  let peopleProblem: string | undefined;
+  const sayPeople = (next: string | undefined): void => {
+    if (next === peopleProblem) return;
+    peopleProblem = next;
+    changed();
+  };
+  const forgetAsk = (): void => {
+    if (answerBy !== undefined) clearTimeout(answerBy);
+    answerBy = undefined;
+    asking = undefined;
+  };
+  const unanswered = (people: number): string => `HMR Studio at ${options.url} did not answer a request for ${people} people. Start it with \`--max-persons ${people}\`.`;
+  const askPeople = (ws: WebSocket): void => {
+    if (socket !== ws || ws.readyState !== ws.OPEN || model === undefined || asking !== undefined) return;
+    sizeSlots();
+    const people = slots.people();
+    if (people <= 1 && senderOptions === undefined) return;
+    if (people <= declined) return;
+    if (senderOptions === undefined) {
+      // No set to send back: a bare `maxPersons` would reset every other option of the sender.
+      declined = people;
+      sayPeople(unanswered(people));
+      return;
+    }
+    if (people <= (hmrMaxPersons(senderOptions) ?? Number.POSITIVE_INFINITY)) return;
+    asking = people;
+    ws.send(JSON.stringify({ type: "mesh-options", options: { ...senderOptions, maxPersons: people } }));
+    answerBy = setTimeout(() => {
+      answerBy = undefined;
+      if (socket !== ws || asking !== people) return;
+      asking = undefined;
+      declined = people;
+      sayPeople(unanswered(people));
+    }, HMR_PEOPLE_ANSWER_MS);
+  };
   /** The fitted period as the slot's own reader knows it; with no reader (or none fitted yet), as any session does. */
   const periodOf = (slot: number): number | undefined => {
     let any: number | undefined;
@@ -860,10 +913,10 @@ export function createHmrStudioStream(options: {
     }
     return any;
   };
-  const changed = (): void => {
+  function changed(): void {
     options.onChange?.();
     for (const hear of sessions.values()) hear?.();
-  };
+  }
   const emit = (event: BodyStreamEvent): void => {
     for (const listener of listeners) listener(event);
   };
@@ -931,9 +984,25 @@ export function createHmrStudioStream(options: {
             const ready = readHmrReady(message);
             model = ready;
             slots.model(ready.family);
+            senderOptions = ready.meshOptions;
             for (const session of sessions.keys()) session.ready(ready);
             emit({ kind: "ready", at, ready });
+            askPeople(ws);
             pull();
+          } else if (type === "mesh-configured") {
+            // The options in force, as the sender now has them: what the next request sends back.
+            const asked = asking;
+            forgetAsk();
+            senderOptions = readHmrMeshOptions(message["options"]) ?? (asked === undefined ? senderOptions : { ...senderOptions, maxPersons: asked });
+            if (slots.people() <= (hmrMaxPersons(senderOptions) ?? 0)) sayPeople(undefined);
+            askPeople(ws);
+          } else if (type === "error" && message["request"] === "mesh-options") {
+            // Not a failed pull: the pull in flight is still owed its answer, so none is sent here.
+            const asked = asking ?? slots.people();
+            forgetAsk();
+            declined = Math.max(declined, asked);
+            const sends = hmrMaxPersons(senderOptions);
+            sayPeople(`HMR Studio at ${options.url} refused ${asked} people: ${String(message["message"] ?? "(no message)")}.${sends === undefined ? "" : ` It is sending up to ${sends}.`}`);
           } else if (type === "depth-empty") {
             slots.stall();
             for (const session of sessions.keys()) session.empty();
@@ -948,6 +1017,7 @@ export function createHmrStudioStream(options: {
           // Parsed once, whoever reads it: each session copies only its own person out of it.
           const frame = parseHmrMeshFrame(event.data);
           // The table first: it decides who each slot holds, then every session reads its own.
+          askPeople(ws);
           sizeSlots();
           slots.frame(frame, at, periodOf);
           for (const session of sessions.keys()) session.frame(frame, at);
@@ -970,6 +1040,11 @@ export function createHmrStudioStream(options: {
       socket = undefined;
       state = "closed";
       error ??= `HMR Studio closed the connection at ${options.url}.`;
+      // A new socket is a new sender, for all Loom knows: what it sends and refuses is asked again.
+      forgetAsk();
+      declined = 0;
+      senderOptions = undefined;
+      peopleProblem = undefined;
       slots.stall();
       for (const session of sessions.keys()) session.connected(false);
       emit({ kind: "closed", at: options.now() });
@@ -1005,6 +1080,7 @@ export function createHmrStudioStream(options: {
       if (model !== undefined) session.ready(model);
       if (state === "open") session.connected(true);
       sessions.set(session, reader.onChange);
+      if (socket !== undefined) askPeople(socket);
       return session;
     },
     detach(session) {
@@ -1012,8 +1088,10 @@ export function createHmrStudioStream(options: {
     },
     readers: () => sessions.size,
     slots,
+    peopleProblem: () => peopleProblem,
     close() {
       closed = true;
+      forgetAsk();
       if (retry !== undefined) clearTimeout(retry);
       retry = undefined;
       const ws = socket;
