@@ -4,7 +4,7 @@ import type { LoomBus } from "@domain/commands/bus.ts";
 import { sharedForBus } from "@domain/commands/command-holder.ts";
 import { nodeIdsInput } from "@domain/commands/input-schema.ts";
 import { createTakeRecorder, TakeFormatError, type TakePlayer } from "@devices/body-take.ts";
-import type { HmrStudioClient } from "@devices/hmr-studio.ts";
+import type { HmrStreamPool, HmrStudioClient } from "@devices/hmr-studio.ts";
 
 /**
  * T1891b — WHERE THE APP KEEPS ITS BODY MESH CLIENTS, and the commands a Body Mesh In's pulses
@@ -43,6 +43,8 @@ export interface BodyTakeSaved {
 /** The open clients and takes, by FLAT node id (the id the plan's fed buffers are keyed by). */
 export interface BodyMeshSessions {
   readonly clients: Map<string, HmrStudioClient>;
+  /** T2028b: the streams those clients read, one per address (the hook makes it on first use). */
+  streams?: HmrStreamPool;
   /** T1922b: the takes playing, for Capture Reference. */
   readonly takes: Map<string, TakePlayer>;
   /** T1922b: each live node's Record Seconds and name, as the hook last read them. */
@@ -75,7 +77,8 @@ export function bodyMeshSessionsFor(bus: object): BodyMeshSessions {
  * connected) is refused by name, so a pulse never quietly does nothing.
  *
  * Record records each named live node's stream for its Record Seconds, every person with the
- * camera picture (`createTakeRecorder`), and hands the take to the page's `save`.
+ * camera picture (`createTakeRecorder`), and hands the take to the page's `save`. T2028b: the
+ * stream is what is recorded, so two nodes on one address make one take, not two.
  */
 export function registerBodyMeshCommands(bus: LoomBus): void {
   if (!bus.hasCommand(BODY_MESH_CAPTURE_COMMAND)) {
@@ -128,11 +131,21 @@ export function registerBodyMeshCommands(bus: LoomBus): void {
       description: "Record each named live Body Mesh In's stream for its Record Seconds (every person, with the camera picture) and save it as a .loomtake.",
       handler: (input, context) => {
         const sessions = bodyMeshSessionsFor(bus);
-        const ready = input.nodeIds.filter((nodeId) => sessions.clients.get(nodeId)?.model() !== undefined && !sessions.recording.has(nodeId));
+        // T2028b: a recording is of the STREAM, once: a second node on an address being recorded is refused.
+        const taken = new Set(Array.from(sessions.recording, (nodeId) => sessions.clients.get(nodeId)?.stream));
+        const ready: string[] = [];
+        for (const nodeId of input.nodeIds) {
+          const client = sessions.clients.get(nodeId);
+          if (client?.model() === undefined || taken.has(client.stream)) continue;
+          taken.add(client.stream);
+          ready.push(nodeId);
+        }
         const refused = input.nodeIds.filter((nodeId) => !ready.includes(nodeId));
         const why = (nodeId: string): string =>
           sessions.recording.has(nodeId)
             ? `Body Mesh In ${nodeId} is recording already.`
+            : sessions.clients.get(nodeId)?.model() !== undefined
+              ? `Body Mesh In ${nodeId}'s stream (${sessions.clients.get(nodeId)?.url}) is being recorded already, by another node on that address.`
             : `Body Mesh In ${nodeId} has no live stream to record: its Source is Take, it is not part of the picture, or HMR Studio has not answered yet.`;
         if (ready.length === 0) {
           return {

@@ -807,9 +807,46 @@ export type BodyStreamEvent =
 
 export type HmrClientState = "connecting" | "open" | "closed";
 
+/** What a node asks of the stream it reads: its person, its playout, and to hear a change of state. */
+export interface HmrStreamReader {
+  readonly selection?: BodySelection;
+  readonly playout?: PlayoutSettings;
+  readonly onChange?: () => void;
+}
+
+/**
+ * T2028b — ONE ADDRESS, ONE STREAM: the socket, its pull loop, the model's triangles and what a
+ * recorder hears, whatever number of Body Mesh In nodes read it. Each node ATTACHES a session
+ * (its own person, ring, cadence, smoothing, reference and playout); every session is handed the
+ * same parsed frame, so N nodes on one address cost one socket, one pull and one encode a frame
+ * on the sender, not N.
+ */
+export interface HmrStudioStream {
+  readonly url: string;
+  state(): HmrClientState;
+  /** Why the socket is not open, when it is not: the last failure, as a sentence. */
+  error(): string | undefined;
+  /** The model's `ready` as it last came (its triangles), for a recording that starts mid-stream. */
+  model(): HmrReady | undefined;
+  /** Hears every event of the stream until the returned function is called. */
+  listen(listener: (event: BodyStreamEvent) => void): () => void;
+  /** T1922b: ask for the camera picture with every frame (it costs HMR Studio a JPEG encode a frame). */
+  setPreview(on: boolean): void;
+  /** A node's session on this stream: told what the model and the socket are now, then every frame. */
+  attach(reader?: HmrStreamReader): HmrBodySession;
+  /** The session hears nothing more (its last pose stays readable). */
+  detach(session: HmrBodySession): void;
+  /** Sessions attached. */
+  readers(): number;
+  close(): void;
+}
+
+/** One node's hold on a stream: its session, and the stream's own state. `close()` lets go of it. */
 export interface HmrStudioClient {
   readonly url: string;
   readonly session: HmrBodySession;
+  /** T2028b: the stream the session reads; every node on one address holds the same one. */
+  readonly stream: HmrStudioStream;
   state(): HmrClientState;
   /** Why the socket is not open, when it is not: the last failure, as a sentence. */
   error(): string | undefined;
@@ -826,25 +863,20 @@ export interface HmrStudioClient {
 export type WebSocketConstructor = new (url: string) => WebSocket;
 
 /**
- * Opens a client against `url` and keeps it open: dials again {@link HMR_RETRY_MS} after
- * any close until `close()`. `onChange` hears a change of state (not each frame): opened,
- * closed, the model's triangles, a new topology, a problem.
+ * Opens a stream against `url` and keeps it open: dials again {@link HMR_RETRY_MS} after any
+ * close until `close()`. `onChange` (the stream's, and each reader's) hears a change of state
+ * (not each frame): opened, closed, the model's triangles, a new topology, a problem.
  */
-export function createHmrStudioClient(options: {
+export function createHmrStudioStream(options: {
   readonly url: string;
   readonly now: () => number;
-  readonly selection?: BodySelection;
-  readonly playout?: PlayoutSettings;
   /** T1922b: ask for the camera picture with every frame from the start. */
   readonly preview?: boolean;
   readonly onChange?: () => void;
   readonly WebSocket?: WebSocketConstructor;
-}): HmrStudioClient {
-  const session = createHmrBodySession({
-    now: options.now,
-    ...(options.selection === undefined ? {} : { selection: options.selection }),
-    ...(options.playout === undefined ? {} : { playout: options.playout }),
-  });
+}): HmrStudioStream {
+  /** The sessions attached, in the order they came, each with what hears its changes. */
+  const sessions = new Map<HmrBodySession, (() => void) | undefined>();
   const Socket = options.WebSocket ?? (globalThis as { WebSocket?: WebSocketConstructor }).WebSocket;
   let socket: WebSocket | undefined;
   let state: HmrClientState = "connecting";
@@ -854,10 +886,22 @@ export function createHmrStudioClient(options: {
   let preview = options.preview === true;
   let model: HmrReady | undefined;
   const listeners = new Set<(event: BodyStreamEvent) => void>();
-  const changed = (): void => options.onChange?.();
+  const changed = (): void => {
+    options.onChange?.();
+    for (const hear of sessions.values()) hear?.();
+  };
   const emit = (event: BodyStreamEvent): void => {
     for (const listener of listeners) listener(event);
   };
+  /** What a change is told of: each session's measured facts and its problem. */
+  const facts = (): Array<readonly [BodyTopology | undefined, string | undefined]> =>
+    Array.from(sessions.keys(), (session) => [session.topology(), session.problem()] as const);
+  const sameFacts = (a: ReturnType<typeof facts>, b: ReturnType<typeof facts>): boolean =>
+    a.length === b.length &&
+    a.every(([before, problem], index) => {
+      const [after, now] = b[index] as (typeof b)[number];
+      return after?.vertices === before?.vertices && after?.triangles === before?.triangles && after?.joints === before?.joints && now === problem;
+    });
 
   const schedule = (): void => {
     if (closed || retry !== undefined) return;
@@ -897,7 +941,7 @@ export function createHmrStudioClient(options: {
       if (socket !== ws) return;
       state = "open";
       error = undefined;
-      session.connected(true);
+      for (const session of sessions.keys()) session.connected(true);
       emit({ kind: "open", at: options.now() });
       ws.send(JSON.stringify({ type: "model" }));
       changed();
@@ -905,40 +949,39 @@ export function createHmrStudioClient(options: {
     ws.onmessage = (event: MessageEvent) => {
       if (socket !== ws) return;
       const at = options.now();
-      const before = session.topology();
-      const hadProblem = session.problem();
+      const before = facts();
       try {
         if (typeof event.data === "string") {
           const { type, message } = parseHmrText(event.data);
           if (type === "ready") {
             const ready = readHmrReady(message);
             model = ready;
-            session.ready(ready);
+            for (const session of sessions.keys()) session.ready(ready);
             emit({ kind: "ready", at, ready });
             pull();
           } else if (type === "depth-empty") {
-            session.empty();
+            for (const session of sessions.keys()) session.empty();
             emit({ kind: "empty", at });
             pull();
           } else if (type === "error") {
-            session.report(`HMR Studio answered with an error: ${String(message["message"] ?? "(no message)")}`);
+            for (const session of sessions.keys()) session.report(`HMR Studio answered with an error: ${String(message["message"] ?? "(no message)")}`);
             // Asked again after a pause, not at once: an error that repeats must not spin.
             setTimeout(pull, HMR_RETRY_MS);
           }
         } else if (event.data instanceof ArrayBuffer) {
+          // Parsed once, whoever reads it: each session copies only its own person out of it.
           const frame = parseHmrMeshFrame(event.data);
-          session.frame(frame, at);
+          for (const session of sessions.keys()) session.frame(frame, at);
           emit({ kind: "frame", at, frame });
           pull();
         }
       } catch (thrown) {
         if (!(thrown instanceof HmrProtocolError)) throw thrown;
-        session.report(`HMR Studio sent something Loom cannot read: ${thrown.message}.`);
+        for (const session of sessions.keys()) session.report(`HMR Studio sent something Loom cannot read: ${thrown.message}.`);
         // A frame that could not be read is skipped; the stream goes on.
-        if (session.topology() !== undefined) pull();
+        if (Array.from(sessions.keys()).some((session) => session.topology() !== undefined)) pull();
       }
-      const after = session.topology();
-      if (after?.vertices !== before?.vertices || after?.triangles !== before?.triangles || after?.joints !== before?.joints || session.problem() !== hadProblem) changed();
+      if (!sameFacts(before, facts())) changed();
     };
     ws.onerror = () => {
       if (socket === ws) error = `HMR Studio is not answering at ${options.url}.`;
@@ -948,7 +991,7 @@ export function createHmrStudioClient(options: {
       socket = undefined;
       state = "closed";
       error ??= `HMR Studio closed the connection at ${options.url}.`;
-      session.connected(false);
+      for (const session of sessions.keys()) session.connected(false);
       emit({ kind: "closed", at: options.now() });
       changed();
       schedule();
@@ -959,7 +1002,6 @@ export function createHmrStudioClient(options: {
 
   return {
     url: options.url,
-    session,
     state: () => state,
     error: () => error,
     model: () => model,
@@ -972,6 +1014,22 @@ export function createHmrStudioClient(options: {
     setPreview(on) {
       preview = on;
     },
+    attach(reader = {}) {
+      const session = createHmrBodySession({
+        now: options.now,
+        ...(reader.selection === undefined ? {} : { selection: reader.selection }),
+        ...(reader.playout === undefined ? {} : { playout: reader.playout }),
+      });
+      // A node that joins a stream already running is told what the first one heard.
+      if (model !== undefined) session.ready(model);
+      if (state === "open") session.connected(true);
+      sessions.set(session, reader.onChange);
+      return session;
+    },
+    detach(session) {
+      sessions.delete(session);
+    },
+    readers: () => sessions.size,
     close() {
       closed = true;
       if (retry !== undefined) clearTimeout(retry);
@@ -979,7 +1037,86 @@ export function createHmrStudioClient(options: {
       const ws = socket;
       socket = undefined;
       ws?.close();
-      session.connected(false);
+      for (const session of sessions.keys()) session.connected(false);
     },
+  };
+}
+
+/** A node's hold on `stream`: its session there, and what `close()` does once it is detached. */
+function clientOn(stream: HmrStudioStream, reader: HmrStreamReader, released: () => void): HmrStudioClient {
+  const session = stream.attach(reader);
+  return {
+    url: stream.url,
+    session,
+    stream,
+    state: () => stream.state(),
+    error: () => stream.error(),
+    model: () => stream.model(),
+    listen: (listener) => stream.listen(listener),
+    setPreview: (on) => stream.setPreview(on),
+    close() {
+      stream.detach(session);
+      session.connected(false);
+      released();
+    },
+  };
+}
+
+/**
+ * A stream with ONE reader: a recorder (`tooling/body-record.ts`), a test. `close()` closes the
+ * socket. A host with several nodes opens its clients through {@link createHmrStreamPool}.
+ */
+export function createHmrStudioClient(options: {
+  readonly url: string;
+  readonly now: () => number;
+  readonly selection?: BodySelection;
+  readonly playout?: PlayoutSettings;
+  /** T1922b: ask for the camera picture with every frame from the start. */
+  readonly preview?: boolean;
+  readonly onChange?: () => void;
+  readonly WebSocket?: WebSocketConstructor;
+}): HmrStudioClient {
+  const stream = createHmrStudioStream({
+    url: options.url,
+    now: options.now,
+    ...(options.preview === undefined ? {} : { preview: options.preview }),
+    ...(options.onChange === undefined ? {} : { onChange: options.onChange }),
+    ...(options.WebSocket === undefined ? {} : { WebSocket: options.WebSocket }),
+  });
+  return clientOn(
+    stream,
+    { ...(options.selection === undefined ? {} : { selection: options.selection }), ...(options.playout === undefined ? {} : { playout: options.playout }) },
+    () => stream.close(),
+  );
+}
+
+/** T2028b — a host's streams, one per address: every node that names an address reads the one socket there. */
+export interface HmrStreamPool {
+  /**
+   * A node's client on the stream at `url`, which is dialled when its first node asks and closed
+   * when its last node's client is closed.
+   */
+  open(options: { readonly url: string } & HmrStreamReader): HmrStudioClient;
+  /** Streams open now. */
+  streams(): number;
+}
+
+export function createHmrStreamPool(options: { readonly now: () => number; readonly WebSocket?: WebSocketConstructor }): HmrStreamPool {
+  const streams = new Map<string, HmrStudioStream>();
+  return {
+    open({ url, ...reader }) {
+      let stream = streams.get(url);
+      if (stream === undefined) {
+        stream = createHmrStudioStream({ url, now: options.now, ...(options.WebSocket === undefined ? {} : { WebSocket: options.WebSocket }) });
+        streams.set(url, stream);
+      }
+      const held = stream;
+      return clientOn(held, reader, () => {
+        if (held.readers() > 0) return;
+        held.close();
+        if (streams.get(url) === held) streams.delete(url);
+      });
+    },
+    streams: () => streams.size,
   };
 }

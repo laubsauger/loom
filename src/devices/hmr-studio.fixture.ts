@@ -34,6 +34,11 @@ export interface FakeHmrStudio {
   readonly url: string;
   /** Pull requests received so far. */
   pulls(): number;
+  /** T2028b: sockets accepted so far, and those open now. */
+  connections(): number;
+  openSockets(): number;
+  /** T2028b: `model` requests received so far. */
+  modelRequests(): number;
   /**
    * Resolves once `count` pulls have arrived. The client pulls again only after it has
    * handled the last answer (one request outstanding), so waiting for the next pull is
@@ -106,6 +111,8 @@ export async function startFakeHmrStudio(options: { readonly faces: readonly num
   let pending: Socket[] = [];
   let pullCount = 0;
   let picturePulls = 0;
+  let connectionCount = 0;
+  let modelCount = 0;
   const waiters: Array<() => void> = [];
 
   const server = createServer((_request, response) => {
@@ -120,6 +127,7 @@ export async function startFakeHmrStudio(options: { readonly faces: readonly num
     const accept = createHash("sha1").update(key + WS_GUID).digest("base64");
     socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
     sockets.add(socket);
+    connectionCount += 1;
     let buffered = Buffer.alloc(0);
     socket.on("data", (chunk: Buffer) => {
       buffered = Buffer.concat([buffered, chunk]);
@@ -149,6 +157,7 @@ export async function startFakeHmrStudio(options: { readonly faces: readonly num
         if (opcode !== 0x1) continue;
         const message = JSON.parse(payload.toString("utf8")) as { type?: string; preview?: boolean };
         if (message.type === "model") {
+          modelCount += 1;
           socket.write(frameOf(0x1, Buffer.from(JSON.stringify({ type: "ready", faces: options.faces, family: options.family ?? "test", coordinates: "studio-y-up" }))));
         } else if (message.type === "depth-step") {
           pullCount += 1;
@@ -179,6 +188,9 @@ export async function startFakeHmrStudio(options: { readonly faces: readonly num
   return {
     url: `ws://127.0.0.1:${port}/bridge`,
     pulls: () => pullCount,
+    connections: () => connectionCount,
+    openSockets: () => sockets.size,
+    modelRequests: () => modelCount,
     picturePulls: () => picturePulls,
     async waitForPulls(count) {
       while (pullCount < count) await new Promise<void>((resolve) => waiters.push(resolve));

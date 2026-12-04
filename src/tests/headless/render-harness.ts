@@ -35,7 +35,7 @@ import { offlineTransport } from "../../runtime/execution/offline-transport.ts";
 import { documentTempo } from "../../domain/tempo/project-tempo.ts";
 import { createPointerSource, type PointerState } from "../../runtime/execution/pointer.ts";
 import { OUTPUT_NODE_ID, paritySettings } from "../fixtures/parity-graphs.ts";
-import { bodyTakeRequests, createTakePlayer, readTake, takeFacts, type BodyTake, type TakePlayer, type TakeTiming } from "../../devices/body-take.ts";
+import { bodyTakeRequests, readTake, takeDeckFor, takeFacts, type BodyTake, type TakePlayer, type TakeTiming } from "../../devices/body-take.ts";
 import { BODY_CHANNEL_NAMES, BODY_PLACED_CHANNELS, placementFromParameters, type BodyChannels, type BodySourceKey } from "../../devices/hmr-studio.ts";
 import { bodySourceIdsFor } from "../../points/body-stream.ts";
 
@@ -951,8 +951,11 @@ function measureBodyTakes(request: HeadlessRenderRequest): { request: HeadlessRe
   const takes = new Map<string, BodyTake>();
   if (request.bodyTakes === undefined) return { request, takes };
   const nodes: Record<string, GraphNode> = { ...request.graph.nodes };
+  /** T2028b: the same bytes fed to two nodes are one take: its nodes share a deck. */
+  const read = new Map<Uint8Array, BodyTake>();
   for (const [nodeId, bytes] of Object.entries(request.bodyTakes)) {
-    const take = readTake(bytes);
+    const take = read.get(bytes) ?? readTake(bytes);
+    read.set(bytes, take);
     takes.set(nodeId, take);
     const node = nodes[nodeId];
     if (node === undefined) continue;
@@ -1290,7 +1293,7 @@ export async function renderHeadless(unmeasured: HeadlessRenderRequest): Promise
       }
       const asked = bodyTakeRequests({ [nodeId]: node })[0];
       if (asked === undefined) throw new Error(`bodyTakes: "${nodeId}" is fed a take and its Source is not Take.`);
-      const player = createTakePlayer(take, { selection: asked.selection, playout: asked.playout });
+      const player = takeDeckFor(take).attach({ selection: asked.selection, playout: asked.playout });
       const feeds = player.feeds(() => asked.timing);
       const ids = bodySourceIdsFor(nodeId);
       for (const key of Object.keys(feeds) as BodySourceKey[]) {

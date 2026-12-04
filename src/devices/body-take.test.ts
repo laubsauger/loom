@@ -8,6 +8,7 @@ import {
   TAKE_STEP,
   TakeFormatError,
   bodyTakeRequests,
+  createTakeDeck,
   createTakePlayer,
   createTakeRecorder,
   readTake,
@@ -635,5 +636,75 @@ describe("where the person stands and where the body is drawn (T2030b)", () => {
       const held = player.channelsFor({ absTimeSeconds: ms / 1000 }, timing, { recenter: "off", point: [0, 0, 0], turnDegrees: 0 });
       expect([ms, held.tracked, held.playout, held.roomX, held.roomY, held.x]).toEqual([ms, 0, PLAYOUT_HOLD, -1.375, 0.5, -1.375]);
     }
+  });
+});
+
+/**
+ * T2028b — one take, one replay per timing. Two Body Mesh In nodes on one file used to be two
+ * players, each decoding every frame of every person. What a host counts is the decodes
+ * (`take.frame`), and what a consumer reads is that a shared player shows what a lone one shows.
+ */
+describe("nodes that play one take share its replay (T2028b)", () => {
+  const period = 31.25;
+  const timing = { speed: 1, offsetSeconds: 0, loop: false };
+  const playout = { interpolate: true, delayMs: 62.5 };
+  const left = (index: number): FakePerson => ({ trackId: 1, joints: JOINTS, vertices: quad(-index / 4, 0) });
+  const right = (index: number): FakePerson => ({ trackId: 2, joints: JOINTS.map(([x, y, z]) => [x + 3, y, z] as const), vertices: quad(3 + index / 4, 0) });
+  /** Eight frames of two people walking apart, and a count of the frames decoded from it. */
+  const counted = (): { take: BodyTake; decodes: () => number } => {
+    const recorder = createTakeRecorder({ startedAt: 0, source: "test", ready: READY });
+    for (let index = 0; index < 8; index += 1) recorder.add({ kind: "frame", at: index * period, frame: frameOf([left(index), right(index)]) });
+    const read = readTake(recorder.finish());
+    let decodes = 0;
+    return { take: { ...read, frame: (index) => ((decodes += 1), read.frame(index)) }, decodes: () => decodes };
+  };
+  /** The x of the newest sample's first vertex (three joints come before it). */
+  const newestX = (player: ReturnType<typeof createTakePlayer>): number => new Float32Array(player.session().newest()!.bytes.slice(BODY_HEADER_BYTES).buffer)[9]!;
+
+  it("two players at one timing decode each frame once, and each shows its own person as a lone player would", () => {
+    const { take, decodes } = counted();
+    const deck = createTakeDeck(take);
+    const first = deck.attach({ playout });
+    const other = deck.attach({ playout, selection: { by: "track", trackId: 2 } });
+    // Both asked for the take's first instant: the second joins the first one's replay (which
+    // starts again for it, so that frame is decoded twice).
+    first.channelsFor({ absTimeSeconds: 0 }, timing);
+    other.channelsFor({ absTimeSeconds: 0 }, timing);
+    expect([deck.replays(), decodes()]).toEqual([1, 2]);
+    const frame = { absTimeSeconds: (7 * period) / 1000 };
+    const shownFirst = first.channelsFor(frame, timing);
+    const shownOther = other.channelsFor(frame, timing);
+    // From there on each frame is decoded ONCE for the two of them: seven more, not fourteen.
+    expect([deck.replays(), decodes()]).toEqual([1, 9]);
+    expect([newestX(first), newestX(other)]).toEqual([-7 / 4, 3 + 7 / 4]);
+    // What each shows is what a player alone on the take shows at that frame.
+    const { take: again } = counted();
+    const alone = createTakePlayer(again, { playout }).channelsFor(frame, timing);
+    const aloneOther = createTakePlayer(again, { playout, selection: { by: "track", trackId: 2 } }).channelsFor(frame, timing);
+    expect(shownFirst).toEqual(alone);
+    expect(shownOther).toEqual(aloneOther);
+  });
+
+  it("a player asked for another timing is another replay; one that lets go leaves the others playing", () => {
+    const { take } = counted();
+    const deck = createTakeDeck(take);
+    const first = deck.attach({ playout });
+    const other = deck.attach({ playout });
+    const frame = { absTimeSeconds: (4 * period) / 1000 };
+    first.channelsFor(frame, timing);
+    other.channelsFor(frame, { ...timing, offsetSeconds: (2 * period) / 1000 });
+    // Take Offset two periods on: the other node is two samples ahead of the first, on its own replay.
+    expect(deck.replays()).toBe(2);
+    expect([newestX(first), newestX(other)]).toEqual([-4 / 4, -6 / 4]);
+    // Brought to the first one's timing it joins that replay and shows what the first shows.
+    other.channelsFor(frame, timing);
+    expect(deck.replays()).toBe(1);
+    expect(newestX(other)).toBe(newestX(first));
+    first.release();
+    expect(deck.replays()).toBe(1);
+    expect(other.channelsFor({ absTimeSeconds: (6 * period) / 1000 }, timing).tracked).toBe(1);
+    expect(newestX(other)).toBe(-6 / 4);
+    other.release();
+    expect(deck.replays()).toBe(0);
   });
 });

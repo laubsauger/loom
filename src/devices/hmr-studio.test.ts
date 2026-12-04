@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { BODY_HEADER_WORDS, bodyAdjacency } from "../points/body-stream.ts";
 import { DEFAULT_SMOOTHING } from "./body-smoothing.ts";
-import { createHmrBodySession, createHmrStudioClient, type HmrStudioClient } from "./hmr-studio.ts";
+import { createHmrBodySession, createHmrStreamPool, createHmrStudioClient, type HmrStudioClient } from "./hmr-studio.ts";
 import { encodeFakeMeshFrame, startFakeHmrStudio, type FakeHmrStudio, type FakePerson } from "./hmr-studio.fixture.ts";
 import { MHR70_JOINT_NAMES, formatHmrJointTable, parseHmrMeshFrame, HmrProtocolError } from "./hmr-studio-protocol.ts";
 import { BODY_CHANNEL_NAMES } from "./hmr-studio.ts";
@@ -437,5 +437,97 @@ describe("Person By Index follows the track it shows (T1949b)", () => {
     step([standing(1130, 0.8)]);
     expect(shown()).toEqual({ seq: 6, motion: 1, generation: 1, trackId: 1119, tracked: 0 });
     expect(x()).toBeCloseTo(0.1, 6);
+  });
+});
+
+/**
+ * T2028b — one stream per address. Two Body Mesh In nodes on one HMR Studio used to be two
+ * sockets, two pull loops and two encodes of every frame on the sender (N nodes × P people ×
+ * 222,668 bytes a frame). What a consumer can count is on the sender's side: the sockets it
+ * accepted and the pulls it answered.
+ */
+describe("one stream per address, shared by every node on it (T2028b)", () => {
+  const a: FakePerson = { trackId: 3, joints: JOINTS, vertices: quad(0) };
+  const b: FakePerson = { trackId: 9, joints: JOINTS.map(([x, y, z]) => [x + 2, y, z] as const), vertices: quad(2) };
+  const opened: HmrStudioClient[] = [];
+  let second: FakeHmrStudio | undefined;
+  afterEach(async () => {
+    for (const held of opened.splice(0)) held.close();
+    await second?.close();
+    second = undefined;
+  });
+
+  it("two nodes on one address are ONE socket and one pull a frame, and each is handed the frame", async () => {
+    fake = await startFakeHmrStudio({ faces: QUAD_FACES });
+    const sender = fake;
+    const pool = createHmrStreamPool({ now: () => 0 });
+    const first = pool.open({ url: sender.url });
+    const other = pool.open({ url: sender.url, selection: { by: "track", trackId: 9 } });
+    opened.push(first, other);
+    await until(() => sender.pulls() === 1, "the first pull (after ready)");
+    for (let frame = 1; frame <= 3; frame += 1) {
+      await sender.send([a, b]);
+      await until(() => sender.pulls() === frame + 1, "the pull after a frame");
+    }
+    // The sender's side of it: one socket, one model request, one pull outstanding per frame.
+    expect([sender.connections(), sender.modelRequests(), sender.pulls()]).toEqual([1, 1, 4]);
+    expect([pool.streams(), first.stream === other.stream, first.stream.readers()]).toEqual([1, true, 2]);
+    // And each node has its own person out of the one frame.
+    expect(payload(first.session.newest()!.bytes).slice(9)).toEqual(quad(0).flat());
+    expect(payload(other.session.newest()!.bytes).slice(9)).toEqual(quad(2).flat());
+    expect(first.session.channels()).toMatchObject({ connected: 1, persons: 2, tracked: 1, trackId: 3, frames: 3 });
+    expect(other.session.channels()).toMatchObject({ connected: 1, persons: 2, tracked: 1, trackId: 9, frames: 3 });
+  });
+
+  it("a node that joins a running stream is sized by the triangles the first one heard; the last to leave closes the socket", async () => {
+    fake = await startFakeHmrStudio({ faces: QUAD_FACES });
+    const sender = fake;
+    const pool = createHmrStreamPool({ now: () => 0 });
+    const first = pool.open({ url: sender.url });
+    opened.push(first);
+    await until(() => sender.pulls() === 1, "the first pull (after ready)");
+    await sender.send([a]);
+    await until(() => sender.pulls() === 2, "the pull after a frame");
+    const late = pool.open({ url: sender.url });
+    opened.push(late);
+    expect(late.session.channels()).toMatchObject({ connected: 1, frames: 0 });
+    await sender.send([a]);
+    await until(() => sender.pulls() === 3, "the pull after the second frame");
+    // No second socket, no second `model`: the late node has the topology and the person.
+    expect([sender.connections(), sender.modelRequests()]).toEqual([1, 1]);
+    expect(late.session.topology()).toEqual(first.session.topology());
+    expect(payload(late.session.newest()!.bytes).slice(9)).toEqual(quad(0).flat());
+    // The first node leaves: the stream goes on for the other, on the same socket.
+    first.close();
+    expect(first.session.channels().connected).toBe(0);
+    await sender.send([a]);
+    await until(() => sender.pulls() === 4, "the pull after the third frame");
+    expect([sender.connections(), sender.openSockets(), pool.streams()]).toEqual([1, 1, 1]);
+    expect(late.session.channels()).toMatchObject({ connected: 1, frames: 2 });
+    expect(first.session.channels().frames).toBe(2);
+    // The last one leaves: the socket closes and the address is free to be dialled again.
+    late.close();
+    await until(() => sender.openSockets() === 0, "the socket closing");
+    expect(pool.streams()).toBe(0);
+    const again = pool.open({ url: sender.url });
+    opened.push(again);
+    await until(() => sender.connections() === 2, "a fresh dial");
+  });
+
+  it("two nodes on two addresses are still two sockets (the legitimate case sharing must not swallow)", async () => {
+    fake = await startFakeHmrStudio({ faces: QUAD_FACES });
+    second = await startFakeHmrStudio({ faces: QUAD_FACES });
+    const [one, two] = [fake, second];
+    const pool = createHmrStreamPool({ now: () => 0 });
+    const first = pool.open({ url: one.url });
+    const other = pool.open({ url: two.url });
+    opened.push(first, other);
+    await until(() => one.pulls() === 1 && two.pulls() === 1, "both first pulls");
+    await one.send([a]);
+    await until(() => one.pulls() === 2, "the pull after a frame");
+    expect([one.connections(), two.connections(), pool.streams(), first.stream === other.stream]).toEqual([1, 1, 2, false]);
+    // A frame on one address reaches only the node on it.
+    expect(first.session.channels().frames).toBe(1);
+    expect(other.session.channels().frames).toBe(0);
   });
 });

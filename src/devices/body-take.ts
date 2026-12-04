@@ -523,6 +523,8 @@ export interface TakePlayer {
    * frame renders reads the pose the frame draws. With no frame, as last sought.
    */
   channelsFor(frame: object | undefined, timing: TakeTiming, placement?: BodyPlacement): BodyChannels;
+  /** T2028b: the node lets go: the player leaves its replay (a deck's other players go on). */
+  release(): void;
 }
 
 /** The absolute clock (s) a take's feeds and channels read off a rendered frame. */
@@ -535,146 +537,254 @@ const frameSeconds = (frame: object): number => {
  * Plays a take through a body session (`hmr-studio.ts`), the session the socket feeds live.
  * Each event is handed over at its recorded arrival time, on the session's clock, so the
  * cadence lock, the playout's delay and every discontinuity are what they were live.
+ *
+ * One player alone on its take. Nodes that play one file come from one {@link createTakeDeck}.
  */
 export function createTakePlayer(take: BodyTake, options: { readonly selection?: BodySelection; readonly playout?: PlayoutSettings } = {}): TakePlayer {
-  let selection = options.selection;
-  let playout = options.playout;
-  let clock = 0;
-  let session = fresh();
-  let next = 0;
-  let lap = 0;
-  let at = Number.NEGATIVE_INFINITY;
-  /** Rises by one each time the session starts again; the feeds' ids carry it. */
-  let starts = 0;
+  return createTakeDeck(take).attach(options);
+}
 
-  function fresh(): HmrBodySession {
+/**
+ * T2028b — ONE TAKE, ONE REPLAY PER TIMING: what a stream is to the nodes on one address, for
+ * the nodes that play one file. Players asked for the same Take Speed, Take Offset and Take Loop
+ * share a replay: each event is decoded once and handed to every player's session at the one
+ * recorded time. A player asked for another timing is another replay of the same bytes.
+ */
+export interface TakeDeck {
+  readonly take: BodyTake;
+  /** A node's player on the take. `release()` it when the node lets go. */
+  attach(options?: { readonly selection?: BodySelection; readonly playout?: PlayoutSettings }): TakePlayer;
+  /** Replays running now: one per timing in use. */
+  replays(): number;
+}
+
+const decks = new WeakMap<BodyTake, TakeDeck>();
+
+/** The one deck of a take a host has read: every node that plays that file asks here. */
+export function takeDeckFor(take: BodyTake): TakeDeck {
+  let deck = decks.get(take);
+  if (deck === undefined) {
+    deck = createTakeDeck(take);
+    decks.set(take, deck);
+  }
+  return deck;
+}
+
+/** One pass through the take's events, at one timing, feeding every view on it. */
+interface TakeReplay {
+  /** `speed|offset|loop` once a view has asked with a timing; undefined while only sought by hand. */
+  key: string | undefined;
+  clock: number;
+  next: number;
+  lap: number;
+  at: number;
+  views: TakeView[];
+}
+
+/** One node's player: its own session (person, ring, playout, reference) on a shared replay. */
+interface TakeView {
+  selection: BodySelection | undefined;
+  playout: PlayoutSettings | undefined;
+  replay: TakeReplay;
+  session: HmrBodySession;
+  /** Rises by one each time the session starts again; the feeds' ids carry it. */
+  starts: number;
+  /** The take event each of the session's samples came from, by its seq. */
+  readonly sampleEvents: Map<number, number>;
+}
+
+const timingKey = (timing: TakeTiming): string => `${timing.speed}|${timing.offsetSeconds}|${timing.loop}`;
+
+export function createTakeDeck(take: BodyTake): TakeDeck {
+  const replays: TakeReplay[] = [];
+
+  const fresh = (view: TakeView): HmrBodySession => {
     const made = createHmrBodySession({
-      now: () => clock,
-      ...(selection === undefined ? {} : { selection }),
-      ...(playout === undefined ? {} : { playout }),
+      now: () => view.replay.clock,
+      ...(view.selection === undefined ? {} : { selection: view.selection }),
+      ...(view.playout === undefined ? {} : { playout: view.playout }),
     });
     made.ready(take.ready);
     return made;
-  }
-
-  const restart = (): void => {
-    session = fresh();
-    next = 0;
-    starts += 1;
-    sampleEvents.clear();
   };
 
-  /** The take event each of the session's samples came from, by its seq. */
-  const sampleEvents = new Map<number, number>();
-  const seek = (toLap: number, ms: number): void => {
-    if (toLap !== lap || ms < at) {
-      restart();
-      lap = toLap;
+  const restart = (replay: TakeReplay): void => {
+    replay.next = 0;
+    for (const view of replay.views) {
+      view.session = fresh(view);
+      view.starts += 1;
+      view.sampleEvents.clear();
     }
-    at = ms;
-    while (next < take.events.length && (take.events[next] as TakeEvent).at <= ms) {
-      const event = take.events[next] as TakeEvent;
-      clock = event.at;
+  };
+
+  const seek = (replay: TakeReplay, toLap: number, ms: number): void => {
+    if (toLap !== replay.lap || ms < replay.at) {
+      restart(replay);
+      replay.lap = toLap;
+    }
+    replay.at = ms;
+    while (replay.next < take.events.length && (take.events[replay.next] as TakeEvent).at <= ms) {
+      const index = replay.next;
+      const event = take.events[index] as TakeEvent;
+      replay.clock = event.at;
       if (event.kind === TAKE_FRAME) {
-        const before = session.newest()?.frameId;
-        session.frame(take.frame(next), event.at);
-        const after = session.newest()?.frameId;
-        if (after !== undefined && after !== before) {
-          // T1995b: a bridge the session kept before the sample holds the pose held on screen:
-          // the picture of the sample held.
-          const held = before === undefined ? undefined : sampleEvents.get(before);
-          for (let bridge = (before ?? 0) + 1; bridge < after && held !== undefined; bridge += 1) sampleEvents.set(bridge, held);
-          sampleEvents.set(after, next);
+        // Decoded once, whoever plays it: each view's session copies only its own person out.
+        const frame = take.frame(index);
+        for (const view of replay.views) {
+          const session = view.session;
+          const before = session.newest()?.frameId;
+          session.frame(frame, event.at);
+          const after = session.newest()?.frameId;
+          if (after !== undefined && after !== before) {
+            // T1995b: a bridge the session kept before the sample holds the pose held on screen:
+            // the picture of the sample held.
+            const held = before === undefined ? undefined : view.sampleEvents.get(before);
+            for (let bridge = (before ?? 0) + 1; bridge < after && held !== undefined; bridge += 1) view.sampleEvents.set(bridge, held);
+            view.sampleEvents.set(after, index);
+          }
         }
-      }
-      else if (event.kind === TAKE_EMPTY) session.empty();
-      else if (event.kind === TAKE_OPEN) session.connected(true);
-      else if (event.kind === TAKE_CLOSED) session.connected(false);
-      next += 1;
+      } else if (event.kind === TAKE_EMPTY) for (const view of replay.views) view.session.empty();
+      else if (event.kind === TAKE_OPEN) for (const view of replay.views) view.session.connected(true);
+      else if (event.kind === TAKE_CLOSED) for (const view of replay.views) view.session.connected(false);
+      replay.next += 1;
     }
-    clock = ms;
+    replay.clock = ms;
+  };
+
+  const leave = (view: TakeView): void => {
+    const from = view.replay;
+    from.views = from.views.filter((entry) => entry !== view);
+    if (from.views.length === 0) replays.splice(replays.indexOf(from), 1);
+  };
+
+  /**
+   * Puts `view` on the replay of `timing`. A view alone on its replay keeps it (the seek decides
+   * whether the take starts again, as it always did). One that joins another's replay, or leaves
+   * a shared one, starts that replay again: its fresh session must hear the take from its start,
+   * and a frame stays a function of its time.
+   */
+  const timed = (view: TakeView, timing: TakeTiming): TakeReplay => {
+    const key = timingKey(timing);
+    const from = view.replay;
+    if (from.key === key) return from;
+    const target = replays.find((replay) => replay !== from && replay.key === key);
+    if (target === undefined && from.views.length === 1) {
+      from.key = key;
+      return from;
+    }
+    leave(view);
+    const to = target ?? { key, clock: 0, next: 0, lap: 0, at: Number.NEGATIVE_INFINITY, views: [] };
+    if (target === undefined) replays.push(to);
+    to.views.push(view);
+    view.replay = to;
+    restart(to);
+    return to;
   };
 
   /**
    * A feed whose frame id rises whenever the session's does, and whenever the session starts
    * again: a restarted session counts from 1, and an id the backend last took would be skipped.
    */
-  const stable = (read: () => BodyFeed | undefined): (() => BodyFeed | undefined) => {
+  const stable = (view: TakeView, read: () => BodyFeed | undefined): (() => BodyFeed | undefined) => {
     let id = 0;
     let last: { readonly start: number; readonly frameId: number } | undefined;
     return () => {
       const inner = read();
       if (inner === undefined) return undefined;
-      if (last === undefined || last.start !== starts || last.frameId !== inner.frameId) {
+      if (last === undefined || last.start !== view.starts || last.frameId !== inner.frameId) {
         id += 1;
-        last = { start: starts, frameId: inner.frameId };
+        last = { start: view.starts, frameId: inner.frameId };
       }
       return { frameId: id, bytes: inner.bytes };
     };
   };
 
-  return {
-    take,
-    seek,
-    pictureAt(absTimeSeconds, timing) {
+  const attach: TakeDeck["attach"] = (options = {}) => {
+    const replay: TakeReplay = { key: undefined, clock: 0, next: 0, lap: 0, at: Number.NEGATIVE_INFINITY, views: [] };
+    const view: TakeView = {
+      selection: options.selection,
+      playout: options.playout,
+      replay,
+      session: undefined as unknown as HmrBodySession,
+      starts: 0,
+      sampleEvents: new Map(),
+    };
+    view.session = fresh(view);
+    replay.views.push(view);
+    replays.push(replay);
+
+    const channels = (placement?: BodyPlacement): BodyChannels => {
+      const live = view.session.channels(placement);
+      // A lap counts on from the last: a network that resets on generation resets at the loop.
+      const perLap = take.header.events + 1;
+      const lap = view.replay.lap;
+      return { ...live, generation: live.generation + lap * perLap, frames: live.frames + lap * take.header.frames };
+    };
+
+    /** The take at `absTimeSeconds` under `timing`, on the replay that timing shares. */
+    const sought = (absTimeSeconds: number, timing: TakeTiming): number => {
       const time = takeTimeAt(absTimeSeconds, timing, take.header.durationMs);
-      seek(time.lap, time.ms);
-      const shown = session.present(time.ms);
-      if (shown === undefined) return undefined;
-      return sampleEvents.get((shown.weight < 0.5 ? shown.from : shown.to).seq);
-    },
-    session: () => session,
-    select(next) {
-      selection = next;
-      session.select(next);
-    },
-    configure(next) {
-      // T1996b: the filter's state is the samples before; a frame stays a function of its time
-      // only if a change of Smoothing replays the take from its start under the new settings.
-      const refilter = !sameSmoothing(playout?.smoothing, next.smoothing);
-      playout = next;
-      if (refilter) restart();
-      else session.configure(next);
-    },
-    feeds(timing) {
-      let shownFor: object | undefined;
-      const present = (frame: object | undefined): void => {
-        if (frame !== undefined && frame === shownFor) return;
-        shownFor = frame;
-        const time = takeTimeAt(frame === undefined ? 0 : frameSeconds(frame), timing(), take.header.durationMs);
-        seek(time.lap, time.ms);
-        session.present(time.ms);
-      };
-      const slot0 = stable(() => session.feeds.slot(0));
-      const slot1 = stable(() => session.feeds.slot(1));
-      const selector = stable(() => session.feeds.selector());
-      const reference = stable(() => session.reference());
-      const indices = stable(() => session.indices());
-      const adjacency = stable(() => session.adjacency());
-      return {
-        slot0: (frame) => (present(frame), slot0()),
-        slot1: (frame) => (present(frame), slot1()),
-        selector: (frame) => (present(frame), selector()),
-        reference: (frame) => (present(frame), reference()),
-        indices: (frame) => (present(frame), indices()),
-        adjacency: (frame) => (present(frame), adjacency()),
-      };
-    },
-    channels,
-    channelsFor(frame, timing, placement) {
-      if (frame !== undefined) {
-        const time = takeTimeAt(frameSeconds(frame), timing, take.header.durationMs);
-        seek(time.lap, time.ms);
-        session.present(time.ms);
-      }
-      return channels(placement);
-    },
+      seek(timed(view, timing), time.lap, time.ms);
+      return time.ms;
+    };
+
+    return {
+      take,
+      seek: (lap, ms) => seek(view.replay, lap, ms),
+      pictureAt(absTimeSeconds, timing) {
+        // Sought first: a seek may start the session again.
+        const ms = sought(absTimeSeconds, timing);
+        const shown = view.session.present(ms);
+        if (shown === undefined) return undefined;
+        return view.sampleEvents.get((shown.weight < 0.5 ? shown.from : shown.to).seq);
+      },
+      session: () => view.session,
+      select(next) {
+        view.selection = next;
+        view.session.select(next);
+      },
+      configure(next) {
+        // T1996b: the filter's state is the samples before; a frame stays a function of its time
+        // only if a change of Smoothing replays the take from its start under the new settings.
+        const refilter = !sameSmoothing(view.playout?.smoothing, next.smoothing);
+        view.playout = next;
+        if (refilter) restart(view.replay);
+        else view.session.configure(next);
+      },
+      feeds(timing) {
+        let shownFor: object | undefined;
+        const present = (frame: object | undefined): void => {
+          if (frame !== undefined && frame === shownFor) return;
+          shownFor = frame;
+          const ms = sought(frame === undefined ? 0 : frameSeconds(frame), timing());
+          view.session.present(ms);
+        };
+        const slot0 = stable(view, () => view.session.feeds.slot(0));
+        const slot1 = stable(view, () => view.session.feeds.slot(1));
+        const selector = stable(view, () => view.session.feeds.selector());
+        const reference = stable(view, () => view.session.reference());
+        const indices = stable(view, () => view.session.indices());
+        const adjacency = stable(view, () => view.session.adjacency());
+        return {
+          slot0: (frame) => (present(frame), slot0()),
+          slot1: (frame) => (present(frame), slot1()),
+          selector: (frame) => (present(frame), selector()),
+          reference: (frame) => (present(frame), reference()),
+          indices: (frame) => (present(frame), indices()),
+          adjacency: (frame) => (present(frame), adjacency()),
+        };
+      },
+      channels,
+      channelsFor(frame, timing, placement) {
+        if (frame !== undefined) {
+          const ms = sought(frameSeconds(frame), timing);
+          view.session.present(ms);
+        }
+        return channels(placement);
+      },
+      release: () => leave(view),
+    };
   };
 
-  function channels(placement?: BodyPlacement): BodyChannels {
-    const live = session.channels(placement);
-    // A lap counts on from the last: a network that resets on generation resets at the loop.
-    const perLap = take.header.events + 1;
-    return { ...live, generation: live.generation + lap * perLap, frames: live.frames + lap * take.header.frames };
-  }
+  return { take, attach, replays: () => replays.length };
 }

@@ -20,7 +20,7 @@ import {
   placementFromParameters,
   bodySourceFeeds,
   selectionFromParameters,
-  createHmrStudioClient,
+  createHmrStreamPool,
   liveFrameClock,
   type BodyChannels,
   type BodyFeed,
@@ -32,7 +32,7 @@ import {
   type HmrStudioClient,
 } from "@devices/hmr-studio.ts";
 import { playoutFromParameters, type PlayoutSettings } from "@devices/body-playout.ts";
-import { bodyTakeRequests, createTakePlayer, readTake, takeFacts, type BodyTake, type BodyTakeRequest } from "@devices/body-take.ts";
+import { bodyTakeRequests, readTake, takeDeckFor, takeFacts, type BodyTake, type BodyTakeRequest } from "@devices/body-take.ts";
 import type { AppRuntime } from "./app-runtime.ts";
 import { bodyMeshSessionsFor, registerBodyMeshCommands, type BodyTakeSaved } from "./body-mesh-sessions.ts";
 
@@ -40,8 +40,10 @@ import { bodyMeshSessionsFor, registerBodyMeshCommands, type BodyTakeSaved } fro
  * T1891b — BODY MESH IN, wired: the app half of `bodyMeshIn`.
  *
  * For each Body Mesh In that is part of the picture (in the compiled plan's order, so a node
- * a Layer prunes holds no socket), this opens one HMR Studio client (`devices/hmr-studio.ts`)
- * and:
+ * a Layer prunes holds no socket), this opens one HMR Studio client (`devices/hmr-studio.ts`).
+ * T2028b: the clients of one Address share ONE stream (one socket, one pull, each frame parsed
+ * once), opened by the first node on it and closed with the last; nodes that play one take file
+ * share its deck the same way. Per node, it:
  *
  *  - registers its six fed buffers with the backend (§V1025). A buffer is offered bytes only
  *    when they are exactly the size the INSTALLED plan allocated, so a sample of a topology
@@ -184,10 +186,11 @@ export function useBodyMeshSources(
     if (key === "") return;
     const opened: Array<{ nodeId: string; client: HmrStudioClient; clock: BodyFrameClock }> = [];
     const clockOf = clocks.current;
+    // T2028b: one stream per address, whatever number of nodes name it.
+    const streams = (sessions.streams ??= createHmrStreamPool({ now: () => performance.now() }));
     for (const request of requestsRef.current) {
-      const client = createHmrStudioClient({
+      const client = streams.open({
         url: request.url,
-        now: () => performance.now(),
         selection: request.selection,
         playout: request.playout,
         onChange: changed,
@@ -205,7 +208,7 @@ export function useBodyMeshSources(
         if (clockOf.get(nodeId) === clock) clockOf.delete(nodeId);
       }
     };
-  }, [key, clients]);
+  }, [key, clients, sessions]);
 
   // The person and the playout asked for, each render: calls on the session, never a new socket.
   useEffect(() => {
@@ -257,12 +260,12 @@ export function useBodyMeshSources(
     // Runs after the effect above has opened this key's clients (effects run in order).
   }, [backend, key, clients, registerFeeds]);
 
-  // T1922b: each take, fetched once per document and file, played by its own player.
+  // T1922b: each take, fetched once per document and file, played by its node's player.
   useEffect(() => {
     if (backend === null || takeKey === "") return;
     let cancelled = false;
     const unregisters: Array<() => void> = [];
-    const opened: string[] = [];
+    const opened: Array<{ nodeId: string; release: () => void }> = [];
     void (async () => {
       for (const request of takeRequestsRef.current) {
         let loading = takeFiles.current.get(request.file);
@@ -284,9 +287,10 @@ export function useBodyMeshSources(
         }
         if (cancelled) return;
         takeProblems.current.delete(request.nodeId);
-        const player = createTakePlayer(take, { selection: request.selection, playout: request.playout });
+        // T2028b: the players of one file come from its one deck (one replay per timing).
+        const player = takeDeckFor(take).attach({ selection: request.selection, playout: request.playout });
         sessions.takes.set(request.nodeId, player);
-        opened.push(request.nodeId);
+        opened.push({ nodeId: request.nodeId, release: () => player.release() });
         const timing = (): BodyTakeRequest["timing"] =>
           takeRequestsRef.current.find((entry) => entry.nodeId === request.nodeId)?.timing ?? request.timing;
         unregisters.push(...registerFeeds(request.nodeId, player.feeds(timing)));
@@ -297,7 +301,10 @@ export function useBodyMeshSources(
     return () => {
       cancelled = true;
       for (const unregister of unregisters) unregister();
-      for (const nodeId of opened) sessions.takes.delete(nodeId);
+      for (const { nodeId, release } of opened) {
+        sessions.takes.delete(nodeId);
+        release();
+      }
     };
   }, [backend, takeKey, documentIdentity, registerFeeds, sessions]);
 
