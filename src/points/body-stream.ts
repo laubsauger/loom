@@ -17,7 +17,10 @@ import { buildMeshRing, meshRingWords } from "./mesh-ring.ts";
  *  - `selector`: {@link BODY_SELECTOR_BYTES} bytes, every frame: the slot shown as `from`, the
  *    slot shown as `to`, the f32 weight between them, 1 once anything has been chosen, and
  *    (T1996b) an f32 that is 1 while the pose moves between two samples and 0 while one is
- *    held (the velocity a held pose shows is zero).
+ *    held (the velocity a held pose shows is zero), and (T2028b) a word that is 1 while the pose
+ *    shown is the last of a person who has LEFT: missing from more frames than the dropout bound
+ *    (`GAP_PERIODS`, the frames after which their slot is free), and everything they sent played
+ *    out. The node's Lost: Hide draws nothing while it is 1; Hold ignores it.
  *  - `reference`: the captured reference sample, same layout as a slot. Its `seq` is the
  *    capture count.
  *  - `indices`: the triangles, u32 × 3 per triangle, once per topology.
@@ -55,7 +58,7 @@ export const BODY_HEADER = {
   anchorVelocity: 9,
 } as const;
 
-/** The selector: from slot, to slot, f32 weight, a word that is 1 once a pair is chosen, f32 moving (T1996b), three spare. */
+/** The selector: from slot, to slot, f32 weight, a word that is 1 once a pair is chosen, f32 moving (T1996b), a word that is 1 while the person shown has left (T2028b), two spare. */
 export const BODY_SELECTOR_BYTES = 32;
 
 /** The registry keys a Body Mesh In's six buffers are fed from. */

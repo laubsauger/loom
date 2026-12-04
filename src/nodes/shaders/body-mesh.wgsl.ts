@@ -21,6 +21,11 @@ import { BODY_HEADER_WORDS } from "../../points/body-stream.ts";
  * an extrapolated pose moves at the newest sample's velocity), turned as the pose is turned,
  * less the anchor's where the anchor is taken from every sample (Follow, or Reference before a
  * reference is captured), and zero while the selector says the pose is held.
+ *
+ * T2028b, Lost: Hide. While the selector's sixth word says the person shown has left, every joint
+ * and vertex is written AT Stage Point: each triangle has no area, so a Surface rasterizes nothing
+ * (the velocity is already zero: a person who has left is a held pose). `rest` keeps the
+ * reference. Hold (`params.lost` 0) ignores the word.
  */
 
 /** The block the pose pass reads; fields by name (the backend fills by name). */
@@ -38,6 +43,7 @@ const POSE_PARAMS = `struct PoseParams {
   jointRestAt: u32,
   velocityAt: u32,
   jointVelocityAt: u32,
+  lost: u32,
 };`;
 
 export const BODY_POSE_WGSL = wgsl`${POSE_PARAMS}
@@ -117,7 +123,12 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   if (params.recenter == 1u && referenced) {
     anchor = referenceAnchor();
   }
-  let posed = place(mix(slotVec(fromSlot, slot), slotVec(toSlot, slot), weight), anchor);
+  // Lost (0 Hold, 1 Hide): a person who has left is drawn as one point, which is nothing.
+  let hidden = params.lost == 1u && selector[5] != 0u;
+  var posed = place(mix(slotVec(fromSlot, slot), slotVec(toSlot, slot), weight), anchor);
+  if (hidden) {
+    posed = vec3f(params.pointX, params.pointY, params.pointZ);
+  }
   var rest = posed;
   if (referenced) {
     rest = place(referenceVec(slot), referenceAnchor());

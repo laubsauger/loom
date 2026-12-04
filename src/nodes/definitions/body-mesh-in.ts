@@ -64,19 +64,25 @@ const RECENTER_OPTIONS = [
   { value: "follow", label: "Follow" },
 ] as const;
 
+/** T2028b: what the node shows when its person has left. The order is the pose pass's `lost` word. */
+const LOST_OPTIONS = [
+  { value: "hold", label: "Hold" },
+  { value: "hide", label: "Hide" },
+] as const;
+
 /** The channels the Info port carries and `op('body_x').chan.<name>` reads (`devices/hmr-studio.ts` `BodyChannels`). */
 export const BODY_MESH_CHANNELS: Readonly<Record<string, string>> = {
-  connected: "1 while the socket to HMR Studio is open, else 0.",
-  persons: "People in the newest frame.",
-  tracked: "1 while the chosen person is in the newest frame. 0 means the shown pose is HELD (stale): the person left, the stream paused or the socket closed.",
-  trackId: "HMR Studio's tracking id of the chosen person (the last one seen while held); -1 before anyone.",
-  score: "The detector's confidence in the chosen person, 0 to 1.",
-  ageMs: "Milliseconds since the chosen person's newest sample arrived.",
-  frames: "Mesh frames received since the node connected.",
-  generation: "Rises by one on every discontinuity: another person (By Index takes one only when the person shown has been gone more than three frames; another tracking id at the held pose is the same body and raises nothing), a person found again after a stall, a reconnect or more than nine frames, or farther from where they were than 3 m/s could carry them in the time they were missing (at least 40 cm: a shorter, nearer return glides across and raises nothing), a frame number that went back (a replay's loop), a change of topology or person, and every reference capture. It is the generation of the sample SHOWN, so it changes on the frame the picture does. Reset a simulation or a binding when it changes.",
-  intervalMs: "The source's period: the cadence the arrivals are fitted to, in milliseconds (33.3 for a 30 Hz stream).",
-  delayMs: "The playout delay in use: how far behind the presentation time the body is shown, in milliseconds (Delay, or two periods when Delay is 0).",
-  playout: "What the frame shows: 1 between two samples (the normal case), 2 extrapolating past the newest because the next is late, 3 holding one sample (the stream stopped, the person left, or Interpolate is off), 0 nothing yet.",
+  connected: "The STREAM's, the same on every node that reads it: 1 while the socket to HMR Studio is open, else 0.",
+  persons: "The STREAM's: people in the newest frame, in a slot or not.",
+  tracked: "This node's SLOT (or Track Id): 1 while its person is in the newest frame. 0 means the pose is stale: the person left, the stream paused or the socket closed. It is HELD, or with Lost: Hide and a person who has left, not drawn.",
+  trackId: "The slot's: HMR Studio's tracking id of the person it holds (the last one seen while held); -1 before anyone. Two nodes on two slots never read one id.",
+  score: "The slot's: the detector's confidence in its person, 0 to 1.",
+  ageMs: "The slot's: milliseconds since its person's newest sample arrived.",
+  frames: "The STREAM's: mesh frames received since the node connected.",
+  generation: "The slot's, so each node's chain resets on its own person. Rises by one on every discontinuity: another person (a slot takes one only when the person it holds has been gone more than three frames; another tracking id at the held pose is the same body and raises nothing), a person found again after a stall, a reconnect or more than nine frames, or farther from where they were than 3 m/s could carry them in the time they were missing (at least 40 cm: a shorter, nearer return glides across and raises nothing), a frame number that went back (a replay's loop), a change of topology or person, and every reference capture. It is the generation of the sample SHOWN, so it changes on the frame the picture does. Reset a simulation or a binding when it changes.",
+  intervalMs: "The STREAM's period as this node fitted it: the cadence the arrivals are fitted to, in milliseconds (33.3 for a 30 Hz stream).",
+  delayMs: "This node's playout delay in use: how far behind the presentation time the body is shown, in milliseconds (Delay, or two periods when Delay is 0).",
+  playout: "This node's: what the frame shows: 1 between two samples (the normal case), 2 extrapolating past the newest because the next is late, 3 holding one sample (the stream stopped, the person left, or Interpolate is off), 0 nothing yet.",
   // T2030b: where the person stands, and where the body is drawn.
   roomX: "Where the chosen person stands in the room: the x of their hips' midpoint in HMR Studio's own floor frame, in metres (+x is right), before Recenter, Turn and Stage Point. It is the pose SHOWN, mixed between the two samples as the body is, so it moves on the frame the picture does and holds while the pose is held. 0 before anyone.",
   roomY: "The height of the chosen person's hips above HMR Studio's floor, in metres, before any placement.",
@@ -92,7 +98,7 @@ export const bodyMeshInNode: NodeDefinition = {
   title: "Body Mesh In",
   category: "input",
   description:
-    `A live posed body from HMR Studio's bridge (${HMR_STUDIO_BRIDGE_URL}): one point per vertex of the person's mesh with position and normal as posed now, rest and restNormal of a captured reference pose, and the triangles riding the edge as mesh topology — the shape Mesh File In publishes for a playing clip, so a Sprinkle, a Geometry (Surface or Lines) and a kernel's lookup take it as they are. Each vertex's one-ring (its neighbours and triangles in fan order) rides with the triangles, for a Point Kernel's ringAt and a Geometry's Normals: From Triangles. Joints is a second pointset: the 70 MHR joints in order (their names are in Joints, index:name), position and rest, for a kernel to read a joint by index (lookupAt). HMR Studio sends about 30 samples a second, never in step with the picture, so the node PLAYS THE STREAM OUT like a jitter buffer: each sample is stamped where the source's steady cadence puts it (a late arrival does not move it), and a frame shows the body as it was Delay before its presentation time, mixed between the two samples that bracket that moment. The motion is as smooth as the picture's own frame rate, at any project rate, for a fixed latency of Delay (two periods, about 67 ms, by default). A late sample is extrapolated for half a period, then the newest is held; the playout channel says which. Interpolate off shows each sample as it lands. SMOOTHING (on by default) passes every joint and vertex through a speed-adaptive low-pass, the One Euro filter, on the samples' steady stamps before they are played out: HMR Studio's estimation jitter is taken out while the person holds still or moves slowly, and a fast move is hardly delayed (Min Cutoff, Beta, Speed Cutoff). Every point also carries its VELOCITY in metres per second, the smoothed stream's, mixed between the two samples as the pose is and zero while a pose is held: a kernel reads it for air, drag or a throw instead of differencing positions from frame to frame, which turns what jitter is left into flicker. A new person, a lost and found one, a reconnect or a new topology is never mixed across: the new pose shows whole. The same person (the same tracking id) missing for nine frames or fewer and found no farther from where they were than 3 m/s could carry them (at least 40 cm) is one motion: generation does not rise, and the body glides from the pose held on screen to the return, no faster than 3 m/s. A sample that comes while the pose is held because the stream fell behind is glided to the same way, and the playout's timing re-locks to the later arrivals at once. Person By Index follows the person it shows wherever they stand in the frame, so a second detection that scores above them does not take their place; it picks again only when they have been gone more than three frames, and then only among people seen in four frames. Nobody tracked: the last pose is held and the tracked channel reads 0. The reference is captured from the first good sample, again on Capture Reference, and after a topology change. Recenter places the body: Reference puts the hips of the reference capture on Stage Point at floor height and keeps the motion relative to it, Follow does that every sample, Off keeps HMR Studio's frame; Turn turns it about the vertical. Channels on Info and as op('<name>').chan.<channel>: connected, persons, tracked, trackId, score, ageMs, frames, generation, intervalMs, delayMs, playout, and the hips' midpoint of the pose shown: roomX, roomY, roomZ where the person stands in HMR Studio's floor frame (before Recenter), x, y, z where the body is drawn (after Recenter, Turn and Stage Point). An XY Pad's Mark X and Mark Y take roomX and roomZ to show the person on the pad that sets Stage Point. Vertices, Triangles and Joints are measured from the stream. SOURCE: Live connects while the node is part of the picture (in the app; the headless helper and pnpm render have no socket, and Live draws nothing there). Take plays a recording of the stream (a .loomtake: Record on this node, or pnpm body:record <file> --seconds S from a terminal) at the frame clock, absTime × Take Speed + Take Offset, looped with Take Loop, every sample at the moment it arrived and through the same playout, so a take shows what the live body showed, in the app, in pnpm render, in the headless helper and in a test, and a frame of it is the same picture however it was reached. The channels follow the take as they followed the stream; generation keeps rising at each loop.`,
+    `A live posed body from HMR Studio's bridge (${HMR_STUDIO_BRIDGE_URL}): one point per vertex of the person's mesh with position and normal as posed now, rest and restNormal of a captured reference pose, and the triangles riding the edge as mesh topology — the shape Mesh File In publishes for a playing clip, so a Sprinkle, a Geometry (Surface or Lines) and a kernel's lookup take it as they are. Each vertex's one-ring (its neighbours and triangles in fan order) rides with the triangles, for a Point Kernel's ringAt and a Geometry's Normals: From Triangles. Joints is a second pointset: the 70 MHR joints in order (their names are in Joints, index:name), position and rest, for a kernel to read a joint by index (lookupAt). HMR Studio sends about 30 samples a second, never in step with the picture, so the node PLAYS THE STREAM OUT like a jitter buffer: each sample is stamped where the source's steady cadence puts it (a late arrival does not move it), and a frame shows the body as it was Delay before its presentation time, mixed between the two samples that bracket that moment. The motion is as smooth as the picture's own frame rate, at any project rate, for a fixed latency of Delay (two periods, about 67 ms, by default). A late sample is extrapolated for half a period, then the newest is held; the playout channel says which. Interpolate off shows each sample as it lands. SMOOTHING (on by default) passes every joint and vertex through a speed-adaptive low-pass, the One Euro filter, on the samples' steady stamps before they are played out: HMR Studio's estimation jitter is taken out while the person holds still or moves slowly, and a fast move is hardly delayed (Min Cutoff, Beta, Speed Cutoff). Every point also carries its VELOCITY in metres per second, the smoothed stream's, mixed between the two samples as the pose is and zero while a pose is held: a kernel reads it for air, drag or a throw instead of differencing positions from frame to frame, which turns what jitter is left into flicker. A new person, a lost and found one, a reconnect or a new topology is never mixed across: the new pose shows whole. The same person (the same tracking id) missing for nine frames or fewer and found no farther from where they were than 3 m/s could carry them (at least 40 cm) is one motion: generation does not rise, and the body glides from the pose held on screen to the return, no faster than 3 m/s. A sample that comes while the pose is held because the stream fell behind is glided to the same way, and the playout's timing re-locks to the later arrivals at once. SEVERAL PEOPLE are several Body Mesh In nodes on one Address (or one Take), each the body of its own chain: they share one socket, and the stream keeps one table of SLOTS, a place for one body each. Person By Slot reads Slot k (0 is the first); the stream has as many slots as the highest Slot read plus one and asks HMR Studio for that many people. A slot follows the person it holds wherever they stand in the frame and under whatever tracking id HMR Studio sends them, so a second detection that scores above them does not take their place, and two slots never hold one person; it is free when they have been gone more than three frames, and then takes the next person who has been seen in four frames and is in no slot, lowest slot first. LOST says what a node shows when its person has left (missing from five frames in a row): Hold, the default, keeps their last pose where they stood; Hide draws no body until someone takes the slot. The tracked channel reads 0 either way. The reference is captured from the first good sample, again on Capture Reference, and after a topology change. Recenter places the body: Reference puts the hips of the reference capture on Stage Point at floor height and keeps the motion relative to it, Follow does that every sample, Off keeps HMR Studio's frame; Turn turns it about the vertical. Channels on Info and as op('<name>').chan.<channel>: connected, persons, frames (the stream's, the same on every node that reads it), tracked, trackId, score, ageMs, generation, intervalMs, delayMs, playout (this node's slot and playout), and the hips' midpoint of the pose shown: roomX, roomY, roomZ where the person stands in HMR Studio's floor frame (before Recenter), x, y, z where the body is drawn (after Recenter, Turn and Stage Point). An XY Pad's Mark X and Mark Y take roomX and roomZ to show the person on the pad that sets Stage Point. Vertices, Triangles and Joints are measured from the stream. SOURCE: Live connects while the node is part of the picture (in the app and the headless helper; pnpm render has no socket, and Live draws nothing there). Take plays a recording of the stream (a .loomtake: Record on this node, or pnpm body:record <file> --seconds S from a terminal) at the frame clock, absTime × Take Speed + Take Offset, looped with Take Loop, every sample at the moment it arrived and through the same playout, so a take shows what the live body showed, in the app, in pnpm render, in the headless helper and in a test, and a frame of it is the same picture however it was reached. The channels follow the take as they followed the stream; generation keeps rising at each loop.`,
   tags: ["body", "mesh", "live", "hmr", "pose", "skeleton", "joints", "tracking", "points", "person", "mocap"],
   inputs: [],
   outputs: [
@@ -126,7 +132,7 @@ export const bodyMeshInNode: NodeDefinition = {
         { value: "live", label: "Live" },
         { value: "take", label: "Take" },
       ],
-      description: "Live: HMR Studio's stream, now (the app only). Take: a recording of that stream (Take), played at the frame clock; it renders the same in the app, pnpm render and the headless helper.",
+      description: "Live: HMR Studio's stream, now (the app and the headless helper). Take: a recording of that stream (Take), played at the frame clock; it renders the same in the app, pnpm render and the headless helper.",
     },
     url: {
       type: "string",
@@ -175,20 +181,20 @@ export const bodyMeshInNode: NodeDefinition = {
       default: "index",
       group: "Source",
       options: [
-        { value: "index", label: "By Index" },
+        { value: "index", label: "By Slot" },
         { value: "track", label: "By Track Id" },
       ],
-      description: "Which person: By Index picks the one at Person Index and then FOLLOWS them (their tracking id) wherever they stand in the frame, until they have been gone more than three frames; By Track Id shows the one with Track Id (HMR Studio's tracker) wherever it is in the frame.",
+      description: "Which person. By Slot: the one in Slot of the stream's table, which every Body Mesh In on the same Address (or the same Take, Take Speed, Take Offset and Take Loop) shares, so two nodes on two slots show two people. A slot FOLLOWS the person it holds wherever they stand in the frame, until they have been gone more than three frames. By Track Id: the one with Track Id (HMR Studio's tracker) wherever it is in the frame, whoever the slots hold.",
     },
     personIndex: {
       type: "number",
-      label: "Person Index",
+      label: "Slot",
       default: 0,
       min: 0,
       step: 1,
       range: "floor",
       group: "Source",
-      description: "0 is the first person in HMR Studio's frame (it orders them by the detector's score), 1 the second, counting only people seen in four frames (a detection of one to three frames is not taken; whoever is in the first frame the node sees counts). Asked when nobody is followed: once a person is shown, the node keeps them while they are in the frame, at any index, and while they are missing another tracking id at their pose (within 40 cm) is taken as the same body. When they have been gone more than three frames, the index picks again.",
+      description: "The slot this node reads, from 0. The stream has as many slots as the highest Slot any node on it reads, plus one, and asks HMR Studio for that many people. A FREE slot takes a newcomer, lowest slot first: the first person in HMR Studio's frame (it orders them by the detector's score) who has been seen in four frames (a detection of one to three frames is not taken; whoever is in the first frame counts), is in no slot, and does not stand where a slot's body stands. A slot KEEPS its person while they are in the frame, wherever they come in its order, and while they are missing takes another tracking id at their pose (within 40 cm at the shoulders, hips and neck) as the same body. Gone more than three frames, the slot is free again: Lost says what the node shows meanwhile.",
       inactiveWhen: (values) => (values["person"] === "track" ? "Person is By Track Id." : null),
     },
     trackId: {
@@ -199,8 +205,17 @@ export const bodyMeshInNode: NodeDefinition = {
       step: 1,
       range: "floor",
       group: "Source",
-      description: "The tracking id to follow (the trackId channel shows the current one). Absent from a frame: the pose is held.",
-      inactiveWhen: (values) => (values["person"] === "track" ? null : "Person is By Index."),
+      description: "The tracking id to follow (the trackId channel shows the current one). Absent from a frame: the pose is held; absent from five in a row, Lost decides.",
+      inactiveWhen: (values) => (values["person"] === "track" ? null : "Person is By Slot."),
+    },
+    // T2028b: a performer of several who steps out is a state of the input, not a mode: no bank switches it.
+    lost: {
+      type: "enum",
+      label: "Lost",
+      default: "hold",
+      group: "Source",
+      options: [...LOST_OPTIONS],
+      description: "What the node shows when its person has LEFT: missing from five frames in a row of a stream that keeps sending (the frame their slot is free; 167 ms at 30 Hz), with everything they sent played out. Hold: their last pose, where they stood. Hide: no body. Every vertex and joint sits at Stage Point, so no triangle has area and a Geometry's Surface draws nothing (one drawing Points draws them as a single point there); the body is back, whole, on the frame a person takes the slot or the Track Id returns. A shorter dropout is held and glided across under both, and a stream that STOPS (a stall, a closed socket, a take that ends without Take Loop) holds under both: nobody left. tracked reads 0 either way, and the chain behind the node still runs: for a performer who is not coming, switch their Layer or Geometry off.",
     },
     captureReference: {
       type: "pulse",
@@ -364,6 +379,7 @@ export const bodyMeshInNode: NodeDefinition = {
       vertices,
       joints,
       recenter: readEnumIndex(parameters, "recenter", RECENTER_OPTIONS, "reference"),
+      lost: readEnumIndex(parameters, "lost", LOST_OPTIONS, "hold"),
       pointX: point[0] as number,
       pointY: point[1] as number,
       pointZ: point[2] as number,
