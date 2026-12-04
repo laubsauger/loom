@@ -18847,6 +18847,33 @@
           "channel": "spot",
           "defaultX": 0,
           "defaultY": 0,
+          "mark": true,
+          "markX": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_live').chan.roomX"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "markY": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_live').chan.roomZ"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
           "max": 2,
           "min": -2,
           "x": 0,
