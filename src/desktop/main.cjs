@@ -1,12 +1,15 @@
-/* global require, module, process, console, setTimeout, clearTimeout, __dirname */
+/* global require, module, process, console, setTimeout, clearTimeout, setInterval, __dirname */
 /* eslint-disable @typescript-eslint/no-require-imports */
-const { app, BrowserWindow, session, dialog, ipcMain, sharedTexture, systemPreferences, shell } = require('electron');
+const { app, BrowserWindow, session, dialog, ipcMain, sharedTexture, systemPreferences, shell, screen } = require('electron');
 const { isAbsolute, join } = require('node:path');
 const { readFileSync, writeFileSync } = require('node:fs');
 const { webPreferences, validateOrigin, allowNavigation, allowPopup, performWindowOptions } = require('./policy.cjs');
 const { installFilePermissions } = require('./file-permissions.cjs');
 const { installUnloadGate } = require('./unload-gate.cjs');
 const origin = validateOrigin(process.env.LOOM_DESKTOP_URL);
+const unattended = require('./unattended-start.cjs');
+// T2026b: what the launcher was asked to start with, or null.
+const start = unattended.readStartOptions(process.env.LOOM_DESKTOP_START_OPTIONS);
 const { createMarigoldExecutor } = require('../devices/native/marigold-executor.mjs');
 const marigoldDirectory = process.env.LOOM_MARIGOLD_DIRECTORY ?? join(__dirname, '../../.cache/marigold-v2');
 const nativePreparation = require('./native-preparation.cjs').installNativePreparation({ ipcMain, origin,
@@ -89,6 +92,17 @@ async function fail(message) {
   catch (error) { console.error('LOOM_NATIVE_PREPARATION_SHUTDOWN_FAILED', String(error)); }
   app.exit(1);
 }
+/*
+ * T2026b: the launcher owns this app, its renderer server and its native services. A
+ * launcher that is killed outright (every kill on Windows, SIGKILL elsewhere) runs no
+ * handler, and the app would go on showing with nothing serving or owning it. So the app
+ * looks for its launcher once a second and ends when it is gone.
+ */
+const launcher = Number(process.env.LOOM_DESKTOP_LAUNCHER_PID);
+if (Number.isInteger(launcher) && launcher > 0) setInterval(() => {
+  try { process.kill(launcher, 0); }
+  catch (error) { if (error.code !== 'EPERM') void fail('The launcher that owns this app is gone'); }
+}, 1000);
 app.on('web-contents-created', (_event, contents) => {
   contents.on('will-navigate', (event, url) => {
     if (!allowNavigation(url, origin)) {
@@ -175,8 +189,23 @@ module.exports.startDesktop = () => {
           ? systemPreferences.getMediaAccessStatus(entry.id) : 'managed-by-browser',
     }));
   });
-  const window = new BrowserWindow({ width: 1600, height: 1000, title: 'Loom Development', webPreferences: appPreferences });
+  // T2026b: a display that does not exist ends the start here, before any window.
+  let display = null;
+  if (start?.display) {
+    try { display = unattended.resolveDisplay(start.display, unattended.orderedDisplays(screen.getAllDisplays(), screen.getPrimaryDisplay().id)); }
+    catch (error) { await fail(`Start: ${error.message}`); return; }
+  }
+  unattended.installUnattendedStart({ ipcMain, origin, start, display, readFile: path => readFileSync(path, 'utf8'),
+    presented: () => !window.isDestroyed() && window.isFullScreen() && screen.getDisplayMatching(window.getBounds()).id === display.id,
+    // The start is over, shown or failed: the editor asks for full screen like any page again.
+    ended: () => { if (display && !window.isDestroyed()) permissions.revokeStartFullscreen(window.webContents); },
+    sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
+    print: line => console.log(line), fail, schedule: setTimeout, cancel: clearTimeout });
+  // The window opens on the display it will fill: the viewer's full screen is this window's.
+  const window = new BrowserWindow({ width: 1600, height: 1000, title: 'Loom Development', webPreferences: appPreferences,
+    ...(display ? { x: display.bounds.x, y: display.bounds.y } : {}) });
   permissions.observeOutputWindows(window.webContents);
+  if (display) permissions.allowStartFullscreen(window.webContents);
   installUnloadGate({ window, inputs: {
     retireOwner: owner => Promise.all([nativePreparation.retireOwner(owner), nativeInput?.retireOwner(owner), nativeNdiInput?.retireOwner(owner),
       nativeOutput?.retireOwner(owner), nativeNdiOutput?.retireOwner(owner), nativeInference?.retireOwner(owner)]),

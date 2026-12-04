@@ -2,6 +2,7 @@ import { build, createServer, preview } from 'vite';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import process from 'node:process';
 
 const fixtures = {
   output: 'src/desktop/testing/output-fixture.ts',
@@ -33,8 +34,25 @@ export function rendererFixtureModules(manifest) {
   }));
 }
 
-export async function startDesktopRenderer({ root, smoke, production, signal }) {
-  const network = { host: '127.0.0.1', port: smoke ? 5188 : 5187, strictPort: true };
+/*
+ * T2026b: Vite's servers end the whole process themselves, on SIGTERM and when stdin ends
+ * (`process.exit()` after closing the server). In the launcher that exit came before its
+ * own stop: measured, a SIGTERM left Electron running with no parent for 10 s to over two
+ * minutes, still showing, and the native services and temporary directories were never
+ * retired. The launcher owns the process's exit, so what a server added is taken off again.
+ */
+export async function keepingProcessExit(create) {
+  const term = process.listeners('SIGTERM');
+  const end = process.stdin.listeners('end');
+  try { return await create(); }
+  finally {
+    for (const listener of process.listeners('SIGTERM')) if (!term.includes(listener)) process.off('SIGTERM', listener);
+    for (const listener of process.stdin.listeners('end')) if (!end.includes(listener)) process.stdin.off('end', listener);
+  }
+}
+
+export async function startDesktopRenderer({ root, smoke, production, signal, port = smoke ? 5188 : 5187 }) {
+  const network = { host: '127.0.0.1', port, strictPort: true };
   let directory;
   let closeServer;
   const close = async () => {
@@ -51,10 +69,10 @@ export async function startDesktopRenderer({ root, smoke, production, signal }) 
       await build({ root, build: buildOptions });
       signal.throwIfAborted();
       if (smoke) fixtureModules = rendererFixtureModules(JSON.parse(await readFile(join(directory, '.vite/manifest.json'), 'utf8')));
-      server = await preview({ root, build: buildOptions, preview: network });
+      server = await keepingProcessExit(() => preview({ root, build: buildOptions, preview: network }));
       closeServer = () => new Promise((resolve, reject) => server.httpServer.close(error => error ? reject(error) : resolve()));
     } else {
-      server = await createServer({ root, server: { ...network, ...(smoke ? { watch: null, hmr: false } : {}) } });
+      server = await keepingProcessExit(() => createServer({ root, server: { ...network, ...(smoke ? { watch: null, hmr: false } : {}) } }));
       closeServer = () => server.close();
       await server.listen();
       if (smoke) fixtureModules = rendererFixtureModules();

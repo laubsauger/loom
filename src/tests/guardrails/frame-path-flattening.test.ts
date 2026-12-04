@@ -148,6 +148,11 @@ const DECLARED: ReadonlyArray<{ file: string; reads: number; why: string }> = [
     why: "T1519b: NOT per frame — on a document or catalogue change, to find file references that ARRIVED (open, import, paste). It reads the AUTHORED graph beside each definition in the catalogue, so it can name the component that holds a file; a flattening would name instances, not components, and miss a definition nothing instances yet. A graph already scanned answers from a cache keyed on its identity.",
   },
   {
+    file: "app/use-desktop-start.ts",
+    reads: 1,
+    why: "T2026b: NOT per frame — once per recall of an unattended desktop start (a handful, at launch), to find the bank the launcher named. A start names a bank by its AUTHORED name in the root graph, the name `preset.recall` takes a root node for; a bank inside a component is not something a start recalls.",
+  },
+  {
     file: "app/use-phone-door.ts",
     reads: 1,
     why: "T1396b: NOT a frame path — only while the phone door is open, at most once per animation frame and only after a DOCUMENT change (or, T1503b, once when a published bank's fade ENDS — the per-frame watch for that end compares the fade's records with the frame clock and reads no document), to build what the phones see from the AUTHORED Panels (the same document the controls pane lays out and a phone write patches).",

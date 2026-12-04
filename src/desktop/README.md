@@ -54,12 +54,70 @@ startup. `LOOM_NATIVE_PYTHON=/absolute/path/to/python3 pnpm desktop:dev` selects
 Python explicitly; otherwise the launcher resolves `python3`. Requires Python
 3.11+; no Python packages or model downloads are installed automatically.
 
+## An unattended start (T2026b)
+
+A manager process on a show machine can start the app already showing a piece. These
+are start options, read once by the launcher. Nothing listens afterwards.
+
+```sh
+pnpm desktop:preview --open piece.loom.json --recall presets_source=Live --play --display 2
+pnpm desktop:preview --start piece.start.json
+```
+
+- `--open <file>`: the project. A relative path is relative to the working directory.
+- `--recall <bank>=<preset>`: recall a preset, any number of times, in order. The bank
+  is the name of a Presets node (or of a look instance) in the root graph. A start
+  recall is a cut, whatever fade the preset carries.
+- `--play`: start playback.
+- `--display <number or name>`: fill that display with the viewer, and turn Perform on.
+  Number 1 is the primary display, then left to right, top to bottom. A display that
+  does not exist is refused and the refusal lists the ones that do, with their numbers.
+- `--start <file.json>`: the same options in one file, given alone:
+  `{"open": "piece.loom.json", "recall": ["presets_source=Live"], "play": true, "display": 2}`.
+  A relative `open` is relative to that file.
+- `--discard-unsaved` (`"discardUnsaved": true` in the file): replace unsaved work the
+  app holds. Without it a start refuses when the open project has changes no file
+  has, as a session that was restored can, and names that project: opening a file
+  from the launcher does not ask, and nobody is at the box to answer.
+
+Once a frame of the started project is out the app prints one line on stdout:
+
+```
+LOOM_DESKTOP_SHOWING {"file":"…/piece.loom.json","recalls":[{"bank":"presets_source","preset":"Live"}],"play":true,"display":{"number":2,"name":"…","bounds":{…}}}
+```
+
+A start that cannot be carried out prints `LOOM_DESKTOP_FAILED <sentence>` on stderr
+and exits non-zero: a project that is missing or is not a Loom project, a bank or a
+preset the project does not hold, a display that does not exist, a viewer pane that
+is closed, unsaved work in the app (see `--discard-unsaved`), or a step that takes
+too long. The limits are in one place (`START_LIMITS` in `unattended-start.cjs`): 120 s
+for the app to load and ask for its start, 90 s for each of the two frames the page
+waits for, 15 s for the window to finish going full screen, and main's own deadline
+is the sum of those plus 30 s, so the step that was slow is the one named. The
+launcher checks the file before it builds anything. The page never names a path: main reads the one file the launcher
+was given and hands its text to the app's main frame once, so a page reload does not
+start again. The recalled state counts as the written state, so stopping the app
+does not ask whether to save. Media a project reads through a file picked earlier
+must have been linked once in this profile; the start does not grant those. The
+full screen the start takes without a click is granted for the start only: main
+takes it back once the start is showing or has failed.
+
+Stopping: SIGTERM or Ctrl-C to the launcher stops the app, waits up to 5 s for it,
+kills it, then retires what it owns. A launcher that is killed outright (any kill
+on Windows) runs no handler, so the app looks for its launcher once a second and
+ends itself with `LOOM_DESKTOP_FAILED The launcher that owns this app is gone`.
+`pnpm` in front of the launcher is one more process a kill has to reach: a manager
+that kills only the process it started should start `node src/desktop/run.mjs
+--production …` directly, or kill the tree.
+
 ## Verification
 
 ```sh
 pnpm desktop:check
 pnpm desktop:test
 pnpm desktop:test --production
+pnpm desktop:test --unattended
+node src/desktop/testing/unattended-stop-smoke.mjs
 node src/desktop/testing/renderer-startup-smoke.mjs
 ```
 

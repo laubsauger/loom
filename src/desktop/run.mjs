@@ -15,6 +15,8 @@ import { depthSupport } from '../devices/native/depth-models.mjs';
 import { buildNativeNdi } from '../devices/native/ndi-build.mjs';
 import { retireVisionServices } from '../devices/native/vision-workers.mjs';
 import { createRequire } from 'node:module';
+import { accessSync, constants, readFileSync, statSync } from 'node:fs';
+import unattended from './unattended-start.cjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const main = fileURLToPath(new URL('./main.cjs', import.meta.url));
@@ -22,11 +24,25 @@ const entry = fileURLToPath(new URL('./entry.cjs', import.meta.url));
 const selfInput = process.argv.includes('--self-input');
 const startupOnly = process.argv.includes('--startup');
 const production = process.argv.includes('--production');
-const args = process.argv.slice(2).filter(value => value !== '--' && value !== '--self-input' && value !== '--startup' && value !== '--production');
+// T2026b: the start options (a project, recalls, play, a display) come out first; a refusal
+// is one plain line and a non-zero exit before anything is built.
+let start;
+let launcherArguments;
+try {
+  ({ rest: launcherArguments, start } = unattended.parseStartArguments(process.argv.slice(2),
+    { cwd: process.cwd(), readFile: path => readFileSync(path, 'utf8') }));
+  if (start) unattended.checkStartFile(start, { stat: statSync, access: path => accessSync(path, constants.R_OK) });
+} catch (error) {
+  if (!(error instanceof unattended.StartOptionsError)) throw error;
+  console.error('LOOM_DESKTOP_FAILED', error.message);
+  process.exit(1);
+}
+const unattendedSmoke = process.argv.includes('--unattended');
+const args = launcherArguments.filter(value => value !== '--' && value !== '--self-input' && value !== '--startup' && value !== '--production' && value !== '--unattended');
 const smoke = args[0] === '--smoke';
 const executableArg = args[smoke ? 1 : 0];
-if (args.length > (smoke ? 2 : 1) || ((selfInput || startupOnly) && !smoke) || (selfInput && startupOnly)) {
-  throw new Error('Usage: pnpm desktop:dev [absolute Electron path] [--production] (or pnpm desktop:test [absolute Electron path] [--production] [--self-input | --startup])');
+if (args.length > (smoke ? 2 : 1) || ((selfInput || startupOnly || unattendedSmoke) && !smoke) || selfInput + startupOnly + unattendedSmoke > 1 || (start && smoke)) {
+  throw new Error(`Usage: pnpm desktop:dev [absolute Electron path] [--production] [start options] (or pnpm desktop:test [absolute Electron path] [--production] [--self-input | --startup | --unattended]). ${unattended.USAGE}`);
 }
 // Use the exact package dependency by default; an explicit path remains available
 // for deliberate runtime comparisons, never an automatic version fallback.
@@ -76,6 +92,10 @@ server = await startDesktopRenderer({ root, smoke, production, signal: startupAb
   if (interrupted) throw new Error('Desktop startup interrupted; owned artifacts retired');
   const env = { ...process.env, LOOM_DESKTOP_URL: server.url, LOOM_DESKTOP_PROFILE: profile };
   if (selfInput) env.LOOM_DESKTOP_SELF_INPUT = '1';
+  // The app ends itself when this launcher is gone (a kill no handler sees, as on Windows).
+  env.LOOM_DESKTOP_LAUNCHER_PID = String(process.pid);
+  delete env.LOOM_DESKTOP_START_OPTIONS; // only this launcher's own arguments grant a start
+  if (start) env.LOOM_DESKTOP_START_OPTIONS = JSON.stringify(start);
   if (nativeAddon) env.LOOM_NATIVE_OUTPUT_ADDON = nativeAddon;
   if (nativeAddon) env.LOOM_NATIVE_INPUT_ADDON = join(nativeDirectory, 'native-input.node');
   if (nativeDirectory) env.LOOM_NATIVE_VISION_DIRECTORY = nativeDirectory;
@@ -89,7 +109,10 @@ server = await startDesktopRenderer({ root, smoke, production, signal: startupAb
   // A caller's Electron-as-Node setting must not turn the app launch into a Node process.
   if (env.ELECTRON_RUN_AS_NODE) throw new Error('Unset ELECTRON_RUN_AS_NODE before launching the desktop app');
   console.log('LOOM_DESKTOP_START', JSON.stringify({ url: env.LOOM_DESKTOP_URL, profile, smoke, production }));
-  if (smoke) {
+  if (unattendedSmoke) {
+    const { verifyUnattendedStart } = await import('./testing/unattended-start-smoke.mjs');
+    await verifyUnattendedStart({ executable, entry, env, root, onStarted: ownChild });
+  } else if (smoke) {
     const { verifyDesktop } = await import('./testing/smoke.mjs');
     await verifyDesktop({ executable, main, env, startupOnly, fixtureModules: server.fixtureModules, onStarted: ownChild });
   } else {

@@ -310,3 +310,12 @@ test('the bridge credential is one fixed question: a caller argument never reach
   assert.deepEqual(await h.api.bridgeCredential('/etc/passwd', 1234), { pid: 7, token: 'page-secret' });
   assert.deepEqual(h.calls, [['loom-bridge-credential']]);
 });
+
+test('the start is three fixed questions: the page can name no file to open (T2026b)', async () => {
+  const h = harness({ video: false });
+  h.handle(async () => null);
+  await h.api.start.take('/etc/passwd');
+  await h.api.start.showing({ file: '/etc/passwd' });
+  await h.api.start.failed(42, 'extra');
+  assert.deepEqual(h.calls, [['loom-start-take'], ['loom-start-showing'], ['loom-start-failed', '42']]);
+});

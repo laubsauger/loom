@@ -1,6 +1,8 @@
 /* global AbortController */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import process from 'node:process';
+import { fileURLToPath, URL } from 'node:url';
 import { rendererBuildOptions, rendererFixtureModules, startDesktopRenderer } from './renderer.mjs';
 import { verifyDesktop } from './testing/smoke.mjs';
 
@@ -27,6 +29,18 @@ test('cancelled startup does not build or bind a renderer server', async () => {
   cancellation.abort(reason);
   await assert.rejects(startDesktopRenderer({ root: '/must-not-be-read', smoke: true,
     production: true, signal: cancellation.signal }), error => error === reason);
+});
+
+test('the real renderer server leaves the process exit to the launcher: a SIGTERM must reach its stop (T2026b)', async () => {
+  // Vite ends the process on SIGTERM and on stdin's end; the launcher then never stops Electron.
+  const before = { term: process.listeners('SIGTERM'), end: process.stdin.listeners('end') };
+  const server = await startDesktopRenderer({ root: fileURLToPath(new URL('../../', import.meta.url)), smoke: true,
+    production: false, signal: new AbortController().signal, port: 0 });
+  try {
+    assert.match(server.url, /^http:\/\/127\.0\.0\.1:\d+\/$/);
+    assert.deepEqual(process.listeners('SIGTERM'), before.term);
+    assert.deepEqual(process.stdin.listeners('end'), before.end);
+  } finally { await server.close(); }
 });
 
 test('compiled desktop includes native HTML but excludes smoke fixtures from ordinary preview', () => {
