@@ -12,6 +12,7 @@ import {
   PHONE_DOOR_MAX_PHONES,
   createPhoneDoor,
   ensurePhoneCertificate,
+  phoneOpensslCommands,
   pickLanAddress,
   type PhoneDoor,
   type PhoneDoorOptions,
@@ -715,6 +716,26 @@ describe("the certificate: made once, kept, remade when it no longer fits (T1396
     const expiry = Date.parse(new X509Certificate(made.cert).validTo);
     const later = await ensurePhoneCertificate({ dir: certDir, ip: "192.168.1.20", now: () => expiry + 1 });
     expect(later.fingerprint).not.toBe(made.fingerprint);
+  });
+
+  it("looks for Git for Windows' openssl when PATH has none: a Windows show machine has no other", async () => {
+    // Windows ships no OpenSSL and Git for Windows keeps its own off PATH, so the door refused
+    // on the studio's box (2026-12-04) with a working openssl.exe two directories away.
+    expect(phoneOpensslCommands("win32", { ProgramFiles: "C:\\Program Files", ProgramW6432: "C:\\Program Files" })).toEqual([
+      "openssl",
+      "C:\\Program Files\\Git\\usr\\bin\\openssl.exe",
+      "C:\\Program Files\\Git\\mingw64\\bin\\openssl.exe",
+    ]);
+    expect(phoneOpensslCommands("darwin", { ProgramFiles: "C:\\Program Files" })).toEqual(["openssl"]);
+    // The order is walked: a command that does not exist is passed over, the next one makes the certificate.
+    const certDir = mkdtempSync(join(tmpdir(), "loom-phone-cert-"));
+    cleanups.push(() => rmSync(certDir, { recursive: true, force: true }));
+    const made = await ensurePhoneCertificate({ dir: certDir, ip: "192.168.1.20", openssl: ["/nonexistent/openssl", "openssl"] });
+    expect(new X509Certificate(made.cert).subjectAltName).toContain("192.168.1.20");
+    // And when none exists the refusal names every place that was tried.
+    await expect(ensurePhoneCertificate({ dir: mkdtempSync(join(tmpdir(), "loom-phone-cert-")), ip: "192.168.1.20", openssl: ["/nonexistent/a", "/nonexistent/b"] })).rejects.toThrow(
+      /\/nonexistent\/a.*PATH.*\/nonexistent\/b/,
+    );
   });
 
   it("refuses to open — never plain HTTP — when openssl is missing, and says so", async () => {

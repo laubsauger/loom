@@ -169,8 +169,8 @@ export interface PhoneCertificateOptions {
   readonly dir: string;
   /** The LAN address the certificate must name in its SAN. */
   readonly ip: string;
-  /** The `openssl` binary. Injectable so a gate can prove the refusal when it is missing. */
-  readonly openssl?: string;
+  /** The `openssl` binary, or several to try in order. Injectable so a gate can prove the refusal when it is missing. */
+  readonly openssl?: string | readonly string[];
   readonly now?: () => number;
 }
 
@@ -197,9 +197,7 @@ export async function ensurePhoneCertificate(options: PhoneCertificateOptions): 
 
   const nextKey = `${keyPath}.next`;
   const nextCert = `${certPath}.next`;
-  const openssl = options.openssl ?? "openssl";
-  try {
-    await run(openssl, [
+  const args = (): string[] => [
       "req",
       "-x509",
       "-newkey",
@@ -226,7 +224,23 @@ export async function ensurePhoneCertificate(options: PhoneCertificateOptions): 
       "basicConstraints=critical,CA:FALSE",
       "-addext",
       "keyUsage=critical,digitalSignature",
-    ]);
+  ];
+  // A named binary is the only one tried (a gate proves the refusal with it). Otherwise the
+  // first of `phoneOpensslCommands` that exists makes the certificate.
+  const commands =
+    options.openssl === undefined ? phoneOpensslCommands(process.platform, process.env) : typeof options.openssl === "string" ? [options.openssl] : options.openssl;
+  let openssl = commands[0] ?? "openssl";
+  try {
+    for (const [index, command] of commands.entries()) {
+      openssl = command;
+      try {
+        await run(command, args());
+        break;
+      } catch (error) {
+        const last = index === commands.length - 1;
+        if (!(error instanceof MissingCommand) || last) throw last && error instanceof MissingCommand ? missingOpenssl(commands) : error;
+      }
+    }
     chmodSync(nextKey, 0o600);
     renameSync(nextKey, keyPath);
     renameSync(nextCert, certPath);
@@ -262,6 +276,33 @@ function readFitting(keyPath: string, certPath: string, ip: string, now: number 
   }
 }
 
+/**
+ * The `openssl` commands to try, in order, when none was named.
+ *
+ * PATH first, everywhere. Windows ships no OpenSSL, but Git for Windows carries one beside
+ * its shell and does not put it on PATH, so a machine that cloned Loom has it: those two
+ * places follow, under each Program Files the environment names.
+ */
+export function phoneOpensslCommands(platform: string, env: Readonly<Record<string, string | undefined>>): string[] {
+  const commands = ["openssl"];
+  if (platform !== "win32") return commands;
+  const roots = [env["ProgramFiles"], env["ProgramW6432"]].filter((root): root is string => root !== undefined && root !== "");
+  for (const root of new Set(roots)) {
+    commands.push(`${root}\\Git\\usr\\bin\\openssl.exe`, `${root}\\Git\\mingw64\\bin\\openssl.exe`);
+  }
+  return commands;
+}
+
+/** `run` found no such program. */
+class MissingCommand extends Error {}
+
+function missingOpenssl(tried: readonly string[]): Error {
+  const [first, ...rest] = tried;
+  return new Error(
+    `the phone door makes its HTTPS certificate with the \`${first}\` command, and there is none on this machine's PATH${rest.length > 0 ? ` or at ${rest.join(", ")}` : ""}. Install OpenSSL (macOS ships one at /usr/bin/openssl; on Windows, Git for Windows carries one) and open the door again.`,
+  );
+}
+
 function run(file: string, args: readonly string[]): Promise<void> {
   return new Promise((resolve, reject) => {
     execFile(file, args, { timeout: 30_000 }, (error, _stdout, stderr) => {
@@ -271,11 +312,9 @@ function run(file: string, args: readonly string[]): Promise<void> {
       }
       const code = (error as NodeJS.ErrnoException).code;
       reject(
-        new Error(
-          code === "ENOENT"
-            ? `the phone door makes its HTTPS certificate with the \`${file}\` command, and there is none on this machine's PATH. Install OpenSSL (macOS ships one at /usr/bin/openssl) and open the door again.`
-            : `\`${file}\` could not make the phone door's certificate: ${String(stderr).trim() || error.message}`,
-        ),
+        code === "ENOENT"
+          ? new MissingCommand(file)
+          : new Error(`\`${file}\` could not make the phone door's certificate: ${String(stderr).trim() || error.message}`),
       );
     });
   });
