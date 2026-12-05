@@ -15,6 +15,7 @@ import type { RuntimeDiagnostic } from "@domain/types/diagnostics.ts";
 import type { NodeId, Revision } from "@domain/types/ids.ts";
 import { MCP_GRANT_LIVE_SOURCES_FLAG, MCP_HELPER_GRANT_EXPORT_COMMAND } from "../mcp/client-config.ts";
 import type { AppRuntime } from "./app-runtime.ts";
+import { readLoomTiming, timingHostOf } from "./loom-timing.ts";
 
 /**
  * The agent tool surface, constructed (B12, T220, §V39, §V42).
@@ -234,6 +235,8 @@ export function useAgentSurface(
             gpuMs: row.gpu.ms,
             cpuMs: row.cpu.ms,
           })),
+          // T2032b: where a live picture loses time: the render loop, body streams, WHIP sessions.
+          timing: readLoomTiming(timingHostOf(runtime)),
         };
       },
       // T1858b: settings from the STORE, as a save reads them (`projectDocument`).

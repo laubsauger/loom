@@ -319,3 +319,11 @@ test('the start is three fixed questions: the page can name no file to open (T20
   await h.api.start.failed(42, 'extra');
   assert.deepEqual(h.calls, [['loom-start-take'], ['loom-start-showing'], ['loom-start-failed', '42']]);
 });
+
+test('the timing line is two fixed questions: is it on, and one line of text (T2032b)', async () => {
+  const h = harness({ video: false });
+  h.handle(async () => true);
+  assert.equal(await h.api.timing.enabled('--timing'), true);
+  await h.api.timing.line({ v: 1 }, 'extra');
+  assert.deepEqual(h.calls, [['loom-timing-enabled'], ['loom-timing-line', '[object Object]']]);
+});

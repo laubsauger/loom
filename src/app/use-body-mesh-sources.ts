@@ -187,7 +187,7 @@ export function useBodyMeshSources(
     const opened: Array<{ nodeId: string; client: HmrStudioClient; clock: BodyFrameClock }> = [];
     const clockOf = clocks.current;
     // T2028b: one stream per address, whatever number of nodes name it.
-    const streams = (sessions.streams ??= createHmrStreamPool({ now: () => performance.now() }));
+    const streams = (sessions.streams ??= createHmrStreamPool({ now: () => performance.now(), wall: () => Date.now() }));
     for (const request of requestsRef.current) {
       const client = streams.open({
         url: request.url,

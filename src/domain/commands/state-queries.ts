@@ -137,6 +137,126 @@ export interface RuntimeMetricsSnapshot {
   readonly droppedTimingFrames: number;
   /** T1882b: every node that owns a pass, in node-id order. Absent where nothing measures it. */
   readonly nodes?: ReadonlyArray<NodeCostSnapshot>;
+  /** T2032b: where a live picture loses time. Absent where no frame loop runs (the headless server). */
+  readonly timing?: RuntimeTimingSnapshot;
+}
+
+/** T2032b: a window's spread, milliseconds: its median, 95th percentile and largest, over `n` samples. */
+export interface TimingSpreadSnapshot {
+  readonly n: number;
+  readonly p50: number;
+  readonly p95: number;
+  readonly max: number;
+}
+
+/**
+ * T2032b — WHERE A LIVE PICTURE LOSES TIME: the render loop, every live body stream and
+ * every WHIP session, measured where each happens and read here on demand (§V16: nothing of
+ * it is document state). A null figure is one nothing measured, never zero (§V86).
+ *
+ * Counters (`skipped`, `repeated`, `heldFrames`, …) count since the stream or node opened;
+ * the `…PerSec` beside one is its rate over the last five whole seconds. Spreads are over
+ * the last `windowSeconds`.
+ */
+export interface RuntimeTimingSnapshot {
+  readonly windowSeconds: number;
+  readonly render: {
+    /** Frames rendered in the window, a second. */
+    readonly fps: number;
+    /** The interval the project's frame rate asks for, ms. */
+    readonly targetMs: number;
+    /** Time between one rendered frame and the next. */
+    readonly intervalMs: TimingSpreadSnapshot | null;
+    /** The 95th percentile of that interval less its median: how unevenly frames came. */
+    readonly jitterMs: number | null;
+    /** Frames that came more than 1.5 target intervals after the one before (a missed refresh at least). */
+    readonly overBudget: number;
+    /** Main-thread time of a frame: values, encode, observers. */
+    readonly cpuMs: TimingSpreadSnapshot | null;
+    /** GPU extent of a frame, from timestamp queries; null where the device has none. */
+    readonly gpuMs: TimingSpreadSnapshot | null;
+    /** Timed frames in the window whose GPU timing was lost: `gpuMs` is over the others. */
+    readonly gpuTimingLost: number;
+    /** The passes dearest in GPU time: each one's mean over the frames it was among the three dearest of. */
+    readonly topPasses: ReadonlyArray<{ readonly passId: string; readonly ms: number; readonly frames: number }>;
+  };
+  /** One entry per live Body Mesh In ADDRESS (every node on it shares the socket). */
+  readonly bodies: ReadonlyArray<{
+    readonly url: string;
+    readonly connected: boolean;
+    readonly frames: number;
+    /** Pulls the sender answered with nothing new within its half second. */
+    readonly empties: number;
+    /** Frame numbers missing between arrivals: source frames that never reached Loom. */
+    readonly skipped: number;
+    readonly skippedPerSec: number;
+    readonly repeated: number;
+    /** Frame numbers that went back (a replay's loop, a restarted sender). */
+    readonly restarts: number;
+    readonly arrivalMs: TimingSpreadSnapshot | null;
+    readonly arrivalJitterMs: number | null;
+    /** A pull sent to its frame's bytes received: mostly the wait for the sender's next frame. */
+    readonly pullMs: TimingSpreadSnapshot | null;
+    /** What Loom does with an arrival on the main thread: parse, slots, every node's copy and smoothing. */
+    readonly decodeMs: TimingSpreadSnapshot | null;
+    /**
+     * Whether the sender's timestamps can be compared with this machine's wall clock: `wall`
+     * when one reads within a minute of it (the sender on this machine, or on one with a
+     * synchronised clock; an offset between two machines is in `transitMs`, `transportMs` and
+     * `bodyAgeMs` one for one), `unrelated` when the sender stamps with a clock of its own,
+     * `none` when it sends no timestamp.
+     */
+    readonly senderClock: "none" | "wall" | "unrelated";
+    /** AGE AT ARRIVAL: the camera's capture time (the sender's send or frame time when it sends none) to arrival. Only under `wall`. */
+    readonly transitMs: TimingSpreadSnapshot | null;
+    /** TRANSPORT: the sender's send time to arrival: the socket, and the page's turn to read it. Only under `wall`. */
+    readonly transportMs: TimingSpreadSnapshot | null;
+    /** HMR QUEUE: the sender's finish time to its send time, on its own clock: a finished frame waiting to be pulled. */
+    readonly queueMs: TimingSpreadSnapshot | null;
+    /** Capture to the sender picking the frame up, as it reports it. */
+    readonly cameraMs: TimingSpreadSnapshot | null;
+    /** Capture to finish on the sender's own clock, when it sends both. */
+    readonly senderMs: TimingSpreadSnapshot | null;
+    /** The sender's compute total, as it reports it. */
+    readonly computeMs: TimingSpreadSnapshot | null;
+    readonly nodes: ReadonlyArray<{
+      readonly nodeId: string;
+      readonly label: string;
+      /** Its person is in the newest frame. */
+      readonly tracked: boolean;
+      /** 1 between two samples, 2 extrapolating, 3 holding, 0 nothing yet. */
+      readonly playout: number;
+      /** The playout delay asked for (or two periods), and how long before presentation the pose shown arrived. */
+      readonly delayMs: number;
+      readonly playedMs: number;
+      /** How old the body shown is at presentation, by the sender's clock; null unless `senderClock` is `wall`. */
+      readonly bodyAgeMs: number | null;
+      /** Frames of the stream that came without this node's person while it had a pose to hold. */
+      readonly heldFrames: number;
+      readonly heldPerSec: number;
+    }>;
+  }>;
+  /** One entry per open WHIP session. Every figure is over its last sampling interval (about a second). */
+  readonly whip: ReadonlyArray<{
+    readonly nodeId: string;
+    readonly label: string;
+    readonly state: string;
+    /** Frames asked of the canvas, handed to the encoder, encoded and sent, a second. */
+    readonly requestedFps: number | null;
+    readonly sourceFps: number | null;
+    readonly encodedFps: number | null;
+    readonly sentFps: number | null;
+    /** Frames handed to the encoder that it did not encode, a second. */
+    readonly droppedFps: number | null;
+    /** Encoder time per frame, ms. */
+    readonly encodeMs: number | null;
+    /** WebRTC's `qualityLimitationReason`: none, cpu, bandwidth, other. */
+    readonly limitation: string | null;
+    /** Round trip to the server, ms. */
+    readonly rttMs: number | null;
+    readonly kbps: number | null;
+    readonly keyFrames: number | null;
+  }>;
 }
 
 export interface ProjectSnapshot {

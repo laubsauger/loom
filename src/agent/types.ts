@@ -6,6 +6,7 @@ import type { RuntimeDiagnostic } from "@domain/types/diagnostics.ts";
 import type { Revision } from "@domain/types/ids.ts";
 import type { GraphPatchOperation } from "@domain/types/patch.ts";
 import type { LoomBus } from "@domain/commands/bus.ts";
+import type { RuntimeTimingSnapshot } from "@domain/commands/state-queries.ts";
 import type { LibraryEntry } from "../examples/library-entry.ts";
 
 /**
@@ -190,6 +191,15 @@ export interface AgentRuntimeMetrics {
   }>;
   /** How many nodes own a pass in all, when `nodes` lists only the costliest. */
   readonly nodesWithPasses?: number;
+  /**
+   * T2032b: where a live picture loses time, over the last five seconds: `render` (frame
+   * interval and its jitter, frames over budget, CPU and GPU time per frame, the dearest
+   * passes), `bodies` (each live Body Mesh In address: arrival interval, skipped and repeated
+   * frames, age at arrival, transport, HMR queue, and per node the age of the body shown) and
+   * `whip` (each session's frames requested, encoded, sent and dropped a second, the
+   * encoder's limit and the round trip). Absent where no frame loop runs (the headless server).
+   */
+  readonly timing?: RuntimeTimingSnapshot;
 }
 
 /** §V60 — an image is bytes plus everything needed to interpret them. */

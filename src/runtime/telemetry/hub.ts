@@ -275,6 +275,11 @@ export interface TelemetryHub extends TelemetrySource {
    */
   noteFrame(frameIndex: number, ran?: ReadonlySet<NodeId>): void;
   /**
+   * T2032b: the main-thread time the frame last noted took, in milliseconds: values, encode
+   * and observers, as the frame loop timed it. A number in a ring, read by `timeline`.
+   */
+  noteFrameCpu(ms: number): void;
+  /**
    * T304: performance.now()-domain timestamps of recently rendered frames — the raw
    * half of the frame-clock verdict (`frame-clock.ts` judges; this only remembers).
    * Pruned to the verdict's window on every note, so it never grows.
@@ -780,6 +785,9 @@ export function createTelemetryHub(options: TelemetryHubOptions = {}): Telemetry
     },
     timeline(spanMs) {
       return timeline.window(perfNow(), spanMs);
+    },
+    noteFrameCpu(ms) {
+      timeline.noteCpu(ms);
     },
     noteFrame(frameIndex, ran) {
       framesRendered += 1;

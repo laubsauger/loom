@@ -63,6 +63,32 @@ export interface WhipMeasured {
   readonly profile: string;
 }
 
+/**
+ * T2032b — what the sender did over the last sampling interval (about a second), from the
+ * peer's own statistics (`getStats`): where a WHIP Out loses frames. Rates are differences of
+ * the browser's counters over the interval; null is a figure this browser's report does not
+ * carry, never zero.
+ */
+export interface WhipTiming {
+  /** Frames the pump asked the canvas track for, a second (the Frame rate while the loop keeps up). Null when the pump does not say. */
+  readonly requestedFps: number | null;
+  /** Frames the track handed the encoder, a second (`media-source.frames`). */
+  readonly sourceFps: number | null;
+  /** Frames the encoder finished, and frames sent, a second. */
+  readonly encodedFps: number;
+  readonly sentFps: number;
+  /** Frames handed to the encoder that it did not encode, a second: what it dropped to keep up. */
+  readonly droppedFps: number | null;
+  /** Encoder time per encoded frame, ms. */
+  readonly encodeMs: number | null;
+  /** Why the encoder is holding quality back: `none`, `cpu`, `bandwidth` or `other`; "" when the report does not say. */
+  readonly limitation: string;
+  /** Round trip to the server, ms: the receiver's report when there is one, else the connection's own. */
+  readonly rttMs: number | null;
+  /** Key frames encoded in the interval. */
+  readonly keyFrames: number;
+}
+
 export interface WhipPublisherOptions {
   readonly url: string;
   /** The caller owns the tracks. */
@@ -94,8 +120,13 @@ export interface WhipPublisher {
   readonly error: string;
   /** What the encoder sent over the last sampling interval, or null before two samples. */
   readonly measured: WhipMeasured | null;
-  /** Reads the sender's statistics; call about once a second. */
-  sample(): Promise<void>;
+  /** T2032b: the sender's frame counts and limits over the last sampling interval, or null before two samples. */
+  readonly timing: WhipTiming | null;
+  /**
+   * Reads the sender's statistics; call about once a second. T2032b: `requested` is the count,
+   * so far, of frames the caller asked its canvas track for.
+   */
+  sample(requested?: number): Promise<void>;
   /** Ends the session for good (DELETE, keepalive so it survives a page going away). */
   stop(): void;
 }
@@ -146,6 +177,8 @@ export function createWhipPublisher(options: WhipPublisherOptions, deps: WhipPub
   let stopped = false;
   let measured: WhipMeasured | null = null;
   let last: { bytes: number; at: number } | null = null;
+  let timing: WhipTiming | null = null;
+  let counted: { at: number; requested: number | undefined; source: number | undefined; encoded: number; sent: number; encodeSeconds: number | undefined; keyFrames: number } | null = null;
   const headers = (extra: Record<string, string> = {}): Record<string, string> =>
     options.token === undefined || options.token === "" ? extra : { ...extra, authorization: `Bearer ${options.token}` };
 
@@ -191,6 +224,8 @@ export function createWhipPublisher(options: WhipPublisherOptions, deps: WhipPub
     session = null;
     measured = null;
     last = null;
+    timing = null;
+    counted = null;
   };
 
   const retry = (why: string): void => {
@@ -301,14 +336,55 @@ export function createWhipPublisher(options: WhipPublisherOptions, deps: WhipPub
     get measured() {
       return measured;
     },
-    async sample() {
+    get timing() {
+      return timing;
+    },
+    async sample(requested) {
       const pc = peer;
       if (pc === null || state !== "live") return;
       const report = await pc.getStats();
       if (pc !== peer) return;
-      type Sent = { type?: string; kind?: string; codecId?: string; bytesSent?: number; framesPerSecond?: number; frameWidth?: number; frameHeight?: number };
+      type Sent = {
+        type?: string; kind?: string; codecId?: string; bytesSent?: number; framesPerSecond?: number; frameWidth?: number; frameHeight?: number;
+        framesEncoded?: number; framesSent?: number; totalEncodeTime?: number; keyFramesEncoded?: number; qualityLimitationReason?: string;
+        frames?: number; roundTripTime?: number; currentRoundTripTime?: number; nominated?: boolean; state?: string;
+      };
+      // T2032b: the counters the timing is cut from, wherever in the report they sit.
+      let source: number | undefined;
+      let receiverRtt: number | undefined;
+      let pairRtt: number | undefined;
+      report.forEach((entry: Sent) => {
+        if (entry.type === "media-source" && entry.kind === "video") source = entry.frames;
+        else if (entry.type === "remote-inbound-rtp" && entry.kind === "video") receiverRtt = entry.roundTripTime;
+        else if (entry.type === "candidate-pair" && entry.nominated === true && entry.state === "succeeded") pairRtt = entry.currentRoundTripTime;
+      });
       report.forEach((entry: Sent) => {
         if (entry.type !== "outbound-rtp" || entry.kind !== "video") return;
+        {
+          const at = deps.now();
+          const now = { at, requested, source, encoded: entry.framesEncoded ?? 0, sent: entry.framesSent ?? 0, encodeSeconds: entry.totalEncodeTime, keyFrames: entry.keyFramesEncoded ?? 0 };
+          const before = counted;
+          counted = now;
+          if (before !== null && at > before.at) {
+            const seconds = (at - before.at) / 1000;
+            const rate = (after: number | undefined, earlier: number | undefined): number | null =>
+              after === undefined || earlier === undefined ? null : (after - earlier) / seconds;
+            const encoded = now.encoded - before.encoded;
+            const sourceFps = rate(now.source, before.source);
+            const rtt = receiverRtt ?? pairRtt;
+            timing = {
+              requestedFps: rate(now.requested, before.requested),
+              sourceFps,
+              encodedFps: encoded / seconds,
+              sentFps: (now.sent - before.sent) / seconds,
+              droppedFps: sourceFps === null ? null : Math.max(0, sourceFps - encoded / seconds),
+              encodeMs: now.encodeSeconds === undefined || before.encodeSeconds === undefined || encoded <= 0 ? null : ((now.encodeSeconds - before.encodeSeconds) * 1000) / encoded,
+              limitation: entry.qualityLimitationReason ?? "",
+              rttMs: rtt === undefined ? null : rtt * 1000,
+              keyFrames: now.keyFrames - before.keyFrames,
+            };
+          }
+        }
         const codec = entry.codecId === undefined ? undefined : (report.get(entry.codecId) as { sdpFmtpLine?: string } | undefined);
         const at = deps.now();
         const bytes = entry.bytesSent ?? 0;

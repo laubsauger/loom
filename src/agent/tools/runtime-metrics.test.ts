@@ -68,4 +68,18 @@ describe("get_runtime_metrics ranks the nodes a frame is spent on", () => {
     expect(result.data).not.toHaveProperty("nodes");
     expect(result.data).not.toHaveProperty("nodesWithPasses");
   });
+
+  // T2032b: the timing report is the provider's, whole: ranking and trimming the nodes must not drop it.
+  it("hands on the provider's timing report beside the ranked nodes, and invents none where there is none", async () => {
+    const timing: NonNullable<AgentRuntimeMetrics["timing"]> = {
+      windowSeconds: 5,
+      render: { fps: 58, targetMs: 1000 / 60, intervalMs: { n: 290, p50: 16.7, p95: 33.4, max: 50 }, jitterMs: 16.7, overBudget: 12, cpuMs: null, gpuMs: null, gpuTimingLost: 0, topPasses: [] },
+      bodies: [],
+      whip: [],
+    };
+    const ranked = await getRuntimeMetrics.run({ nodes: 1 }, runtimeWith({ ...metricsWith([row("a", 1), row("b", 2)]), timing }));
+    expect(ranked.data?.timing).toEqual(timing);
+    expect(ranked.data?.nodes).toHaveLength(1);
+    expect((await getRuntimeMetrics.run({}, runtimeWith(metricsWith(undefined)))).data).not.toHaveProperty("timing");
+  });
 });

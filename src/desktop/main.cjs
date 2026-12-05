@@ -8,6 +8,7 @@ const { installFilePermissions } = require('./file-permissions.cjs');
 const { installUnloadGate } = require('./unload-gate.cjs');
 const origin = validateOrigin(process.env.LOOM_DESKTOP_URL);
 const unattended = require('./unattended-start.cjs');
+const timingLine = require('./timing-line.cjs');
 // T2026b: what the launcher was asked to start with, or null.
 const start = unattended.readStartOptions(process.env.LOOM_DESKTOP_START_OPTIONS);
 const { createMarigoldExecutor } = require('../devices/native/marigold-executor.mjs');
@@ -201,6 +202,8 @@ module.exports.startDesktop = () => {
     ended: () => { if (display && !window.isDestroyed()) permissions.revokeStartFullscreen(window.webContents); },
     sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
     print: line => console.log(line), fail, schedule: setTimeout, cancel: clearTimeout });
+  // T2032b: one LOOM_TIMING line every five seconds, when the launcher asked (--timing, or an unattended start).
+  timingLine.installTimingLine({ ipcMain, origin, enabled: timingLine.readTimingOption(process.env.LOOM_DESKTOP_TIMING), print: line => console.log(line) });
   // The window opens on the display it will fill: the viewer's full screen is this window's.
   const window = new BrowserWindow({ width: 1600, height: 1000, title: 'Loom Development', webPreferences: appPreferences,
     ...(display ? { x: display.bounds.x, y: display.bounds.y } : {}) });

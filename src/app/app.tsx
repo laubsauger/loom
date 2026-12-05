@@ -81,6 +81,7 @@ import { useAutosave } from "./use-autosave.ts";
 import { useUnsavedGuard } from "./use-unsaved-guard.ts";
 import { useStarterProject } from "./use-starter-project.ts";
 import { useDesktopStart } from "./use-desktop-start.ts";
+import { useDesktopTiming } from "./use-desktop-timing.ts";
 import type { ExampleLinkOutcome, UnrunnableRestore } from "./use-starter-project.ts";
 import { consumeExampleLink, currentExampleLink } from "./example-link-boot.ts";
 import { lastOpenedStore } from "./last-opened.ts";
@@ -1581,6 +1582,8 @@ export function App({
   // after the boot ladder above has decided, so the project the launcher named lands last.
   const markStartSaved = useRef(dirty.markSaved);
   markStartSaved.current = dirty.markSaved;
+  // T2032b: the desktop app's LOOM_TIMING line, while its launcher asked for one.
+  useDesktopTiming(runtime);
   startObserveRef.current = useDesktopStart({
     runtime,
     bootSettled: autosave.restoreChecked && sessionChecked,

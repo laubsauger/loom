@@ -180,6 +180,11 @@ contextBridge.exposeInMainWorld('loomDesktop', {
     showing: () => ipcRenderer.invoke('loom-start-showing'),
     failed: message => ipcRenderer.invoke('loom-start-failed', String(message)),
   },
+  // T2032b: the timing line. Two fixed questions: is it on, and here is one line.
+  timing: {
+    enabled: () => ipcRenderer.invoke('loom-timing-enabled'),
+    line: text => ipcRenderer.invoke('loom-timing-line', String(text)),
+  },
   preparation: {
     probe: () => ipcRenderer.invoke('loom-preparation-probe'),
     start: async request => {
