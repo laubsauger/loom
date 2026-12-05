@@ -55,6 +55,21 @@ Each entry has its date. Arithmetic that was not measured is marked as such.
 - The reference sheets of both briefs are kept in the repository for this project. They are published
   Method Studios stills and have to come out before the repository is made public.
 
+## Two performers (2026-12-05, T2029b)
+
+- **Working offline.** The Body bank (`presets_source`) has a third preset, **Take**: as Live, with
+  `body_live` and `body_b` on Source Take. Both name
+  `media/pom-pom-mirror/takes/two-people-20261204-d.loomtake` (slots 0 and 1). The take shows real
+  people, is git-ignored and lives only on the owner's machine; no frame of its camera picture goes into
+  the repository. Fixture and Live put both nodes back on Source Live.
+- `pnpm render` recalls no preset. To render a state, write a copy of the file with the presets' values
+  and `on` maps applied to the nodes and render the copy.
+- Checked: the stored file renders byte-identical to the commit before (2 s, Fixture); in the take state
+  with performer 2 on Nobody the frames at 12 s and 40 s are byte-identical to the commit before with
+  the take set by hand. Frame 0 of this file differs between two runs of the SAME file, so it is no
+  reference; warmed frames repeat.
+- Not checked: recalling Take in the app (the preset was applied by a script, not by `preset.recall`).
+
 ## Open
 
 - The list of fields HMR Studio does not yet provide has not been sent to that agent.
