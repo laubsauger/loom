@@ -4614,6 +4614,72 @@
           "nodeId": "nd_kernel_velvetskin_b",
           "portId": "in"
         }
+      },
+      "ed_voxels_00_body_sprinkle_b": {
+        "id": "ed_voxels_00_body_sprinkle_b",
+        "source": {
+          "nodeId": "nd_kbody_live_b",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_sprinkle_voxels_b",
+          "portId": "points"
+        }
+      },
+      "ed_voxels_01_sprinkle_voxels_b": {
+        "id": "ed_voxels_01_sprinkle_voxels_b",
+        "source": {
+          "nodeId": "nd_sprinkle_voxels_b",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_kernel_voxels_b",
+          "portId": "in"
+        }
+      },
+      "ed_voxels_02_body_voxels_b": {
+        "id": "ed_voxels_02_body_voxels_b",
+        "source": {
+          "nodeId": "nd_kbody_live_b",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_kernel_voxels_b",
+          "portId": "lookup"
+        }
+      },
+      "ed_voxels_03_voxels_cubes_b": {
+        "id": "ed_voxels_03_voxels_cubes_b",
+        "source": {
+          "nodeId": "nd_kernel_voxels_b",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_kernel_voxels_cubes_b",
+          "portId": "lookup"
+        }
+      },
+      "ed_voxels_04_cubes_geometry_b": {
+        "id": "ed_voxels_04_cubes_geometry_b",
+        "source": {
+          "nodeId": "nd_kernel_voxels_cubes_b",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_geometry_voxels_b",
+          "portId": "points"
+        }
+      },
+      "ed_voxels_05_mesh_geometry_b": {
+        "id": "ed_voxels_05_mesh_geometry_b",
+        "source": {
+          "nodeId": "nd_mesh_voxels",
+          "portId": "out"
+        },
+        "target": {
+          "nodeId": "nd_geometry_voxels_b",
+          "portId": "mesh"
+        }
       }
     },
     "groups": {},
@@ -8489,7 +8555,7 @@
           "environmentTaps": 1,
           "lights": "light_key light_top light_fill light_rim light_kick light_edge light_cyc light_uv_front light_uv_side light_uv_back",
           "mirrorPlane": true,
-          "scenes": "geometry_floor geometry_cyc geometry_row geometry_strip geometry_bladeback geometry_blade geometry_body geometry_velvet geometry_nap geometry_coat geometry_dust_body geometry_inner geometry_grains geometry_dust geometry_leaves geometry_scalea geometry_scaleb geometry_spheres geometry_voxels geometry_ribbons geometry_filaments geometry_silk geometry_cables_hanging geometry_cables_tethered geometry_balloons geometry_suit geometry_marshmallow geometry_balloons_body geometry_spheres_glass geometry_spheres_glint geometry_suit_pins geometry_suit_body geometry_snippets_straight geometry_snippets_cut geometry_sequins geometry_sequins_body geometry_ribbons_body geometry_fog_body geometry_fog geometry_leaves_fallen geometry_silk_body geometry_body_b geometry_coat_b geometry_velvet_b geometry_nap_b",
+          "scenes": "geometry_floor geometry_cyc geometry_row geometry_strip geometry_bladeback geometry_blade geometry_body geometry_velvet geometry_nap geometry_coat geometry_dust_body geometry_inner geometry_grains geometry_dust geometry_leaves geometry_scalea geometry_scaleb geometry_spheres geometry_voxels geometry_ribbons geometry_filaments geometry_silk geometry_cables_hanging geometry_cables_tethered geometry_balloons geometry_suit geometry_marshmallow geometry_balloons_body geometry_spheres_glass geometry_spheres_glint geometry_suit_pins geometry_suit_body geometry_snippets_straight geometry_snippets_cut geometry_sequins geometry_sequins_body geometry_ribbons_body geometry_fog_body geometry_fog geometry_leaves_fallen geometry_silk_body geometry_body_b geometry_coat_b geometry_velvet_b geometry_nap_b geometry_voxels_b",
           "shading": "physical"
         },
         "position": {
@@ -17734,7 +17800,7 @@
         "id": "nd_mv_render_mv",
         "label": "render_mv",
         "parameters": {
-          "scenes": "geometry_mv_floor geometry_mv_tape geometry_mv_tubes geometry_body geometry_velvet geometry_nap geometry_coat geometry_dust_body geometry_inner geometry_grains geometry_dust geometry_leaves geometry_scalea geometry_scaleb geometry_spheres geometry_voxels geometry_ribbons geometry_filaments geometry_silk geometry_cables_hanging geometry_cables_tethered geometry_balloons geometry_suit geometry_marshmallow geometry_balloons_body geometry_spheres_glass geometry_spheres_glint geometry_suit_pins geometry_suit_body geometry_snippets_straight geometry_snippets_cut geometry_sequins geometry_sequins_body geometry_ribbons_body geometry_fog_body geometry_fog geometry_leaves_fallen geometry_silk_body geometry_body_b geometry_coat_b geometry_velvet_b geometry_nap_b",
+          "scenes": "geometry_mv_floor geometry_mv_tape geometry_mv_tubes geometry_body geometry_velvet geometry_nap geometry_coat geometry_dust_body geometry_inner geometry_grains geometry_dust geometry_leaves geometry_scalea geometry_scaleb geometry_spheres geometry_voxels geometry_ribbons geometry_filaments geometry_silk geometry_cables_hanging geometry_cables_tethered geometry_balloons geometry_suit geometry_marshmallow geometry_balloons_body geometry_spheres_glass geometry_spheres_glint geometry_suit_pins geometry_suit_body geometry_snippets_straight geometry_snippets_cut geometry_sequins geometry_sequins_body geometry_ribbons_body geometry_fog_body geometry_fog geometry_leaves_fallen geometry_silk_body geometry_body_b geometry_coat_b geometry_velvet_b geometry_nap_b geometry_voxels_b",
           "camera": "camera_mv",
           "lights": "light_mv_top light_mv_key light_mv_rim_l light_mv_rim_r",
           "ambientColor": [
@@ -19684,9 +19750,9 @@
           "curve": "smooth",
           "morph": 0,
           "morphs": "{\n  \"version\": 1,\n  \"records\": []\n}\n",
-          "presets": "{\n  \"version\": 1,\n  \"presets\": [\n    {\n      \"name\": \"Nobody\",\n      \"values\": {},\n      \"on\": {\n        \"geometry_body_b\": false,\n        \"geometry_coat_b\": false,\n        \"geometry_velvet_b\": false,\n        \"geometry_nap_b\": false\n      },\n      \"recalls\": [],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Combed_Fur\",\n      \"values\": {\n        \"kernel_guides_b\": {\n          \"lift\": 0.12,\n          \"openLift\": 0.35,\n          \"droop\": 0.2,\n          \"hold\": 200.0,\n          \"holdReach\": 0.5,\n          \"bend\": 60.0,\n          \"length\": 0.08,\n          \"damping\": 4.8,\n          \"gravity\": 9.81\n        },\n        \"kernel_hairs_b\": {\n          \"colorful\": 0,\n          \"tipColor\": [\n            0.32,\n            0.33,\n            0.36\n          ],\n          \"rootColor\": [\n            0.05,\n            0.05,\n            0.055\n          ],\n          \"clump\": 0.65,\n          \"frizz\": 0.0015,\n          \"under\": 0.4,\n          \"underDark\": 0.6,\n          \"radius\": 2.2,\n          \"strays\": 0.04,\n          \"lengthVary\": 0.25\n        },\n        \"kernel_roots_b\": {\n          \"forearms\": 0.1,\n          \"hands\": 0.45,\n          \"feet\": 0.5\n        },\n        \"geometry_coat_b\": {\n          \"scale\": {\n            \"bindings\": {\n              \"map\": {\n                \"attribute\": \"width\",\n                \"kind\": \"map\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 0.0022\n              }\n            },\n            \"mode\": \"map\"\n          },\n          \"minPixelWidth\": 1\n        },\n        \"material_fur_b\": {\n          \"roughness\": 0.32,\n          \"specular\": 0.4,\n          \"shadowAbsorption\": 40\n        },\n        \"material_skin_b\": {\n          \"color\": [\n            0.1,\n            0.1,\n            0.11,\n            1\n          ]\n        }\n      },\n      \"on\": {\n        \"geometry_body_b\": true,\n        \"geometry_coat_b\": true,\n        \"geometry_velvet_b\": false,\n        \"geometry_nap_b\": false\n      },\n      \"recalls\": [],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Long_PomPom\",\n      \"values\": {\n        \"kernel_guides_b\": {\n          \"lift\": 0.5,\n          \"openLift\": 0.75,\n          \"droop\": 1.1,\n          \"hold\": 50.0,\n          \"holdReach\": 0.25,\n          \"bend\": 2.5,\n          \"length\": 0.28,\n          \"damping\": 4.8,\n          \"gravity\": 9.81\n        },\n        \"kernel_hairs_b\": {\n          \"colorful\": 1,\n          \"tipColor\": [\n            0.42,\n            0.43,\n            0.47\n          ],\n          \"rootColor\": [\n            0.25,\n            0.06,\n            0.2\n          ],\n          \"clump\": 0.2,\n          \"frizz\": 0.008,\n          \"under\": 0.4,\n          \"underDark\": 0.8,\n          \"radius\": 2.2,\n          \"strays\": 0.2,\n          \"lengthVary\": 0.3\n        },\n        \"kernel_roots_b\": {\n          \"forearms\": 0.35,\n          \"hands\": 1,\n          \"feet\": 0.8\n        },\n        \"geometry_coat_b\": {\n          \"scale\": {\n            \"bindings\": {\n              \"map\": {\n                \"attribute\": \"width\",\n                \"kind\": \"map\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 0.0022\n              }\n            },\n            \"mode\": \"map\"\n          },\n          \"minPixelWidth\": 1.5\n        },\n        \"material_fur_b\": {\n          \"roughness\": 0.42,\n          \"specular\": 0.222817,\n          \"shadowAbsorption\": 55\n        },\n        \"material_skin_b\": {\n          \"color\": [\n            0.25,\n            0.06,\n            0.2,\n            1\n          ]\n        }\n      },\n      \"on\": {\n        \"geometry_body_b\": true,\n        \"geometry_coat_b\": true,\n        \"geometry_velvet_b\": false,\n        \"geometry_nap_b\": false\n      },\n      \"recalls\": [],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Velvet_Pile\",\n      \"values\": {},\n      \"on\": {\n        \"geometry_body_b\": false,\n        \"geometry_coat_b\": false,\n        \"geometry_velvet_b\": true,\n        \"geometry_nap_b\": true\n      },\n      \"recalls\": [],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    }\n  ]\n}\n",
+          "presets": "{\n  \"version\": 1,\n  \"presets\": [\n    {\n      \"name\": \"Nobody\",\n      \"values\": {},\n      \"on\": {\n        \"geometry_body_b\": false,\n        \"geometry_coat_b\": false,\n        \"geometry_velvet_b\": false,\n        \"geometry_nap_b\": false,\n        \"geometry_voxels_b\": false\n      },\n      \"recalls\": [],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Combed_Fur\",\n      \"values\": {\n        \"kernel_guides_b\": {\n          \"lift\": 0.12,\n          \"openLift\": 0.35,\n          \"droop\": 0.2,\n          \"hold\": 200.0,\n          \"holdReach\": 0.5,\n          \"bend\": 60.0,\n          \"length\": 0.08,\n          \"damping\": 4.8,\n          \"gravity\": 9.81\n        },\n        \"kernel_hairs_b\": {\n          \"colorful\": 0,\n          \"tipColor\": [\n            0.32,\n            0.33,\n            0.36\n          ],\n          \"rootColor\": [\n            0.05,\n            0.05,\n            0.055\n          ],\n          \"clump\": 0.65,\n          \"frizz\": 0.0015,\n          \"under\": 0.4,\n          \"underDark\": 0.6,\n          \"radius\": 2.2,\n          \"strays\": 0.04,\n          \"lengthVary\": 0.25\n        },\n        \"kernel_roots_b\": {\n          \"forearms\": 0.1,\n          \"hands\": 0.45,\n          \"feet\": 0.5\n        },\n        \"geometry_coat_b\": {\n          \"scale\": {\n            \"bindings\": {\n              \"map\": {\n                \"attribute\": \"width\",\n                \"kind\": \"map\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 0.0022\n              }\n            },\n            \"mode\": \"map\"\n          },\n          \"minPixelWidth\": 1\n        },\n        \"material_fur_b\": {\n          \"roughness\": 0.32,\n          \"specular\": 0.4,\n          \"shadowAbsorption\": 40\n        },\n        \"material_skin_b\": {\n          \"color\": [\n            0.1,\n            0.1,\n            0.11,\n            1\n          ]\n        }\n      },\n      \"on\": {\n        \"geometry_body_b\": true,\n        \"geometry_coat_b\": true,\n        \"geometry_velvet_b\": false,\n        \"geometry_nap_b\": false,\n        \"geometry_voxels_b\": false\n      },\n      \"recalls\": [],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Long_PomPom\",\n      \"values\": {\n        \"kernel_guides_b\": {\n          \"lift\": 0.5,\n          \"openLift\": 0.75,\n          \"droop\": 1.1,\n          \"hold\": 50.0,\n          \"holdReach\": 0.25,\n          \"bend\": 2.5,\n          \"length\": 0.28,\n          \"damping\": 4.8,\n          \"gravity\": 9.81\n        },\n        \"kernel_hairs_b\": {\n          \"colorful\": 1,\n          \"tipColor\": [\n            0.42,\n            0.43,\n            0.47\n          ],\n          \"rootColor\": [\n            0.25,\n            0.06,\n            0.2\n          ],\n          \"clump\": 0.2,\n          \"frizz\": 0.008,\n          \"under\": 0.4,\n          \"underDark\": 0.8,\n          \"radius\": 2.2,\n          \"strays\": 0.2,\n          \"lengthVary\": 0.3\n        },\n        \"kernel_roots_b\": {\n          \"forearms\": 0.35,\n          \"hands\": 1,\n          \"feet\": 0.8\n        },\n        \"geometry_coat_b\": {\n          \"scale\": {\n            \"bindings\": {\n              \"map\": {\n                \"attribute\": \"width\",\n                \"kind\": \"map\"\n              },\n              \"static\": {\n                \"kind\": \"static\",\n                \"value\": 0.0022\n              }\n            },\n            \"mode\": \"map\"\n          },\n          \"minPixelWidth\": 1.5\n        },\n        \"material_fur_b\": {\n          \"roughness\": 0.42,\n          \"specular\": 0.222817,\n          \"shadowAbsorption\": 55\n        },\n        \"material_skin_b\": {\n          \"color\": [\n            0.25,\n            0.06,\n            0.2,\n            1\n          ]\n        }\n      },\n      \"on\": {\n        \"geometry_body_b\": true,\n        \"geometry_coat_b\": true,\n        \"geometry_velvet_b\": false,\n        \"geometry_nap_b\": false,\n        \"geometry_voxels_b\": false\n      },\n      \"recalls\": [],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Velvet_Pile\",\n      \"values\": {},\n      \"on\": {\n        \"geometry_body_b\": false,\n        \"geometry_coat_b\": false,\n        \"geometry_velvet_b\": true,\n        \"geometry_nap_b\": true,\n        \"geometry_voxels_b\": false\n      },\n      \"recalls\": [],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    },\n    {\n      \"name\": \"Voxels\",\n      \"values\": {},\n      \"on\": {\n        \"geometry_body_b\": false,\n        \"geometry_coat_b\": false,\n        \"geometry_velvet_b\": false,\n        \"geometry_nap_b\": false,\n        \"geometry_voxels_b\": true\n      },\n      \"recalls\": [],\n      \"morph\": {\n        \"seconds\": 0,\n        \"curve\": \"linear\"\n      }\n    }\n  ]\n}\n",
           "select": "",
-          "targets": "kernel_guides_b.lift kernel_guides_b.openLift kernel_guides_b.droop kernel_guides_b.hold kernel_guides_b.holdReach kernel_guides_b.bend kernel_guides_b.length kernel_guides_b.damping kernel_guides_b.gravity kernel_hairs_b.colorful kernel_hairs_b.tipColor kernel_hairs_b.rootColor kernel_hairs_b.clump kernel_hairs_b.frizz kernel_hairs_b.under kernel_hairs_b.underDark kernel_hairs_b.radius kernel_hairs_b.strays kernel_hairs_b.lengthVary kernel_roots_b.forearms kernel_roots_b.hands kernel_roots_b.feet geometry_coat_b.scale geometry_coat_b.minPixelWidth material_fur_b.roughness material_fur_b.specular material_fur_b.shadowAbsorption material_skin_b.color geometry_body_b.@on geometry_coat_b.@on geometry_velvet_b.@on geometry_nap_b.@on"
+          "targets": "kernel_guides_b.lift kernel_guides_b.openLift kernel_guides_b.droop kernel_guides_b.hold kernel_guides_b.holdReach kernel_guides_b.bend kernel_guides_b.length kernel_guides_b.damping kernel_guides_b.gravity kernel_hairs_b.colorful kernel_hairs_b.tipColor kernel_hairs_b.rootColor kernel_hairs_b.clump kernel_hairs_b.frizz kernel_hairs_b.under kernel_hairs_b.underDark kernel_hairs_b.radius kernel_hairs_b.strays kernel_hairs_b.lengthVary kernel_roots_b.forearms kernel_roots_b.hands kernel_roots_b.feet geometry_coat_b.scale geometry_coat_b.minPixelWidth material_fur_b.roughness material_fur_b.specular material_fur_b.shadowAbsorption material_skin_b.color geometry_body_b.@on geometry_coat_b.@on geometry_velvet_b.@on geometry_nap_b.@on geometry_voxels_b.@on"
         },
         "position": {
           "x": -960,
@@ -19945,6 +20011,222 @@
           "y": -3480
         },
         "type": "pointKernel"
+      },
+      "nd_geometry_voxels_b": {
+        "definitionVersion": 1,
+        "id": "nd_geometry_voxels_b",
+        "label": "geometry_voxels_b",
+        "parameters": {
+          "group": "p.draw > 0.5",
+          "material": "material_voxels",
+          "mode": "instances",
+          "scale": {
+            "bindings": {
+              "map": {
+                "attribute": "size",
+                "kind": "map"
+              },
+              "static": {
+                "kind": "static",
+                "value": 1
+              }
+            },
+            "mode": "map"
+          },
+          "shape": "mesh",
+          "tint": {
+            "bindings": {
+              "map": {
+                "attribute": "tint",
+                "kind": "map"
+              },
+              "static": {
+                "kind": "static",
+                "value": [
+                  1,
+                  1,
+                  1,
+                  1
+                ]
+              }
+            },
+            "mode": "map"
+          }
+        },
+        "position": {
+          "x": 640,
+          "y": -4080
+        },
+        "type": "geometry",
+        "ui": {
+          "bypassed": true
+        }
+      },
+      "nd_kernel_voxels_cubes_b": {
+        "definitionVersion": 1,
+        "id": "nd_kernel_voxels_cubes_b",
+        "label": "kernel_voxels_cubes_b",
+        "parameters": {
+          "attributes": "[{\"name\":\"position\",\"type\":\"vec3f\",\"default\":[0,0,0],\"semantic\":\"position\"},{\"name\":\"id\",\"type\":\"u32\",\"default\":[0],\"semantic\":\"id\"},{\"name\":\"tint\",\"type\":\"vec4f\",\"default\":[1,1,1,1]},{\"name\":\"leftAt\",\"type\":\"vec3f\",\"default\":[0,0,0]},{\"name\":\"src\",\"type\":\"u32\",\"default\":[0]},{\"name\":\"kind\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"draw\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"size\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"size0\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"leftSize\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"leftHold\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"hold\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"age\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"leftSpeed\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"speed0\",\"type\":\"f32\",\"default\":[0]}]",
+          "capacity": 56768,
+          "decay": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('slider_voxels_decay').chan.decay"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.2
+              }
+            },
+            "mode": "expression"
+          },
+          "kernel": "// WHAT IS DRAWN of the voxel figure: the cubes of the cells the body is in, and the cubes of the\n// cells it has just left, shrinking away. One pool, two populations.\n// CELLS: the first points, one per sample of kernel_voxels (Lookup), immortal (kind 0). Each\n// shows its sample's cube when that sample owns its cell (draw 1), and nothing otherwise; on\n// the frame its sample hands on a cell it has left (trail), it emits one child.\n// TRAILS: everything born (kind 1). A child arrives as its emitter's copy, and the spawn hook\n// puts it on the cell that was left at 0.97 of the cube's size (so a cube the cell still shows\n// covers it whole). It stays whole for its sample's Hold (kernel_voxels' Lag, longest at the\n// hands: the staircase behind a fast limb), then shrinks to nothing over Decay seconds and dies;\n// it dies at once when its sample lands somewhere with no trail (a discontinuity, a change of\n// Cell).\n// POOL: capacity = the samples and room for the trails of a quick turn; a birth that does not\n// fit is dropped (the node counts it), nothing already shrinking is cut short.\nstruct Params {\n  decay: f32, // @default 0.2  Seconds a cube of a cell the body has left takes to shrink away.\n  reach: f32, // @default 0.6  looks-motion (apply-voxels.py): the furthest, in metres, a trail strings out behind the sample that left it: a trail's whole life (its Hold and Decay) is cut to Reach / the speed it was left at.\n}\n\nstruct Lookup {\n  position: vec3f,\n  tint: vec4f,\n  size: f32,\n  owner: f32,\n  trail: f32,\n  cold: f32,\n  leftAt: vec3f,\n  leftSize: f32,\n  hold: f32,\n  vel: vec3f,\n}\n\nfn process(p: Point, ctx: PointCtx) -> Point {\n  var q = p;\n  if (ctx.firstRun == 1u) {\n    q.id = ctx.index;\n    q.spawnCount = 0u;\n    q.src = ctx.index;\n    q.kind = 0.0;\n    q.draw = 0.0;\n    q.size = 0.0;\n    q.age = 0.0;\n    if (ctx.index >= ctx.lookup.count) { q.alive = 0u; return q; }\n  }\n  let v = lookupAt(q.src);\n  if (q.kind < 0.5) {\n    // A CELL.\n    q.position = v.position;\n    q.tint = v.tint;\n    q.size = v.size;\n    q.draw = select(0.0, 1.0, v.owner > 0.5 && v.size > 0.0);\n    q.leftAt = v.leftAt;\n    q.leftSize = v.leftSize;\n    q.leftHold = v.hold;\n    q.leftSpeed = length(v.vel);\n    q.spawnCount = select(0u, 1u, v.trail > 0.5);\n    return q;\n  }\n  // A TRAIL.\n  q.spawnCount = 0u;\n  q.age += ctx.delta;\n  // looks-motion (apply-voxels.py): a trail spans at most Reach behind the sample that left it, so its whole\n  // life is cut to Reach / the speed it was left at: a kick or a fall strings out a short staircase, not a smear.\n  let span = min(1.0, ctx.params.reach / max(q.speed0 * (q.hold + ctx.params.decay), 1e-6));\n  let u = max(q.age - q.hold * span, 0.0) / max(ctx.params.decay * span, 1e-3);\n  if (u >= 1.0 || v.cold > 0.5) { q.alive = 0u; q.draw = 0.0; return q; }\n  q.size = q.size0 * (1.0 - u);\n  q.draw = 1.0;\n  return q;\n}\n",
+          "spawn": "// A newborn arrives as its cell's copy, on the frame its sample left that cell: here it becomes\n// that cell's cube, a little smaller than the cube was, in the cube's colour, held whole for its\n// sample's Hold, then shrinking.\nfn spawn(child: Point, ctx: PointCtx) -> Point {\n  var q = child;\n  q.kind = 1.0;\n  q.position = child.leftAt;\n  q.size0 = child.leftSize;\n  q.size = child.leftSize;\n  q.hold = child.leftHold;\n  q.speed0 = child.leftSpeed;\n  q.age = 0.0;\n  q.draw = 1.0;\n  return q;\n}\n"
+        },
+        "position": {
+          "x": 480,
+          "y": -4080
+        },
+        "type": "pointKernelAdvanced"
+      },
+      "nd_kernel_voxels_b": {
+        "definitionVersion": 1,
+        "id": "nd_kernel_voxels_b",
+        "label": "kernel_voxels_b",
+        "parameters": {
+          "attributes": "[{\"name\":\"position\",\"type\":\"vec3f\",\"default\":[0,0,0],\"semantic\":\"position\"},{\"name\":\"prim\",\"type\":\"vec4u\",\"default\":[0,0,0,0]},{\"name\":\"primuv\",\"type\":\"vec3f\",\"default\":[0,0,0]},{\"name\":\"rest\",\"type\":\"vec3f\",\"default\":[0,0,0]},{\"name\":\"skin\",\"type\":\"vec3f\",\"default\":[0,0,0]},{\"name\":\"lag\",\"type\":\"vec3f\",\"default\":[0,0,0]},{\"name\":\"vel\",\"type\":\"vec3f\",\"default\":[0,0,0]},{\"name\":\"cell\",\"type\":\"vec3f\",\"default\":[0,0,0]},{\"name\":\"left\",\"type\":\"vec3f\",\"default\":[0,0,0]},{\"name\":\"leftAt\",\"type\":\"vec3f\",\"default\":[0,0,0]},{\"name\":\"searched\",\"type\":\"vec3f\",\"default\":[0,0,0]},{\"name\":\"tint\",\"type\":\"vec4f\",\"default\":[1,1,1,1]},{\"name\":\"n0\",\"type\":\"vec4u\",\"default\":[0,0,0,0]},{\"name\":\"n1\",\"type\":\"vec4u\",\"default\":[0,0,0,0]},{\"name\":\"n2\",\"type\":\"vec4u\",\"default\":[0,0,0,0]},{\"name\":\"age\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"size\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"leftSize\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"hold\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"owner\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"wasOwner\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"valid\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"leaving\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"trail\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"cold\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"gen\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"cellSeen\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"stage\",\"type\":\"f32\",\"default\":[0]},{\"name\":\"enter\",\"type\":\"u32\",\"default\":[0]},{\"name\":\"ownEnter\",\"type\":\"u32\",\"default\":[0]},{\"name\":\"ownId\",\"type\":\"u32\",\"default\":[0]}]",
+          "capacity": 24000,
+          "cell": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('slider_voxels_cell').chan.cell"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.035
+              }
+            },
+            "mode": "expression"
+          },
+          "colorA": [
+            0.86,
+            0.64,
+            0.46
+          ],
+          "colorB": [
+            0.8,
+            0.13,
+            0.08
+          ],
+          "colorC": [
+            0.94,
+            0.6,
+            0.06
+          ],
+          "colorD": [
+            0.08,
+            0.2,
+            0.55
+          ],
+          "colorE": [
+            0.04,
+            0.04,
+            0.05
+          ],
+          "colorF": [
+            0.1,
+            0.055,
+            0.03
+          ],
+          "generation": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('expression_generation_b').chan.generation"
+              },
+              "static": {
+                "kind": "static",
+                "value": -1
+              }
+            },
+            "mode": "expression"
+          },
+          "iterations": 5,
+          "kernel": "// THE BODY AS A FIGURE OF CUBES ON THE WORLD'S GRID (NEXT-LOOKS.md section 7, V1). One point per\n// SAMPLE of the skin: the Sprinkle upstream scatters them by area (prim = three vertex slots,\n// primuv = their weights) and each reads its triangle in the posed body (Lookup) every frame.\n// A cube stands in every cell of the grid a sample is in. The grid is the world's, cells Cell\n// metres on a side, its origin on the floor (the bottom layer stands on it); several samples\n// share a cell, and ONE of them, the cell's OWNER, draws its cube.\n//\n// Each run of a frame (Iterations runs; run 0 moves, the rest elect):\n//   run 0  each sample reads its skin point and is in the cell its skin is in NOW (voxels2,\n//          2026-12-03: it used to follow the skin on a spring, Lag behind, so in the quick\n//          turn the cubes stood up to 41 cm behind the body and only 40 % of the cells the\n//          body was in held a cube: the figure thinned to a halftone of trail). It moves to\n//          the next cell only once it is Hysteresis past its cell's border (and the skin\n//          point past a Still deadband), so nothing flickers at a border. A sample that\n//          reaches a new cell is the newest there. THE LAG is now how long a cell the body\n//          has LEFT keeps its whole cube before it shrinks (Lag, growing from the trunk out to\n//          the hands, feet and head by Lag Spread): a fast limb still strings out a staircase\n//          of cubes behind it, as long as the spring's was, while the body itself is whole.\n//   1..    THE ELECTION. Each sample keeps the best KEY it knows of in its cell: the earliest\n//          frame of arrival, then the lowest number. It starts with its own, and each run takes\n//          the best of its 12 nearest neighbours' (nearest on the body in the groom frame, found\n//          once) that are in the same cell. After a few runs every sample of a cell knows its\n//          best: the one whose own key it is owns the cube. The earliest arrival owns, so a\n//          sample passing through an occupied cell never takes it over: a cube keeps its size\n//          and colour until the body leaves it.\n//   last   a sample that owned its cell last frame and has left it, with none of its neighbours\n//          left in it, hands that cell on as a TRAIL: kernel_voxels_cubes holds it whole for the\n//          sample's `hold`, then shrinks it away. A sample that reaches a cell a neighbour was\n//          in last frame (whose cube was showing) takes it at full size; a cell that was empty\n//          grows in over Grow seconds.\n// A cell whose samples the election cannot connect (two patches of skin in one cell, a sample\n// whose neighbours are all in other cells) draws two cubes: each a little larger by the\n// sample's rank (up to 1 %), so the larger wins the depth test whole and the two never fight.\n// Everything is read in the GROOM FRAME where it is a place on the body (`canon`, the fixture's\n// rest pose in metres, whatever body is wired): the paint and the neighbours. The neighbour\n// search (every pair, 24,000 samples: 7.4 ms on Dawn in one frame) is spread over SEARCH_FRAMES\n// frames from the switch-in, an eighth of the samples a frame; until it ends the election runs\n// on the neighbours found so far (a cell it cannot connect yet draws two cubes, as above). A change of\n// `generation` (the live body's discontinuities), a jump of a skin point past Snap in one frame,\n// a change of Cell and the first frame each land the samples where the skin is, with no trail.\nstruct Params {\n  cell: f32,       // @default 0.035  Edge of a grid cell, in metres. The grid is the world's, its origin on the floor.\n  fill: f32,       // @default 0.94  Share of its cell a cube fills: the rest is the dark seam between cubes.\n  hysteresis: f32, // @default 0.15  How far past its cell's border (a share of the cell) a sample goes before it moves to the next cell.\n  lag: f32,        // @default 0.08  Seconds a cell the body has left keeps its whole cube before it starts to shrink (Decay on kernel_voxels_cubes), halfway out on the body: the staircase a fast limb strings out behind it. 0: it shrinks at once.\n  lagSpread: f32,  // @default 0.4  How much longer the hands, feet and head hold than the trunk, as a share either way of Lag: a fast limb's staircase is the longest.\n  still: f32,      // @default 0.1  Deadband of the skin point, as a share of the cell: a skin point that moves less than this from where it was last tracked is not moved (live tracking's jitter switches no cube).\n  grow: f32,       // @default 0.06  Seconds a cube in a cell that was empty takes to grow to full size; quicker when the body crosses the cell quicker.\n  snap: f32,       // @default 0.5  A skin point that jumps further than this in one frame, in metres, is a discontinuity: it lands where it is, with no trail.\n  generation: f32, // @default -1  The body's generation: a change lands every sample at the current pose, with no trail (the first-run path). Static until the reset route (SPEC T1942b) binds it to op('expression_generation_b').chan.generation.\n  colorA: vec3f,   // @default [0.86, 0.64, 0.46]  Skin: face, neck and hands.\n  colorB: vec3f,   // @default [0.8, 0.13, 0.08]  The shirt: chest, back and arms to the wrist.\n  colorC: vec3f,   // @default [0.94, 0.6, 0.06]  The belt, round the waist.\n  colorD: vec3f,   // @default [0.08, 0.2, 0.55]  The trousers: hips and legs.\n  colorE: vec3f,   // @default [0.04, 0.04, 0.05]  Shoes.\n  colorF: vec3f,   // @default [0.1, 0.055, 0.03]  Hair: the back and the top of the head, so a turn reads.\n  uv: f32,         // @default 0 @choice  Black Light (presets_blacklight): 1 paints each cube with its paint as fluorescent paint (uvPaint) instead of its room colour.\n  dyePink: vec3f,  // @default [1.0, 0.06, 0.42]  Black Light: what a red or magenta paint glows: fluorescent pink.\n  dyeOrange: vec3f, // @default [1.0, 0.33, 0.02]  Black Light: an orange paint: fluorescent orange.\n  dyeYellow: vec3f, // @default [1.0, 0.82, 0.02]  Black Light: a yellow paint: fluorescent yellow.\n  dyeGreen: vec3f, // @default [0.62, 1.0, 0.04]  Black Light: a green paint: chartreuse.\n  dyeCyan: vec3f,  // @default [0.04, 0.9, 1.0]  Black Light: a cyan paint: cyan.\n  dyeBlue: vec3f,  // @default [0.2, 0.42, 1.0]  Black Light: a blue or violet paint: brightener blue.\n  dyeWhite: vec3f, // @default [0.3, 0.48, 1.0]  Black Light: a pale, unsaturated paint (white, plaster): white paint with an optical brightener, as much as it is light.\n}\n\nstruct Lookup {\n  position: vec3f,\n  canon: vec3f,\n}\n\n// Frames the neighbour search is spread over from the switch-in (at most 16).\nconst SEARCH_FRAMES: u32 = 8u;\n\nfn hash1(n: u32) -> f32 {\n  var h = (n + 1u) * 2654435761u;\n  h = (h ^ (h >> 15u)) * 2246822519u;\n  h = (h ^ (h >> 13u)) * 3266489917u;\n  return f32((h ^ (h >> 16u)) >> 8u) * (1.0 / 16777216.0);\n}\n\nfn toSegment(p: vec3f, a: vec3f, b: vec3f) -> f32 {\n  let ab = b - a;\n  let t = clamp(dot(p - a, ab) / dot(ab, ab), 0.0, 1.0);\n  return length(p - (a + ab * t));\n}\n\n// THE PAINT: one flat colour per region of the body, in the groom frame (the fixture's rest\n// pose; the segments are its joints, mirrored across x = 0), so a colour stays with its place\n// on the body however the cubes switch: a figure dressed in a few flat colours, the hair on\n// the back of the head so its front and back read.\nfn paintAt(rest: vec3f, P: Params) -> vec3f {\n  let m = vec3f(abs(rest.x), rest.y, rest.z);\n  var c = P.colorB;\n  if (m.y < 1.0) { c = P.colorC; }\n  if (m.y < 0.92) { c = P.colorD; }\n  var best = toSegment(m, vec3f(0.0, 1.4, 0.02), vec3f(0.0, 0.94, 0.0)) - 0.15;\n  let dHead = min(toSegment(m, vec3f(0.0, 1.47, 0.0), vec3f(0.0, 1.56, 0.01)) - 0.065, toSegment(m, vec3f(0.0, 1.61, 0.035), vec3f(0.0, 1.66, 0.04)) - 0.1);\n  if (dHead < best && m.y > 1.46) {\n    best = dHead;\n    c = P.colorA;\n    // The hair: behind the ears and over the crown.\n    if (m.y > 1.58 && (m.z < 0.005 + (m.y - 1.58) * 0.4 || m.y > 1.715)) { c = P.colorF; }\n  }\n  let dUpper = toSegment(m, vec3f(0.187, 1.401, 0.019), vec3f(0.355, 1.207, 0.018)) - 0.055;\n  if (dUpper < best) { best = dUpper; c = P.colorB; }\n  let dFore = toSegment(m, vec3f(0.355, 1.207, 0.018), vec3f(0.49, 1.08, 0.21)) - 0.045;\n  if (dFore < best) { best = dFore; c = P.colorB; }\n  let dHand = toSegment(m, vec3f(0.49, 1.08, 0.21), vec3f(0.53, 1.0, 0.36)) - 0.04;\n  if (dHand < best) { best = dHand; c = P.colorA; }\n  let dLeg = min(toSegment(m, vec3f(0.109, 0.936, -0.006), vec3f(0.152, 0.506, 0.028)) - 0.085, toSegment(m, vec3f(0.152, 0.506, 0.028), vec3f(0.197, 0.072, 0.015)) - 0.055);\n  if (dLeg < best && m.y < 0.9) { best = dLeg; c = P.colorD; }\n  let dFoot = toSegment(m, vec3f(0.197, 0.05, -0.03), vec3f(0.2, 0.03, 0.17)) - 0.05;\n  if (dFoot < best && m.y < 0.13) { best = dFoot; c = P.colorE; }\n  return c;\n}\n\nfn neighbour(p: Point, k: u32) -> u32 {\n  if (k < 4u) { return p.n0[k]; }\n  if (k < 8u) { return p.n1[k - 4u]; }\n  return p.n2[k - 8u];\n}\n\nfn earlier(e0: u32, i0: u32, e1: u32, i1: u32) -> bool {\n  return e0 < e1 || (e0 == e1 && i0 < i1);\n}\n\n// BLACK LIGHT (presets_blacklight) >>> pieces\n// THE PAINT UNDER UV TUBES: a paint's hue picks the fluorescent pigment of its family (red and magenta\n// pink, orange, yellow, green chartreuse, cyan, blue and violet the brightener), as much as the paint is\n// saturated; what is unsaturated is white paint with a brightener, as much as it is white (its darkest\n// channel); a dark paint (shoes, hair) carries none, and a muted one (skin) little of either. Keyed on the\n// paint, so a paint bank (presets_voxels) keeps working: Dressed glows in its clothes, Plaster all brightener.\n// The paint is judged as it is seen (display values; the colours reach the kernel in linear light).\nfn uvPaint(linear: vec3f, P: Params) -> vec3f {\n  let c = pow(max(linear, vec3f(0.0)), vec3f(1.0 / 2.2));\n  let hi = max(c.r, max(c.g, c.b));\n  let lo = min(c.r, min(c.g, c.b));\n  let span = hi - lo;\n  let sat = span / max(hi, 1e-4);\n  var h = 0.0;\n  if (span > 1e-4) {\n    if (hi == c.r) { h = fract((c.g - c.b) / span / 6.0); }\n    else if (hi == c.g) { h = ((c.b - c.r) / span + 2.0) / 6.0; }\n    else { h = ((c.r - c.g) / span + 4.0) / 6.0; }\n  }\n  var dye = P.dyePink;\n  if (h >= 0.035 && h < 0.09) { dye = P.dyeOrange; }\n  else if (h >= 0.09 && h < 0.2) { dye = P.dyeYellow; }\n  else if (h >= 0.2 && h < 0.45) { dye = P.dyeGreen; }\n  else if (h >= 0.45 && h < 0.55) { dye = P.dyeCyan; }\n  else if (h >= 0.55 && h < 0.8) { dye = P.dyeBlue; }\n  let coloured = smoothstep(0.4, 0.85, sat);\n  return dye * coloured * smoothstep(0.08, 0.35, hi) + P.dyeWhite * (1.0 - coloured) * smoothstep(0.4, 0.8, lo);\n}\n// <<< BLACK LIGHT pieces\nfn process(p: Point, ctx: PointCtx) -> Point {\n  var q = p;\n  let i = ctx.index;\n  let s = max(ctx.params.cell, 0.005);\n  let dt = ctx.delta;\n  let valid = p.primuv.x + p.primuv.y + p.primuv.z > 0.5;\n\n  if (ctx.iteration == 0u) {\n    // Where its skin is now, and where that is in the groom frame.\n    let a = lookupAt(p.prim.x);\n    let b = lookupAt(p.prim.y);\n    let c = lookupAt(p.prim.z);\n    let w = p.primuv;\n    let skin = a.position * w.x + b.position * w.y + c.position * w.z;\n    let rest = a.canon * w.x + b.canon * w.y + c.canon * w.z;\n    q.rest = rest;\n    q.tint = vec4f(paintAt(rest, ctx.params), 1.0);\n    // BLACK LIGHT (presets_blacklight) >>> pieces\n    if (ctx.params.uv > 0.5) { q.tint = vec4f(uvPaint(q.tint.rgb, ctx.params), 1.0); }\n    // <<< BLACK LIGHT pieces\n    // The neighbours are found on the next run, once every sample has written its rest; and\n    // again whenever the body under the samples is another (Fixture and Live, a new topology).\n    if (p.stage < 0.5 || (p.stage > 1.5 && length(rest - p.searched) > 0.005)) {\n      q.stage = 1.0;\n      q.n0 = vec4u(i);\n      q.n1 = vec4u(i);\n      q.n2 = vec4u(i);\n    }\n    let cold = ctx.firstRun == 1u || p.stage < 0.5 || p.gen != ctx.params.generation\n      || abs(s - p.cellSeen) > 1e-6 || length(skin - p.skin) > ctx.params.snap;\n    q.gen = ctx.params.generation;\n    q.cellSeen = s;\n    q.cold = select(0.0, 1.0, cold);\n    q.wasOwner = p.owner;\n    q.leaving = 0.0;\n    // The tracked point: the skin, moved only once it is more than Still from it.\n    var lagged = p.lag;\n    var vel = vec3f(0.0);\n    if (cold) {\n      lagged = skin;\n    } else {\n      let away = skin - lagged;\n      let far = length(away);\n      let still = ctx.params.still * s;\n      if (far > still) { lagged = skin - away * (still / far); }\n      if (dt > 0.0) { vel = (skin - p.skin) / dt; }\n    }\n    // How long a cell this sample leaves holds its cube: Lag, longer out on the body (0 on the\n    // trunk's axis, 1 at the hands and feet).\n    let reach = clamp(toSegment(rest, vec3f(0.0, 1.4, 0.02), vec3f(0.0, 0.94, 0.0)) / 0.75, 0.0, 1.0);\n    q.hold = max(ctx.params.lag * (1.0 + ctx.params.lagSpread * (2.0 * reach - 1.0)), 0.0);\n    q.skin = skin;\n    q.lag = lagged;\n    q.vel = vel;\n    // Its cell: the floor is the bottom of the grid, so no cube stands below it.\n    let here = vec3f(lagged.x, max(lagged.y, 0.0), lagged.z);\n    let h = ctx.params.hysteresis;\n    let lo = (p.cell - vec3f(h)) * s;\n    let hi = (p.cell + vec3f(1.0 + h)) * s;\n    let inside = all(here >= lo) && all(here < hi);\n    if (cold) {\n      q.cell = floor(here / s);\n      q.enter = ctx.absFrame;\n      q.age = ctx.params.grow;\n    } else if (!inside && dt > 0.0) {\n      q.left = p.cell;\n      q.leaving = 1.0;\n      q.cell = floor(here / s);\n      q.enter = ctx.absFrame;\n      // A cell a neighbour was in last frame was showing its cube: take it at full size.\n      var shown = false;\n      if (p.stage > 0.5) {\n        for (var k = 0u; k < 12u; k += 1u) {\n          let j = neighbour(p, k);\n          if (j == i) { continue; }\n          let o = pointAt(j);\n          if (o.valid > 0.5 && all(o.cell == q.cell)) { shown = true; }\n        }\n      }\n      // A cube grows in Grow seconds, or as fast as the sample crosses a cell when that is\n      // quicker: a surface moving a cell a frame or faster lands whole (it would never grow).\n      let crossing = length(vel) * ctx.params.grow / s;\n      q.age = select(ctx.params.grow * clamp(crossing, 0.0, 1.0), ctx.params.grow, shown);\n    } else if (dt > 0.0) {\n      q.age = p.age + dt;\n    }\n    q.ownEnter = q.enter;\n    q.ownId = i;\n  } else {\n    if (ctx.iteration == 1u && p.stage > 0.5 && p.stage < 1.5) {\n      // THE NEIGHBOURS: the 12 nearest samples on the body, in the groom frame. Every pair\n      // once, from the frame the look is switched in (and when the body under it changes),\n      // one SEARCH_FRAMES-th of the samples a frame, kept as the best 12 so far.\n      let me = p.rest;\n      var n0 = p.n0;\n      var n1 = p.n1;\n      var n2 = p.n2;\n      var d0 = vec4f(1e9);\n      var d1 = vec4f(1e9);\n      var d2 = vec4f(1e9);\n      for (var k = 0u; k < 4u; k += 1u) {\n        if (n0[k] != i) { let v = pointAt(n0[k]).rest - me; d0[k] = dot(v, v); }\n        if (n1[k] != i) { let v = pointAt(n1[k]).rest - me; d1[k] = dot(v, v); }\n        if (n2[k] != i) { let v = pointAt(n2[k]).rest - me; d2[k] = dot(v, v); }\n      }\n      var worst = -1.0;\n      var slot = 0u;\n      for (var k = 0u; k < 4u; k += 1u) {\n        if (d0[k] > worst) { worst = d0[k]; slot = k; }\n        if (d1[k] > worst) { worst = d1[k]; slot = k + 4u; }\n        if (d2[k] > worst) { worst = d2[k]; slot = k + 8u; }\n      }\n      let chunk = u32(round((p.stage - 1.0) * 16.0));\n      let per = (ctx.count + SEARCH_FRAMES - 1u) / SEARCH_FRAMES;\n      let last = min(ctx.count, (chunk + 1u) * per);\n      for (var j = chunk * per; j < last; j += 1u) {\n        if (j == i) { continue; }\n        let v = pointAt(j).rest - me;\n        let dd = dot(v, v);\n        if (dd >= worst) { continue; }\n        if (slot < 4u) { d0[slot] = dd; n0[slot] = j; }\n        else if (slot < 8u) { d1[slot - 4u] = dd; n1[slot - 4u] = j; }\n        else { d2[slot - 8u] = dd; n2[slot - 8u] = j; }\n        worst = -1.0;\n        for (var k = 0u; k < 4u; k += 1u) {\n          if (d0[k] > worst) { worst = d0[k]; slot = k; }\n          if (d1[k] > worst) { worst = d1[k]; slot = k + 4u; }\n          if (d2[k] > worst) { worst = d2[k]; slot = k + 8u; }\n        }\n      }\n      q.n0 = n0;\n      q.n1 = n1;\n      q.n2 = n2;\n      q.searched = me;\n      q.stage = select(1.0 + f32(chunk + 1u) / 16.0, 2.0, chunk + 1u >= SEARCH_FRAMES);\n    }\n    // THE ELECTION: the best key among the neighbours in the same cell, as they had it a run ago\n    // (while the search runs, among the neighbours it has found so far).\n    var bestEnter = p.ownEnter;\n    var bestId = p.ownId;\n    if (q.stage > 0.5) {\n      for (var k = 0u; k < 12u; k += 1u) {\n        let j = neighbour(q, k);\n        if (j == i) { continue; }\n        let o = pointAt(j);\n        if (o.valid > 0.5 && all(o.cell == p.cell) && earlier(o.ownEnter, o.ownId, bestEnter, bestId)) {\n          bestEnter = o.ownEnter;\n          bestId = o.ownId;\n        }\n      }\n    }\n    q.ownEnter = bestEnter;\n    q.ownId = bestId;\n  }\n\n  // What every run hands on; the last run's is drawn.\n  q.valid = select(0.0, 1.0, valid);\n  let owner = valid && q.ownId == i;\n  q.owner = select(0.0, 1.0, owner);\n  let rank = 1.0 + 0.01 * hash1(i * 3u + 2u);\n  let grown = clamp((q.age + dt) / max(ctx.params.grow, 1e-4), 0.0, 1.0);\n  q.position = (q.cell + vec3f(0.5)) * s;\n  q.size = select(0.0, s * ctx.params.fill * grown * rank, owner);\n  q.leftAt = (q.left + vec3f(0.5)) * s;\n  q.leftSize = s * ctx.params.fill * 0.97 * rank;\n  q.trail = 0.0;\n  if (ctx.iteration + 1u == ctx.iterations && q.leaving > 0.5 && q.wasOwner > 0.5 && q.cold < 0.5 && valid) {\n    // The cell it left still has a sample in it: its cube stays, no trail.\n    var empty = true;\n    for (var k = 0u; k < 12u; k += 1u) {\n      let j = neighbour(q, k);\n      if (j == i) { continue; }\n      let o = pointAt(j);\n      if (o.valid > 0.5 && all(o.cell == q.left)) { empty = false; }\n    }\n    q.trail = select(0.0, 1.0, empty);\n  }\n  return q;\n}\n",
+          "lag": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('slider_voxels_lag').chan.lag"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0.08
+              }
+            },
+            "mode": "expression"
+          },
+          "substeps": 1,
+          "uv": 0,
+          "dyePink": [
+            1.0,
+            0.06,
+            0.42
+          ],
+          "dyeOrange": [
+            1.0,
+            0.33,
+            0.02
+          ],
+          "dyeYellow": [
+            1.0,
+            0.82,
+            0.02
+          ],
+          "dyeGreen": [
+            0.62,
+            1.0,
+            0.04
+          ],
+          "dyeCyan": [
+            0.04,
+            0.9,
+            1.0
+          ],
+          "dyeBlue": [
+            0.2,
+            0.42,
+            1.0
+          ],
+          "dyeWhite": [
+            0.3,
+            0.48,
+            1.0
+          ],
+          "snap": 0.5
+        },
+        "position": {
+          "x": 320,
+          "y": -4080
+        },
+        "type": "pointKernel"
+      },
+      "nd_sprinkle_voxels_b": {
+        "definitionVersion": 1,
+        "id": "nd_sprinkle_voxels_b",
+        "label": "sprinkle_voxels_b",
+        "parameters": {
+          "count": 24000,
+          "seed": 31
+        },
+        "position": {
+          "x": 160,
+          "y": -4080
+        },
+        "type": "pointSprinkle"
       }
     },
     "revision": 0
