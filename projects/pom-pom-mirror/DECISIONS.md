@@ -95,8 +95,74 @@ Each entry has its date. Arithmetic that was not measured is marked as such.
     (Voxels), Balloons 109 to 152 (Sequins), Marshmallow 118 to 159 (Balloons), Spheres 116 to 181
     (Marshmallow). Counted by a compile without a device; frame times were not measured. The load
     warning's texture estimate rose from 6328 MB to 6803 MB against the 4096 MB budget.
-  - Not done for performer 2: Black Light (the bank swaps performer 1's materials only, as it did for
-    the fur), and the per-look variant banks (`presets_voxels`, `presets_spheres`).
+  - Black Light and the variant banks for performer 2 followed the same day: next section.
+
+## Scene controls act on every performer (owner, 2026-12-05, T2029b)
+
+- The owner: "black light needs to affect both. all the stuff in the scene needs to work with 1-x no?"
+  **Rule: a scene-level control acts on every performer.** A bank or control that writes a node of
+  performer 1's body chain writes the `_b` twin too, in every preset. A new look copied for performer 2
+  is not finished until every bank that names one of its nodes names the copy.
+- What belongs to ONE performer is the look: `presets_looks` and `presets_looks_b`, and what only those
+  write. Everything else is the scene.
+- What each bank does for performer 2:
+  - `presets_blacklight`: swaps the materials of performer 2's geometries as it does performer 1's
+    (`geometry_body_b`, `geometry_coat_b`, `geometry_velvet_b`, `geometry_nap_b`, `geometry_voxels_b`,
+    `geometry_marshmallow_b`, `geometry_sequins_body_b`, `geometry_balloons_body_b`,
+    `geometry_spheres_glass_b` with its blend, `geometry_spheres_glint_b`) and sets `uv` on
+    `kernel_hairs_b`, `kernel_voxels_b`, `kernel_sequins_b`, `kernel_balloons_b`, `kernel_spheres_b`.
+    The materials whose `uv` it sets (`material_sequins`, `material_balloons`, `material_spheres`) are
+    shared and reached both already.
+  - Two black-light materials are per performer, because a look writes into them:
+    `material_fur_uv_b` reads `material_fur_b`'s shadow absorption (as `material_fur_uv` reads
+    `material_fur`'s), and `material_skin_uv_b` is performer 2's dark skin. `presets_looks` writes
+    `material_skin_uv.color` (Scales makes it violet); with one shared material performer 2's skin would
+    turn violet under performer 1's Scales. None of performer 2's looks changes that colour, so
+    `material_skin_uv_b` holds it as a fixed value. A look for performer 2 that needs another one adds
+    `material_skin_uv_b.color` to `presets_looks_b`.
+  - `presets_density`: Full and Lite set `kernel_hairs_b.capacity` and `topology_strands_b.rows` to
+    the same numbers as performer 1's.
+  - `presets_source`: names `kernel_velvetskin_b.capacity`, `kernel_sequins_b.jumpSpeed` and
+    `kernel_voxels_b.snap`, with the LIVE values in all three presets. This differs from performer 1 on
+    purpose: Fixture replaces performer 1 by the mesh file (18,394 vertices, its motion tuning);
+    `body_b` is a live body in every preset (18,439).
+  - `presets_voxels` (Dressed, Plaster): one control, both performers. It writes the six colours of
+    `kernel_voxels_b` too. It only writes values, and a scoped bank's values are not held back by the
+    look, so it works whichever performer wears Voxels.
+  - `presets_spheres` (Glass, Carnival) stays performer 1's, and performer 2 has `presets_spheres_b`
+    (scope `presets_looks_b`), beside it in the board's Spheres group. Reason: this variant switches
+    two geometries (glass, glint). A scoped bank switches a node on only where its ONE scope bank does
+    (`src/domain/presets/bank-scope.ts`), so `geometry_spheres_glass_b` named in `presets_spheres`
+    would be held off for good, and switched off again on every look change of performer 1. Leaving
+    the empty glass on in Carnival would be an amount at 0. Engine gap, not worked around: a bank
+    cannot be a mode of two look banks. `mesh_spheres_b` exists for the same reason: the variant picks
+    the sphere mesh (80 or 320 triangles), and a shared mesh would give one performer the other's.
+  - The sliders of a look (Voxels cell, Spheres size, Balloons, Marshmallow, Sequins, Dye share) were
+    already read by both chains by name.
+- Left per performer, on purpose:
+  - The four Fur sliders (`slider_fur_length`, `_stiffness`, `_damping`, `_gravity`). `presets_looks`
+    writes them, so they are part of performer 1's look; performer 2's guides get the same four numbers
+    from `presets_looks_b`. Driving `kernel_guides_b` from the sliders would make performer 1's look
+    change performer 2's fur. A hand on a Fur slider moves performer 1 only.
+  - `render_stage.environmentIntensity`, `light_key.shadowSoftness` and `render_stage.mirrorExclude`
+    are written by performer 1's look only. There is one room; performer 2's look does not relight it.
+- Checked by render (Take, 12 s and 40 s, presets applied to scratch copies by script, every picture
+  looked at):
+  - Black Light with performer 2 in each of its seven looks beside a different look on performer 1
+    (fur beside Voxels, Spheres beside Scales, Sequins beside Balloons, Velvet Pile beside
+    Marshmallow, and three of them the other way round): both figures glow, and performer 2's skin
+    stays dark under performer 1's violet Scales.
+  - Fixture and Live with performer 2 in fur compile and render. With no body on its slot performer
+    2's fur draws as a thin line at the origin; that was so before (an empty slot holds no pose,
+    T2028b) and is not fixed here.
+  - Density Lite thins both coats. Voxels Plaster turns both figures white. `presets_spheres` and
+    `presets_spheres_b` set to opposite variants give one Glass and one Carnival figure, both ways.
+  - With performer 2 on Nobody, the stored file and the Take state render byte-identical (`cmp`) to
+    the commit before, in Room and in Black Light, at 12 s and 40 s (eight frames).
+  - `never-effective.test.ts` and `node-names.test.ts` pass on the file.
+- Not checked: recalling any of these presets in the app (`preset.recall`; the scope rule for
+  `presets_spheres_b` was read in the source and applied by the script, not run), the Panel board
+  with the second Spheres bank on a phone, pass counts and frame times.
 
 ## Open
 
