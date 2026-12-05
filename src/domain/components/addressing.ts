@@ -136,14 +136,26 @@ export interface NameScope {
   readonly parent: string | undefined;
   /** The instance's own name in `parent`; undefined at the root and for an unnamed instance. */
   readonly label: string | undefined;
-  /** Each name in this graph: a flattened node, or an inlined instance's scope key. */
-  readonly names: ReadonlyMap<string, { readonly node: NodeId } | { readonly scope: string }>;
+  /** Each name in this graph. */
+  readonly names: ReadonlyMap<string, NameEntry>;
 }
+/**
+ * What a name is in its graph: a flattened node, an inlined instance's scope key, or
+ * (§V1046) a node of a DORMANT instance. A muted or bypassed instance is not inlined
+ * (§T1032): it stays ONE flattened node, so it is a `node` that also carries the `scope`
+ * of the names its definition wrote, and each of those is `dormant` with its node type:
+ * a name that exists and reaches nothing, as a switched-off node at the root does.
+ */
+export type NameEntry =
+  | { readonly node: NodeId; readonly scope?: string }
+  | { readonly scope: string }
+  | { readonly dormant: string };
 export type NameScopes = ReadonlyMap<string, NameScope>;
 
 export type PathResolution =
   | { readonly ok: true; readonly nodeId: NodeId }
-  | { readonly ok: false; readonly reason: string };
+  /** `dormant`: the type of the node the path names inside an instance that is switched off (§V1046). */
+  | { readonly ok: false; readonly reason: string; readonly dormant?: string };
 
 /** Walks `path` from the graph `from`, name by name. Each refusal says where the walk stopped. */
 export function resolveNodePath(path: NodePath, from: string, scopes: NameScopes, options: { readonly instancePages?: boolean } = {}): PathResolution {
@@ -161,10 +173,11 @@ export function resolveNodePath(path: NodePath, from: string, scopes: NameScopes
     }
     if (last) {
       if ("node" in entry) return { ok: true, nodeId: entry.node };
+      if ("dormant" in entry) return { ok: false, reason: `"${name}" is inside a component instance that is switched off`, dormant: entry.dormant };
       if (options.instancePages === true) return { ok: true, nodeId: entry.scope };
       return { ok: false, reason: `"${name}" is a component instance; name a node inside it` };
     }
-    if (!("scope" in entry)) return { ok: false, reason: `"${name}" is not a component instance, so nothing is inside it` };
+    if (!("scope" in entry) || entry.scope === undefined) return { ok: false, reason: `"${name}" is not a component instance, so nothing is inside it` };
     at = scopes.get(entry.scope);
   }
   return { ok: false, reason: "it names nothing" };

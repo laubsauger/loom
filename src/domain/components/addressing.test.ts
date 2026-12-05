@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatNodePath, parseNodePath, pathBetween, renamedPathHead, resolveNodePath, type NameScopes } from "./addressing.ts";
+import { formatNodePath, parseNodePath, pathBetween, renamedPathHead, resolveNodePath, type NameEntry, type NameScope, type NameScopes } from "./addressing.ts";
 
 /**
  * VN35 — the path grammar and its walk, on a hand-built scope table:
@@ -34,6 +34,25 @@ describe("node paths (VN35)", () => {
     expect(walk("rig_a/nope", "")).toMatchObject({ ok: false, reason: 'no node is named "nope" there' });
     expect(walk("rig_a/projector_lamp", "")).toMatchObject({ ok: false });
     expect(walk("camera_stage/x", "")).toMatchObject({ ok: false });
+  });
+
+  it("answers DORMANT, with the node's type, for a name inside an instance that is switched off (§V1046)", () => {
+    // `rig_off` was not inlined: it is one node, and the names its definition wrote are beside it.
+    const off: NameScopes = new Map<string, NameScope>([
+      ["", { parent: undefined, label: undefined, names: new Map([["rig_off", { node: "o", scope: "o" }]]) }],
+      ["o", { parent: "", label: "rig_off", names: new Map<string, NameEntry>([["render_rig", { dormant: "render" }], ["projector_lamp", { scope: "o/lamp" }]]) }],
+      ["o/lamp", { parent: "o", label: "projector_lamp", names: new Map([["projector_beam", { dormant: "projector" }]]) }],
+    ]);
+    const walk = (text: string) => resolveNodePath(parseNodePath(text)!, "", off);
+    expect(walk("rig_off/render_rig")).toMatchObject({ ok: false, dormant: "render" });
+    expect(walk("rig_off/projector_lamp/projector_beam")).toMatchObject({ ok: false, dormant: "projector" });
+    // The instance itself is still the node it was.
+    expect(walk("rig_off")).toEqual({ ok: true, nodeId: "o" });
+    // A name nobody wrote is not dormant: it is missing, and says so.
+    const missing = walk("rig_off/nope");
+    expect(missing).toMatchObject({ ok: false, reason: 'no node is named "nope" there' });
+    expect(missing).not.toHaveProperty("dormant");
+    expect(walk("rig_off/render_rig/x")).not.toHaveProperty("dormant");
   });
 
   it("writes the path between two graphs, and none through an unnamed instance", () => {

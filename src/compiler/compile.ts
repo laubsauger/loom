@@ -1087,7 +1087,7 @@ export function compileGraphRetaining(request: CompileRequest): CompileGraphResu
    * `feedback.in` as an unfilled required input on a loop that compiles — a defect no
    * legal edit could clear, because the port is filled by name.
    */
-  const referenced = synthesizeSourceReferenceEdges(flatGraph, registry);
+  const referenced = synthesizeSourceReferenceEdges(flatGraph, registry, flattened?.dormantReferences);
   diagnostics.push(...referenced.diagnostics);
   // §T1732b: a renderer a `look` sink names is compiled twice; the second is a clone in the
   // graph, wired as the renderer is, whose camera is substituted below (`compiler/look.ts`).
