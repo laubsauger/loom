@@ -31,6 +31,25 @@ import { HMR_STUDIO_COORDINATES, hmrJointNames, type HmrMeshFrame, type HmrPerso
  *     stall, takes the person nearest its last pose when they stand within {@link RETURN_REACH_M}
  *     of it (see "where a body is" below), among the people no slot has taken. Claims are made nearest first
  *     over all slots.
+ *  3b. BY ELIMINATION (owner 2026-12-05, live with two people on two slots: *"as long as one
+ *     keeps the ID we can assume that the other one is ID two ... in case we do lose tracking and
+ *     we get a new ID, but we still know the old one, we assume the leftover one is the old
+ *     one"*). While at least one slot shows its person in this frame, count the slots that have
+ *     held somebody and show nobody (waiting inside the window of rule 2, or freed by rule 4),
+ *     and the people left over: in no slot, and not a second detection of a body a slot shows
+ *     (the duplicate test of rule 5). When the two counts are EQUAL each of those slots takes
+ *     one of those people AT ONCE: no probation and no reach, because nobody else can be that
+ *     person. One of each is immediate; several are paired nearest first. A slot still inside
+ *     its window, across frames without a stall, whose person lies within the reach a person
+ *     moves in the time missing ({@link returnReach}) takes them as the same body renamed (one
+ *     motion); any other is a cut, which the slot's reader shows as one. MORE people left over
+ *     than such slots (three people, two slots), or fewer, or no slot showing anyone (one slot;
+ *     both ids gone in one frame): elimination says nothing and rules 3 to 5 stand as they are.
+ *     A slot that has NEVER held anybody is not waiting for anyone and still takes only an
+ *     established newcomer: a fragment of the one person in view must not become a second body.
+ *     Measured on a 50 s stretch with two people in view (1,500 frames, 2026-12-05; the take is
+ *     not in the repository): frames a slot showed nobody while a person no slot showed was in
+ *     view, 54 before and 6 after.
  *  4. Missing longer than the window FREES the slot.
  *  5. A FREE SLOT TAKES A NEWCOMER, lowest slot first: the first person in the frame's order who
  *     is established, is in no slot and is not a duplicate (not within {@link RETURN_REACH_M} of
@@ -292,7 +311,7 @@ export function createBodySlotTable(people = 1): BodySlotTable {
         const own = kept ? frame.persons.find((candidate) => candidate.trackId === slot.trackId) : undefined;
         const distance = own === undefined ? Number.POSITIVE_INFINITY : reach(slot, frame, own);
         const far = own !== undefined && bridged && distance > returnReach(elapsed ?? 0);
-        return { index, kept, bridged, own, far, distance };
+        return { index, kept, bridged, own, far, distance, elapsed };
       });
 
       // Rule 2: a slot keeps its id, where that body can be. Two slots can come to hold one id (a
@@ -327,7 +346,7 @@ export function createBodySlotTable(people = 1): BodySlotTable {
         if (taken[offer.index] === undefined && !claimed.has(offer.person)) claim(offer.index, offer.person, true);
       }
 
-      // Rule 5: a free slot takes a newcomer, lowest slot first, in the frame's order.
+      /** A second detection of a body a slot shows in this frame: not another person. */
       const duplicate = (person: HmrPerson): boolean => {
         const pose = poseOf(frame, person);
         for (const other of claimed.keys()) {
@@ -335,6 +354,28 @@ export function createBodySlotTable(people = 1): BodySlotTable {
         }
         return false;
       };
+
+      // Rule 3b: by elimination. Somebody is still shown, and the people left over are exactly
+      // as many as the slots that have lost theirs: each can only be one of those.
+      const waiting = state.filter(({ index }) => (slots[index] as Slot).has && taken[index] === undefined);
+      if (waiting.length > 0 && claimed.size > 0) {
+        const left = frame.persons.filter((person) => !claimed.has(person) && !duplicate(person));
+        if (left.length === waiting.length) {
+          const pairs = waiting.flatMap(({ index, kept, bridged, elapsed }) =>
+            left.map((person) => {
+              const distance = reach(slots[index] as Slot, frame, person);
+              // One motion only where rule 3 could have said so of a slower stream: inside the window, unbroken.
+              return { index, person, distance, renamed: kept && bridged && distance <= returnReach(elapsed ?? 0) };
+            }),
+          );
+          pairs.sort((a, b) => a.distance - b.distance || a.index - b.index);
+          for (const pair of pairs) {
+            if (taken[pair.index] === undefined && !claimed.has(pair.person)) claim(pair.index, pair.person, pair.renamed);
+          }
+        }
+      }
+
+      // Rule 5: a free slot takes a newcomer, lowest slot first, in the frame's order.
       state.forEach(({ kept }, index) => {
         if (kept) return;
         const person = frame.persons.find((candidate) => established(candidate) && !claimed.has(candidate) && !duplicate(candidate));

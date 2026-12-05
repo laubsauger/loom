@@ -66,12 +66,15 @@ describe("the five scripts: two slots, two people (T2028b)", () => {
     expect([table.held(0), table.held(1)]).toEqual([1, 2]);
   });
 
-  it("3. B gone twenty frames and back under a new id: slot 1 takes them, once they are established", () => {
-    const { step } = tableOf(2);
+  it("3. B gone twenty frames and back under a new id: slot 1 takes them at once, as a cut (by elimination)", () => {
+    // Until 2026-12-05 the slot waited three more frames for them to be established. The owner,
+    // with two people on two slots: while A keeps their id, the one left over is B.
+    const { step, renamed } = tableOf(2);
     repeat(6, () => step([body(1, A_X), body(2, B_X)]));
     repeat(20, () => expect(step([body(1, A_X)])).toEqual([1, null]));
-    repeat(PROBATION_FRAMES - 1, () => expect(step([body(1, A_X), body(3, B_X)])).toEqual([1, null]));
     expect(step([body(1, A_X), body(3, B_X)])).toEqual([1, 3]);
+    // Twenty frames is no dropout: a new motion, whatever the distance.
+    expect(renamed()).toEqual([false, false]);
   });
 
   it("4. the sender swaps the two ids: neither slot follows its id to the other body", () => {
@@ -241,21 +244,27 @@ describe("a stream whose ids flicker and whose order flips (T2028b)", () => {
     expect(held(frames)).toEqual([...Array<string>(6).fill("PQ"), "P-", "P-", "P-", ...Array<string>(6).fill("PQ")]);
   });
 
-  it("Q is gone eight frames and comes back somewhere else under a fresh id every frame: their slot takes them on their fourth frame", () => {
+  it("Q is gone eight frames and comes back somewhere else under a fresh id every frame: their slot takes them on their first frame", () => {
     // Counted by id (T1949b) nobody here is ever seen in four frames, and slot 1 stayed empty
     // for as long as the ids flickered: on the take, one dancer's slot was empty for seconds.
+    // Counted by the body it took them on their fourth frame; by elimination (2026-12-05: P
+    // keeps their id, so the one left over is Q) on their first.
     const frames = [
       ...Array.from({ length: 6 }, (_, index) => listed(index, body(27, A_X), body(29, B_X))),
       ...Array.from({ length: 8 }, () => [body(27, A_X)]),
       ...Array.from({ length: 10 }, (_, index) => listed(index, body(27, A_X), body(50 + index, B_X + 1 + index * 0.02))),
     ];
-    expect(held(frames)).toEqual([
-      ...Array<string>(6).fill("PQ"),
-      ...Array<string>(8).fill("P-"),
-      // Probation, by the BODY: three frames, then theirs.
-      ...Array<string>(PROBATION_FRAMES - 1).fill("P-"),
-      ...Array<string>(10 - (PROBATION_FRAMES - 1)).fill("PQ"),
-    ]);
+    expect(held(frames)).toEqual([...Array<string>(6).fill("PQ"), ...Array<string>(8).fill("P-"), ...Array<string>(10).fill("PQ")]);
+  });
+
+  it("a NEWCOMER under a fresh id every frame enters a slot nobody has held on their fourth frame, counted by the body", () => {
+    // The slot is waiting for nobody, so elimination does not speak: probation, by the BODY
+    // (counted by id, nobody here is ever seen in four frames and the slot would stay empty).
+    const frames = [
+      ...Array.from({ length: 6 }, () => [body(27, A_X)]),
+      ...Array.from({ length: 10 }, (_, index) => listed(index, body(27, A_X), body(50 + index, B_X + index * 0.02))),
+    ];
+    expect(held(frames)).toEqual([...Array<string>(6 + PROBATION_FRAMES - 1).fill("P-"), ...Array<string>(10 - (PROBATION_FRAMES - 1)).fill("PQ")]);
   });
 
   it("the legitimate case: detections that never stand in one place twice are still kept out", () => {
@@ -266,6 +275,109 @@ describe("a stream whose ids flicker and whose order flips (T2028b)", () => {
       ...Array.from({ length: 12 }, (_, index) => [body(27, A_X), body(60 + index, B_X + index * 1.2)]),
     ];
     expect(new Set(held(frames))).toEqual(new Set(["P-"]));
+  });
+});
+
+/**
+ * BY ELIMINATION (rule 3b). The owner, live with two people on two Body Mesh In nodes
+ * (2026-12-05): "as long as one keeps the ID we can assume that the other one is ID two ... in
+ * case we do lose tracking and we get a new ID, but we still know the old one, we assume the
+ * leftover one is the old one." What a node draws is who its slot holds, so each test reads
+ * that frame by frame, beside the three things the rule must not do: hand a slot a second
+ * detection of the other slot's person, move a slot to the other slot's person, or guess when
+ * there are more people than slots.
+ */
+describe("by elimination: while one slot shows its person, the one left over is the other slot's (T2028b)", () => {
+  it("B under a fresh id every few frames, anywhere, while A keeps theirs: slot 1 shows B in every frame", () => {
+    const { step, renamed } = tableOf(2);
+    repeat(6, () => step([body(1, A_X), body(2, B_X)]));
+    const cuts: boolean[] = [];
+    for (let index = 0; index < 60; index += 1) {
+      // A new id every third frame, and with it the sender's estimate lands 70 cm off (beyond
+      // the 40 cm reach rule 3 follows): until 2026-12-05 the slot held, then waited out probation.
+      const turn = Math.floor(index / 3);
+      const id = 30 + turn;
+      expect(step([body(1, A_X), body(id, B_X + (turn % 2) * 0.7)])).toEqual([1, id]);
+      if (index % 3 === 0 && index > 0) cuts.push(!(renamed()[1] as boolean));
+    }
+    // 70 cm in one frame is not one motion: each such take is a cut for the slot's reader.
+    expect(new Set(cuts)).toEqual(new Set([true]));
+  });
+
+  it("B back within the dropout, farther than rule 3 reaches but no farther than a person moves in that time: one motion", () => {
+    // A 16 Hz stream: the dropout window (four frame numbers) is 250 ms, in which a person moves 75 cm.
+    const SLOW = 62.5;
+    const table = createBodySlotTable(2);
+    let index = 0;
+    const step = (persons: FakePerson[]): Array<number | null> => {
+      const bytes = encodeFakeMeshFrame(persons, { frameId: 100 + index });
+      table.frame(parseHmrMeshFrame(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer), index * SLOW, () => SLOW);
+      index += 1;
+      return [0, 1].map((slot) => table.pick(slot).person?.trackId ?? null);
+    };
+    repeat(6, () => step([body(1, A_X), body(2, B_X)]));
+    repeat(3, () => expect(step([body(1, A_X)])).toEqual([1, null]));
+    // Back 70 cm off after four periods: the same body, one motion (its reader glides).
+    expect(step([body(1, A_X), body(8, B_X + 0.7)])).toEqual([1, 8]);
+    expect(table.pick(1).renamed).toBe(true);
+    // 70 cm again, in ONE period (18.75 cm at 3 m/s, so the 40 cm floor): theirs still, as a cut.
+    expect(step([body(1, A_X), body(9, B_X + 1.4)])).toEqual([1, 9]);
+    expect(table.pick(1).renamed).toBe(false);
+  });
+
+  it("both ids change in one frame: each slot keeps its own person, the nearer", () => {
+    const { step, renamed } = tableOf(2);
+    repeat(6, () => step([body(1, A_X), body(2, B_X)]));
+    // Listed B first, each 20 cm from where they stood: slot 0 must not take the first listed.
+    expect(step([body(12, B_X - 0.2), body(11, A_X + 0.2)])).toEqual([11, 12]);
+    expect(renamed()).toEqual([true, true]);
+  });
+
+  it("three slots, two of them lose their ids in one frame beyond reach: paired nearest first, the third untouched", () => {
+    const { step } = tableOf(3);
+    repeat(6, () => step([body(1, 0), body(2, 3), body(3, 6)]));
+    // B and C each land 60 cm off, listed C first. Nearest: 22 is B's (60 cm against 2.4 m).
+    expect(step([body(23, 5.4), body(1, 0), body(22, 3.6)])).toEqual([1, 22, 23]);
+  });
+
+  it("a duplicate of A under a fresh id while B is missing: slot 1 does NOT take it, and takes B when B is back", () => {
+    const { step } = tableOf(2);
+    repeat(6, () => step([body(1, A_X), body(2, B_X)]));
+    // HMR Studio sends A's body a second time, 5 cm off (it has for 23 and for 40 frames): it
+    // is the one detection left over, and it is not another person.
+    repeat(3, () => expect(step([body(1, A_X), body(9, A_X + 0.05)])).toEqual([1, null]));
+    // B back beside the duplicate: two left over in the list, ONE of them a person.
+    expect(step([body(9, A_X + 0.05), body(1, A_X), body(5, B_X + 0.6)])).toEqual([1, 5]);
+  });
+
+  it("a slot never moves to the other slot's person: A undetected, B under a fresh id beyond reach", () => {
+    const { step } = tableOf(2);
+    repeat(6, () => step([body(1, A_X), body(2, B_X)]));
+    // One detection, 60 cm from where B stood and 2.6 m from A: no slot shows anybody, so
+    // nothing says whose it is. Both wait (rule 3 would take it within 40 cm).
+    expect(step([body(7, B_X + 0.6)])).toEqual([null, null]);
+  });
+
+  it("three people, two slots: elimination does not speak, and the rules are as they were", () => {
+    const { step } = tableOf(2);
+    repeat(6, () => step([body(1, A_X), body(2, B_X), body(3, 4)]));
+    // B is gone and TWO people are left over for one slot (C, and a stranger at 7 m): the slot
+    // waits out its window, and then takes the first ESTABLISHED one in the list, which is C.
+    repeat(GAP_PERIODS, () => expect(step([body(1, A_X), body(3, 4), body(4, 7)])).toEqual([1, null]));
+    expect(step([body(1, A_X), body(3, 4), body(4, 7)])).toEqual([1, 3]);
+    // And B, back under a new id beyond reach while C stood by, is likewise not guessed at.
+    const again = tableOf(2);
+    repeat(6, () => again.step([body(1, A_X), body(2, B_X), body(3, 4)]));
+    expect(again.step([body(1, A_X), body(3, 4), body(6, B_X + 0.6)])).toEqual([1, null]);
+  });
+
+  it("two people from the first frame fill both slots in it; a slot nobody has held still waits out a newcomer's probation", () => {
+    const { step } = tableOf(2);
+    expect(step([body(1, A_X), body(2, B_X)])).toEqual([1, 2]);
+    const late = tableOf(2);
+    expect(late.step([body(1, A_X)])).toEqual([1, null]);
+    repeat(PROBATION_FRAMES - 1, () => expect(late.step([body(1, A_X), body(2, B_X)])).toEqual([1, null]));
+    expect(late.step([body(1, A_X), body(2, B_X)])).toEqual([1, 2]);
   });
 });
 
