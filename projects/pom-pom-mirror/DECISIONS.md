@@ -55,6 +55,49 @@ Each entry has its date. Arithmetic that was not measured is marked as such.
 - The reference sheets of both briefs are kept in the repository for this project. They are published
   Method Studios stills and have to come out before the repository is made public.
 
+## Two performers (2026-12-05, T2029b)
+
+- **Working offline.** The Body bank (`presets_source`) has a third preset, **Take**: as Live, with
+  `body_live` and `body_b` on Source Take. Both name
+  `media/pom-pom-mirror/takes/two-people-20261204-d.loomtake` (slots 0 and 1). The take shows real
+  people, is git-ignored and lives only on the owner's machine; no frame of its camera picture goes into
+  the repository. Fixture and Live put both nodes back on Source Live.
+- `pnpm render` recalls no preset. To render a state, write a copy of the file with the presets' values
+  and `on` maps applied to the nodes and render the copy.
+- Checked: the stored file renders byte-identical to the commit before (2 s, Fixture); in the take state
+  with performer 2 on Nobody the frames at 12 s and 40 s are byte-identical to the commit before with
+  the take set by hand. Frame 0 of this file differs between two runs of the SAME file, so it is no
+  reference; warmed frames repeat.
+- Not checked: recalling Take in the app (the preset was applied by a script, not by `preset.recall`).
+- **Structure for performer 2's looks: plain copies with suffix `_b`, for now.** Tested on Voxels in a
+  scratch copy, nothing of it is in the file:
+  - One component per look, two instances, the Renders naming `instance/geometry_voxels` in `scenes`:
+    with both instances on it compiles and draws two figures (183 passes against 123), and a bypassed
+    instance costs no pass (150 and 156 with one off). But a Render that names a geometry inside a
+    BYPASSED instance does not compile: `compiler/source-reference-missing`, "a path that reaches no
+    node". `flattenComponents` (`src/compiler/flatten.ts`, the muted/bypassed branch) does not inline a
+    bypassed instance, so `synthesizeSourceReferenceEdges` (`src/compiler/source-reference-edges.ts`)
+    finds nothing at the path. A look that is off would stop the show. Engine gap, not worked around.
+  - A second shape does compile in all four on/off states with the same pass counts: the SIMULATION in
+    the component with a points output, the Geometry at root, one per performer, switched by the bank.
+    It was only compiled, not rendered. It pays off only when performer 1 moves into instances too:
+    `presets_source`, `presets_blacklight`, `presets_voxels`, `presets_spheres` and the looks bank write
+    parameters of nodes that would then sit inside a component, where a root bank cannot reach; each
+    becomes a component parameter. That is a migration of 18 looks with its own pixel proof.
+  - So each look performer 2 gets is a copy of its nodes down to the body and its field
+    (`kernel_body_b`, `sdf_body_b`, `expression_generation_b`). Mesh files, materials and the look's
+    sliders are shared with performer 1. The copies hold the Live values of `presets_source` (`body_b`
+    is always a live body). A change to a look's kernel has to be made twice until the migration.
+  - Performer 2's bank (`presets_looks_b`, group Performer 2 on the board) now reads Nobody,
+    Combed_Fur, Long_PomPom, Velvet_Pile, Voxels, Sequins, Balloons, Marshmallow, Spheres. Passes
+    compiled in the Take state, performer 2 on Nobody against on the look (performer 1's look in
+    brackets): Velvet_Pile 108 to 140 (Voxels), Voxels 107 to 140 (Velvet_Pile), Sequins 108 to 142
+    (Voxels), Balloons 109 to 152 (Sequins), Marshmallow 118 to 159 (Balloons), Spheres 116 to 181
+    (Marshmallow). Counted by a compile without a device; frame times were not measured. The load
+    warning's texture estimate rose from 6328 MB to 6803 MB against the 4096 MB budget.
+  - Not done for performer 2: Black Light (the bank swaps performer 1's materials only, as it did for
+    the fur), and the per-look variant banks (`presets_voxels`, `presets_spheres`).
+
 ## Open
 
 - The list of fields HMR Studio does not yet provide has not been sent to that agent.
