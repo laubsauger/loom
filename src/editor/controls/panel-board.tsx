@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import type { LoomBus } from "@domain/commands/bus.ts";
 import type { InvocationContext } from "@domain/types/commands.ts";
@@ -12,7 +12,9 @@ import type { NodeRegistryView } from "@nodes/registry/registry.ts";
 import { CONTROL_SET_DEFAULT_COMMAND, planControlDefaults } from "@domain/commands/control-default-commands.ts";
 import {
   BOARD_MAX_COLUMNS,
+  boardItemShows,
   boardNamesMember,
+  boardTabShown,
   CONTROL_DEFAULT_KEYS,
   CONTROL_WIDGET_TYPES,
   controlNameOf,
@@ -35,6 +37,7 @@ import {
   boardRectFits,
   boardWithColumns,
   boardWithGroup,
+  boardWithGroupTab,
   boardWithLabel,
   boardWithLabelText,
   boardWithRect,
@@ -212,6 +215,52 @@ export interface PanelBoardGridProps extends BoardPlay {
   readonly variant: "canvas" | "tab";
   /** `variant="canvas"`: the width the board is scaled to, in px (`controlsContentWidth`), so type is sized for the real cell. */
   readonly widthPx?: number;
+  /**
+   * T2031b — `variant="tab"`: the tab this surface has chosen and where a choice goes, when
+   * the host keeps it (the Controls tab does, so it outlives a visit to edit mode). Without
+   * them the board keeps its own. It is this surface's view and nothing in the document.
+   */
+  readonly tab?: string | undefined;
+  readonly onTab?: ((tab: string) => void) | undefined;
+}
+
+/**
+ * T2031b — THE BOARD'S TABS: one button per tab, above the board. Choosing one changes what
+ * this surface DRAWS and nothing else: a control on another tab is still in the document,
+ * keeps its value and is still driven by presets, cues, the phone and agents.
+ *
+ * A tablist as the WAI-ARIA pattern has it: one tab stop (the chosen tab), Left and Right
+ * move the choice and the focus with it, Home and End go to the ends.
+ */
+function BoardTabs({ tabs, shown, onTab }: { readonly tabs: readonly string[]; readonly shown: string | undefined; readonly onTab: (tab: string) => void }) {
+  const key = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    const at = shown === undefined ? 0 : tabs.indexOf(shown);
+    const steps: Record<string, number> = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: tabs.length - 1 };
+    const to = steps[event.key];
+    if (to === undefined) return;
+    event.preventDefault();
+    const index = (to + tabs.length) % tabs.length;
+    onTab(tabs[index]!);
+    (event.currentTarget.children[index] as HTMLElement | undefined)?.focus();
+  };
+  return (
+    <div className={styles.boardTabs} role="tablist" aria-label="Board tabs" onKeyDown={key} data-board-tabs>
+      {tabs.map((tab) => (
+        <button
+          key={tab}
+          type="button"
+          role="tab"
+          aria-selected={tab === shown}
+          tabIndex={tab === shown ? 0 : -1}
+          className={`${styles.boardTab} ${tab === shown ? styles.boardTabSelected : ""}`}
+          data-board-tab={tab}
+          onClick={() => onTab(tab)}
+        >
+          {tab}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 /**
@@ -242,11 +291,16 @@ function useBoardWidth(): { readonly host: (element: HTMLDivElement | null) => v
  * sits and how wide its cells are, and each group is its own small grid. Rendered only on a
  * resize or a structural change, never per value: every control still reads its own node.
  */
-function FlowingBoard({ board, write, bus, invocation }: BoardPlay & { readonly board: PanelBoard }) {
+function FlowingBoard({ board, write, bus, invocation, tab, onTab }: BoardPlay & Pick<PanelBoardGridProps, "board" | "tab" | "onTab">) {
   const { host, width } = useBoardWidth();
-  const flow = useMemo(() => flowBoard(boardGroups(board), width ?? Number.NaN), [board, width]);
+  // T2031b: the chosen tab's groups and the ones on no tab; on a board without tabs, every group.
+  const [own, setOwn] = useState<string | undefined>(undefined);
+  const shown = boardTabShown(board, tab ?? own);
+  const flow = useMemo(() => flowBoard(boardGroups(board).filter((group) => boardItemShows(group, shown)), width ?? Number.NaN), [board, width, shown]);
   const items = useMemo(() => new Map(board.items.map((item) => [item.key, item])), [board]);
   return (
+    <>
+    {board.tabs === undefined ? null : <BoardTabs tabs={board.tabs} shown={shown} onTab={onTab ?? setOwn} />}
     <div ref={host} className={styles.flow} style={{ height: `${String(flow.height)}px` }} data-board-flow data-flow-width={width ?? undefined}>
       {flow.groups.map((group) => {
         const cells = tabCells(group.cellPx);
@@ -292,12 +346,13 @@ function FlowingBoard({ board, write, bus, invocation }: BoardPlay & { readonly 
         );
       })}
     </div>
+    </>
   );
 }
 
 /** PLAY mode: the board, operable, nothing else. */
-export function PanelBoardGrid({ board, write, bus, invocation, variant, widthPx }: PanelBoardGridProps) {
-  if (variant === "tab") return <FlowingBoard board={board} write={write} bus={bus} invocation={invocation} />;
+export function PanelBoardGrid({ board, write, bus, invocation, variant, widthPx, tab, onTab }: PanelBoardGridProps) {
+  if (variant === "tab") return <FlowingBoard board={board} write={write} bus={bus} invocation={invocation} tab={tab} onTab={onTab} />;
   const cells = widthPx !== undefined ? canvasCells(widthPx, board.columns) : TAB_CELLS;
   const grid: CSSProperties = {
     gridTemplateColumns: `repeat(${String(board.columns)}, minmax(0, 1fr))`,
@@ -537,7 +592,7 @@ export function PanelBoardEditor({ graph, panelId, board, write, bus, invocation
           {/* T1866b: each group's area, under the items; its corner sizes the group. */}
           {board.items.map((item) =>
             item.kind !== "label" || item.area === undefined ? null : (
-              <div key={`area-${item.key}`} className={styles.groupArea} style={placement(item.area)} data-board-group-area={item.key} data-rect={rectAttr(item.area)}>
+              <div key={`area-${item.key}`} className={styles.groupArea} style={placement(item.area)} data-board-group-area={item.key} data-rect={rectAttr(item.area)} data-tab={item.tab}>
                 <div
                   className={styles.handle}
                   role="button"
@@ -640,6 +695,10 @@ export function PanelBoardEditor({ graph, panelId, board, write, bus, invocation
               noun={chosen.area === undefined ? "label" : "group"}
               text={chosen.text}
               onText={(text) => commit(boardWithLabelText(board, chosen.key, text), chosen.area === undefined ? "Edit label" : "Rename group")}
+              // T2031b: a group is put on a tab by naming the tab; an empty name shows it on every tab.
+              tab={chosen.tab ?? ""}
+              tabs={board.tabs ?? []}
+              onTab={(tab) => commit(boardWithGroupTab(board, chosen.key, tab), "Group tab")}
               onRemove={() => {
                 // T1866b: removing a group takes its title and area; its controls stay where they are.
                 commit(boardWithout(board, chosen.key), chosen.area === undefined ? "Remove label" : "Remove group");
@@ -734,8 +793,27 @@ function CaptionInspector({ node, onCaption }: { readonly node: GraphDocument["n
 }
 
 /** A label's text (or a group's title), written on Enter or when the field is left — one patch, not one per key. */
-function LabelInspector({ noun, text, onText, onRemove }: { readonly noun: "label" | "group"; readonly text: string; readonly onText: (text: string) => void; readonly onRemove: () => void }) {
+function LabelInspector({
+  noun,
+  text,
+  onText,
+  onRemove,
+  tab,
+  tabs,
+  onTab,
+}: {
+  readonly noun: "label" | "group";
+  readonly text: string;
+  readonly onText: (text: string) => void;
+  readonly onRemove: () => void;
+  /** T2031b — a group's tab ("": on every tab), the board's tabs to pick from, and where a new name goes. */
+  readonly tab: string;
+  readonly tabs: readonly string[];
+  readonly onTab: (tab: string) => void;
+}) {
   const [draft, setDraft] = useState(text);
+  const [tabDraft, setTabDraft] = useState(tab);
+  const tabList = useId();
   return (
     <>
       <label className={styles.field}>
@@ -752,6 +830,30 @@ function LabelInspector({ noun, text, onText, onRemove }: { readonly noun: "labe
           }}
         />
       </label>
+      {noun !== "group" ? null : (
+        <label className={styles.field}>
+          Tab
+          <input
+            type="text"
+            value={tabDraft}
+            className={styles.text}
+            aria-label="Group tab"
+            placeholder="Every tab"
+            title="The tab this group shows on. Empty: it shows on every tab"
+            list={tabList}
+            onChange={(event) => setTabDraft(event.target.value)}
+            onBlur={() => onTab(tabDraft)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") onTab(tabDraft);
+            }}
+          />
+          <datalist id={tabList}>
+            {tabs.map((each) => (
+              <option key={each} value={each} />
+            ))}
+          </datalist>
+        </label>
+      )}
       <button type="button" className={styles.tool} onClick={onRemove}>
         {noun === "group" ? "Remove group" : "Remove label"}
       </button>

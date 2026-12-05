@@ -8,7 +8,7 @@ import type { GraphDocument, GraphNode } from "../../domain/types/graph.ts";
 import type { NodeId } from "../../domain/types/ids.ts";
 import type { GraphPatchOperation } from "../../domain/types/patch.ts";
 import { createNodeRegistry } from "../registry/registry.ts";
-import { panelBoard, parsePanelBoard, serializePanelBoard, type StoredBoardItem } from "./controls.ts";
+import { panelBoard, parsePanelBoard, serializePanelBoard, storedBoardOf, type StoredBoardItem } from "./controls.ts";
 import { allNodeDefinitions } from "./index.ts";
 
 /**
@@ -186,7 +186,8 @@ describe("T1501b — a bank, a layer and a cue list are board members by name", 
     expect((panelBoard(graph, panelOf(graph))?.items ?? []).map((item) => (item.kind === "widget" ? item.node.type : "label"))).toEqual(["presets", "layer", "cueList", "slider"]);
   });
 
-  it("an item naming any OTHER kind of node is no member: a widget still needs its wire, a blur never joins", async () => {
+  // T1771b made any other node a board names its on/off switch; this test still said "a blur never joins" and was red at HEAD.
+  it("a widget an item names still needs its wire; any OTHER node an item names is on the board, as its switch (T1771b)", async () => {
     const { bus } = await documentWith([
       ...FOUR,
       add("blur", "blur", "soften"),
@@ -197,7 +198,7 @@ describe("T1501b — a bank, a layer and a cue list are board members by name", 
         ]),
       }),
     ]);
-    expect(placed(bus.store.getGraph())).toEqual([]);
+    expect(placed(bus.store.getGraph())).toEqual(["soften@2,0,2,1"]);
   });
 
   it("drops the item from the board when its node is deleted — the others stay where they were", async () => {
@@ -232,5 +233,115 @@ describe("T1501b — a bank, a layer and a cue list are board members by name", 
     expect(members.some((id) => id === ids["$looks"] || id === ids["$fx"] || id === ids["$set"])).toBe(false);
     expect(placed(graph, copy).map((entry) => entry.replace(/^(looks|fx|set)\d+@/, "$1@"))).toEqual(original);
     expect(placed(graph, graph.nodes[ids["$panel"]!]!)).toEqual(original);
+  });
+});
+
+/**
+ * T2031b — A TAB IS A NAME ON A GROUP. The owner runs a show from a board of about forty
+ * groups and asked for tabs; what he must be able to rely on is that naming a tab changes
+ * WHERE a group is shown and nothing else — and that every board written before tabs is the
+ * board it was, to the byte, with no migration.
+ */
+describe("T2031b — a tab is a name on a group", () => {
+  const SLIDERS: GraphPatchOperation[] = ["looks", "master", "aurora", "nebula", "loose"].map((name) => add(name, "slider", name));
+  const WIRES = ["looks", "master", "aurora", "nebula", "loose"].map((name) => wire(name, "panel"));
+  // Stored with the LAST tab's group first: the order of the tabs is where the groups are, not when they were made.
+  const TABBED = `{
+  "columns": 8,
+  "items": [
+    {"group":"Nebula","rect":{"x":0,"y":6,"w":8,"h":2},"tab":"Looks N-Z"},
+    {"member":"nebula","rect":{"x":0,"y":7,"w":4,"h":1}},
+    {"group":"Always","rect":{"x":0,"y":0,"w":8,"h":2}},
+    {"member":"looks","rect":{"x":0,"y":1,"w":4,"h":1}},
+    {"group":"Master","rect":{"x":0,"y":2,"w":8,"h":2},"tab":"Show"},
+    {"member":"master","rect":{"x":0,"y":3,"w":4,"h":1}},
+    {"group":"Aurora","rect":{"x":0,"y":4,"w":8,"h":2},"tab":"Looks A-M"},
+    {"member":"aurora","rect":{"x":0,"y":5,"w":4,"h":1}},
+    {"member":"loose","rect":{"x":0,"y":8,"w":4,"h":1}}
+  ]
+}`;
+  /** Each item's tab as a person would say it: `name: tab`, or `name: every tab`. */
+  const tabsOf = (graph: GraphDocument): string[] =>
+    (panelBoard(graph, panelOf(graph))?.items ?? []).map((item) => `${item.kind === "label" ? `"${item.text}"` : (item.node.label ?? item.node.id)}: ${item.tab ?? "every tab"}`);
+
+  it("a board written before tabs is read, derived and stored exactly as it was: no tab, and the same bytes", async () => {
+    // What T1866b's edit mode wrote: a group, a label, members. Not one character of it may move.
+    const BEFORE = `{
+  "columns": 8,
+  "items": [
+    {"group":"Always","rect":{"x":0,"y":0,"w":8,"h":2}},
+    {"member":"looks","rect":{"x":0,"y":1,"w":4,"h":1}},
+    {"label":"Notes","rect":{"x":0,"y":2,"w":2,"h":1}},
+    {"member":"master","rect":{"x":0,"y":3,"w":4,"h":1}},
+    {"member":"aurora","rect":{"x":0,"y":4,"w":4,"h":1}},
+    {"member":"nebula","rect":{"x":0,"y":5,"w":4,"h":1}},
+    {"member":"loose","rect":{"x":0,"y":6,"w":4,"h":1}}
+  ]
+}`;
+    expect(serializePanelBoard(parsePanelBoard(BEFORE))).toBe(BEFORE);
+    const { bus } = await documentWith([...SLIDERS, add("panel", "panel", "panel1", { board: BEFORE }), ...WIRES]);
+    const derived = panelBoard(bus.store.getGraph(), panelOf(bus.store.getGraph()))!;
+    // No tabs: a surface draws no tab bar, and no item is held back from any view.
+    expect("tabs" in derived).toBe(false);
+    expect(derived.items.some((item) => "tab" in item)).toBe(false);
+    // And an edit gesture, which stores the whole derived board, writes those bytes back.
+    expect(serializePanelBoard(storedBoardOf(derived))).toBe(BEFORE);
+  });
+
+  it("a tabbed board round-trips through parse, the derivation and storage to the same bytes", async () => {
+    expect(serializePanelBoard(parsePanelBoard(TABBED))).toBe(TABBED);
+    const { bus } = await documentWith([...SLIDERS, add("panel", "panel", "panel1", { board: TABBED }), ...WIRES]);
+    expect(serializePanelBoard(storedBoardOf(panelBoard(bus.store.getGraph(), panelOf(bus.store.getGraph()))!))).toBe(TABBED);
+  });
+
+  it("puts a group and what is inside it on the group's tab, and leaves everything else on every tab", async () => {
+    const { bus } = await documentWith([...SLIDERS, add("panel", "panel", "panel1", { board: TABBED }), ...WIRES]);
+    const graph = bus.store.getGraph();
+    expect(tabsOf(graph)).toEqual([
+      '"Nebula": Looks N-Z',
+      "nebula: Looks N-Z",
+      // A group that names no tab, the control in it, and a control in no group: the always-visible strip.
+      '"Always": every tab',
+      "looks: every tab",
+      '"Master": Show',
+      "master: Show",
+      '"Aurora": Looks A-M',
+      "aurora: Looks A-M",
+      "loose: every tab",
+    ]);
+    // Reading order of the groups on the board (Master at row 2, Aurora at 4, Nebula at 6), not stored order.
+    expect(panelBoard(graph, panelOf(graph))?.tabs).toEqual(["Show", "Looks A-M", "Looks N-Z"]);
+  });
+
+  it("two groups naming one tab are one tab; a tab that is not a non-empty name is no tab", async () => {
+    const stored = JSON.stringify({
+      columns: 8,
+      items: [
+        { group: "A", rect: { x: 0, y: 0, w: 4, h: 2 }, tab: " Show " },
+        { group: "B", rect: { x: 4, y: 0, w: 4, h: 2 }, tab: "Show" },
+        { group: "C", rect: { x: 0, y: 2, w: 4, h: 2 }, tab: "   " },
+        { group: "D", rect: { x: 4, y: 2, w: 4, h: 2 }, tab: 3 },
+      ],
+    });
+    expect(parsePanelBoard(stored).items).toEqual([
+      { group: "A", rect: { x: 0, y: 0, w: 4, h: 2 }, tab: "Show" },
+      { group: "B", rect: { x: 4, y: 0, w: 4, h: 2 }, tab: "Show" },
+      { group: "C", rect: { x: 0, y: 2, w: 4, h: 2 } },
+      { group: "D", rect: { x: 4, y: 2, w: 4, h: 2 } },
+    ]);
+    const { bus } = await documentWith([add("panel", "panel", "panel1", { board: stored })]);
+    expect(panelBoard(bus.store.getGraph(), panelOf(bus.store.getGraph()))?.tabs).toEqual(["Show"]);
+  });
+
+  it("renaming a control on a tab keeps it, and its group, on that tab (the rename rewrites the board text)", async () => {
+    const { bus, ids } = await documentWith([...SLIDERS, add("panel", "panel", "panel1", { board: TABBED }), ...WIRES]);
+    const renamed = await bus.execute(
+      "graph.applyPatch",
+      { baseRevision: bus.store.getRevision(), operations: [{ op: "setNodeLabel", nodeId: ids["$aurora"]!, label: "slider_dawn" }] },
+      contextFor(alice),
+    );
+    expect(renamed.output.status).toBe("applied");
+    expect(tabsOf(bus.store.getGraph())).toContain("slider_dawn: Looks A-M");
+    expect(tabsOf(bus.store.getGraph())).toContain('"Aurora": Looks A-M');
   });
 });

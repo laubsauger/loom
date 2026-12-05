@@ -34,6 +34,42 @@
   text-transform: uppercase;
   letter-spacing: 0.08em;
 }
+/*
+ * T2031b — the board's tabs, above the board: which of its groups this surface draws. They
+ * stay at the top of the pane while a long tab scrolls under them.
+ */
+.boardTabs {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-bottom: var(--space-3);
+  border-bottom: var(--border-hairline);
+  background: var(--bg-panel);
+}
+.boardTab {
+  flex: 0 0 auto;
+  padding: var(--space-2) var(--space-4);
+  font: inherit;
+  font-family: var(--font-ui);
+  font-size: var(--fs-ui);
+  color: var(--text-dim);
+  background: none;
+  border: 0;
+  border-bottom: var(--space-1) solid transparent;
+  cursor: pointer;
+}
+.boardTab:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+.boardTabSelected {
+  color: var(--text);
+  border-bottom-color: var(--signal);
+}
 /* Edit mode: a group's whole area, under its controls. Only its corner takes the pointer. */
 .groupArea {
   position: relative;

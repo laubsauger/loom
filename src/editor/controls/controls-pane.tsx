@@ -120,6 +120,8 @@ export function ControlsPane({ graph, registry, bus, invocation, phone, midi, ch
   ), [phone]);
   const [chosen, setChosen] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
+  // T2031b: the board tab chosen on each Panel, kept here so it outlives edit mode and a look at another Panel. This pane's view, never the document's.
+  const [boardTabs, setBoardTabs] = useState<Readonly<Record<string, string>>>({});
   const [layersChosen, setLayersChosen] = useState(false);
   // The last Layer gone: back to the controls, without forgetting the choice.
   const showLayers = layersChosen && layers;
@@ -268,7 +270,15 @@ export function ControlsPane({ graph, registry, bus, invocation, phone, midi, ch
       ) : board.items.length === 0 ? (
         <p className={surface.hint} data-panel-empty>{PANEL_EMPTY_HINT}</p>
       ) : (
-        <PanelBoardGrid board={board} write={write} bus={bus} invocation={invocation} variant="tab" />
+        <PanelBoardGrid
+          board={board}
+          write={write}
+          bus={bus}
+          invocation={invocation}
+          variant="tab"
+          tab={boardTabs[panel.id]}
+          onTab={(tab) => setBoardTabs((chosen) => ({ ...chosen, [panel.id]: tab }))}
+        />
       )}
     </div>
     </ControlValuesContext.Provider>

@@ -3205,3 +3205,141 @@ describe("T1669b phone page — a snapshot redraws only the control it says some
     expect([...new Set(writesOf(page, () => page.snapshot(board(3, { "h-slider": { value: 0.61 }, "h-toggle": { on: true } }))))]).toEqual(["toggle"]);
   });
 });
+
+/*
+ * T2031b — A BOARD'S TABS ON THE PHONE. The owner's board is about forty groups, and on a
+ * phone that is a very long scroll. With tabs the phone shows the chosen tab's items and the
+ * ones on no tab, and closes the rows the other tabs held. What must stay true: choosing a
+ * tab is looking, not doing — nothing is sent, and a control on another tab goes on following
+ * Loom and is there, at Loom's value, when its tab comes back; and a board with no tabs is
+ * drawn as it always was.
+ */
+describe("T2031b phone page — a board's tabs", () => {
+  const slider = (handle: string, caption: string, value: number) => ({ kind: "slider" as const, handle, caption, value, min: 0, max: 1, step: 0 });
+  /** Dim under "Always" on no tab; Bloom under "Master" on Show; Glow under "Aurora" on Looks. `tabbed: false` is the same board before tabs. */
+  const board = (seq: number, values: { dim?: number; bloom?: number; glow?: number; glowCaption?: string } = {}, tabbed = true): PhoneSnapshot => {
+    const on = (tab: string): { tab?: string } => (tabbed ? { tab } : {});
+    return {
+      seq,
+      panels: [
+        {
+          title: "Stage",
+          rows: [],
+          board: {
+            columns: 8,
+            rows: 6,
+            ...(tabbed ? { tabs: ["Show", "Looks"] } : {}),
+            items: [
+              { kind: "label", rect: { x: 0, y: 0, w: 8, h: 1 }, text: "Always" },
+              { kind: "widget", rect: { x: 0, y: 1, w: 8, h: 1 }, widget: slider("h-dim", "Dim", values.dim ?? 0.25) },
+              { kind: "label", rect: { x: 0, y: 2, w: 8, h: 1 }, text: "Master", ...on("Show") },
+              { kind: "widget", rect: { x: 0, y: 3, w: 8, h: 1 }, widget: slider("h-bloom", "Bloom", values.bloom ?? 0.25), ...on("Show") },
+              { kind: "label", rect: { x: 0, y: 4, w: 8, h: 1 }, text: "Aurora", ...on("Looks") },
+              { kind: "widget", rect: { x: 0, y: 5, w: 8, h: 1 }, widget: slider("h-glow", values.glowCaption ?? "Glow", values.glow ?? 0.5), ...on("Looks") },
+            ],
+          },
+        },
+      ],
+    };
+  };
+  type Page = ReturnType<typeof openPage>;
+  /** What the phone shows of the board, top to bottom: each item that is not hidden, and the row it is drawn on. */
+  const shown = (page: Page): Array<[string, string]> =>
+    [...page.doc.querySelectorAll<HTMLElement>(".board > *")]
+      .filter((item) => !item.hidden)
+      .map((item): [string, string] => [item.querySelector(".name")?.textContent ?? item.textContent ?? "", item.style.gridRow]);
+  const boardTabs = (page: Page): HTMLElement[] => [...page.doc.querySelectorAll<HTMLElement>(".btabs [role=tab]")];
+  const chosen = (page: Page): string[] => boardTabs(page).filter((tab) => tab.getAttribute("aria-selected") === "true").map((tab) => tab.textContent ?? "");
+  const tap = (page: Page, name: string): void => {
+    const found = boardTabs(page).find((tab) => tab.textContent === name);
+    if (found === undefined) throw new Error(`no board tab "${name}"`);
+    found.click();
+  };
+
+  it("shows the first tab's items with the ones on no tab, and the other tab's when it is tapped — on closed-up rows", () => {
+    const page = openPage();
+    page.snapshot(board(1));
+    expect(boardTabs(page).map((tab) => tab.textContent)).toEqual(["Show", "Looks"]);
+    expect(chosen(page)).toEqual(["Show"]);
+    expect(shown(page)).toEqual([
+      ["Always", "1 / span 1"],
+      ["Dim", "2 / span 1"],
+      ["Master", "3 / span 1"],
+      ["Bloom", "4 / span 1"],
+    ]);
+    tap(page, "Looks");
+    expect(chosen(page)).toEqual(["Looks"]);
+    // Aurora was authored on rows 5 and 6. With Master's rows gone it is drawn on 3 and 4: no hole to scroll past.
+    expect(shown(page)).toEqual([
+      ["Always", "1 / span 1"],
+      ["Dim", "2 / span 1"],
+      ["Aurora", "3 / span 1"],
+      ["Glow", "4 / span 1"],
+    ]);
+  });
+
+  it("choosing a tab sends nothing, and a control on the other tab keeps following Loom: it is there at Loom's value when its tab comes back", async () => {
+    const page = openPage();
+    page.snapshot(board(1));
+    const bloom = page.widget("Bloom");
+    tap(page, "Looks");
+    // Loom moves Bloom (a preset, a cue, the desk) while this phone is on the other tab.
+    page.snapshot(board(2, { bloom: 0.8 }));
+    tap(page, "Show");
+    expect(page.value("Bloom")).toBe("0.80");
+    // The very control that was drawn before, never rebuilt: a tab only shows and hides.
+    expect(page.widget("Bloom")).toBe(bloom);
+    await page.drain();
+    expect(page.posts).toEqual([]);
+  });
+
+  it("a slider in a finger's hand keeps its gesture while another finger changes the tab", async () => {
+    const page = openPage();
+    page.snapshot(board(1));
+    const dim = track(page, "Dim"); // on no tab: it is on screen on both
+    grab(page, dim, 38); // taken at x = 50, still 0.25
+    tap(page, "Looks");
+    page.pointer("pointermove", dim, 90); // 40 px further: two tenths of its range
+    page.frame();
+    page.pointer("pointerup", dim, 90);
+    await page.drain();
+    expect(page.posts.map((post) => post.set).at(-1)).toEqual({ handle: "h-dim", values: { value: 0.45 }, phase: "commit" });
+    expect(chosen(page)).toEqual(["Looks"]);
+  });
+
+  it("the tab this phone chose stays chosen when Loom redraws the board", () => {
+    const page = openPage();
+    page.snapshot(board(1));
+    tap(page, "Looks");
+    // A renamed control is a new shape: the page rebuilds the Panel.
+    page.snapshot(board(2, { glowCaption: "Halo" }));
+    expect(chosen(page)).toEqual(["Looks"]);
+    expect(shown(page).map(([name]) => name)).toEqual(["Always", "Dim", "Aurora", "Halo"]);
+  });
+
+  it("in the Touch trial's Scroll, where no control answers, a tab still does: it moves nothing in Loom", () => {
+    const page = openPage({ touch: "lock" });
+    page.snapshot(board(1));
+    page.camera("lock").click();
+    expect(page.doc.body.classList.contains("scrollonly")).toBe(true);
+    tap(page, "Looks");
+    expect(chosen(page)).toEqual(["Looks"]);
+    // The stylesheet lets the touch reach the bar, and only the bar, through the board that takes none.
+    expect(page.win.getComputedStyle(page.doc.querySelector(".btabs")!).pointerEvents).toBe("auto");
+    expect(page.win.getComputedStyle(page.doc.querySelector(".board")!).pointerEvents).not.toBe("auto");
+  });
+
+  it("a board with no tabs has no tab bar, and every item on the row it was authored on", () => {
+    const page = openPage();
+    page.snapshot(board(1, {}, false));
+    expect(page.doc.querySelector(".btabs")).toBeNull();
+    expect(shown(page)).toEqual([
+      ["Always", "1 / span 1"],
+      ["Dim", "2 / span 1"],
+      ["Master", "3 / span 1"],
+      ["Bloom", "4 / span 1"],
+      ["Aurora", "5 / span 1"],
+      ["Glow", "6 / span 1"],
+    ]);
+  });
+});

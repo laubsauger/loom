@@ -184,8 +184,24 @@ export function boardWithLabelText(board: PanelBoard, key: string, text: string)
   const item = board.items.find((each) => each.key === key);
   if (item?.kind !== "label" || item.text === text) return null;
   const stored = storedBoardOf(board);
-  const renamed: StoredBoardItem = item.area !== undefined ? { group: text, rect: item.area } : { label: text, rect: item.rect };
+  // T2031b: a renamed group stays on its tab.
+  const renamed: StoredBoardItem =
+    item.area !== undefined ? { group: text, rect: item.area, ...(item.tab === undefined ? {} : { tab: item.tab }) } : { label: text, rect: item.rect };
   return { ...stored, items: stored.items.map((entry, index) => (board.items[index]!.key === key ? renamed : entry)) };
+}
+
+/**
+ * T2031b — a group put on the tab named `tab`, or (an empty name) on every tab. A tab exists
+ * while a group names it, so this is also how a tab is made, renamed group by group, and
+ * removed. `null` when the item is not a group or is on that tab already.
+ */
+export function boardWithGroupTab(board: PanelBoard, key: string, tab: string): StoredBoard | null {
+  const item = board.items.find((each) => each.key === key);
+  const name = tab.trim();
+  if (item?.kind !== "label" || item.area === undefined || (item.tab ?? "") === name) return null;
+  const stored = storedBoardOf(board);
+  const moved: StoredBoardItem = { group: item.text, rect: item.area, ...(name === "" ? {} : { tab: name }) };
+  return { ...stored, items: stored.items.map((entry, index) => (board.items[index]!.key === key ? moved : entry)) };
 }
 
 /** The board without the item `key`. */

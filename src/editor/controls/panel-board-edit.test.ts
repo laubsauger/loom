@@ -14,6 +14,7 @@ import {
   boardRectFits,
   boardWithColumns,
   boardWithGroup,
+  boardWithGroupTab,
   boardWithLabel,
   boardWithLabelText,
   boardWithRect,
@@ -198,6 +199,67 @@ describe("T1866b — a group is a titled area, and its controls go where it goes
     const desk = await deskWith(serializePanelBoard(GROUPED));
     expect(boardWithColumns(desk.current(), 7)).toBeNull();
     expect(boardWithColumns(desk.current(), 8)?.columns).toBe(8);
+  });
+});
+
+/**
+ * T2031b — a group goes on a tab by naming it, in the same editor that arranges it. A tab is
+ * only that name, so every other gesture on the group has to carry it: an edit stores the
+ * WHOLE board, and one that dropped the name would silently put the group back on every tab.
+ */
+describe("T2031b — a group is put on a tab, and stays on it through every other edit", () => {
+  const GROUPED: StoredBoard = {
+    columns: 12,
+    items: [
+      { group: "Light", rect: { x: 0, y: 0, w: 8, h: 3 } },
+      { member: "heat", rect: { x: 0, y: 1, w: 4, h: 1 } },
+      { member: "invert", rect: { x: 4, y: 1, w: 2, h: 1 } },
+      { member: "warp", rect: { x: 0, y: 3, w: 3, h: 3 } },
+    ],
+  };
+  const tabOf = (board: PanelBoard, key: string): string | undefined => board.items.find((item) => item.key === key)?.tab;
+
+  it("naming a tab writes it on the group in ONE patch; its controls follow, a control outside does not; undo takes it off", async () => {
+    const desk = await deskWith(serializePanelBoard(GROUPED));
+    expect(desk.current().tabs).toBeUndefined();
+    const before = desk.undoDepth();
+    await desk.apply(boardOperations(desk.ids["$panel"]!, boardWithGroupTab(desk.current(), "group:0", "  Show ")!));
+    expect(desk.undoDepth()).toBe(before + 1);
+    expect(parsePanelBoard(desk.panel().parameters["board"]).items[0]).toEqual({ group: "Light", rect: { x: 0, y: 0, w: 8, h: 3 }, tab: "Show" });
+    expect(desk.current().tabs).toEqual(["Show"]);
+    expect([tabOf(desk.current(), "member:heat"), tabOf(desk.current(), "member:invert"), tabOf(desk.current(), "member:warp")]).toEqual(["Show", "Show", undefined]);
+    await desk.bus.execute("graph.undo", {}, contextFor(alice));
+    expect(parsePanelBoard(desk.panel().parameters["board"])).toEqual(GROUPED);
+  });
+
+  it("an empty name puts the group back on every tab, and the last group to leave a tab removes the tab", async () => {
+    const desk = await deskWith(serializePanelBoard({ ...GROUPED, items: [{ group: "Light", rect: { x: 0, y: 0, w: 8, h: 3 }, tab: "Show" }, ...GROUPED.items.slice(1)] }));
+    expect(desk.current().tabs).toEqual(["Show"]);
+    await desk.apply(boardOperations(desk.ids["$panel"]!, boardWithGroupTab(desk.current(), "group:0", "")!));
+    // Exactly the board an author wrote before tabs: no empty `tab` left behind.
+    expect(parsePanelBoard(desk.panel().parameters["board"])).toEqual(GROUPED);
+    expect(desk.current().tabs).toBeUndefined();
+  });
+
+  it("writes nothing for the tab a group is already on, or for an item that is not a group", async () => {
+    const desk = await deskWith(serializePanelBoard(GROUPED));
+    expect(boardWithGroupTab(desk.current(), "group:0", " ")).toBeNull();
+    expect(boardWithGroupTab(desk.current(), "member:heat", "Show")).toBeNull();
+  });
+
+  it("moving, resizing and renaming a group, and moving a control in it, all keep the group on its tab", async () => {
+    const desk = await deskWith(serializePanelBoard(GROUPED));
+    await desk.apply(boardOperations(desk.ids["$panel"]!, boardWithGroupTab(desk.current(), "group:0", "Show")!));
+    await desk.apply(boardOperations(desk.ids["$panel"]!, boardWithRect(desk.current(), "group:0", { x: 4, y: 0, w: 8, h: 3 })!));
+    expect(tabOf(desk.current(), "group:0")).toBe("Show");
+    await desk.apply(boardOperations(desk.ids["$panel"]!, boardWithLabelText(desk.current(), "group:0", "Lamps")!));
+    expect(parsePanelBoard(desk.panel().parameters["board"]).items[0]).toEqual({ group: "Lamps", rect: { x: 4, y: 0, w: 8, h: 3 }, tab: "Show" });
+    await desk.apply(boardOperations(desk.ids["$panel"]!, boardWithRect(desk.current(), "member:heat", { x: 4, y: 2, w: 4, h: 1 })!));
+    expect(tabOf(desk.current(), "group:0")).toBe("Show");
+    // A control dragged OUT of the group leaves its tab with it: where it sits is what it is on.
+    await desk.apply(boardOperations(desk.ids["$panel"]!, boardWithRect(desk.current(), "member:invert", { x: 0, y: 6, w: 2, h: 1 })!));
+    expect(tabOf(desk.current(), "member:invert")).toBeUndefined();
+    expect(tabOf(desk.current(), "member:heat")).toBe("Show");
   });
 });
 
