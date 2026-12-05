@@ -21,6 +21,7 @@ import {
 } from "./body-playout.ts";
 import { PROBATION_FRAMES, RETURN_REACH_M, RETURN_SPEED_MPS, createBodySlotTable, returnReach, type BodySlotTable } from "./body-slots.ts";
 import { createBodySmoother, sameSmoothing } from "./body-smoothing.ts";
+import { createRateMeter, createStreamTiming, type StreamTimingRead } from "./stream-timing.ts";
 import {
   HMR_STUDIO_COORDINATES,
   HmrProtocolError,
@@ -163,12 +164,62 @@ export interface BodyChannels {
   readonly x: number;
   readonly y: number;
   readonly z: number;
+  /** T2032b: the stream's arrivals as measured (`stream-timing.ts`), and this node's own lateness. Zero where nothing measures. */
+  readonly arrivalMs: number;
+  readonly arrivalJitterMs: number;
+  readonly arrivalMaxMs: number;
+  readonly pullMs: number;
+  readonly decodeMs: number;
+  readonly skipped: number;
+  readonly skippedPerSec: number;
+  readonly repeated: number;
+  readonly senderClock: number;
+  readonly transitMs: number;
+  readonly transportMs: number;
+  readonly hmrQueueMs: number;
+  readonly heldFrames: number;
+  readonly heldPerSec: number;
+  readonly playedMs: number;
+  readonly bodyAgeMs: number;
 }
 
 export const BODY_CHANNEL_NAMES: readonly (keyof BodyChannels)[] = [
   "connected", "persons", "tracked", "trackId", "score", "ageMs", "frames", "generation", "intervalMs", "delayMs", "playout",
   "roomX", "roomY", "roomZ", "x", "y", "z",
+  "arrivalMs", "arrivalJitterMs", "arrivalMaxMs", "pullMs", "decodeMs", "skipped", "skippedPerSec", "repeated", "senderClock", "transitMs", "transportMs", "hmrQueueMs",
+  "heldFrames", "heldPerSec", "playedMs", "bodyAgeMs",
 ];
+
+/** T2032b: how many of the newest arrivals the timing CHANNELS are over: four seconds of a 30 Hz stream. */
+export const CHANNEL_TIMING_ARRIVALS = 120;
+
+/** T2032b: the stream's timing as its channels carry it (every node on the address reads the same). */
+export type BodyStreamChannels = Pick<
+  BodyChannels,
+  "arrivalMs" | "arrivalJitterMs" | "arrivalMaxMs" | "pullMs" | "decodeMs" | "skipped" | "skippedPerSec" | "repeated" | "senderClock" | "transitMs" | "transportMs" | "hmrQueueMs"
+>;
+
+const NO_STREAM_CHANNELS: BodyStreamChannels = {
+  arrivalMs: 0, arrivalJitterMs: 0, arrivalMaxMs: 0, pullMs: 0, decodeMs: 0, skipped: 0, skippedPerSec: 0, repeated: 0, senderClock: 0, transitMs: 0, transportMs: 0, hmrQueueMs: 0,
+};
+
+/** T2032b: a stream's measured timing as channel numbers. Jitter is the 95th percentile of the arrival interval less its median. */
+export function bodyStreamChannels(read: StreamTimingRead): BodyStreamChannels {
+  return {
+    arrivalMs: read.arrivalMs?.p50 ?? 0,
+    arrivalJitterMs: read.arrivalMs === null ? 0 : read.arrivalMs.p95 - read.arrivalMs.p50,
+    arrivalMaxMs: read.arrivalMs?.max ?? 0,
+    pullMs: read.pullMs?.p50 ?? 0,
+    decodeMs: read.decodeMs?.p50 ?? 0,
+    skipped: read.skipped,
+    skippedPerSec: read.skippedPerSec,
+    repeated: read.repeated,
+    senderClock: read.senderClock === "wall" ? 1 : 0,
+    transitMs: read.transitMs?.p50 ?? 0,
+    transportMs: read.transportMs?.p50 ?? 0,
+    hmrQueueMs: read.queueMs?.p50 ?? 0,
+  };
+}
 
 /** T2030b: the channels that depend on the node's placement (the others are the stream's alone). */
 export const BODY_PLACED_CHANNELS: readonly (keyof BodyChannels)[] = ["x", "y", "z"];
@@ -228,8 +279,12 @@ export interface BodyFrameFeeds {
 export interface HmrBodySession {
   /** The model's `ready`: its triangles. Same triangles again (a reconnect) changes nothing. */
   ready(ready: HmrReady): void;
-  /** One mesh frame arrived, at `at` on the session's clock (default: now). */
-  frame(frame: HmrMeshFrame, at?: number): void;
+  /**
+   * One mesh frame arrived, at `at` on the session's clock (default: now). T2032b: `transitMs`
+   * is how old the frame was when it arrived, by the sender's timestamp, when its stream could
+   * compare the two clocks (`stream-timing.ts`); it is what `bodyAgeMs` adds to Loom's own delay.
+   */
+  frame(frame: HmrMeshFrame, at?: number, transitMs?: number): void;
   /** `depth-empty`: nothing new within the bridge's half second. The person is held, stale. */
   empty(): void;
   /** The socket opened or closed. A close holds the person, stale. */
@@ -285,6 +340,8 @@ export function createHmrBodySession(options: {
    * frame BEFORE its sessions. Absent, the session is alone and owns a table sized for its index.
    */
   readonly slots?: BodySlotTable;
+  /** T2032b: the timing channels of the stream this session reads. Absent (a session alone, a take), they read 0. */
+  readonly streamChannels?: () => BodyStreamChannels;
 }): HmrBodySession {
   const now = options.now;
   let selection: BodySelection = options.selection ?? { by: "index", index: 0 };
@@ -340,6 +397,27 @@ export function createHmrBodySession(options: {
   let shownKey: string | undefined;
   /** Bumped by every sample and every setting: part of the presentation's key. */
   let version = 0;
+  /** T2032b: the time the last presentation was asked for. */
+  let presentedAt: number | undefined;
+  /** T2032b: frames of the stream that came without this node's person while it had a pose to hold. */
+  let heldFrames = 0;
+  const heldRate = createRateMeter();
+  /** T2032b: each kept sample's age at its arrival (ms, NaN when its stream could not tell), beside the ring's buffers. */
+  const transit = new Float64Array(RING_SAMPLES).fill(Number.NaN);
+  const transitOf = (sample: PlayoutSample): number => transit[sample.seq % RING_SAMPLES] as number;
+  /**
+   * T2032b — how old the pose a presentation shows is, at `at`: `played` since its bytes
+   * arrived (Loom's own part: the playout delay as applied, and any hold), `transit` its age
+   * at arrival. Both are mixed between the two samples as the pose is; an extrapolated pose is
+   * as old as the newest sample it is drawn from.
+   */
+  const ageOf = (playout: BodyPlayout, at: number): { readonly played: number; readonly transit: number } => {
+    const weight = Math.min(1, Math.max(0, playout.weight));
+    return {
+      played: at - (playout.from.arrival * (1 - weight) + playout.to.arrival * weight),
+      transit: transitOf(playout.from) * (1 - weight) + transitOf(playout.to) * weight,
+    };
+  };
 
   /** `glidable`: lost by a frame without them (T1942b); a stall or a close is not. */
   const lose = (glidable: boolean): void => {
@@ -379,6 +457,9 @@ export function createHmrBodySession(options: {
     seq += 1;
     const bytes = pool[seq % RING_SAMPLES] as Uint8Array;
     slots.release(bytes);
+    // T2032b: the bridged pose is as old, where it stands, as the pose on screen was.
+    const age = ageOf(shown, shownAt);
+    transit[seq % RING_SAMPLES] = age.played + age.transit;
     const from = new Float32Array(shown.from.bytes.buffer, shown.from.bytes.byteOffset + BODY_HEADER_BYTES, count);
     const to = new Float32Array(shown.to.bytes.buffer, shown.to.bytes.byteOffset + BODY_HEADER_BYTES, count);
     const pose = new Float32Array(bytes.buffer, bytes.byteOffset + BODY_HEADER_BYTES, count);
@@ -484,7 +565,7 @@ export function createHmrBodySession(options: {
       if (ownsSlots) table.model(family);
       if (vertices > 0) retopologize(vertices, joints);
     },
-    frame(frame, at = now()) {
+    frame(frame, at = now(), transitMs) {
       frames += 1;
       persons = frame.persons.length;
       if (frame.coordinates !== "" && frame.coordinates !== HMR_STUDIO_COORDINATES) {
@@ -520,6 +601,11 @@ export function createHmrBodySession(options: {
         renamed = pick.renamed && !mustSnap;
       }
       if (person === undefined) {
+        // T2032b: a frame of the stream this node shows a held pose through.
+        if (lastSampleAt !== undefined) {
+          heldFrames += 1;
+          heldRate.note(at);
+        }
         lose(true);
         // T2028b: gone longer than a dropout, by the bound and the count the slot table frees a
         // slot on (`body-slots.ts`, `kept`): frame numbers while they advance, else the arrival
@@ -590,6 +676,7 @@ export function createHmrBodySession(options: {
       seq += 1;
       const bytes = pool[seq % RING_SAMPLES] as Uint8Array;
       slots.release(bytes);
+      transit[seq % RING_SAMPLES] = transitMs ?? Number.NaN;
       const posedBytes = (joints * 3 + vertices * 3) * 4;
       bytes.set(new Uint8Array(frame.buffer, person.posedOffset, posedBytes), BODY_HEADER_BYTES);
       const posed = new Float32Array(bytes.buffer, bytes.byteOffset + BODY_HEADER_BYTES, joints * 3 + vertices * 3);
@@ -648,6 +735,7 @@ export function createHmrBodySession(options: {
       const key = `${at}|${version}`;
       if (key === shownKey) return shown;
       shownKey = key;
+      presentedAt = at;
       shown = choosePlayout(ring, at, settings, cadence.period());
       // T2028b: a pose that stands still on a sample from before the person left.
       if (shown !== undefined) slots.assign(shown, goneSeq !== undefined && shown.to.seq <= goneSeq && !shown.moving);
@@ -671,6 +759,8 @@ export function createHmrBodySession(options: {
     channels: (placement = DEFAULT_PLACEMENT) => {
       const room = shownAnchor();
       const drawn = drawnAnchor(room, placement);
+      const age = shown === undefined || presentedAt === undefined ? undefined : ageOf(shown, presentedAt);
+      const stream = options.streamChannels?.() ?? NO_STREAM_CHANNELS;
       return {
         connected: open ? 1 : 0,
         persons,
@@ -689,6 +779,12 @@ export function createHmrBodySession(options: {
         x: drawn[0],
         y: drawn[1],
         z: drawn[2],
+        ...stream,
+        heldFrames,
+        heldPerSec: heldRate.perSecond(now()),
+        playedMs: age?.played ?? 0,
+        // Only while the stream could compare the sender's clock with this machine's.
+        bodyAgeMs: age === undefined || !Number.isFinite(age.transit) ? 0 : age.played + age.transit,
       };
     },
     problem: () => problem,
@@ -812,6 +908,11 @@ export interface HmrStudioStream {
   readonly slots: BodySlotTable;
   /** T2028b: why the sender is not sending as many people as the slots read here, as a sentence; undefined when it is. */
   peopleProblem(): string | undefined;
+  /**
+   * T2032b: what the socket's arrivals measured (`stream-timing.ts`), read now. `last`: over how
+   * many of the newest arrivals the spreads are taken (all it keeps when absent).
+   */
+  timing(last?: number): StreamTimingRead;
   close(): void;
 }
 
@@ -844,6 +945,11 @@ export type WebSocketConstructor = new (url: string) => WebSocket;
 export function createHmrStudioStream(options: {
   readonly url: string;
   readonly now: () => number;
+  /**
+   * T2032b: this machine's WALL clock (epoch ms), which a frame's sender timestamp is compared
+   * with. Absent, nothing is compared and the stream's `senderClock` reads `none`.
+   */
+  readonly wall?: () => number;
   /** T1922b: ask for the camera picture with every frame from the start. */
   readonly preview?: boolean;
   readonly onChange?: () => void;
@@ -862,6 +968,19 @@ export function createHmrStudioStream(options: {
   const listeners = new Set<(event: BodyStreamEvent) => void>();
   /** T2028b: who each slot holds, decided once a frame for every session here. */
   const slots = createBodySlotTable(0);
+  /** T2032b: what the arrivals measure; its channels are worked out once per arrival and second, whoever reads them. */
+  const timing = createStreamTiming();
+  let channelsKey = "";
+  let channelsNow: BodyStreamChannels | undefined;
+  const streamChannels = (): BodyStreamChannels => {
+    const at = options.now();
+    const key = `${timing.version()}|${Math.floor(at / 1000)}`;
+    if (channelsNow === undefined || key !== channelsKey) {
+      channelsKey = key;
+      channelsNow = bodyStreamChannels(timing.read(at, CHANNEL_TIMING_ARRIVALS));
+    }
+    return channelsNow;
+  };
   /** The highest slot any session reads, plus one: slots 0 to k exist when a node reads slot k. */
   const sizeSlots = (): void => {
     let people = 0;
@@ -976,15 +1095,17 @@ export function createHmrStudioStream(options: {
     }
     socket = ws;
     ws.binaryType = "arraybuffer";
-    const pull = (): void => {
+    const pull = (at = options.now()): void => {
       if (socket === ws && ws.readyState === ws.OPEN) {
         ws.send(JSON.stringify({ type: "depth-step", coordinates: HMR_STUDIO_COORDINATES, ...(preview ? { preview: true } : {}) }));
+        timing.pulled(at);
       }
     };
     ws.onopen = () => {
       if (socket !== ws) return;
       state = "open";
       error = undefined;
+      timing.reset();
       for (const session of sessions.keys()) session.connected(true);
       emit({ kind: "open", at: options.now() });
       ws.send(JSON.stringify({ type: "model" }));
@@ -1022,6 +1143,7 @@ export function createHmrStudioStream(options: {
             sayPeople(`HMR Studio at ${options.url} refused ${asked} people: ${String(message["message"] ?? "(no message)")}.${sends === undefined ? "" : ` It is sending up to ${sends}.`}`);
           } else if (type === "depth-empty") {
             slots.stall();
+            timing.empty();
             for (const session of sessions.keys()) session.empty();
             emit({ kind: "empty", at });
             pull();
@@ -1033,13 +1155,17 @@ export function createHmrStudioStream(options: {
         } else if (event.data instanceof ArrayBuffer) {
           // Parsed once, whoever reads it: each session copies only its own person out of it.
           const frame = parseHmrMeshFrame(event.data);
+          const transitMs = timing.arrived(at, options.wall?.(), frame);
           // The table first: it decides who each slot holds, then every session reads its own.
           askPeople(ws);
           sizeSlots();
           slots.frame(frame, at, periodOf);
-          for (const session of sessions.keys()) session.frame(frame, at);
+          for (const session of sessions.keys()) session.frame(frame, at, transitMs);
           emit({ kind: "frame", at, frame });
-          pull();
+          // T2032b: one read of the clock ends the handling and starts the next pull.
+          const done = options.now();
+          timing.handled(done - at);
+          pull(done);
         }
       } catch (thrown) {
         if (!(thrown instanceof HmrProtocolError)) throw thrown;
@@ -1062,6 +1188,7 @@ export function createHmrStudioStream(options: {
       declined = 0;
       senderOptions = undefined;
       peopleProblem = undefined;
+      timing.reset();
       slots.stall();
       for (const session of sessions.keys()) session.connected(false);
       emit({ kind: "closed", at: options.now() });
@@ -1090,6 +1217,7 @@ export function createHmrStudioStream(options: {
       const session = createHmrBodySession({
         now: options.now,
         slots,
+        streamChannels,
         ...(reader.selection === undefined ? {} : { selection: reader.selection }),
         ...(reader.playout === undefined ? {} : { playout: reader.playout }),
       });
@@ -1106,6 +1234,7 @@ export function createHmrStudioStream(options: {
     readers: () => sessions.size,
     slots,
     peopleProblem: () => peopleProblem,
+    timing: (last) => timing.read(options.now(), last),
     close() {
       closed = true;
       forgetAsk();
@@ -1147,6 +1276,8 @@ function clientOn(stream: HmrStudioStream, reader: HmrStreamReader, released: ()
 export function createHmrStudioClient(options: {
   readonly url: string;
   readonly now: () => number;
+  /** T2032b: this machine's wall clock (epoch ms); see {@link createHmrStudioStream}. */
+  readonly wall?: () => number;
   readonly selection?: BodySelection;
   readonly playout?: PlayoutSettings;
   /** T1922b: ask for the camera picture with every frame from the start. */
@@ -1157,6 +1288,7 @@ export function createHmrStudioClient(options: {
   const stream = createHmrStudioStream({
     url: options.url,
     now: options.now,
+    ...(options.wall === undefined ? {} : { wall: options.wall }),
     ...(options.preview === undefined ? {} : { preview: options.preview }),
     ...(options.onChange === undefined ? {} : { onChange: options.onChange }),
     ...(options.WebSocket === undefined ? {} : { WebSocket: options.WebSocket }),
@@ -1177,15 +1309,22 @@ export interface HmrStreamPool {
   open(options: { readonly url: string } & HmrStreamReader): HmrStudioClient;
   /** Streams open now. */
   streams(): number;
+  /** T2032b: the streams open now, in the order they were opened: what a timing report walks. */
+  list(): readonly HmrStudioStream[];
 }
 
-export function createHmrStreamPool(options: { readonly now: () => number; readonly WebSocket?: WebSocketConstructor }): HmrStreamPool {
+export function createHmrStreamPool(options: {
+  readonly now: () => number;
+  /** T2032b: this machine's wall clock (epoch ms); see {@link createHmrStudioStream}. */
+  readonly wall?: () => number;
+  readonly WebSocket?: WebSocketConstructor;
+}): HmrStreamPool {
   const streams = new Map<string, HmrStudioStream>();
   return {
     open({ url, ...reader }) {
       let stream = streams.get(url);
       if (stream === undefined) {
-        stream = createHmrStudioStream({ url, now: options.now, ...(options.WebSocket === undefined ? {} : { WebSocket: options.WebSocket }) });
+        stream = createHmrStudioStream({ url, now: options.now, ...(options.wall === undefined ? {} : { wall: options.wall }), ...(options.WebSocket === undefined ? {} : { WebSocket: options.WebSocket }) });
         streams.set(url, stream);
       }
       const held = stream;
@@ -1196,5 +1335,6 @@ export function createHmrStreamPool(options: { readonly now: () => number; reado
       });
     },
     streams: () => streams.size,
+    list: () => [...streams.values()],
   };
 }

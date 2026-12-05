@@ -147,6 +147,45 @@ export interface HmrMeshFrame {
   readonly frameId?: number;
   /** T1922b: the frame's time on HMR Studio's own clock, seconds (not the page's clock: use differences). */
   readonly sourceTs?: number;
+  /** T2032b: what the sender says about when it made the frame, when it says it ({@link HMR_FRAME_TIMING_FIELDS}). */
+  readonly timing?: HmrFrameTiming;
+}
+
+/**
+ * T2032b — THE SENDER'S OWN TIMING OF A FRAME, read from its header when it is there: the
+ * top-level `timing` object HMR Studio writes since its PR #12 (as told on 2026-12-05, not
+ * read from its source here). Every field is optional: a replay has no capture time, a rig
+ * packet no send time, an older HMR Studio none of them. The names and units live in THIS
+ * table and nowhere else: `key` is the header's name, `toMs` what its number is multiplied
+ * by to give milliseconds. The three times are Unix epoch seconds on the sender's wall clock.
+ */
+export const HMR_FRAME_TIMING_KEY = "timing";
+export const HMR_FRAME_TIMING_FIELDS = {
+  /** When the camera server built the frame. Absent on a replay. */
+  captureMs: { key: "captureTs", toMs: 1000 },
+  /** Capture to HMR Studio picking the frame up, as it measured it. */
+  pickupMs: { key: "ageMs", toMs: 1 },
+  /** When HMR Studio finished the frame. */
+  doneMs: { key: "doneTs", toMs: 1000 },
+  /** What HMR Studio spent computing the frame, in all. */
+  computeMs: { key: "computeMs", toMs: 1 },
+  /** Written just before the socket send (mesh frames only). */
+  sentMs: { key: "sentTs", toMs: 1000 },
+} as const;
+
+export type HmrFrameTiming = { readonly [Name in keyof typeof HMR_FRAME_TIMING_FIELDS]?: number };
+
+/** The timing fields a header carries, in milliseconds; undefined when it carries none. */
+export function readHmrFrameTiming(header: Readonly<Record<string, unknown>>): HmrFrameTiming | undefined {
+  const sent = header[HMR_FRAME_TIMING_KEY];
+  if (sent === null || typeof sent !== "object") return undefined;
+  const timing: { -readonly [Name in keyof HmrFrameTiming]: number } = {};
+  for (const name of Object.keys(HMR_FRAME_TIMING_FIELDS) as Array<keyof typeof HMR_FRAME_TIMING_FIELDS>) {
+    const { key, toMs } = HMR_FRAME_TIMING_FIELDS[name];
+    const value = (sent as Record<string, unknown>)[key];
+    if (typeof value === "number" && Number.isFinite(value)) timing[name] = value * toMs;
+  }
+  return Object.keys(timing).length === 0 ? undefined : timing;
 }
 
 /** One binary `depth-step` answer, read. Throws {@link HmrProtocolError} on a frame that does not add up. */
@@ -203,6 +242,7 @@ export function parseHmrMeshFrame(buffer: ArrayBuffer): HmrMeshFrame {
     }
     preview = new Uint8Array(buffer, cursor, previewBytes);
   }
+  const timing = readHmrFrameTiming(header as Record<string, unknown>);
   return {
     buffer,
     coordinates: typeof meta.coordinates === "string" ? meta.coordinates : "",
@@ -210,5 +250,6 @@ export function parseHmrMeshFrame(buffer: ArrayBuffer): HmrMeshFrame {
     ...(preview === undefined ? {} : { preview }),
     ...(typeof meta.frameId === "number" && Number.isFinite(meta.frameId) ? { frameId: meta.frameId } : {}),
     ...(typeof meta.ts === "number" && Number.isFinite(meta.ts) ? { sourceTs: meta.ts } : {}),
+    ...(timing === undefined ? {} : { timing }),
   };
 }
