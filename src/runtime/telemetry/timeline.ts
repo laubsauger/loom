@@ -39,12 +39,19 @@ export interface TimelineWindow {
   /** Frame times and the interval before each, in ms, parallel arrays. NaN = after a pause. */
   readonly frameAt: readonly number[];
   readonly intervalMs: readonly number[];
+  /**
+   * T2032b: the main-thread time each of those frames took, parallel to them, in ms. NaN = a
+   * frame nobody timed. Optional so a hand-built window stays a valid one.
+   */
+  readonly cpuMs?: readonly number[];
   readonly gpu: readonly TimelineGpuSample[];
   readonly marks: readonly TimelineMark[];
 }
 
 export interface FrameTimeline {
   noteFrame(at: number): void;
+  /** T2032b: the main-thread time of the frame last noted. A second call for one frame is ignored. */
+  noteCpu(ms: number): void;
   noteGpu(at: number, gpuMs: number, spans: Readonly<Record<string, number>>): void;
   mark(at: number, kind: TimelineMarkKind): void;
   /** Everything from `now - spanMs` to `now`. */
@@ -62,6 +69,9 @@ export const GAP_MS = 1000;
 export function createFrameTimeline(frameCapacity = TIMELINE_FRAME_CAPACITY): FrameTimeline {
   const frameAt = new Float64Array(frameCapacity);
   const interval = new Float32Array(frameCapacity);
+  const cpu = new Float32Array(frameCapacity);
+  /** The slot of the frame last noted while it has no CPU time yet, else -1. */
+  let untimed = -1;
   let frameHead = 0;
   let frameCount = 0;
   let lastFrame: number | null = null;
@@ -80,9 +90,16 @@ export function createFrameTimeline(frameCapacity = TIMELINE_FRAME_CAPACITY): Fr
       // A gap longer than GAP_MS is a pause (transport stopped, tab hidden), not a slow
       // frame: it is recorded as a break in the line (NaN), never as a spike.
       interval[frameHead] = lastFrame === null || at - lastFrame > GAP_MS ? Number.NaN : at - lastFrame;
+      cpu[frameHead] = Number.NaN;
+      untimed = frameHead;
       lastFrame = at;
       frameHead = (frameHead + 1) % frameCapacity;
       if (frameCount < frameCapacity) frameCount += 1;
+    },
+    noteCpu(ms) {
+      if (untimed < 0) return;
+      cpu[untimed] = ms;
+      untimed = -1;
     },
     noteGpu(at, gpuMs, spans) {
       const top = Object.entries(spans)
@@ -103,12 +120,14 @@ export function createFrameTimeline(frameCapacity = TIMELINE_FRAME_CAPACITY): Fr
       const start = now - spanMs;
       const outAt: number[] = [];
       const outInterval: number[] = [];
+      const outCpu: number[] = [];
       for (let index = 0; index < frameCount; index += 1) {
         const slot = (frameHead - frameCount + index + frameCapacity) % frameCapacity;
         const at = frameAt[slot] as number;
         if (at < start || at > now) continue;
         outAt.push(at);
         outInterval.push(interval[slot] as number);
+        outCpu.push(cpu[slot] as number);
       }
       const outGpu: TimelineGpuSample[] = [];
       for (let index = 0; index < gpuCount; index += 1) {
@@ -120,11 +139,12 @@ export function createFrameTimeline(frameCapacity = TIMELINE_FRAME_CAPACITY): Fr
         const entry = marks[(markHead - markCount + index + MARK_CAPACITY) % MARK_CAPACITY];
         if (entry !== undefined && entry.at >= start && entry.at <= now) outMarks.push(entry);
       }
-      return { start, end: now, frameAt: outAt, intervalMs: outInterval, gpu: outGpu, marks: outMarks };
+      return { start, end: now, frameAt: outAt, intervalMs: outInterval, cpuMs: outCpu, gpu: outGpu, marks: outMarks };
     },
     clear() {
       frameHead = 0;
       frameCount = 0;
+      untimed = -1;
       lastFrame = null;
       gpuHead = 0;
       gpuCount = 0;
