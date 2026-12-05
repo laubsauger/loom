@@ -14,6 +14,7 @@ import { appProgramStream } from "./app-audio-context.ts";
 import type { AppRuntime } from "./app-runtime.ts";
 import type { DisplaySinkStore } from "./display-sinks.ts";
 import { renderRangeHolderFor } from "./render-range.ts";
+import { loomTimingFor } from "./loom-timing.ts";
 import { createWhipPublisher, sendsTokenInClear, whipEndpoint } from "./whip-publisher.ts";
 import type { WhipPublisher, WhipPublisherDeps } from "./whip-publisher.ts";
 
@@ -55,6 +56,8 @@ interface Entry {
   readonly interval: number;
   /** The frame-clock time the next capture is due at. */
   due: number;
+  /** T2032b: frames asked of the canvas track so far. */
+  requested: number;
 }
 
 export interface WhipOutputsOptions {
@@ -159,7 +162,7 @@ export function useWhipOutputs({ runtime, backend, graph, compiled, sinks, publi
           keyFrameSeconds: request.keyFrameSeconds, token, onChange: () => publish() },
         depsRef.current,
       );
-      return { key, canvas, presentation, tracks, publisher, outputId, video, interval: 1000 / request.frameRate, due: 0 };
+      return { key, canvas, presentation, tracks, publisher, outputId, video, interval: 1000 / request.frameRate, due: 0, requested: 0 };
     };
 
     /** What each node's section and diagnostic say, from the sessions as they stand. */
@@ -246,6 +249,11 @@ export function useWhipOutputs({ runtime, backend, graph, compiled, sinks, publi
       publish();
     };
     service.current = tick;
+    // T2032b: each session's timing, for the runtime metrics and the desktop app's timing line.
+    const timings = loomTimingFor(runtime.bus);
+    timings.whip = () =>
+      [...entries].map(([nodeId, entry]) => ({ nodeId, state: entry.publisher.state, timing: entry.publisher.timing, kbps: entry.publisher.measured?.kbps ?? null }));
+    const reportsTiming = timings.whip;
 
     /*
      * THE CAPTURE CADENCE. `captureStream(fps)` is a ceiling the browser enforces by
@@ -262,6 +270,7 @@ export function useWhipOutputs({ runtime, backend, graph, compiled, sinks, publi
         // Half a millisecond early is on time: frame times are not exact multiples.
         if (time < entry.due - 0.5) continue;
         entry.video.requestFrame();
+        entry.requested += 1;
         entry.due = Math.max(entry.due + entry.interval, time - entry.interval);
       }
     };
@@ -273,7 +282,7 @@ export function useWhipOutputs({ runtime, backend, graph, compiled, sinks, publi
     frame = frames.requestAnimationFrame(onFrame);
     const timer = window.setInterval(() => {
       tick();
-      for (const entry of entries.values()) void entry.publisher.sample().catch(() => undefined);
+      for (const entry of entries.values()) void entry.publisher.sample(entry.requested).catch(() => undefined);
     }, SERVICE_MS);
     // The page is going away (reload, close, navigation): end every session now, with
     // keepalive DELETEs. Back from the page cache, the next tick opens them again.
@@ -292,6 +301,7 @@ export function useWhipOutputs({ runtime, backend, graph, compiled, sinks, publi
     const subscribers = listeners.current;
     return () => {
       disposed = true;
+      if (timings.whip === reportsTiming) delete timings.whip;
       service.current = () => {};
       frames.cancelAnimationFrame(frame);
       window.clearInterval(timer);

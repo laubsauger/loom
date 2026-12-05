@@ -91,6 +91,8 @@ const MODULES: readonly HolderEntry[] = [
   { label: "preset.recall#catalogue", path: "src/domain/presets/bank-view.ts", load: () => import("@domain/presets/bank-view.ts"), accessor: "presetCatalogueHolderFor" },
   // T1891b: the open HMR Studio clients the Capture Reference command reaches.
   { label: "bodyMesh.captureReference", path: "src/app/body-mesh-sessions.ts", load: () => import("@/app/body-mesh-sessions.ts"), accessor: "bodyMeshSessionsFor" },
+  // T2032b: the open WHIP sessions' timing, which the WHIP pump writes and the timing report reads.
+  { label: "loom.timing", path: "src/app/loom-timing.ts", load: () => import("@/app/loom-timing.ts"), accessor: "loomTimingFor" },
 ];
 
 type Accessor = (bus: LoomBus) => object;

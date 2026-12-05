@@ -38,11 +38,13 @@ try {
   process.exit(1);
 }
 const unattendedSmoke = process.argv.includes('--unattended');
-const args = launcherArguments.filter(value => value !== '--' && value !== '--self-input' && value !== '--startup' && value !== '--production' && value !== '--unattended');
+// T2032b: print a LOOM_TIMING line every five seconds. An unattended start prints it without being asked.
+const timing = process.argv.includes('--timing') || Boolean(start);
+const args = launcherArguments.filter(value => value !== '--' && value !== '--self-input' && value !== '--startup' && value !== '--production' && value !== '--unattended' && value !== '--timing');
 const smoke = args[0] === '--smoke';
 const executableArg = args[smoke ? 1 : 0];
 if (args.length > (smoke ? 2 : 1) || ((selfInput || startupOnly || unattendedSmoke) && !smoke) || selfInput + startupOnly + unattendedSmoke > 1 || (start && smoke)) {
-  throw new Error(`Usage: pnpm desktop:dev [absolute Electron path] [--production] [start options] (or pnpm desktop:test [absolute Electron path] [--production] [--self-input | --startup | --unattended]). ${unattended.USAGE}`);
+  throw new Error(`Usage: pnpm desktop:dev [absolute Electron path] [--production] [--timing] [start options] (or pnpm desktop:test [absolute Electron path] [--production] [--self-input | --startup | --unattended]). ${unattended.USAGE}`);
 }
 // Use the exact package dependency by default; an explicit path remains available
 // for deliberate runtime comparisons, never an automatic version fallback.
@@ -96,6 +98,8 @@ server = await startDesktopRenderer({ root, smoke, production, signal: startupAb
   env.LOOM_DESKTOP_LAUNCHER_PID = String(process.pid);
   delete env.LOOM_DESKTOP_START_OPTIONS; // only this launcher's own arguments grant a start
   if (start) env.LOOM_DESKTOP_START_OPTIONS = JSON.stringify(start);
+  delete env.LOOM_DESKTOP_TIMING; // as the start: only this launcher's own arguments turn it on
+  if (timing) env.LOOM_DESKTOP_TIMING = '1';
   if (nativeAddon) env.LOOM_NATIVE_OUTPUT_ADDON = nativeAddon;
   if (nativeAddon) env.LOOM_NATIVE_INPUT_ADDON = join(nativeDirectory, 'native-input.node');
   if (nativeDirectory) env.LOOM_NATIVE_VISION_DIRECTORY = nativeDirectory;
