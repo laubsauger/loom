@@ -436,6 +436,38 @@ button.ctl.on .state { color: var(--text); }
    above wrapped instead, and its upper lines were cut off at the top of the cell. */
 .board .label > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /*
+ * T2031b: a board's own tabs, above the board. They stay at the top while the board scrolls
+ * under them; more tabs than fit scroll sideways, each at the width of its name.
+ */
+.btabs {
+  position: sticky;
+  top: env(safe-area-inset-top);
+  z-index: 1;
+  display: flex;
+  gap: 4px;
+  margin: 0 0 var(--gap);
+  padding: 0 0 4px;
+  background: var(--bg-void);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.btabs::-webkit-scrollbar { display: none; }
+.btabs button {
+  flex: 1 0 auto;
+  min-width: 72px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--bg-panel);
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.btabs button[aria-selected="true"] { background: var(--bg-raise); color: var(--text); box-shadow: inset 0 -3px 0 var(--signal); }
+/*
  * T1503b: a bank, a layer and a cue list on a board. .press is every button in them; the
  * parts share the item's rect the way the desk's do (data-layout).
  */
@@ -685,6 +717,8 @@ body.railleft #rail .railthumb { left: auto; right: 25px; }
 body.locking #tabs { padding-left: calc(68px + env(safe-area-inset-left)); }
 body.scrollonly #panels { pointer-events: none; }
 body.scrollonly #panels .w { opacity: 0.45; }
+/* T2031b: a board's tabs still answer in Scroll: they choose what is shown and move nothing. */
+body.scrollonly #panels .btabs { pointer-events: auto; }
 /* The two choices, at the right end of the tab bar: a native select lies over each line. */
 #trial {
   position: fixed;
@@ -1612,8 +1646,9 @@ ${PHONE_PAGE_LOGIC}
           var r = item.rect || {};
           var w = item.widget || {};
           // T1503b: a bank's presets and a list's cues are its buttons — a new name redraws.
-          return [item.kind, r.x, r.y, r.w, r.h, item.text, w.kind, w.handle, w.caption, w.presets, w.cues];
-        })];
+          // T2031b: and so does an item that moved to another tab, or a tab that was renamed.
+          return [item.kind, r.x, r.y, r.w, r.h, item.text, w.kind, w.handle, w.caption, w.presets, w.cues, item.tab];
+        }), board.tabs];
       }
       return [p.title, (p.rows || []).map(function (r) {
         return r.kind === "widgets"
@@ -1687,11 +1722,70 @@ ${PHONE_PAGE_LOGIC}
     if (!(v === v)) v = lo;
     return v < lo ? lo : v > hi ? hi : v;
   }
-  function drawBoard(section, board) {
+  /*
+   * T2031b: A BOARD'S TABS. A board whose snapshot lists tabs gets a bar of them, and draws
+   * the chosen tab's items with the ones on no tab, on the rows that hold something shown
+   * (the rows another tab's items held are closed up, never left as a hole). Every item is
+   * BUILT, whatever its tab: switching only shows and hides, so a control on another tab
+   * keeps following Loom and a control in a finger's hand keeps its gesture. Which tab is
+   * chosen is this phone's, per Panel, for this visit; nothing is sent. A board with no
+   * tabs is drawn as it always was.
+   */
+  var boardTabs = {};  // Panel tab key -> the board tab chosen on it
+  function boardTabNames(board) {
+    var names = [];
+    (Array.isArray(board.tabs) ? board.tabs : []).forEach(function (name) {
+      if (typeof name === "string" && name !== "" && names.indexOf(name) < 0) names.push(name);
+    });
+    return names;
+  }
+  function drawBoardTabs(section, key, names, placed) {
+    var bar = el("div", "btabs");
+    bar.setAttribute("role", "tablist");
+    bar.setAttribute("aria-label", "Board tabs");
+    names.forEach(function (name) {
+      var b = el("button", "", name);
+      b.type = "button";
+      b.setAttribute("role", "tab");
+      b.setAttribute("data-btab", name);
+      bar.appendChild(b);
+    });
+    function lay() {
+      var shown = names.indexOf(boardTabs[key]) < 0 ? names[0] : boardTabs[key];
+      var held = {};
+      placed.forEach(function (p) {
+        p.node.hidden = p.tab !== "" && p.tab !== shown;
+        if (!p.node.hidden) for (var i = 0; i < p.h; i++) held[p.y + i] = true;
+      });
+      var rows = [];
+      for (var y in held) rows.push(Number(y));
+      rows.sort(function (a, b) { return a - b; });
+      placed.forEach(function (p) {
+        if (!p.node.hidden) p.node.style.gridRow = (rows.indexOf(p.y) + 1) + " / span " + p.h;
+      });
+      for (var j = 0; j < bar.childNodes.length; j++) {
+        bar.childNodes[j].setAttribute("aria-selected", bar.childNodes[j].getAttribute("data-btab") === shown ? "true" : "false");
+      }
+    }
+    bar.addEventListener("click", function (event) {
+      var b = event.target && event.target.closest ? event.target.closest("button[data-btab]") : null;
+      if (b === null) return;
+      boardTabs[key] = b.getAttribute("data-btab");
+      lay();
+      // The view is another height now, and a cue list that was hidden finds its standby.
+      rail();
+      follow();
+    });
+    section.appendChild(bar);
+    lay();
+  }
+  function drawBoard(section, board, key) {
     var cols = whole(board.columns, 1, 64);
     var wrap = el("div", "boardwrap");
     var grid = el("div", "board");
     grid.style.setProperty("--cols", String(cols));
+    var names = boardTabNames(board);
+    var placed = [];
     board.items.forEach(function (item) {
       var node = null;
       if (item.kind === "label") {
@@ -1709,7 +1803,9 @@ ${PHONE_PAGE_LOGIC}
       node.style.gridColumn = (x + 1) + " / span " + w;
       node.style.gridRow = (y + 1) + " / span " + h;
       grid.appendChild(node);
+      placed.push({ node: node, y: y, h: h, tab: names.indexOf(item.tab) < 0 ? "" : item.tab });
     });
+    if (names.length > 0) drawBoardTabs(section, key, names, placed);
     wrap.appendChild(grid);
     section.appendChild(wrap);
   }
@@ -1830,6 +1926,8 @@ ${PHONE_PAGE_LOGIC}
   /* (L) In Scroll nothing on a board answers: not a touch, not a tap, not a key. */
   function gate(event) {
     if (playing) return;
+    // T2031b: a board's tabs are not controls: choosing one moves nothing in Loom.
+    if (event.target && event.target.closest && event.target.closest(".btabs")) return;
     event.stopPropagation();
     event.preventDefault();
   }
@@ -1880,7 +1978,7 @@ ${PHONE_PAGE_LOGIC}
       section.setAttribute("data-tab", key);
       var board = boardOf(p);
       if (board) {
-        drawBoard(section, board);
+        drawBoard(section, board, key);
       } else drawRows(section, p.rows || []);
       panelsEl.appendChild(section);
       list.push({ key: key, label: title });

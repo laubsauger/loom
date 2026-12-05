@@ -55,6 +55,8 @@ export interface BoardGroup {
   readonly items: readonly FlowItem[];
   /** Whether its cells may grow past the natural size. False for a board that declares no group. */
   readonly stretches: boolean;
+  /** T2031b: the tab a declared group is on; absent, it is drawn on every tab. */
+  readonly tab?: string;
 }
 
 const bottom = (items: readonly FlowItem[]): number => items.reduce((most, item) => Math.max(most, item.rect.y + item.rect.h), 0);
@@ -86,6 +88,7 @@ export function boardGroups(board: PanelBoard): BoardGroup[] {
         rows: area.h - 1,
         items: inside.map(({ key, rect }) => ({ key, rect: { ...rect, x: rect.x - area.x, y: rect.y - area.y - 1 } })),
         stretches: true,
+        ...(item.tab === undefined ? {} : { tab: item.tab }),
       },
     });
   }

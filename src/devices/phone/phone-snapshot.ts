@@ -458,14 +458,16 @@ function phoneBoard(
   const board = panelBoard(graph, panel);
   if (board === null) return undefined;
   const items = board.items.flatMap((item): PhoneBoardItem[] => {
-    if (item.kind === "label") return [{ kind: "label", rect: item.rect, text: item.text }];
+    // T2031b: the tab the board's own derivation put the item on, when it is on one.
+    const tab = item.tab === undefined ? {} : { tab: item.tab };
+    if (item.kind === "label") return [{ kind: "label", rect: item.rect, text: item.text, ...tab }];
     const node = item.node;
     // T1503b: a bank, a layer or a cue list — on the board by name, drawn at its rect.
     const member = memberKind(node, components);
-    if (member !== null) return [{ kind: "widget", rect: item.rect, widget: memberWidget(graph, node, member, clock, components, registry) }];
-    return isWidgetKind(node.type) && !isDriven(node, node.type) ? [{ kind: "widget", rect: item.rect, widget: phoneWidget(node as WidgetNode) }] : [];
+    if (member !== null) return [{ kind: "widget", rect: item.rect, widget: memberWidget(graph, node, member, clock, components, registry), ...tab }];
+    return isWidgetKind(node.type) && !isDriven(node, node.type) ? [{ kind: "widget", rect: item.rect, widget: phoneWidget(node as WidgetNode), ...tab }] : [];
   });
-  return { columns: board.columns, rows: board.rows, items };
+  return { columns: board.columns, rows: board.rows, items, ...(board.tabs === undefined ? {} : { tabs: board.tabs }) };
 }
 
 /**

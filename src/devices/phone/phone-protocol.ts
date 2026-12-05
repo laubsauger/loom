@@ -163,10 +163,17 @@ export interface BoardRect {
 
 /** One thing on a board: a control, or a free text label the owner placed (no node). */
 export type PhoneBoardItem =
-  | { readonly kind: "widget"; readonly rect: BoardRect; readonly widget: PhoneWidget }
-  | { readonly kind: "label"; readonly rect: BoardRect; readonly text: string };
+  /** T2031b: `tab` is the board tab the item shows on; absent, it shows on every tab. */
+  | { readonly kind: "widget"; readonly rect: BoardRect; readonly widget: PhoneWidget; readonly tab?: string }
+  | { readonly kind: "label"; readonly rect: BoardRect; readonly text: string; readonly tab?: string };
 
 export interface PhoneBoard {
+  /**
+   * T2031b: the board's tabs, in order, when it has any. The phone draws the chosen tab's
+   * items and the ones on no tab, on the rows that hold something; which tab is chosen is
+   * the phone's own and is never sent. A page from before tabs draws every item.
+   */
+  readonly tabs?: readonly string[];
   /** Grid width in cells. Cells are square. */
   readonly columns: number;
   /** Grid height in cells: the bottom edge of the lowest item. */

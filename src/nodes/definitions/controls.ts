@@ -531,7 +531,7 @@ export const controlPanelNode: NodeDefinition = {
       group: "Advanced",
       default: "",
       description:
-        "Where each control sits on the Panel, in square grid cells — written by the pencil on the Panel or in the Controls tab. Empty: every control flows into the first free spot. A {\"group\": title, \"rect\"} item makes a titled group of the controls inside its rect; in the Controls tab groups sit side by side while the pane has room and wrap below when it does not.",
+        "Where each control sits on the Panel, in square grid cells — written by the pencil on the Panel or in the Controls tab. Empty: every control flows into the first free spot. A {\"group\": title, \"rect\"} item makes a titled group of the controls inside its rect; in the Controls tab groups sit side by side while the pane has room and wrap below when it does not. A group with a \"tab\" name shows only while that tab is chosen; everything else shows on every tab.",
     },
   },
   compile: noPasses,
@@ -794,7 +794,16 @@ export type StoredBoardItem =
    * Nothing else changes: its members keep board coordinates, so a surface that knows no
    * groups draws the same board with the title as a label.
    */
-  | { readonly group: string; readonly rect: BoardRect };
+  | {
+      readonly group: string;
+      readonly rect: BoardRect;
+      /**
+       * T2031b — the TAB this group is on, by name: it and everything inside its area show
+       * only while a surface has that tab chosen. Absent: shown on every tab, like every item
+       * outside a group. A board no group of which names a tab has no tabs.
+       */
+      readonly tab?: string;
+    };
 
 /** What the Panel's `board` parameter holds, parsed. */
 export interface StoredBoard {
@@ -893,7 +902,11 @@ export function parsePanelBoard(stored: StoredParameter | undefined): StoredBoar
     if (rect === null) continue;
     if (typeof item["member"] === "string") items.push({ member: item["member"], rect });
     else if (typeof item["label"] === "string") items.push({ label: item["label"], rect });
-    else if (typeof item["group"] === "string") items.push({ group: item["group"], rect });
+    else if (typeof item["group"] === "string") {
+      // T2031b: a tab is a non-empty name; anything else is no tab, as before tabs.
+      const tab = typeof item["tab"] === "string" ? item["tab"].trim() : "";
+      items.push(tab === "" ? { group: item["group"], rect } : { group: item["group"], rect, tab });
+    }
   }
   return { columns, items };
 }
@@ -906,12 +919,13 @@ export function serializePanelBoard(board: StoredBoard): string {
 
 /** One thing on a derived board. `key` names it for an edit gesture: `member:<name>` or `label:<n>`. */
 export type PanelBoardItem =
-  | { readonly kind: "widget"; readonly key: string; readonly node: GraphNode; readonly rect: BoardRect }
+  /** T2031b: `tab` on any item is the tab it shows on (its group's); absent, it shows on every tab. */
+  | { readonly kind: "widget"; readonly key: string; readonly node: GraphNode; readonly rect: BoardRect; readonly tab?: string }
   /**
    * T1866b: a group's TITLE is a label with an `area` (key `group:<n>`): `rect` is the
    * title's row, `area` the whole group. A surface that draws labels draws it unchanged.
    */
-  | { readonly kind: "label"; readonly key: string; readonly text: string; readonly rect: BoardRect; readonly area?: BoardRect };
+  | { readonly kind: "label"; readonly key: string; readonly text: string; readonly rect: BoardRect; readonly area?: BoardRect; readonly tab?: string };
 
 /** The smallest a group's area may be: its title row and one row of controls. */
 export const BOARD_GROUP_MINIMUM: CellSize = { w: 1, h: 2 };
@@ -926,6 +940,11 @@ export interface PanelBoard {
   readonly rows: number;
   /** Stored items in stored order, then the members that flowed, in wiring order. */
   readonly items: readonly PanelBoardItem[];
+  /**
+   * T2031b — the board's tabs, in reading order of where each one's first group starts.
+   * Absent when no group names a tab: the board is then one page, as every board was.
+   */
+  readonly tabs?: readonly string[];
 }
 
 /** Do two rects share a cell? Touching edges do not. */
@@ -994,7 +1013,14 @@ export function panelBoard(graph: Pick<GraphDocument, "nodes" | "edges">, panel:
   for (const item of stored.items) {
     if ("group" in item) {
       const area = clampRect(item.rect, columns, BOARD_GROUP_MINIMUM);
-      items.push({ kind: "label", key: `group:${String(groups)}`, text: item.group, rect: { x: area.x, y: area.y, w: area.w, h: 1 }, area });
+      items.push({
+        kind: "label",
+        key: `group:${String(groups)}`,
+        text: item.group,
+        rect: { x: area.x, y: area.y, w: area.w, h: 1 },
+        area,
+        ...(item.tab === undefined ? {} : { tab: item.tab }),
+      });
       groups += 1;
       continue;
     }
@@ -1019,8 +1045,36 @@ export function panelBoard(graph: Pick<GraphDocument, "nodes" | "edges">, panel:
     const rect = item.kind === "label" && item.area !== undefined ? item.area : item.rect;
     return rect.y + rect.h;
   };
-  return { columns, rows: items.reduce((bottom, item) => Math.max(bottom, bottomOf(item)), 0), items };
+  return { columns, rows: items.reduce((bottom, item) => Math.max(bottom, bottomOf(item)), 0), ...boardTabsOf(items) };
 }
+
+/**
+ * T2031b — WHICH TAB EACH ITEM IS ON: a group's own, and for anything else the tab of the
+ * first group whose area holds it (the rule `boardGroups` puts it in that group by). The ONE
+ * answer the desk and the phone both read, so they cannot disagree about what a tab holds.
+ * The tabs are listed in reading order of where each one's first group starts, so their
+ * order is arranged where the groups are, with no second list to keep in step.
+ */
+function boardTabsOf(items: readonly PanelBoardItem[]): Pick<PanelBoard, "items" | "tabs"> {
+  const groups = items.flatMap((item) => (item.kind === "label" && item.area !== undefined ? [{ area: item.area, tab: item.tab }] : []));
+  const tabbed = groups.flatMap((group) => (group.tab === undefined ? [] : [{ area: group.area, tab: group.tab }]));
+  if (tabbed.length === 0) return { items };
+  return {
+    tabs: [...new Set(tabbed.sort((a, b) => a.area.y - b.area.y || a.area.x - b.area.x).map((group) => group.tab))],
+    items: items.map((item): PanelBoardItem => {
+      if (item.kind === "label" && item.area !== undefined) return item;
+      const tab = groups.find((group) => boardRectContains(group.area, item.rect))?.tab;
+      return tab === undefined ? item : { ...item, tab };
+    }),
+  };
+}
+
+/** T2031b — is this item drawn while `tab` is the chosen one? An item on no tab always is. */
+export const boardItemShows = (item: { readonly tab?: string | undefined }, tab: string | undefined): boolean => item.tab === undefined || item.tab === tab;
+
+/** T2031b — the tab a surface shows: the one it chose while the board still has it, else the first. None on a board without tabs. */
+export const boardTabShown = (board: Pick<PanelBoard, "tabs">, chosen: string | undefined): string | undefined =>
+  board.tabs === undefined ? undefined : chosen !== undefined && board.tabs.includes(chosen) ? chosen : board.tabs[0];
 
 /** A derived board as storage: every item at the rect it is drawn at now. */
 export function storedBoardOf(board: PanelBoard): StoredBoard {
@@ -1029,7 +1083,7 @@ export function storedBoardOf(board: PanelBoard): StoredBoard {
     items: board.items.map((item): StoredBoardItem =>
       item.kind === "label"
         ? item.area !== undefined
-          ? { group: item.text, rect: item.area }
+          ? { group: item.text, rect: item.area, ...(item.tab === undefined ? {} : { tab: item.tab }) }
           : { label: item.text, rect: item.rect }
         : { member: controlNameOf(item.node), rect: item.rect },
     ),
