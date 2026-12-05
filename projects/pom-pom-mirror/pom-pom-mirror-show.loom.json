@@ -4661,7 +4661,7 @@
           "joints": "0:nose 1:left_eye 2:right_eye 3:left_ear 4:right_ear 5:left_shoulder 6:right_shoulder 7:left_elbow 8:right_elbow 9:left_hip 10:right_hip 11:left_knee 12:right_knee 13:left_ankle 14:right_ankle 15:left_big_toe_tip 16:left_small_toe_tip 17:left_heel 18:right_big_toe_tip 19:right_small_toe_tip 20:right_heel 21:right_thumb_tip 22:right_thumb_first_joint 23:right_thumb_second_joint 24:right_thumb_third_joint 25:right_index_tip 26:right_index_first_joint 27:right_index_second_joint 28:right_index_third_joint 29:right_middle_tip 30:right_middle_first_joint 31:right_middle_second_joint 32:right_middle_third_joint 33:right_ring_tip 34:right_ring_first_joint 35:right_ring_second_joint 36:right_ring_third_joint 37:right_pinky_tip 38:right_pinky_first_joint 39:right_pinky_second_joint 40:right_pinky_third_joint 41:right_wrist 42:left_thumb_tip 43:left_thumb_first_joint 44:left_thumb_second_joint 45:left_thumb_third_joint 46:left_index_tip 47:left_index_first_joint 48:left_index_second_joint 49:left_index_third_joint 50:left_middle_tip 51:left_middle_first_joint 52:left_middle_second_joint 53:left_middle_third_joint 54:left_ring_tip 55:left_ring_first_joint 56:left_ring_second_joint 57:left_ring_third_joint 58:left_pinky_tip 59:left_pinky_first_joint 60:left_pinky_second_joint 61:left_pinky_third_joint 62:left_wrist 63:left_olecranon 64:right_olecranon 65:left_cubital_fossa 66:right_cubital_fossa 67:left_acromion 68:right_acromion 69:neck",
           "person": "index",
           "personIndex": 0,
-          "recenter": "reference",
+          "recenter": "off",
           "stagePoint": [
             0,
             0,
@@ -19107,7 +19107,33 @@
           "triangles": 36874,
           "turn": 0,
           "url": "ws://localhost:8785/bridge",
-          "vertices": 18439
+          "vertices": 18439,
+          "stagePoint.x": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('xypad_spot').chan.spotX"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          },
+          "stagePoint.z": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('xypad_spot').chan.spotY"
+              },
+              "static": {
+                "kind": "static",
+                "value": 0
+              }
+            },
+            "mode": "expression"
+          }
         },
         "position": {
           "x": -560,
