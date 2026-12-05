@@ -43,6 +43,10 @@ export interface PathReferenceInput {
   readonly authoredOf: ReadonlyMap<NodeId, string>;
   /** Scope where each parameter value was authored, retained through publication and parent binds. */
   readonly parameterScopes: ReadonlyMap<NodeId, Readonly<Record<string, string>>>;
+  /** Whether a node of type `consumerType` takes, on input `port`, what a node of `targetType` publishes. */
+  readonly accepts: (consumerType: string, port: string, targetType: string) => boolean;
+  /** Told each SINGLE source reference left as written because it names a node of a switched-off instance (§V1046). */
+  readonly dormant: (nodeId: NodeId, parameter: string) => void;
 }
 
 interface Crossing {
@@ -71,6 +75,31 @@ export function resolvePathReferences(input: PathReferenceInput): RuntimeDiagnos
     if (path === undefined) return undefined;
     const target = resolveNodePath(path, scope, scopes, { instancePages });
     return target.ok ? nodes[target.nodeId]?.label : undefined;
+  };
+
+  /**
+   * §V1046 — A SOURCE REFERENCE INTO AN INSTANCE THAT IS SWITCHED OFF NAMES NOTHING, QUIETLY.
+   *
+   * What one written name of a source reference becomes: the flattening's label, itself
+   * when it does not resolve, or `null` when it names a node of a dormant (muted or
+   * bypassed, so not inlined) instance. That node exists in the instance's definition and
+   * is not in this flattening, which is what a bypassed geometry at the root comes to once
+   * the compiler's splice has muted it and dropped its edges: the name is there and
+   * nothing is drawn. So no edge, node or pass is made for it. In a LIST the name is
+   * removed here, before the synthesis, and the plan is the plan of the list without it.
+   * A SINGLE name stays written and is reported through `dormant`, so the synthesis makes
+   * no edge and no complaint, and the consumer finds its input unfilled under a name, which
+   * is exactly what the root's dropped edge leaves it. Only a name the definition wrote, of
+   * a kind the input takes: anything else stays as written and is refused by name (§V369),
+   * so a typo inside a switched-off look is still a typo.
+   */
+  const reference = (written: string, scope: string, consumer: GraphNode, port: string): string | null => {
+    if (!isNodePath(written)) return written;
+    const path = parseNodePath(written);
+    if (path === undefined) return written;
+    const target = resolveNodePath(path, scope, scopes);
+    if (target.ok) return nodes[target.nodeId]?.label ?? written;
+    return target.dormant !== undefined && input.accepts(consumer.type, port, target.dormant) ? null : written;
   };
 
   /** A bare name read from `scope` that reaches into an instance `scope` is not in. */
@@ -141,9 +170,31 @@ export function resolvePathReferences(input: PathReferenceInput): RuntimeDiagnos
         note(token, spec.parameter);
       }
       if (!isNodePath(stored)) continue;
-      const rewritten = spec.list === true
-        ? stored.split(/([\s,]+)/).map((piece) => resolved(piece.trim(), scopeFor(spec.parameter)) ?? piece).join("")
-        : resolved(stored.trim(), scopeFor(spec.parameter)) ?? stored;
+      const from = scopeFor(spec.parameter);
+      let rewritten: string;
+      if (spec.list === true) {
+        // Names at even places, the separators between them at odd ones. A dropped name
+        // takes one separator with it, so what is left is the list as it would be written
+        // without that name.
+        const pieces = stored.split(/([\s,]+)/);
+        const kept: string[] = [];
+        for (let index = 0; index < pieces.length; index += 2) {
+          const piece = pieces[index] as string;
+          const name = reference(piece, from, node, spec.input);
+          const separator = pieces[index + 1];
+          if (name !== null) kept.push(name, ...(separator === undefined ? [] : [separator]));
+          else if (separator === undefined) kept.pop();
+        }
+        rewritten = kept.join("");
+      } else {
+        // A single name STAYS WRITTEN and is told to the synthesis as dormant. Clearing it
+        // would hand a renderer "no camera is named", and it would frame with its inline
+        // camera: a picture nobody asked for (`camera-reference.ts`). A camera that is
+        // muted at the root is refused by name instead, so this one is too.
+        const name = reference(stored.trim(), from, node, spec.input);
+        if (name === null) input.dormant(nodeId, spec.parameter);
+        rewritten = name === null || name === stored.trim() ? stored : name;
+      }
       if (rewritten !== stored) write(spec.parameter, rewritten);
     }
 

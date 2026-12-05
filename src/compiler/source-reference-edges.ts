@@ -47,6 +47,12 @@ export interface SourceReferenceEdges<G extends GraphDocument = GraphDocument> {
 export function synthesizeSourceReferenceEdges<G extends GraphDocument>(
   graph: G,
   registry: NodeRegistryView,
+  /**
+   * §V1046: `FlattenResult.dormantReferences`. A single name into a switched-off instance
+   * gets no edge and no refusal, as a name the wire overrides gets none (B233): its
+   * consumer reads an unfilled input, which is what a switched-off root node leaves it.
+   */
+  dormant?: ReadonlyMap<string, ReadonlySet<string>>,
 ): SourceReferenceEdges<G> {
   const diagnostics: RuntimeDiagnostic[] = [];
   let synthesized: Record<string, GraphEdge> | undefined;
@@ -61,6 +67,7 @@ export function synthesizeSourceReferenceEdges<G extends GraphDocument>(
       // dependency walk and liveness read too, so none of them follows a name this skips.
       const tokens = liveSourceReferenceTokens(spec, { id: nodeId, parameters: node.parameters }, graph.edges);
       if (tokens.length === 0) continue; // unnamed, or the name is dormant: nothing to synthesize
+      if (dormant?.get(nodeId)?.has(spec.parameter) === true) continue; // §V1046: it names a node that is switched off
       const wired = Object.values(graph.edges).find(
         (edge) => edge.target.nodeId === nodeId && edge.target.portId === spec.input,
       );

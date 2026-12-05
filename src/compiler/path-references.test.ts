@@ -68,7 +68,7 @@ const rig: GraphComponentDefinition = {
 function flatten(definitions: GraphComponentDefinition[], nodes: GraphNode[]) {
   const system = createComponentSystem(base, definitions);
   const flattened = flattenComponents({ graph: graphOf(nodes), registry: system.nodes, components: system.components.view() });
-  const synthesized = synthesizeSourceReferenceEdges(flattened.graph, system.nodes);
+  const synthesized = synthesizeSourceReferenceEdges(flattened.graph, system.nodes, flattened.dormantReferences);
   /** The flattened ids the names feeding a node's input bound, in list order. */
   const bound = (nodeId: string, input: string): string[] =>
     Object.values(synthesized.graph.edges)
@@ -237,5 +237,134 @@ describe("a path names one copy of a component's node (VN35)", () => {
     const { flattened, bound } = flatten([projector, outward], [instance("a", "outward", "rig_a"), testNode("cam", "camera", { label: "camera_stage" })]);
     expect(bound("a/shot", "camera")).toEqual(["cam"]);
     expect(flattened.diagnostics.filter((d) => d.code === CompilerDiagnosticCode.referenceCrossScope)).toEqual([]);
+  });
+});
+
+/**
+ * §V1046 (§B330) — A PATH INTO AN INSTANCE THAT IS SWITCHED OFF NAMES NOTHING, QUIETLY.
+ *
+ * A show with one component per look, instanced per performer, switches whole instances
+ * off from a presets bank. A muted or bypassed instance is not inlined (§T1032), so the
+ * Render that names `look/geometry_x` was refused with "a path that reaches no node" the
+ * moment its look went off. A bypassed geometry at the root is silent. So is this, and
+ * only this: a name the definition never wrote is still refused.
+ */
+describe("a path into a switched-off instance (§V1046)", () => {
+  const off = (id: string, componentId: ComponentId, label: string, flag: "bypassed" | "muted" = "bypassed"): GraphNode => ({
+    ...instance(id, componentId, label),
+    ui: { [flag]: true },
+  });
+  const stage = (mid: GraphNode, projectors: string): GraphNode[] => [
+    instance("left", "projector", "projector_left"),
+    mid,
+    instance("right", "projector", "projector_right"),
+    testNode("cam", "camera", { label: "camera_stage" }),
+    testNode("shot", "render", { label: "render_stage", parameters: { scenes: "", lights: "", camera: "camera_stage", projectors } }),
+  ];
+  const ALL = "projector_left/projector_beam projector_mid/projector_beam projector_right/projector_beam";
+
+  it("drops the name of a list from the reference, for a bypassed and for a muted instance, and keeps the others in order", () => {
+    for (const flag of ["bypassed", "muted"] as const) {
+      const { bound, synthesized, flattened } = flatten([projector], stage(off("mid", "projector", "projector_mid", flag), ALL));
+      expect(synthesized.diagnostics, flag).toEqual([]);
+      expect(bound("shot", "projectors"), flag).toEqual(["left/beam", "right/beam"]);
+      // Nothing of the instance's inside was made to carry the name: it is still the one node.
+      expect(Object.keys(flattened.graph.nodes).filter((id) => id.startsWith("mid")), flag).toEqual(["mid"]);
+    }
+  });
+
+  it("leaves the list exactly as it would be written without that name, wherever the name stands", () => {
+    const written = (projectors: string): unknown =>
+      flatten([projector], stage(off("mid", "projector", "projector_mid"), projectors)).flattened.graph.nodes["shot"]?.parameters["projectors"];
+    const DORMANT = "projector_mid/projector_beam";
+    // What the same stage writes when the author leaves the name out (the labels are the flattening's own).
+    const without = written("projector_left/projector_beam projector_right/projector_beam");
+    expect(without).toMatch(/^\S+ \S+$/);
+    expect(written(`projector_left/projector_beam ${DORMANT} projector_right/projector_beam`)).toBe(without);
+    expect(written(`${DORMANT} projector_left/projector_beam projector_right/projector_beam`)).toBe(without);
+    expect(written(`projector_left/projector_beam projector_right/projector_beam, ${DORMANT}`)).toBe(without);
+    expect(written(DORMANT)).toBe("");
+  });
+
+  it("still refuses a name the switched-off instance's definition never wrote: off is not a licence for a typo", () => {
+    const { synthesized, flattened } = flatten(
+      [projector],
+      stage(off("mid", "projector", "projector_mid"), "projector_left/projector_beam projector_mid/projector_baem"),
+    );
+    expect(flattened.graph.nodes["shot"]?.parameters["projectors"]).toContain("projector_mid/projector_baem");
+    const missing = synthesized.diagnostics.filter((d) => d.code === CompilerDiagnosticCode.sourceReferenceMissing);
+    expect(missing).toHaveLength(1);
+    expect(missing[0]?.message).toContain('"projector_mid/projector_baem", a path that reaches no node');
+  });
+
+  it("still refuses a node of the wrong kind inside it, as it would were the instance on", () => {
+    // `scenes` takes a scene; the projector inside publishes a projector.
+    const nodes = (mid: GraphNode): GraphNode[] => [
+      mid,
+      testNode("cam", "camera", { label: "camera_stage" }),
+      testNode("shot", "render", { label: "render_stage", parameters: { scenes: "projector_mid/projector_beam", lights: "", camera: "camera_stage" } }),
+    ];
+    const on = flatten([projector], nodes(instance("mid", "projector", "projector_mid"))).synthesized.diagnostics;
+    const dormant = flatten([projector], nodes(off("mid", "projector", "projector_mid"))).synthesized.diagnostics;
+    expect(on.filter((d) => d.severity === "error")).toHaveLength(1);
+    expect(dormant.filter((d) => d.severity === "error")).toHaveLength(1);
+    expect(dormant[0]?.code).toBe(CompilerDiagnosticCode.sourceReferenceMissing);
+  });
+
+  it("changes nothing for an instance that is on", () => {
+    const { bound, synthesized } = flatten([projector], stage(instance("mid", "projector", "projector_mid"), ALL));
+    expect(synthesized.diagnostics).toEqual([]);
+    expect(bound("shot", "projectors")).toEqual(["left/beam", "mid/beam", "right/beam"]);
+  });
+
+  it("reaches through a switched-off parent into the instance nested in it, and refuses a typo at either depth", () => {
+    const nodes = (rigA: GraphNode, projectors: string): GraphNode[] => [
+      rigA,
+      testNode("cam", "camera", { label: "camera_stage" }),
+      testNode("shot", "render", { label: "render_stage", parameters: { scenes: "", lights: "", camera: "camera_stage", projectors } }),
+    ];
+    const PATH = "rig_a/projector_lamp/projector_beam";
+    // On, the path binds the nested projector: this is the name being switched off below.
+    expect(flatten([projector, rig], nodes(instance("a", "rig", "rig_a"), PATH)).bound("shot", "projectors")).toEqual(["a/lamp/beam"]);
+    const dormant = flatten([projector, rig], nodes(off("a", "rig", "rig_a"), PATH));
+    expect(dormant.synthesized.diagnostics).toEqual([]);
+    expect(dormant.bound("shot", "projectors")).toEqual([]);
+    expect(Object.keys(dormant.flattened.graph.nodes).sort()).toEqual(["a", "cam", "shot"]);
+    for (const typo of ["rig_a/projector_lamp/projector_baem", "rig_a/projector_lmap/projector_beam", "rig_a/projector_lamp"]) {
+      const refused = flatten([projector, rig], nodes(off("a", "rig", "rig_a"), typo)).synthesized.diagnostics;
+      expect(refused.filter((d) => d.code === CompilerDiagnosticCode.sourceReferenceMissing), typo).toHaveLength(1);
+    }
+  });
+
+  it("keeps a single reference written and makes no edge for it, as a switched-off root node keeps its name and loses its edge", () => {
+    const cameraRig: GraphComponentDefinition = {
+      ...projector, componentId: "cameraRig", name: "Camera Rig",
+      graph: graphOf([testNode("cam", "camera", { label: "camera_one" })]),
+      outputs: [{ externalId: "out", label: "Out", nodeId: "cam", portId: "out" }],
+    };
+    const shot = (camera: string): GraphNode => testNode("shot", "render", { label: "render_stage", parameters: { scenes: "", lights: "", camera } });
+    const dormant = flatten([cameraRig], [off("a", "cameraRig", "rig_a"), shot("rig_a/camera_one")]);
+    expect(dormant.synthesized.diagnostics).toEqual([]);
+    // Written still: a renderer that finds a camera NAMED and none arrived refuses, where one
+    // that finds no name frames with its inline camera, which nobody asked for.
+    expect(dormant.flattened.graph.nodes["shot"]?.parameters["camera"]).toBe("rig_a/camera_one");
+    expect(dormant.bound("shot", "camera")).toEqual([]);
+    expect(dormant.flattened.dormantReferences).toEqual(new Map([["shot", new Set(["camera"])]]));
+    // A name the rig never wrote is not dormant, and is refused.
+    const typo = flatten([cameraRig], [off("a", "cameraRig", "rig_a"), shot("rig_a/camera_two")]);
+    expect(typo.flattened.dormantReferences).toBeUndefined();
+    expect(typo.synthesized.diagnostics.map((d) => d.code)).toEqual([CompilerDiagnosticCode.sourceReferenceMissing]);
+    // On, the same name binds.
+    expect(flatten([cameraRig], [instance("a", "cameraRig", "rig_a"), shot("rig_a/camera_one")]).bound("shot", "camera")).toEqual(["a/cam"]);
+  });
+
+  it("leaves an op() into it as written: the rule is for source references, and an expression keeps its fallback", () => {
+    const { flattened } = flatten([projector], [
+      off("mid", "projector", "projector_mid"),
+      testNode("reader", "constant", { label: "constant_reader", parameters: { value: expressionSlot("op('projector_mid/projector_beam').par.brightness", 0.5) } }),
+    ]);
+    // An `op()` into it is left as written and falls back to its retained value (§V108), as before.
+    const source = (flattened.graph.nodes["reader"]?.parameters["value"] as { bindings: { expression: { source: string } } }).bindings.expression.source;
+    expect(source).toBe("op('projector_mid/projector_beam').par.brightness");
   });
 });

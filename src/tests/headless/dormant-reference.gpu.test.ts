@@ -1,0 +1,162 @@
+import { Buffer } from "node:buffer";
+
+import { beforeAll, describe, expect, it } from "vitest";
+
+import { componentNodeType, createComponentSystem } from "../../domain/components/index.ts";
+import type { GraphComponentDefinition } from "../../domain/types/components.ts";
+import type { GraphDocument, GraphNode, ProjectSettings } from "../../domain/types/graph.ts";
+import { allNodeDefinitions } from "../../nodes/definitions/index.ts";
+import { createNodeRegistry } from "../../nodes/registry/registry.ts";
+import { nodeGpuHost, probeDawn } from "../../runtime/backend/vgpu/node-gpu-host.ts";
+import { toRgba8 } from "../../runtime/export/image.ts";
+import { BYTES_PER_PIXEL } from "../../runtime/export/pixel-format.ts";
+import { renderHeadless } from "./render-harness.ts";
+
+/**
+ * §B330 (§V1046) — A RENDER NAMING A GEOMETRY INSIDE A SWITCHED-OFF INSTANCE, IN THE PICTURE.
+ *
+ * The show shape the bug was found in: one component per look, an instance of it per
+ * performer, and a stage Render whose `scenes` lists `look_a/geometry_look` all the time
+ * while a bank switches the instance off and on. Off, that Render did not compile at all
+ * ("a path that reaches no node"), because a bypassed instance is not inlined and so had no
+ * names. A bypassed geometry at the ROOT has always been silent.
+ *
+ * Here the stage draws its own white bar on the left, and the look draws one on the right.
+ * Off, the frame is byte for byte the frame of the same document with the name left out.
+ * On, the look's bar is there. The compiler cells are in `source-reference.test.ts`.
+ */
+
+let dawnError: string | undefined;
+beforeAll(async () => {
+  dawnError = (await probeDawn()).error;
+}, 60_000);
+
+const SIZE = 64;
+const settings: ProjectSettings = {
+  outputResolution: { width: SIZE, height: SIZE },
+  workingFormat: "rgba8unorm",
+  randomSeed: 1,
+  previewLongEdge: SIZE,
+  previewFps: 30,
+  limits: { maxResolution: 4096, maxDispatch: 65535, maxBufferBytes: 268_435_456, memoryBudgetBytes: 1_073_741_824 },
+};
+
+const node = (id: string, type: string, label: string, parameters: Record<string, unknown>, ui?: GraphNode["ui"]): GraphNode =>
+  ({ id, type, label, definitionVersion: 1, position: { x: 0, y: 0 }, parameters, ...(ui === undefined ? {} : { ui }) }) as never;
+
+const ATTRIBUTES = JSON.stringify([
+  { name: "position", type: "vec3f", semantic: "position", default: [0, 0, 0] },
+  { name: "tip", type: "vec3f", default: [0, 0, 0] },
+]);
+/** One vertical bar at `x`, from the bottom of the frame's middle to its top. */
+const bar = (id: string, label: string, x: string): GraphNode =>
+  node(id, "pointKernel", label, {
+    capacity: 1, seed: 7, group: "", attributes: ATTRIBUTES, value1: 0, value2: 0, value3: 0, value4: 0,
+    kernel: `fn process(p: Point, ctx: PointCtx) -> Point {
+  var q = p;
+  q.position = vec3f(${x}, -0.8, 0.0);
+  q.tip = vec3f(${x}, 0.8, 0.0);
+  return q;
+}`,
+  });
+const beam = (id: string, label: string, material: string): GraphNode =>
+  node(id, "geometry", label, { mode: "beam", endpoint: "tip", scale: 0.3, taper: 1, soft: 0, blend: "opaque", material, tint: [1, 1, 1, 1] });
+const white = (id: string, label: string): GraphNode => node(id, "materialUnlit", label, { color: [1, 1, 1, 1] });
+const points = (id: string, from: string, to: string) => ({ id, source: { nodeId: from, portId: "out" }, target: { nodeId: to, portId: "points" } });
+
+/** A look: its own bar on the right, its material, its geometry, and no socket. The stage names the geometry. */
+const look: GraphComponentDefinition = {
+  componentId: "look",
+  version: 1,
+  name: "Look",
+  graph: {
+    revision: 1,
+    groups: {},
+    nodes: { gen: bar("gen", "kernel_look", "0.6"), mat: white("mat", "material_look"), tile: beam("tile", "geometry_look", "material_look") },
+    edges: { e: points("e", "gen", "tile") },
+  },
+  inputs: [],
+  outputs: [],
+  parameters: [],
+} as never;
+
+const system = createComponentSystem(createNodeRegistry(allNodeDefinitions).view(), [look]);
+
+function stage(scenes: string, ui?: GraphNode["ui"]): GraphDocument {
+  return {
+    revision: 1,
+    groups: {},
+    nodes: {
+      gen: bar("gen", "kernel_stage", "-0.6"),
+      mat: white("mat", "material_stage"),
+      tile: beam("tile", "geometry_stage", "material_stage"),
+      eye: node("eye", "camera", "camera_stage", { eye: [0, 0, 3], lookAt: [0, 0, 0], fov: 45, near: 0.1, far: 20, ortho: false }),
+      shot: node("shot", "render", "render_stage", {
+        scenes, camera: "camera_stage", lights: "", ambientColor: [0, 0, 0, 1], ambientIntensity: 0, background: [0, 0, 0, 1], antialias: "none",
+      }),
+      out: node("out", "output", "output_stage", {}),
+      look: node("look", componentNodeType("look", 1), "look_a", {}, ui),
+    },
+    edges: {
+      e0: points("e0", "gen", "tile"),
+      e1: { id: "e1", source: { nodeId: "shot", portId: "out" }, target: { nodeId: "out", portId: "input" } },
+    },
+  } as never;
+}
+
+interface Shot {
+  readonly bytes: Buffer;
+  readonly passes: number;
+  /** Red of the pixel at (x, y), 0..255, in the output's own space. */
+  readonly red: (x: number, y: number) => number;
+}
+
+async function shoot(graph: GraphDocument): Promise<Shot> {
+  const result = await renderHeadless({
+    host: nodeGpuHost(), graph, settings, frames: 1, capture: [0], animate: true, outputNodeId: "out", components: system.components.view(),
+  });
+  const errors = result.diagnostics.filter((d) => d.severity === "error");
+  if (errors.length > 0) throw new Error(errors.map((d) => d.message).join("; "));
+  const frame = result.frames[0];
+  if (frame === undefined) throw new Error("no frame captured");
+  const space = result.plan.outputs.find((output) => output.nodeId === "out")?.space ?? "linear";
+  const image = toRgba8(
+    { width: frame.width, height: frame.height, format: frame.format, bytes: frame.bytes, rowStride: frame.width * (BYTES_PER_PIXEL[frame.format] ?? 8) },
+    { space },
+  );
+  return { bytes: Buffer.from(frame.bytes), passes: result.plan.passes.length, red: (x, y) => image.data[(y * SIZE + x) * 4] ?? -1 };
+}
+
+/*
+ * Where the bars are. The camera sits 3 away with a 45 degree field of view, so half the
+ * frame is 3 * tan(22.5 deg) = 1.2426 wide at the bars' depth: x = -0.6 lands at pixel
+ * 16.5 and x = +0.6 at pixel 47.5, each bar several pixels wide around it.
+ */
+const STAGE_BAR = 16;
+const LOOK_BAR = 47;
+const MIDDLE = SIZE / 2;
+
+describe("B330 — a Render naming a geometry inside a switched-off component instance", () => {
+  it("off, renders byte for byte what the same document renders without the name; on, the geometry draws", async () => {
+    if (dawnError !== undefined) throw new Error(`Dawn did not start: ${dawnError}`);
+    const NAMED = "geometry_stage look_a/geometry_look";
+    const without = await shoot(stage("geometry_stage", { bypassed: true }));
+    const bypassed = await shoot(stage(NAMED, { bypassed: true }));
+    const muted = await shoot(stage(NAMED, { muted: true }));
+    const on = await shoot(stage(NAMED));
+
+    // The instrument reads: the stage's own bar is there in every frame, at full white.
+    for (const shot of [without, bypassed, muted, on]) expect(shot.red(STAGE_BAR, MIDDLE)).toBe(255);
+
+    // Off: the name draws nothing and costs nothing.
+    expect(Buffer.compare(bypassed.bytes, without.bytes)).toBe(0);
+    expect(Buffer.compare(muted.bytes, without.bytes)).toBe(0);
+    expect(bypassed.passes).toBe(without.passes);
+    expect(muted.passes).toBe(without.passes);
+    expect(bypassed.red(LOOK_BAR, MIDDLE)).toBe(0);
+
+    // On: the same name is the look's bar.
+    expect(on.red(LOOK_BAR, MIDDLE)).toBe(255);
+    expect(on.passes).toBeGreaterThan(bypassed.passes);
+  }, 120_000);
+});

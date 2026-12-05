@@ -51,7 +51,7 @@ import { CompilerDiagnosticCode, compilerDiagnostic } from "./diagnostics.ts";
 import { resolveNodeParameters } from "./validate.ts";
 import type { ActiveSink } from "./types.ts";
 import { COMPONENT_ID_SEPARATOR, flattenedNodeId } from "../domain/components/internal-resolutions.ts";
-import type { NameScope } from "../domain/components/addressing.ts";
+import type { NameEntry, NameScope } from "../domain/components/addressing.ts";
 import { resolvePathReferences } from "./path-references.ts";
 import { resolveParentReferences, type EnclosingInstance } from "./parent-references.ts";
 import { parentReadsOf } from "../domain/expressions/index.ts";
@@ -169,6 +169,13 @@ export interface FlattenedGraph extends FlatteningReads {
   readonly diagnostics: ReadonlyArray<RuntimeDiagnostic>;
   /** Nonpersisted definitions for explicit component output processing boundaries. */
   readonly compilerDefinitions?: ReadonlyMap<string, NodeDefinition>;
+  /**
+   * §V1046: flattened node id -> its SINGLE source-reference parameters whose name reaches a
+   * node of a switched-off (muted or bypassed, so not inlined) instance. The name stays
+   * written; `synthesizeSourceReferenceEdges` makes no edge for it and does not call it
+   * missing. Absent when there is none. (A LIST loses such a name in the flat graph itself.)
+   */
+  readonly dormantReferences?: ReadonlyMap<NodeId, ReadonlySet<string>>;
   /** True when at least one instance was inlined. */
   readonly changed: boolean;
   /**
@@ -591,7 +598,7 @@ export function flattenComponents(request: FlattenRequest): FlattenedGraph {
    * `""`), with the names AS WRITTEN — read off the level's own graph, before
    * `withUniqueNames` renumbers them. `path-references.ts` resolves paths against these.
    */
-  const scopes = new Map<string, NameScope & { readonly names: Map<string, { node: NodeId } | { scope: string }> }>();
+  const scopes = new Map<string, NameScope & { readonly names: Map<string, NameEntry> }>();
   const scopeOf = new Map<NodeId, string>();
   const authoredOf = new Map<NodeId, string>();
   const parameterScopes = new Map<NodeId, Readonly<Record<string, string>>>();
@@ -601,6 +608,37 @@ export function flattenComponents(request: FlattenRequest): FlattenedGraph {
     authoredOf.set(flatId, authored);
     const names = scopes.get(prefix)?.names;
     if (names !== undefined && !names.has(authored)) names.set(authored, { node: flatId });
+  };
+
+  /**
+   * §V1046 — THE NAMES OF AN INSTANCE THAT IS SWITCHED OFF. A muted or bypassed instance is
+   * not inlined (§T1032 below), so none of its nodes exists in the flattening, and a path
+   * into it (`look_fur/geometry_fur` in a Render's `scenes`) reached no scope and was
+   * refused as a typo (§B330). Its definition still says which names are in there: they are
+   * registered as DORMANT, with their types, so `path-references.ts` can tell a node that
+   * is off from a node that was never written. Names only: no node, no edge, no pass.
+   */
+  const nameDormantInstance = (key: string, parent: string, label: string | undefined, definition: GraphComponentDefinition): void => {
+    const names = new Map<string, NameEntry>();
+    scopes.set(key, { parent, label, names });
+    for (const nodeId of Object.keys(definition.graph.nodes).sort()) {
+      const inner = definition.graph.nodes[nodeId];
+      if (inner?.label === undefined || names.has(inner.label)) continue;
+      const nested = readComponentInstance(inner);
+      if (nested === null) {
+        names.set(inner.label, { dormant: inner.type });
+        continue;
+      }
+      const nestedDefinition = request.components.get(nested.componentId, nested.version);
+      if (nestedDefinition === undefined) continue;
+      const nestedKey = flattenedNodeId(key, nodeId);
+      names.set(inner.label, { scope: nestedKey });
+      nameDormantInstance(nestedKey, key, inner.label, nestedDefinition);
+    }
+    // The instance itself stays the node it is, and becomes a graph of names beside that.
+    const enclosing = scopes.get(parent)?.names;
+    const entry = label === undefined ? undefined : enclosing?.get(label);
+    if (label !== undefined && entry !== undefined && "node" in entry && entry.node === key) enclosing?.set(label, { node: key, scope: key });
   };
 
   const recordSource = (flatId: NodeId, path: ComponentPath, node: GraphNode, leaf: string): void => {
@@ -840,6 +878,7 @@ export function flattenComponents(request: FlattenRequest): FlattenedGraph {
          */
         addNode(resolved, flatId);
         nameNode(input.prefix, authored, flatId);
+        nameDormantInstance(flatId, input.prefix, authored, componentDefinition);
         recordSource(flatId, input.path, node, node.label ?? nodeId);
         continue;
       }
@@ -1109,7 +1148,21 @@ export function flattenComponents(request: FlattenRequest): FlattenedGraph {
   // VN35: paths name nodes the walk above has now placed; resolve them before anything reads a name.
   // Dissolved pages carry expressions too; apply the same path rule before any reader uses them.
   const referenceNodes = { ...nodes, ...Object.fromEntries(instanceNodes) };
-  diagnostics.push(...resolvePathReferences({ nodes: referenceNodes, edges, scopes, scopeOf, authoredOf, parameterScopes }));
+  const dormantReferences = new Map<NodeId, Set<string>>();
+  diagnostics.push(...resolvePathReferences({
+    nodes: referenceNodes, edges, scopes, scopeOf, authoredOf, parameterScopes,
+    dormant: (nodeId, parameter) => {
+      const known = dormantReferences.get(nodeId);
+      if (known === undefined) dormantReferences.set(nodeId, new Set([parameter]));
+      else known.add(parameter);
+    },
+    // §V1046: what the synthesis asks of a name it binds (`source-reference-edges.ts`), asked of a type.
+    accepts: (consumerType, port, targetType) => {
+      const wanted = request.registry.get(consumerType)?.inputs.find((candidate) => candidate.id === port)?.type.kind;
+      const published = request.registry.get(targetType)?.outputs[0]?.type.kind;
+      return published !== undefined && (wanted === undefined || wanted === published);
+    },
+  }));
   for (const id of Object.keys(nodes)) nodes[id] = referenceNodes[id]!;
   for (const id of instanceNodes.keys()) instanceNodes.set(id, referenceNodes[id]!);
 
@@ -1141,6 +1194,7 @@ export function flattenComponents(request: FlattenRequest): FlattenedGraph {
     recursion: null,
     diagnostics,
     ...(compilerDefinitions.size === 0 ? {} : { compilerDefinitions }),
+    ...(dormantReferences.size === 0 ? {} : { dormantReferences }),
     changed,
     instanceNodes,
     publishedOrigins,
