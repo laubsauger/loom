@@ -88,6 +88,13 @@ Each entry has its date. Arithmetic that was not measured is marked as such.
     (`kernel_body_b`, `sdf_body_b`, `expression_generation_b`). Mesh files, materials and the look's
     sliders are shared with performer 1. The copies hold the Live values of `presets_source` (`body_b`
     is always a live body). A change to a look's kernel has to be made twice until the migration.
+  - Performer 2's bank (`presets_looks_b`, group Performer 2 on the board) now reads Nobody,
+    Combed_Fur, Long_PomPom, Velvet_Pile, Voxels, Sequins, Balloons, Marshmallow, Spheres. Passes
+    compiled in the Take state, performer 2 on Nobody against on the look (performer 1's look in
+    brackets): Velvet_Pile 108 to 140 (Voxels), Voxels 107 to 140 (Velvet_Pile), Sequins 108 to 142
+    (Voxels), Balloons 109 to 152 (Sequins), Marshmallow 118 to 159 (Balloons), Spheres 116 to 181
+    (Marshmallow). Counted by a compile without a device; frame times were not measured. The load
+    warning's texture estimate rose from 6328 MB to 6803 MB against the 4096 MB budget.
   - Not done for performer 2: Black Light (the bank swaps performer 1's materials only, as it did for
     the fur), and the per-look variant banks (`presets_voxels`, `presets_spheres`).
 
