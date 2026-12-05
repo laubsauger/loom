@@ -4693,7 +4693,7 @@
               },
               "static": {
                 "kind": "static",
-                "value": 0
+                "value": 0.06
               }
             },
             "mode": "expression"
@@ -4706,7 +4706,7 @@
               },
               "static": {
                 "kind": "static",
-                "value": 0
+                "value": 2.3
               }
             },
             "mode": "expression"
@@ -19010,8 +19010,8 @@
         "parameters": {
           "caption": "Spot (m)",
           "channel": "spot",
-          "defaultX": 0,
-          "defaultY": 0,
+          "defaultX": 0.06,
+          "defaultY": 2.3,
           "mark": true,
           "markX": {
             "bindings": {
@@ -19041,8 +19041,8 @@
           },
           "max": 5,
           "min": -5,
-          "x": 0,
-          "y": 0
+          "x": 0.06,
+          "y": 2.3
         },
         "position": {
           "x": -960,
@@ -19116,7 +19116,7 @@
               },
               "static": {
                 "kind": "static",
-                "value": 0
+                "value": 0.06
               }
             },
             "mode": "expression"
@@ -19129,7 +19129,7 @@
               },
               "static": {
                 "kind": "static",
-                "value": 0
+                "value": 2.3
               }
             },
             "mode": "expression"
