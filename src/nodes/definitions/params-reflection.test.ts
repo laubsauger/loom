@@ -6,7 +6,7 @@ import type { GraphNode } from "../../domain/types/graph.ts";
 import { SHARED_UNIFORMS_WGSL } from "../../runtime/backend/shared-uniforms.ts";
 import { CUSTOM_WGSL_UNIFORM_BINDING } from "../shaders/custom-wgsl-default.wgsl.ts";
 import { customWgslNode } from "./custom-wgsl.ts";
-import { declaresUniformBlock, extractParamsStruct, reflectParamsStruct, reflectedUniforms } from "./params-reflection.ts";
+import { declaresUniformBlock, extractParamsStruct, recall, reflectParamsStruct, reflectedUniforms, remember, sourceMemoComputations } from "./params-reflection.ts";
 import { testRead } from "../../domain/parameters/test-support.ts";
 
 /**
@@ -351,5 +351,65 @@ describe("T1184 — a shader declares its own defaults", () => {
       octaves: 6,
       tint: [0.2, 0.4, 0.6, 1],
     });
+  });
+});
+
+describe("§B332 — the reflection memo holds a document's whole working set, whatever its size (§V1047)", () => {
+  /**
+   * The memo was a FIFO of 64 entries. A show with 66 distinct kernel texts asked for the 66
+   * in turn on every frame, so every ask missed and evicted the one two asks ahead: a
+   * megabyte of WGSL stripped of its comments again per frame, 33 ms of a 35 ms frame, on a
+   * document that ran at full rate with two kernels fewer. Speed is not asserted (§V929);
+   * what is asserted is the thing the frame pays for, reflections that RAN, counted by the
+   * memo itself.
+   */
+  const distinct = (count: number, tag: string): string[] => Array.from({ length: count }, (_unused, index) => sourceWith(`${tag}${index}: f32,`));
+
+  it.each([100, 5000])("reflects each of %i distinct sources once, then never again while they keep being asked for", (count) => {
+    const sources = distinct(count, `set${count}_`);
+    const ran: number[] = [];
+    for (let pass = 0; pass < 5; pass += 1) {
+      const before = sourceMemoComputations();
+      for (const source of sources) reflectParamsStruct(source);
+      ran.push(sourceMemoComputations() - before);
+    }
+    // The first pass computes every one (the counter sees the work it is meant to see); a
+    // second may compute again what the first let go of; from the third on, nothing runs.
+    expect(ran[0]).toBe(count);
+    expect(ran.slice(2)).toEqual([0, 0, 0]);
+    // And every answer is still the one for the bytes asked about.
+    expect(reflectParamsStruct(sources[count - 1]!)).toEqual([{ name: `set${count}_${count - 1}`, wgsl: "f32" }]);
+    expect(reflectParamsStruct(sources[0]!)).toEqual([{ name: `set${count}_0`, wgsl: "f32" }]);
+  });
+
+  it("lets go of the texts a shader editor typed through, and of none a frame still reads", () => {
+    // The case the bound exists for, and the legitimate one it could swallow: 100 sources a
+    // frame reads, and 2,000 keystrokes, each a text nothing asks for after the next one.
+    const memo = new Map<string, number>();
+    let computed = 0;
+    const read = (source: string): number => {
+      const hit = recall(memo, source);
+      if (hit !== undefined) return hit;
+      computed += 1;
+      return remember(memo, source, source.length);
+    };
+    const live = distinct(100, "live");
+    const frame = (): void => {
+      for (const source of live) read(source);
+    };
+    frame();
+    frame();
+    let liveComputedWhileTyping = 0;
+    for (let stroke = 0; stroke < 2000; stroke += 1) {
+      read(`${live[0]!}// typed ${stroke}`);
+      const before = computed;
+      frame();
+      // The first strokes may still teach the memo how large the working set is.
+      if (stroke >= 8) liveComputedWhileTyping += computed - before;
+    }
+    expect(liveComputedWhileTyping).toBe(0);
+    // 2,000 dead texts went through; what is held is the 100 read and at most 64 more.
+    expect(memo.size).toBeGreaterThanOrEqual(100);
+    expect(memo.size).toBeLessThanOrEqual(164);
   });
 });

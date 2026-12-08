@@ -12,6 +12,7 @@ import {
   reflectParamsStruct,
   reflectedParamCollisions,
   reflectedParamSchema,
+  recall,
   reflectedUniforms,
   remember,
   type ReflectedField,
@@ -173,7 +174,7 @@ function reflectedFields(source: string): readonly ReflectedField[] {
 const schemasBySource = new Map<string, ParameterSchema>();
 
 function reflectedSchema(source: string): ParameterSchema {
-  const hit = schemasBySource.get(source);
+  const hit = recall(schemasBySource, source);
   if (hit !== undefined) return hit;
   const own = customWgslOwnParameters();
   return remember(

@@ -768,6 +768,12 @@ export function flattenComponents(request: FlattenRequest): FlattenedGraph {
       );
       return;
     }
+    // §B332, §V1047: the record is this walk's own copy and nothing writes to a flattening,
+    // so it is frozen, which is what lets `effectiveParameterSchema` answer for it once
+    // (T2008b's memo is per FROZEN record). Unfrozen, every reader of the flat graph (the
+    // `op()` reader, the channel resolver, the frame compile) reflected the schema of every
+    // node it asked about on every frame: 289 reflections a frame on the pom-pom show.
+    Object.freeze(node.parameters);
     nodes[flatId] = node;
   };
 

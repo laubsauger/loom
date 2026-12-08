@@ -14,6 +14,13 @@ import { compileContext, fixturePairs } from "./test-support.ts";
 import { pointKernelAdvancedNode } from "./point-kernel-advanced.ts";
 import { feedbackNode } from "./feedback.ts";
 import { effectiveParameterSchema } from "../../domain/parameters/resolve.ts";
+import { createPulseWatcher } from "../../domain/parameters/pulse.ts";
+import { createComponentSystem } from "../../domain/components/index.ts";
+import type { GraphDocument } from "../../domain/types/graph.ts";
+import { flattenComponents } from "../../compiler/index.ts";
+import { createNodeRegistry } from "../registry/registry.ts";
+import { allNodeDefinitions } from "./index.ts";
+import { sourceMemoComputations } from "./params-reflection.ts";
 
 /** T1076: the u32 words one half of a default-schema point buffer occupies. */
 function packedWords(capacity: number): number {
@@ -745,5 +752,63 @@ describe("T587 — a point kernel on the wrapping clock says so, without refusin
     // If it did, the notice would greet every user on every fresh node and become noise
     // before it ever taught anyone anything.
     expect(pointKernelNode.compile(compileContext({ nodeId: "sim", outputs: [] })).diagnostics ?? []).toEqual([]);
+  });
+});
+
+describe("§B332 — a hundred kernels with a hundred distinct sources cost no reflection on a frame nothing changed (§V1047)", () => {
+  /**
+   * The bug as it ran: more distinct kernel texts than the reflection memo's cap of 64 (the
+   * pom-pom show has 66), and a per-frame reader that asks every node for its schema. Through
+   * the real registry, the real flattening and the real pulse watcher, with the count the
+   * memo keeps of reflections that actually ran.
+   */
+  const kernelText = (index: number, extra = ""): string =>
+    `// kernel ${index}: a comment the stripper has to walk, with .value9 in it\n` +
+    `struct Params { gain${index}: f32, ${extra} };\n` +
+    `fn kernel(p: Point, ctx: PointCtx) -> Point { var q = p; q.position.x += params.gain${index} * ctx.value1; /* block */ return q; }`;
+  const moving = { mode: "expression" as const, bindings: { expression: { kind: "expression" as const, source: "time" } } };
+  const kernelDocument = (texts: readonly string[]): GraphDocument => ({
+    revision: 1,
+    nodes: Object.fromEntries(
+      texts.map((kernel, index) => [
+        `k${index}`,
+        // An expression on the reflected knob: the node drives a slot, so the watcher has to
+        // learn from its schema whether that slot is a pulse.
+        { id: `k${index}`, type: "pointKernel", definitionVersion: pointKernelNode.version, position: { x: index * 300, y: 0 }, parameters: { kernel, [`gain${index}`]: moving } },
+      ]),
+    ),
+    edges: {},
+    groups: {},
+  });
+  const frameAt = (frameIndex: number) => ({ timeSeconds: frameIndex / 30, deltaSeconds: 1 / 30, frameIndex, mode: "realtime" as const, randomSeed: 1 });
+
+  it("reflects each kernel once and then nothing, frame after frame, and an edited kernel answers with its new knob at once", () => {
+    const system = createComponentSystem(createNodeRegistry(allNodeDefinitions).view());
+    const flattenOf = (document: GraphDocument) => flattenComponents({ graph: document, registry: system.nodes, components: system.components.view() });
+    const texts = Array.from({ length: 100 }, (_unused, index) => kernelText(index));
+    const flattened = flattenOf(kernelDocument(texts));
+    const watcher = createPulseWatcher(system.nodes);
+    /** One frame: the watcher's step, and a reader that asks every node for its schema with no memo of its own. */
+    const frame = (flat: typeof flattened, index: number): number => {
+      const before = sourceMemoComputations();
+      watcher.step(flat.graph, frameAt(index), undefined, flat);
+      for (const node of Object.values(flat.graph.nodes)) effectiveParameterSchema(pointKernelNode, { ...node.parameters });
+      return sourceMemoComputations() - before;
+    };
+    const ran = [0, 1, 2, 3, 4].map((index) => frame(flattened, index));
+    // The first frame reflects (at least one computation per kernel: the counter sees the work).
+    expect(ran[0]).toBeGreaterThanOrEqual(100);
+    expect(ran.slice(2)).toEqual([0, 0, 0]);
+
+    // An edit: kernel 7 declares one more field. Its schema carries it on the very next read,
+    // and the other 99 kernels are not reflected again.
+    const edited = flattenOf(kernelDocument(texts.map((text, index) => (index === 7 ? kernelText(7, "swirl: f32,") : text))));
+    const first = frame(edited, 5);
+    expect(first).toBeGreaterThan(0);
+    expect(Object.keys(effectiveParameterSchema(pointKernelNode, edited.graph.nodes["k7"]!.parameters))).toEqual(expect.arrayContaining(["gain7", "swirl"]));
+    expect(Object.keys(effectiveParameterSchema(pointKernelNode, edited.graph.nodes["k8"]!.parameters))).not.toContain("swirl");
+    expect([6, 7].map((index) => frame(edited, index))).toEqual([0, 0]);
+    // What ran for the edit is one kernel's worth, not a hundred's.
+    expect(first).toBeLessThan(ran[0]! / 10);
   });
 });
