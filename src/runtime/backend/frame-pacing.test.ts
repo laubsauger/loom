@@ -77,3 +77,144 @@ describe("the paced fps gate (T355/§V298)", () => {
     expect(Math.abs(rendered.length - (60 + 120))).toBeLessThanOrEqual(2);
   });
 });
+
+/**
+ * B333 (§V1048): THE SHOW MACHINE'S STUTTER, AS THE LOOP SEES IT. A display's refreshes are
+ * simulated with the lateness a real `requestAnimationFrame` callback has (it never runs
+ * early; it runs a millisecond or so after its refresh, and now and then several), the gate
+ * is asked on every callback as `vgpu-backend.ts` asks it, and what is asserted is what a
+ * viewer gets: how many refreshes each frame stayed on screen.
+ */
+
+/** A seeded generator (mulberry32): the same train every run. */
+function seeded(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+interface Refreshes {
+  /** The refresh each callback belongs to, and when it ran (ms). */
+  readonly index: number[];
+  readonly at: number[];
+}
+
+/**
+ * `seconds` of a display at `hz`. Each callback runs 0.6 to 1.6 ms after its refresh; one in
+ * fifty runs up to `spike` of a period later than that (a task in its way); `lost` of them
+ * never run (the browser skipped the refresh).
+ */
+function display(hz: number, seconds: number, options: { seed?: number; spike?: number; lost?: number; firstLateMs?: number } = {}): Refreshes {
+  const random = seeded(options.seed ?? 1);
+  const period = 1000 / hz;
+  const spike = options.spike ?? 0.4;
+  const index: number[] = [];
+  const at: number[] = [];
+  const count = Math.round(seconds * hz);
+  for (let tick = 0; tick < count; tick += 1) {
+    const jitter = 0.6 + random();
+    const late = random() < 0.02 ? random() * spike * period : 0;
+    const skipped = random() < (options.lost ?? 0);
+    if (skipped && tick > 0) continue;
+    index.push(tick);
+    at.push(1000 + tick * period + jitter + late + (tick === 0 ? (options.firstLateMs ?? 0) : 0));
+  }
+  return { index, at };
+}
+
+/** How many refreshes each rendered frame stayed up for: refreshes → frames of that length. */
+function frameLengths(gate: ReturnType<typeof createPacedGate>, refreshes: Refreshes, fps: number, fromTick = 0): Map<number, number> {
+  const lengths = new Map<number, number>();
+  let last: number | undefined;
+  refreshes.at.forEach((at, position) => {
+    if (!gate.due(at, 1000 / fps)) return;
+    const tick = refreshes.index[position] as number;
+    if (last !== undefined && last >= fromTick) lengths.set(tick - last, (lengths.get(tick - last) ?? 0) + 1);
+    last = tick;
+  });
+  return lengths;
+}
+
+const total = (lengths: Map<number, number>): number => [...lengths.values()].reduce((sum, count) => sum + count, 0);
+
+describe("the paced gate on a real display's callbacks (B333/§V1048)", () => {
+  const MINUTES_20 = 1200;
+
+  it("60 Hz, 30 fps, twenty minutes of jittering callbacks: every frame is exactly two refreshes", () => {
+    const lengths = frameLengths(createPacedGate(), display(60, MINUTES_20), 30);
+    expect([...lengths.keys()]).toEqual([2]);
+    // 72,000 refreshes, every second one a frame.
+    expect(lengths.get(2)).toBe(35_999);
+  });
+
+  it("60 Hz, 30 fps, whatever the first callback's lateness put the due time at: still two refreshes, always", () => {
+    // The due time starts at the first callback. Late by a quarter, a half, three quarters of a
+    // refresh, it sits between two ticks for the whole run: the first gate tossed a coin on
+    // every frame of it.
+    for (const firstLateMs of [0, 2, 4.2, 6, 8.3, 10, 12.5, 15]) {
+      // From the second second on: the first frames come while the period is being measured.
+      const lengths = frameLengths(createPacedGate(), display(60, 300, { firstLateMs, seed: 7 }), 30, 60);
+      expect({ firstLateMs, lengths: [...lengths.keys()] }).toEqual({ firstLateMs, lengths: [2] });
+    }
+  });
+
+  it("59.94 Hz, 30 fps (the show machine): no frame of three refreshes, and one of one refresh per 16.7 s, which is the 0.06 Hz the display lacks", () => {
+    const lengths = frameLengths(createPacedGate(), display(59.94, MINUTES_20), 30);
+    expect([...lengths.keys()].sort()).toEqual([1, 2]);
+    // 30 frames a second on 59.94 refreshes: 0.06 a second cannot be two refreshes long.
+    // Twenty minutes: 72 of them, give or take the one at an end. Not 73 pairs of a long and a short.
+    expect(Math.abs((lengths.get(1) as number) - 72)).toBeLessThanOrEqual(1);
+    expect(Math.abs(total(lengths) - 30 * MINUTES_20)).toBeLessThanOrEqual(2);
+  });
+
+  it.each([
+    [59.94, 24], [59.94, 25], [59.94, 60],
+    [60, 24], [60, 25], [60, 60],
+    [120, 24], [120, 25], [120, 30], [120, 60],
+    [144, 24], [144, 25], [144, 30], [144, 60],
+  ])("%d Hz, %d fps: a frame is one of the two whole numbers of refreshes around their ratio, at the project's rate", (hz, fps) => {
+    const seconds = 300;
+    const lengths = frameLengths(createPacedGate(), display(hz, seconds, { seed: hz + fps }), fps);
+    const ratio = hz / fps;
+    const allowed = ratio <= 1 ? [1] : Number.isInteger(ratio) ? [ratio] : [Math.floor(ratio), Math.ceil(ratio)];
+    expect([...lengths.keys()].sort((a, b) => a - b)).toEqual(allowed);
+    // The rate is the project's, or the display's where it cannot show that many.
+    expect(Math.abs(total(lengths) - Math.min(fps, hz) * seconds)).toBeLessThanOrEqual(2);
+  });
+
+  it("a refresh the browser skipped costs the frame it was due on, and nothing after it", () => {
+    // One refresh in two hundred never calls back. A frame due on one of them comes a refresh
+    // late (three); it is not followed by a short one to make the time up.
+    const refreshes = display(60, 300, { lost: 0.005, seed: 3 });
+    const skipped = 60 * 300 - refreshes.index.length;
+    const lengths = frameLengths(createPacedGate(), refreshes, 30);
+    expect(skipped).toBeGreaterThan(50);
+    expect([...lengths.keys()].sort()).toEqual([2, 3]);
+    expect(lengths.get(3) as number).toBeLessThanOrEqual(skipped);
+  });
+
+  it("measures the display: the period it reports is the refresh period", () => {
+    const gate = createPacedGate();
+    expect(gate.refreshMs()).toBeUndefined();
+    frameLengths(gate, display(59.94, 60), 30);
+    expect(gate.refreshMs()).toBeCloseTo(1000 / 59.94, 2);
+  });
+
+  it("a window moved to a faster display is measured again and paced on its refreshes", () => {
+    const gate = createPacedGate();
+    frameLengths(gate, display(60, 10), 30);
+    const moved = display(144, 60, { seed: 5 });
+    // Its clock goes on from where the other stopped.
+    const lengths = frameLengths(gate, { index: moved.index, at: moved.at.map((at) => at + 10_000) }, 30);
+    expect(gate.refreshMs()).toBeCloseTo(1000 / 144, 2);
+    // 144 / 30 is 4.8: fours and fives. The frames of the half second it took to notice are the rest.
+    const settled = (lengths.get(4) ?? 0) + (lengths.get(5) ?? 0);
+    expect(total(lengths) - settled).toBeLessThanOrEqual(20);
+    expect(Math.abs(total(lengths) - 30 * 60)).toBeLessThanOrEqual(20);
+  });
+});

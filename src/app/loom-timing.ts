@@ -80,6 +80,8 @@ export function readLoomTiming(host: LoomTimingHost, windowMs = TIMING_WINDOW_MS
       intervalMs: pacing.intervalMs,
       jitterMs: jitter(pacing.intervalMs),
       overBudget: pacing.overBudget,
+      refreshMs: pacing.refreshMs,
+      refreshes: pacing.refreshes,
       cpuMs: pacing.cpuMs,
       gpuMs: pacing.gpuMs,
       gpuTimingLost: pacing.gpuTimingLost,
@@ -114,6 +116,7 @@ export function readLoomTiming(host: LoomTimingHost, windowMs = TIMING_WINDOW_MS
           .filter(([, client]) => client.stream === stream)
           .map(([nodeId, client]) => {
             const channels = client.session.channels();
+            const counts = client.session.playoutCounts();
             return {
               nodeId,
               label: host.label(nodeId),
@@ -123,6 +126,9 @@ export function readLoomTiming(host: LoomTimingHost, windowMs = TIMING_WINDOW_MS
               playedMs: channels.playedMs,
               bodyAgeMs: wall ? channels.bodyAgeMs : null,
               heldFrames: channels.heldFrames,
+              extrapolatedFrames: counts.extrapolated,
+              stalledFrames: counts.stalled,
+              jumpedFrames: counts.jumped,
               heldPerSec: channels.heldPerSec,
             };
           }),
@@ -132,6 +138,7 @@ export function readLoomTiming(host: LoomTimingHost, windowMs = TIMING_WINDOW_MS
       nodeId,
       label: host.label(nodeId),
       state,
+      drawnFps: timing?.drawnFps ?? null,
       requestedFps: timing?.requestedFps ?? null,
       sourceFps: timing?.sourceFps ?? null,
       encodedFps: timing?.encodedFps ?? null,
@@ -149,9 +156,14 @@ export function readLoomTiming(host: LoomTimingHost, windowMs = TIMING_WINDOW_MS
 /** One decimal: a tenth of a millisecond is finer than anything here is measured. */
 const tenth = (value: number): number => Math.round(value * 10) / 10;
 const tenthOrNull = (value: number | null): number | null => (value === null ? null : tenth(value));
+/** Two decimals: 59.94 Hz is not 60, and the difference is what a frame's length beats against. */
+const hundredth = (value: number): number => Math.round(value * 100) / 100;
 /** A spread as the line writes it: `[median, 95th percentile, largest]`. */
 const triple = (spread: TimingSpreadSnapshot | null): [number, number, number] | null =>
   spread === null ? null : [tenth(spread.p50), tenth(spread.p95), tenth(spread.max)];
+
+/** The `v` of the desktop app's timing line: see {@link createTimingLine}. */
+export const TIMING_LINE_VERSION = 2;
 
 /**
  * T2032b — THE DESKTOP APP'S TIMING LINE, as the JSON it prints after `LOOM_TIMING `
@@ -159,9 +171,14 @@ const triple = (spread: TimingSpreadSnapshot | null): [number, number, number] |
  * compact, its keys ALWAYS in the order written here, so a manager's log of it can be read
  * down a column and parsed without a schema. `docs` of every key: `src/desktop/README.md`.
  *
+ * `v` IS THE FORMAT'S VERSION and goes up by one whenever a key is added, removed, moved or
+ * changes what it means; a reader checks it before reading a column. 2 (B333, T2060b,
+ * T2061b): `render` gained `hz` and `ref`, a body's node `ext`, `stall` and `jump`, a WHIP
+ * session `drawn`; `req` became one request per frame drawn instead of a clock of its own.
+ *
  * The returned function is one log's writer: it remembers the counters of its last line, so
- * `skip`, `rep`, `empty`, `restart` and `held` are what happened SINCE that line (since the
- * stream opened, on a stream's first line).
+ * `skip`, `rep`, `empty`, `restart`, `held`, `ext`, `stall` and `jump` are what happened
+ * SINCE that line (since the stream opened, on a stream's first line).
  */
 export function createTimingLine(): (timing: RuntimeTimingSnapshot, wallMs: number) => string {
   let lastWallMs: number | undefined;
@@ -177,7 +194,7 @@ export function createTimingLine(): (timing: RuntimeTimingSnapshot, wallMs: numb
     lastWallMs = wallMs;
     const { render } = timing;
     return JSON.stringify({
-      v: 1,
+      v: TIMING_LINE_VERSION,
       t: Math.round(wallMs),
       s: tenth(seconds),
       render: {
@@ -185,6 +202,8 @@ export function createTimingLine(): (timing: RuntimeTimingSnapshot, wallMs: numb
         target: tenth(1000 / render.targetMs),
         int: triple(render.intervalMs),
         over: render.overBudget,
+        hz: render.refreshMs === null || render.refreshMs <= 0 ? null : hundredth(1000 / render.refreshMs),
+        ref: render.refreshes,
         cpu: triple(render.cpuMs),
         gpu: triple(render.gpuMs),
         gpuLost: render.gpuTimingLost,
@@ -213,6 +232,9 @@ export function createTimingLine(): (timing: RuntimeTimingSnapshot, wallMs: numb
           trk: node.tracked ? 1 : 0,
           mode: node.playout,
           held: since(`${body.url}|${node.nodeId}|held`, node.heldFrames),
+          ext: since(`${body.url}|${node.nodeId}|ext`, node.extrapolatedFrames),
+          stall: since(`${body.url}|${node.nodeId}|stall`, node.stalledFrames),
+          jump: since(`${body.url}|${node.nodeId}|jump`, node.jumpedFrames),
           delay: tenth(node.delayMs),
           play: tenth(node.playedMs),
           age: tenthOrNull(node.bodyAgeMs),
@@ -221,6 +243,7 @@ export function createTimingLine(): (timing: RuntimeTimingSnapshot, wallMs: numb
       whip: timing.whip.map((out) => ({
         n: out.label,
         state: out.state,
+        drawn: tenthOrNull(out.drawnFps),
         req: tenthOrNull(out.requestedFps),
         src: tenthOrNull(out.sourceFps),
         enc: tenthOrNull(out.encodedFps),

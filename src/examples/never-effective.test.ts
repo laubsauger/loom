@@ -68,6 +68,10 @@ const FRAMES = [0, 1, 30] as const;
  * and `roomZ`, from HMR Studio's stream, which the show's Spot pad marks the performer
  * with), which no process without that publisher has. A strict render of these files stops
  * on them, which is the truth about that render.
+ * T2034b, T2029b: the pom-pom show's looks are drawn by their body's `present`, and none of
+ * those reads waits: the Performer component takes the body's Info through its `info` socket
+ * and its `expression_generation` republishes `present` with a default of 1, so each of its 56
+ * Geometries reads a channel that always exists (drawn until a stream says nobody is there).
  * Held exactly, in both directions: a new one is a reference that resolves to nothing
  * here, and must be looked at before it ships (a misspelt channel reads the same way).
  */

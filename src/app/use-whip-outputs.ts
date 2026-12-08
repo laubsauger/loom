@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { SINK_TARGET_PORT } from "@compiler/index.ts";
 import type { CompiledGraph } from "@compiler/index.ts";
+import { projectFps } from "@domain/types/graph.ts";
 import type { FlatGraph } from "@domain/types/graph.ts";
 import type { RuntimeDiagnostic } from "@domain/types/diagnostics.ts";
 import { isSilencedSource } from "@domain/graph/bypass.ts";
@@ -15,8 +16,8 @@ import type { AppRuntime } from "./app-runtime.ts";
 import type { DisplaySinkStore } from "./display-sinks.ts";
 import { renderRangeHolderFor } from "./render-range.ts";
 import { loomTimingFor } from "./loom-timing.ts";
-import { createWhipPublisher, sendsTokenInClear, whipEndpoint } from "./whip-publisher.ts";
-import type { WhipPublisher, WhipPublisherDeps } from "./whip-publisher.ts";
+import { createCapturePacer, createWhipPublisher, sendsTokenInClear, whipEndpoint } from "./whip-publisher.ts";
+import type { CapturePacer, WhipPublisher, WhipPublisherDeps } from "./whip-publisher.ts";
 
 /**
  * §T1809b — THE WHIP PUMP (design `docs/whip-out-design-2026-11-17.md`): every WHIP Out
@@ -52,12 +53,12 @@ interface Entry {
   outputId: string;
   /** The canvas track, asked for one frame at a time (see `pace`). */
   readonly video: CanvasCaptureMediaStreamTrack;
-  /** Milliseconds between captured frames. */
-  readonly interval: number;
-  /** The frame-clock time the next capture is due at. */
-  due: number;
+  /** T2061b: which of the loop's frames are asked of the track. */
+  readonly pacer: CapturePacer;
   /** T2032b: frames asked of the canvas track so far. */
   requested: number;
+  /** T2061b: frames the loop has drawn into the canvas, as its presentation last reported; undefined where it reports nothing. */
+  drawn: number | undefined;
 }
 
 export interface WhipOutputsOptions {
@@ -107,6 +108,8 @@ export function useWhipOutputs({ runtime, backend, graph, compiled, sinks, publi
     }), [graph, runtime.registry, runtime.bus]);
   const latest = useRef(requests); latest.current = requests;
   const compiledRef = useRef(compiled); compiledRef.current = compiled;
+  // T2061b: the loop's rate, read per tick (`runtime.settings` is the live document's).
+  const loopFpsRef = useRef(() => projectFps(runtime.settings)); loopFpsRef.current = () => projectFps(runtime.settings);
   const depsRef = useRef(publisherDeps); depsRef.current = publisherDeps;
   const sinksRef = useRef(sinks); sinksRef.current = sinks;
 
@@ -162,7 +165,7 @@ export function useWhipOutputs({ runtime, backend, graph, compiled, sinks, publi
           keyFrameSeconds: request.keyFrameSeconds, token, onChange: () => publish() },
         depsRef.current,
       );
-      return { key, canvas, presentation, tracks, publisher, outputId, video, interval: 1000 / request.frameRate, due: 0, requested: 0 };
+      return { key, canvas, presentation, tracks, publisher, outputId, video, pacer: createCapturePacer(request.frameRate), requested: 0, drawn: undefined };
     };
 
     /** What each node's section and diagnostic say, from the sessions as they stand. */
@@ -259,19 +262,20 @@ export function useWhipOutputs({ runtime, backend, graph, compiled, sinks, publi
      * THE CAPTURE CADENCE. `captureStream(fps)` is a ceiling the browser enforces by
      * dropping frames that arrive early: on a 120 Hz loop it handed the encoder 28.4 to
      * 29.9 frames a second of 30, unevenly spaced (measured, §T1809b). So the track is
-     * opened at rate 0 and asked for a frame here, on the loop's own frames: one whenever
-     * a frame interval has passed, the remainder carried, so the average rate is the Frame
-     * rate while the loop keeps up (every 4th frame of 120 for 30: measured 29.96 to 30.2).
+     * opened at rate 0 and asked for a frame here: one per frame the loop DREW into this
+     * canvas, thinned to the Frame rate where the loop runs faster (T2061b,
+     * `createCapturePacer`: a request on a clock of its own met two draws or none wherever
+     * the loop's frames shifted against it).
      */
     const pace = (time: number): void => {
+      const loopFps = loopFpsRef.current();
       for (const entry of entries.values()) {
-        // A new frame source has a clock of its own: start again from its time.
-        if (Math.abs(time - entry.due) > 1000) entry.due = time;
-        // Half a millisecond early is on time: frame times are not exact multiples.
-        if (time < entry.due - 0.5) continue;
+        const report = entry.presentation.describe?.();
+        const drawn = report === undefined ? undefined : { frames: report.presentedFrames, at: report.lastPresentTime };
+        entry.drawn = drawn?.frames;
+        if (!entry.pacer.due(drawn, time, loopFps)) continue;
         entry.video.requestFrame();
         entry.requested += 1;
-        entry.due = Math.max(entry.due + entry.interval, time - entry.interval);
       }
     };
     const onFrame = (time: number): void => {
@@ -282,7 +286,7 @@ export function useWhipOutputs({ runtime, backend, graph, compiled, sinks, publi
     frame = frames.requestAnimationFrame(onFrame);
     const timer = window.setInterval(() => {
       tick();
-      for (const entry of entries.values()) void entry.publisher.sample(entry.requested).catch(() => undefined);
+      for (const entry of entries.values()) void entry.publisher.sample(entry.requested, entry.drawn).catch(() => undefined);
     }, SERVICE_MS);
     // The page is going away (reload, close, navigation): end every session now, with
     // keepalive DELETEs. Back from the page cache, the next tick opens them again.

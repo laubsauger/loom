@@ -1,4 +1,4 @@
-import { remember } from "../definitions/params-reflection.ts";
+import { recall, remember } from "../definitions/params-reflection.ts";
 import { WGSL_HASH } from "./common.wgsl.ts";
 
 /**
@@ -496,7 +496,7 @@ export interface SharedModuleResolution {
  * without the code it asked for is §V288's bug wearing a new hat.
  */
 export function resolveSharedModules(source: string): SharedModuleResolution {
-  const hit = resolutionsBySource.get(source);
+  const hit = recall(resolutionsBySource, source);
   if (hit !== undefined) return hit;
   return remember(resolutionsBySource, source, resolveModules(source));
 }

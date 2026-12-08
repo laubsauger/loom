@@ -1,3 +1,5 @@
+import { createPacedGate } from "@runtime/backend/frame-pacing.ts";
+
 /**
  * §T1809b — one WHIP session: a `MediaStream` published to a WHIP endpoint over WebRTC
  * (design `docs/whip-out-design-2026-11-17.md`). No React, no document, no canvas: the
@@ -70,7 +72,16 @@ export interface WhipMeasured {
  * carry, never zero.
  */
 export interface WhipTiming {
-  /** Frames the pump asked the canvas track for, a second (the Frame rate while the loop keeps up). Null when the pump does not say. */
+  /**
+   * T2061b: frames the render loop drew into the stream's canvas, a second: the loop's own
+   * rate, less the frames it did not draw. Null when the pump does not say (a backend
+   * whose presentations report nothing).
+   */
+  readonly drawnFps: number | null;
+  /**
+   * Frames the pump asked the canvas track for, a second: one per frame drawn, thinned to the
+   * Frame rate where the loop runs faster ({@link createCapturePacer}). Null when the pump does not say.
+   */
   readonly requestedFps: number | null;
   /** Frames the track handed the encoder, a second (`media-source.frames`). */
   readonly sourceFps: number | null;
@@ -124,11 +135,50 @@ export interface WhipPublisher {
   readonly timing: WhipTiming | null;
   /**
    * Reads the sender's statistics; call about once a second. T2032b: `requested` is the count,
-   * so far, of frames the caller asked its canvas track for.
+   * so far, of frames the caller asked its canvas track for; T2061b: `drawn` the count of
+   * frames drawn into its canvas.
    */
-  sample(requested?: number): Promise<void>;
+  sample(requested?: number, drawn?: number): Promise<void>;
   /** Ends the session for good (DELETE, keepalive so it survives a page going away). */
   stop(): void;
+}
+
+/**
+ * T2061b — WHICH FRAMES OF THE LOOP THE STREAM TAKES. A canvas track opened at rate 0 hands
+ * the encoder one frame per `requestFrame()`, taken when the canvas is next drawn; a second
+ * request before that draw is the same request. So a request belongs to a FRAME THE LOOP
+ * DREW, not to a tick of the display: asked for on a clock of its own (as this pump first
+ * did, a Frame rate accumulator on the display's ticks), requests and draws are two cadences
+ * of one rate with nothing between them, and wherever the loop's frames shift by a refresh
+ * against the requests, two requests meet one draw (the encoder gets one frame for two) and
+ * the next draw meets none (a rendered frame no viewer sees). Measured on a show machine:
+ * 19 to 25 frames a second handed over of 30 asked, for a second in every 16.7.
+ *
+ * `due` is asked on every tick of the loop's frames with what the stream's presentation
+ * reports: how many frames the loop has drawn into its canvas, and when the last was. A new
+ * frame is one request while the Frame rate is the loop's or above it, so every frame drawn
+ * is a frame sent. A lower Frame rate thins the loop's frames through the loop's own gate
+ * (`frame-pacing.ts`): the frame nearest each due time, the rate exact, and no frame's
+ * length other than the two whole numbers of loop frames around the ratio. From a backend
+ * whose presentations report nothing, every tick is taken for a frame.
+ */
+export interface CapturePacer {
+  due(drawn: { readonly frames: number; readonly at: number | null } | undefined, tickMs: number, loopFps: number): boolean;
+}
+
+export function createCapturePacer(frameRate: number): CapturePacer {
+  const gate = createPacedGate();
+  let seen: number | undefined;
+  return {
+    due(drawn, tickMs, loopFps) {
+      if (drawn === undefined) return gate.due(tickMs, 1000 / frameRate);
+      if (drawn.frames === seen) return false;
+      seen = drawn.frames;
+      if (frameRate >= loopFps) return true;
+      // Nothing drawn yet is no frame to place on the thinning's clock.
+      return drawn.at !== null && gate.due(drawn.at, 1000 / frameRate);
+    },
+  };
 }
 
 export function browserWhipDeps(): WhipPublisherDeps {
@@ -178,7 +228,7 @@ export function createWhipPublisher(options: WhipPublisherOptions, deps: WhipPub
   let measured: WhipMeasured | null = null;
   let last: { bytes: number; at: number } | null = null;
   let timing: WhipTiming | null = null;
-  let counted: { at: number; requested: number | undefined; source: number | undefined; encoded: number; sent: number; encodeSeconds: number | undefined; keyFrames: number } | null = null;
+  let counted: { at: number; requested: number | undefined; drawn: number | undefined; source: number | undefined; encoded: number; sent: number; encodeSeconds: number | undefined; keyFrames: number } | null = null;
   const headers = (extra: Record<string, string> = {}): Record<string, string> =>
     options.token === undefined || options.token === "" ? extra : { ...extra, authorization: `Bearer ${options.token}` };
 
@@ -339,7 +389,7 @@ export function createWhipPublisher(options: WhipPublisherOptions, deps: WhipPub
     get timing() {
       return timing;
     },
-    async sample(requested) {
+    async sample(requested, drawn) {
       const pc = peer;
       if (pc === null || state !== "live") return;
       const report = await pc.getStats();
@@ -362,7 +412,7 @@ export function createWhipPublisher(options: WhipPublisherOptions, deps: WhipPub
         if (entry.type !== "outbound-rtp" || entry.kind !== "video") return;
         {
           const at = deps.now();
-          const now = { at, requested, source, encoded: entry.framesEncoded ?? 0, sent: entry.framesSent ?? 0, encodeSeconds: entry.totalEncodeTime, keyFrames: entry.keyFramesEncoded ?? 0 };
+          const now = { at, requested, drawn, source, encoded: entry.framesEncoded ?? 0, sent: entry.framesSent ?? 0, encodeSeconds: entry.totalEncodeTime, keyFrames: entry.keyFramesEncoded ?? 0 };
           const before = counted;
           counted = now;
           if (before !== null && at > before.at) {
@@ -373,6 +423,7 @@ export function createWhipPublisher(options: WhipPublisherOptions, deps: WhipPub
             const sourceFps = rate(now.source, before.source);
             const rtt = receiverRtt ?? pairRtt;
             timing = {
+              drawnFps: rate(now.drawn, before.drawn),
               requestedFps: rate(now.requested, before.requested),
               sourceFps,
               encodedFps: encoded / seconds,

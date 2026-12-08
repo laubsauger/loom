@@ -350,6 +350,8 @@ interface LoopRegistration {
   readonly settings: FrameLoopSettings;
   handle: { stop(): void } | undefined;
   stopped: boolean;
+  /** B333: the gate pacing this loop on a display's refreshes, which measures them. None on a timer. */
+  gate?: ReturnType<typeof createPacedGate>;
 }
 
 /**
@@ -858,10 +860,10 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
     // so on any display FASTER than the target the due tick often lands a fraction of
     // a millisecond early, gets skipped, and the frame runs a whole refresh late:
     // 120 Hz asking for 60 alternates 16.6/25 ms and averages 45-55 fps on EVERY
-    // graph. The paced gate below runs the tick CLOSEST to the due time (half-a-tick
-    // tolerance) and advances the due time by the exact interval, so the long-run
-    // rate is the target by construction; a large gap (hidden tab) resyncs instead
-    // of bursting to catch up.
+    // graph. The paced gate below runs the tick CLOSEST to the due time, judged on a
+    // de-jittered tick clock with hysteresis (B333: `frame-pacing.ts`), and advances the
+    // due time by the exact interval, so the long-run rate is the target by
+    // construction; a large gap (hidden tab) resyncs instead of bursting to catch up.
     //
     // T933: the rate comes from `projectFps`, NEVER from the raw field. An ABSENT fps
     // used to take an unpaced branch here — so the domain read 60 (projectFps's default,
@@ -870,6 +872,7 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
     // no `fps` key at all. There is now no unpaced branch to fall into by omission; a
     // loop that genuinely wants every tick has to ask for that rate by name.
     const gate = createPacedGate();
+    registration.gate = gate;
     const source = frameSource;
     if (source !== null) {
       registration.handle = sourceLoop(source, gate, registration);
@@ -3535,6 +3538,14 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
     resetTemporalHistory(resourceIds?: readonly string[], options?: { buffers?: boolean; silent?: boolean }) {
       if (program) program.dirty = true;
       clearTemporalHistory("explicit", resourceIds, options);
+    },
+
+    refreshMs() {
+      for (const registration of loops) {
+        const measured = registration.gate?.refreshMs();
+        if (measured !== undefined) return measured;
+      }
+      return null;
     },
 
     setFrameSource(source: FrameSource | null) {

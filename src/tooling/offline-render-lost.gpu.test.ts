@@ -31,9 +31,9 @@ import { outputNodeOf, prepareProject, renderFrames, type OutputFrame } from "./
  *    inside the window: back four frame numbers after their last sample); in 11 to 15; then GONE.
  *    Sample 20 is the fifth in a row without them: more than the dropout bound, the frame their
  *    slot is free. It arrives at 1250 ms, frame 40.
- *  - A newcomer, track 3, where B stood, from sample 28. Seen in four frames at sample 31
- *    (1937.5 ms), they take the free slot, and the playout shows them a delay later: 2062.5 ms,
- *    frame 66.
+ *  - A newcomer, track 3, where B stood, from sample 28 (1750 ms). The second slot has lost its
+ *    person and they are the one person left over, so it takes them at once (the slot table's
+ *    rule 3b, T2028b slice 5), and the playout shows them a delay later: 1875 ms, frame 60.
  */
 
 const SIZE = 64;
@@ -48,7 +48,7 @@ const JOINTS: Vec3[] = [[0, 0, 0]];
 
 /** The frame the fifth sample without B arrives in, and the frame the newcomer is due in (see above). */
 const GONE_FRAME = (20 * PERIOD * FPS) / 1000;
-const BACK_FRAME = ((31 * PERIOD + 2 * PERIOD) * FPS) / 1000;
+const BACK_FRAME = ((28 * PERIOD + 2 * PERIOD) * FPS) / 1000;
 const FRAMES = BACK_FRAME + 6;
 
 function takeBytes(): Uint8Array {

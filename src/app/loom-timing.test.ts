@@ -75,7 +75,9 @@ describe("where a live picture loses time, in one read (T2032b)", () => {
     await arrive(1160, 14, 60); // 13 never came
     await arrive(1200, 15, 60, false); // nobody in it: the node holds
     await arrive(1240, 16, 60);
-    // The render loop: 16 ms frames with one of 48 ms, each 3 ms of main thread and 7 ms of GPU.
+    // The render loop: 16 ms frames with one of 48 ms, each 3 ms of main thread and 7 ms of GPU,
+    // on a display the loop measured at 16 ms a refresh.
+    timeline.noteRefresh(16);
     for (const at of [1100, 1116, 1132, 1180, 1196, 1212]) {
       timeline.noteFrame(at);
       timeline.noteCpu(3);
@@ -83,7 +85,7 @@ describe("where a live picture loses time, in one read (T2032b)", () => {
     }
     loomTimingFor(bus).whip = () => [{
       nodeId: "w1", state: "live", kbps: 15800,
-      timing: { requestedFps: 30, sourceFps: 30, encodedFps: 22, sentFps: 22, droppedFps: 8, encodeMs: 5.04, limitation: "cpu", rttMs: 0.42, keyFrames: 1 },
+      timing: { drawnFps: 30, requestedFps: 30, sourceFps: 30, encodedFps: 22, sentFps: 22, droppedFps: 8, encodeMs: 5.04, limitation: "cpu", rttMs: 0.42, keyFrames: 1 },
     }];
     clock.t = 1250;
     reader.session.present(1250);
@@ -92,6 +94,8 @@ describe("where a live picture loses time, in one read (T2032b)", () => {
     expect(timing.windowSeconds).toBe(5);
     expect(timing.render).toMatchObject({
       fps: 6 / 5, intervalMs: { n: 5, p50: 16, p95: 48, max: 48 }, jitterMs: 32, overBudget: 1,
+      // B333: four frames of one refresh and the 48 ms one of three.
+      refreshMs: 16, refreshes: [4, 0, 1, 0],
       cpuMs: { n: 6, p50: 3, p95: 3, max: 3 }, gpuMs: { n: 6, p50: 7, p95: 7, max: 7 }, gpuTimingLost: 0,
     });
     expect(timing.render.topPasses.map((pass) => pass.passId)).toEqual(["blur_glow:0", "body_a:pose"]);
@@ -108,18 +112,18 @@ describe("where a live picture loses time, in one read (T2032b)", () => {
     expect(body.computeMs?.p50).toBe(21);
     // The node: one frame held; the pose shown arrived 10 ms before presentation, 60 ms old then.
     expect(body.nodes).toHaveLength(1);
-    expect(body.nodes[0]).toMatchObject({ nodeId: "n1", label: "body_a", tracked: true, heldFrames: 1, playedMs: 10 });
+    expect(body.nodes[0]).toMatchObject({ nodeId: "n1", label: "body_a", tracked: true, heldFrames: 1, playedMs: 10, extrapolatedFrames: 0, stalledFrames: 0, jumpedFrames: 0 });
     expect(body.nodes[0]!.bodyAgeMs).toBeCloseTo(70, 3);
 
     expect(timing.whip).toEqual([{
-      nodeId: "w1", label: "whip_out", state: "live", requestedFps: 30, sourceFps: 30, encodedFps: 22, sentFps: 22, droppedFps: 8,
+      nodeId: "w1", label: "whip_out", state: "live", drawnFps: 30, requestedFps: 30, sourceFps: 30, encodedFps: 22, sentFps: 22, droppedFps: 8,
       encodeMs: 5.04, limitation: "cpu", rttMs: 0.42, kbps: 15800, keyFrames: 1,
     }]);
   });
 
   it("a show with no body, no WHIP and no frames yet reads as empty, with nothing measured and nothing zeroed", () => {
     const timing = readLoomTiming({ bus: {}, telemetry: {}, fps: () => 30, label: (nodeId) => nodeId });
-    expect(timing.render).toMatchObject({ fps: 0, intervalMs: null, jitterMs: null, cpuMs: null, gpuMs: null, overBudget: 0 });
+    expect(timing.render).toMatchObject({ fps: 0, intervalMs: null, jitterMs: null, cpuMs: null, gpuMs: null, overBudget: 0, refreshMs: null, refreshes: null });
     expect(timing.bodies).toEqual([]);
     expect(timing.whip).toEqual([]);
   });
@@ -133,6 +137,7 @@ describe("the LOOM_TIMING line (T2032b)", () => {
     await arrive(1120, 13, 40); // 12 never came
     await arrive(1160, 14, 40, false); // held
     await arrive(1200, 15, 40);
+    timeline.noteRefresh(1000 / 119.88);
     for (const at of [1100, 1116.6, 1133.2]) {
       timeline.noteFrame(at);
       timeline.noteCpu(2.26);
@@ -140,7 +145,7 @@ describe("the LOOM_TIMING line (T2032b)", () => {
     }
     loomTimingFor(bus).whip = () => [{
       nodeId: "w1", state: "live", kbps: 15800,
-      timing: { requestedFps: 30, sourceFps: 30, encodedFps: 29.96, sentFps: 29.96, droppedFps: 0.04, encodeMs: 3.21, limitation: "none", rttMs: 0.42, keyFrames: 2 },
+      timing: { drawnFps: 59.94, requestedFps: 30, sourceFps: 30, encodedFps: 29.96, sentFps: 29.96, droppedFps: 0.04, encodeMs: 3.21, limitation: "none", rttMs: 0.42, keyFrames: 2 },
     }];
     clock.t = 1210;
     reader.session.present(1210);
@@ -150,24 +155,25 @@ describe("the LOOM_TIMING line (T2032b)", () => {
     const first = JSON.parse(text) as Record<string, unknown>;
     const url = reader.url;
     expect(first).toEqual({
-      v: 1, t: EPOCH + 5000, s: 5,
-      render: { fps: 0.6, target: 60, int: [16.6, 16.6, 16.6], over: 0, cpu: [2.3, 2.3, 2.3], gpu: [6, 6, 6], gpuLost: 0, top: [["blur_glow:0", 2.4]] },
+      v: 2, t: EPOCH + 5000, s: 5,
+      // B333: the display to a hundredth of a hertz (119.88 is not 120), and both frames two refreshes long.
+      render: { fps: 0.6, target: 60, int: [16.6, 16.6, 16.6], over: 0, hz: 119.88, ref: [0, 2, 0, 0], cpu: [2.3, 2.3, 2.3], gpu: [6, 6, 6], gpuLost: 0, top: [["blur_glow:0", 2.4]] },
       body: [{
         url, open: 1, fps: 1, int: [40, 80, 80], pull: [40, 1000, 1000], dec: [0, 0, 0], skip: 1, rep: 0, empty: 0, restart: 0,
         clock: "wall", age: [40, 40, 40], transport: [2, 2, 2], queue: [7, 7, 7], camera: [5, 5, 5], hmr: [31, 31, 31], compute: [21, 21, 21],
-        nodes: [{ n: "body_a", trk: 1, mode: 3, held: 1, delay: 0, play: 10, age: 50 }],
+        nodes: [{ n: "body_a", trk: 1, mode: 3, held: 1, ext: 0, stall: 0, jump: 0, delay: 0, play: 10, age: 50 }],
       }],
-      whip: [{ n: "whip_out", state: "live", req: 30, src: 30, enc: 30, sent: 30, drop: 0, encMs: 3.2, lim: "none", rtt: 0.4, kbps: 15800, key: 2 }],
+      whip: [{ n: "whip_out", state: "live", drawn: 59.9, req: 30, src: 30, enc: 30, sent: 30, drop: 0, encMs: 3.2, lim: "none", rtt: 0.4, kbps: 15800, key: 2 }],
     });
     // THE ORDER, which `toEqual` does not see: a log is read down a column.
     expect(Object.keys(first)).toEqual(["v", "t", "s", "render", "body", "whip"]);
-    expect(Object.keys(first["render"] as object)).toEqual(["fps", "target", "int", "over", "cpu", "gpu", "gpuLost", "top"]);
+    expect(Object.keys(first["render"] as object)).toEqual(["fps", "target", "int", "over", "hz", "ref", "cpu", "gpu", "gpuLost", "top"]);
     const body = (first["body"] as Array<Record<string, unknown>>)[0]!;
     expect(Object.keys(body)).toEqual([
       "url", "open", "fps", "int", "pull", "dec", "skip", "rep", "empty", "restart", "clock", "age", "transport", "queue", "camera", "hmr", "compute", "nodes",
     ]);
-    expect(Object.keys((body["nodes"] as object[])[0]!)).toEqual(["n", "trk", "mode", "held", "delay", "play", "age"]);
-    expect(Object.keys((first["whip"] as object[])[0]!)).toEqual(["n", "state", "req", "src", "enc", "sent", "drop", "encMs", "lim", "rtt", "kbps", "key"]);
+    expect(Object.keys((body["nodes"] as object[])[0]!)).toEqual(["n", "trk", "mode", "held", "ext", "stall", "jump", "delay", "play", "age"]);
+    expect(Object.keys((first["whip"] as object[])[0]!)).toEqual(["n", "state", "drawn", "req", "src", "enc", "sent", "drop", "encMs", "lim", "rtt", "kbps", "key"]);
 
     // Four seconds later, two more frames and one more skip: the counts are that interval's, not the show's.
     await arrive(5200, 16, 40);

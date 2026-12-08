@@ -242,3 +242,82 @@ describe("a pulse expression that names another node fires (T1500b)", () => {
     expect(watcher.step(graphOf("op('pad1').par.decay", 1), frameAt(2), undefined, NO_FLATTENING)).toEqual([]);
   });
 });
+
+describe("§B332 — which pulses to watch is worked out per document, not per frame (§V1047)", () => {
+  /**
+   * The live show ran at 21 fps because a step asked EVERY node for its schema on EVERY
+   * frame, and 289 of its nodes reflect theirs out of WGSL. What a frame of an unchanged
+   * document may cost is the pulses it watches, so the count below is of schemas asked for,
+   * and the fires beside it are what must not change: a memo here that outlived an edit
+   * would be a reset that never fires, or one that fires on a parameter no longer driven.
+   */
+  const pulseSource = (pulse: string): string => `// declares ${pulse}`;
+  let asked = 0;
+  const reflecting = {
+    parameters: {} as ParameterSchema,
+    // The schema follows the node's own stored text, as a point kernel's does.
+    parametersFor(stored: Readonly<Record<string, unknown>>): ParameterSchema {
+      asked += 1;
+      const declared = /declares (\w+)/.exec(String(stored["source"]))?.[1];
+      return { source: { type: "string", label: "Source", default: "" }, ...(declared === undefined ? {} : { [declared]: RESET }) };
+    },
+  };
+  const reflectingRegistry = { get: (type: string) => (type === "kernel" ? reflecting : undefined) };
+  const driven = (source: string) => ({ mode: "expression" as const, bindings: { expression: { kind: "expression" as const, source } } });
+  const kernel = (id: string, parameters: GraphNode["parameters"]): GraphNode => ({ id, type: "kernel", definitionVersion: 1, position: { x: 0, y: 0 }, parameters });
+  const documentOf = (nodes: readonly GraphNode[]): FlatGraph =>
+    flatDocument({ revision: 1, nodes: Object.fromEntries(nodes.map((entry) => [entry.id, entry])), edges: {}, groups: {} });
+  // One slot object, as the store holds one: a flattening copies the record around it.
+  const everyThird = driven("frame % 3 == 0");
+  /** 100 nodes that drive nothing, and one whose `fire` pulse an expression drives. */
+  const hundred = (edit: (id: string, parameters: GraphNode["parameters"]) => GraphNode["parameters"] = (_id, parameters) => parameters): FlatGraph =>
+    documentOf([
+      ...Array.from({ length: 100 }, (_unused, index) => `still${index}`).map((id) => kernel(id, edit(id, { source: pulseSource("fire") }))),
+      kernel("watched", edit("watched", { source: pulseSource("fire"), fire: everyThird })),
+    ]);
+
+  it("asks no node for its schema on a frame of the same document, and still fires every edge", () => {
+    asked = 0;
+    const watcher = createPulseWatcher(reflectingRegistry);
+    const graph = hundred();
+    watcher.step(graph, frameAt(1), undefined, NO_FLATTENING);
+    // Only the node that drives a slot can have a watched pulse: one schema, not 101.
+    expect(asked).toBe(1);
+    const fired = [2, 3, 4, 5, 6, 7].map((index) => watcher.step(graph, frameAt(index), undefined, NO_FLATTENING).map((fire) => `${fire.nodeId}.${fire.key}`));
+    expect(fired).toEqual([[], ["watched.fire"], [], [], ["watched.fire"], []]);
+    expect(asked).toBe(1);
+  });
+
+  it("asks only the node an edit changed, and watches a pulse the edit started driving on that frame", () => {
+    asked = 0;
+    const watcher = createPulseWatcher(reflectingRegistry);
+    watcher.step(hundred(), frameAt(1), undefined, NO_FLATTENING);
+    expect(asked).toBe(1);
+    // Another document object with every record copied, as a flattening hands over: the
+    // values are the same, so nothing is asked again.
+    watcher.step(hundred((_id, parameters) => ({ ...parameters })), frameAt(2), undefined, NO_FLATTENING);
+    expect(asked).toBe(1);
+    // `still7` starts driving its pulse: static until now, so it was never asked about.
+    const edited = hundred((id, parameters) => (id === "still7" ? { ...parameters, fire: driven("frame == 5") } : parameters));
+    expect(watcher.step(edited, frameAt(3), undefined, NO_FLATTENING).map((fire) => fire.nodeId)).toEqual(["watched"]);
+    expect(asked).toBe(2);
+    expect(watcher.step(edited, frameAt(4), undefined, NO_FLATTENING)).toEqual([]);
+    // Its first sighting was disarmed (frame 3), so frame 5 is its rising edge: exactly one fire.
+    expect(watcher.step(edited, frameAt(5), undefined, NO_FLATTENING).map((fire) => fire.nodeId)).toEqual(["still7"]);
+    expect(watcher.step(edited, frameAt(6), undefined, NO_FLATTENING).map((fire) => fire.nodeId)).toEqual(["watched"]);
+    expect(asked).toBe(2);
+  });
+
+  it("follows an edited source at once: the pulse it declares is watched, the one it dropped is not", () => {
+    asked = 0;
+    const watcher = createPulseWatcher(reflectingRegistry);
+    const before = documentOf([kernel("k", { source: pulseSource("fire"), fire: driven("frame % 2"), burst: driven("frame % 2") })]);
+    watcher.step(before, frameAt(0), undefined, NO_FLATTENING);
+    expect(watcher.step(before, frameAt(1), undefined, NO_FLATTENING).map((fire) => fire.key)).toEqual(["fire"]);
+    // The same stored slots under a source that declares `burst` and no longer `fire`.
+    const after = documentOf([kernel("k", { source: pulseSource("burst"), fire: driven("frame % 2"), burst: driven("frame % 2") })]);
+    watcher.step(after, frameAt(2), undefined, NO_FLATTENING);
+    expect(watcher.step(after, frameAt(3), undefined, NO_FLATTENING).map((fire) => fire.key)).toEqual(["burst"]);
+    expect(asked).toBe(2);
+  });
+});

@@ -457,7 +457,8 @@
             0,
             0,
             0
-          ]
+          ],
+          "visible": true
         },
         "position": {
           "x": 1560,

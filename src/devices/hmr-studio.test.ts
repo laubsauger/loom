@@ -655,3 +655,177 @@ describe("the stream asks the sender for as many people as its slots read (T2028
     await until(() => sender.pulls() === 3, "the retried pull", HMR_RETRY_MS + 1500);
   });
 });
+
+/**
+ * T2034b — `present`: whether there is a person for a look to be drawn on. A stage with three
+ * performers' looks and two people must not draw the third, and must not blink a look off each
+ * time the tracker loses someone for a few frames: so it is 0 for an empty slot, falls only
+ * after Absent After of frames WITHOUT the person, and rises with the picture, not before it.
+ */
+describe("the present channel: a person to draw, debounced by Absent After (T2034b)", () => {
+  const PERIOD = 31.25;
+  const person = (trackId: number, dx: number): FakePerson => ({ trackId, joints: JOINTS.map(([x, y, z]) => [x + dx, y, z] as const), vertices: quad().map(([x, y, z]) => [x + dx, y, z] as const) });
+  const sessionOf = (absentAfterMs: number) => {
+    const session = createHmrBodySession({ now: () => 0, playout: { interpolate: true, delayMs: 0, absentAfterMs } });
+    session.ready({ faces: new Uint32Array(QUAD_FACES), family: "test", coordinates: "studio-y-up" });
+    let index = 0;
+    /** One frame of the stream, a period after the last; `present` as the picture a delay (two periods) later reads it. */
+    const step = (persons: FakePerson[]): number => {
+      const bytes = encodeFakeMeshFrame(persons, { frameId: 100 + index });
+      session.frame(parseHmrMeshFrame(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer), index * PERIOD);
+      index += 1;
+      return at((index - 1) * PERIOD);
+    };
+    const at = (ms: number): number => {
+      session.present(ms);
+      return session.channels().present;
+    };
+    return { session, step, at, clock: () => (index - 1) * PERIOD };
+  };
+
+  it("is 0 in a slot nobody has stood in, however long the stream runs", () => {
+    const { step, session } = sessionOf(500);
+    expect(session.channels().present).toBe(0);
+    for (let index = 0; index < 40; index += 1) expect(step([])).toBe(0);
+  });
+
+  it("holds through a dropout shorter than Absent After, where tracked falls on the first missing frame", () => {
+    const { step, session } = sessionOf(500);
+    for (let index = 0; index < 4; index += 1) step([person(1, 0)]);
+    expect(session.channels()).toMatchObject({ present: 1, tracked: 1 });
+    // Three frames without them (a tracker's dropout), then back.
+    for (let index = 0; index < 3; index += 1) {
+      expect(step([])).toBe(1);
+      expect(session.channels().tracked).toBe(0);
+    }
+    expect(step([person(1, 0)])).toBe(1);
+  });
+
+  it("falls on the first frame that comes more than Absent After past the person's last sample, and not on the one that comes exactly then", () => {
+    const { step } = sessionOf(500);
+    for (let index = 0; index < 4; index += 1) step([person(1, 0)]);
+    // 500 ms is 16 periods: sixteen frames without them are not yet longer than Absent After.
+    for (let index = 1; index <= 16; index += 1) expect([index, step([])]).toEqual([index, 1]);
+    expect(step([])).toBe(0);
+    expect(step([])).toBe(0);
+  });
+
+  it("a stream that stops lengthens no absence: nobody left", () => {
+    const { step, at, session, clock } = sessionOf(500);
+    for (let index = 0; index < 4; index += 1) step([person(1, 0)]);
+    step([]);
+    // HMR Studio has nothing new (depth-empty) for five seconds: the pose is held, and present with it.
+    session.empty();
+    expect(at(clock() + 5000)).toBe(1);
+  });
+
+  it("rises on the frame the picture shows whoever takes the slot, not while the pose of the one who left still stands", () => {
+    const { step, at, clock } = sessionOf(500);
+    for (let index = 0; index < 4; index += 1) step([person(1, 0)]);
+    for (let index = 0; index < 20; index += 1) step([]);
+    // A newcomer two metres away: taken into the free slot on their fourth frame, a new motion.
+    for (let index = 0; index < 3; index += 1) expect(step([person(2, 2)])).toBe(0);
+    // Their first sample has arrived and is due a delay (two periods) later: until then the
+    // picture is still the old pose, and a look drawn now would be drawn on it.
+    expect(step([person(2, 2)])).toBe(0);
+    const arrived = clock();
+    expect(at(arrived + PERIOD)).toBe(0);
+    expect(at(arrived + 2 * PERIOD)).toBe(1);
+  });
+
+  it("is decided by the Absent After in force when it is read, so a take's frame is the same under a setting changed before or after it played", () => {
+    const { step, session, at, clock } = sessionOf(5000);
+    for (let index = 0; index < 4; index += 1) step([person(1, 0)]);
+    for (let index = 0; index < 20; index += 1) expect(step([])).toBe(1);
+    session.configure({ interpolate: true, delayMs: 0, absentAfterMs: 500 });
+    expect(at(clock())).toBe(0);
+  });
+});
+
+/**
+ * T2060b — TWO 30 Hz CLOCKS THAT ARE NOT ONE CLOCK. A camera sends 30 poses a second; a 30 fps
+ * project on a 59.94 Hz display renders 29.97 or 30 with one short frame; neither knows the
+ * other. Shown as they land, a frame sees no new pose (the body stands still for a frame) or
+ * two (it skips one), in a beat as slow as the clocks are close. The playout exists so that
+ * does not happen: these walk a SYNTHETIC body (a quad rising at a metre a second, by the
+ * source's own clock) through a jittering stream and read, off the bytes each rendered frame
+ * mixes, how far the body moved from one frame to the next.
+ */
+describe("the pose from frame to frame, a 30 Hz stream against a 30 fps loop (T2060b)", () => {
+  const SOURCE_MS = 1000 / 30;
+  /** A 30 fps frame on a 59.94 Hz display: two refreshes. */
+  const FRAME_MS = 2000 / 59.94;
+  const SPEED = 1;
+
+  /** One minute. `lateAt`: the arrivals of that source second come `lateMs` late (the sender stalled). */
+  const walk = (interpolate: boolean, late?: { readonly at: number; readonly ms: number }) => {
+    const session = createHmrBodySession({ now: () => 0, playout: { interpolate, delayMs: 0 } });
+    session.ready({ faces: new Uint32Array(QUAD_FACES), family: "test", coordinates: "studio-y-up" });
+    // Arrivals as measured on a show machine: a period apart at the median, 41 to 50 ms at the
+    // 95th percentile. Seeded, so every run walks the same stream.
+    let state = 12345;
+    const random = (): number => {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      return state / 4294967296;
+    };
+    const arrivals: Array<{ at: number; index: number }> = [];
+    for (let index = 0; index < 1800; index += 1) {
+      const jitter = 1 + random() * 4 + (random() < 0.08 ? random() * 14 : 0);
+      const stalled = late !== undefined && index >= late.at && index < late.at + 3 ? late.ms : 0;
+      arrivals.push({ at: index * SOURCE_MS + jitter + stalled, index });
+    }
+    arrivals.sort((a, b) => a.at - b.at);
+    /** Metres the body moved between consecutive frames: `steps` from the second second on (the lock has settled), `every` from the first. */
+    const every: number[] = [];
+    const steps: number[] = [];
+    let next = 0;
+    let lift: number | undefined;
+    for (let frame = 0; frame * FRAME_MS < 59_000; frame += 1) {
+      const at = 200 + frame * FRAME_MS;
+      for (; next < arrivals.length && (arrivals[next] as { at: number }).at <= at; next += 1) {
+        const { index, at: arrivedAt } = arrivals[next] as { at: number; index: number };
+        const person: FakePerson = { trackId: 5, joints: JOINTS, vertices: quad((index * SOURCE_MS * SPEED) / 1000) };
+        const bytes = encodeFakeMeshFrame([person], { frameId: 100 + index });
+        session.frame(parseHmrMeshFrame(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer), arrivedAt);
+      }
+      const shown = session.present(at);
+      if (shown === undefined) continue;
+      // The first vertex's height, mixed as the pose pass mixes the two slots.
+      const from = payload(shown.from.bytes)[10] as number;
+      const to = payload(shown.to.bytes)[10] as number;
+      const now = from + (to - from) * shown.weight;
+      if (lift !== undefined && at > 2000) steps.push(now - lift);
+      if (lift !== undefined) every.push(now - lift);
+      lift = now;
+    }
+    return { steps, every, counts: session.playoutCounts() };
+  };
+  const EXPECTED = (FRAME_MS * SPEED) / 1000;
+
+  it("interpolated across the delay: every frame moves the body by one frame's worth, none stands still and none skips", () => {
+    const { steps, counts } = walk(true);
+    expect(steps.length).toBeGreaterThan(1700);
+    // A frame's worth is 33.4 mm. A repeated pose is 0, a skipped one 66.7: neither, and not near.
+    expect(Math.min(...steps)).toBeGreaterThan(EXPECTED * 0.8);
+    expect(Math.max(...steps)).toBeLessThan(EXPECTED * 1.2);
+    expect(counts).toEqual({ extrapolated: 0, stalled: 0, jumped: 0 });
+  });
+
+  it("shown as it lands (Interpolate off), the two clocks beat: frames with no new pose and frames with two, and they are counted", () => {
+    const { every, counts } = walk(false);
+    const still = every.filter((step) => Math.abs(step) < EXPECTED * 0.1).length;
+    const doubled = every.filter((step) => step > EXPECTED * 1.8).length;
+    expect(still).toBeGreaterThan(0);
+    expect(doubled).toBeGreaterThan(0);
+    // The counts are those frames: what the body did, read off the bytes, is what is reported.
+    expect(counts).toEqual({ extrapolated: 0, stalled: still, jumped: doubled });
+  });
+
+  it("a stream that comes later than the delay covers is drawn ahead, then stands still, and both are counted", () => {
+    // Three poses of the twentieth second arrive 120 ms late: the delay is 66.7.
+    const { steps, counts } = walk(true, { at: 600, ms: 120 });
+    expect(counts.extrapolated).toBeGreaterThan(0);
+    expect(counts.stalled).toBeGreaterThan(0);
+    expect(steps.filter((step) => Math.abs(step) < EXPECTED * 0.1).length).toBeGreaterThan(0);
+  });
+});

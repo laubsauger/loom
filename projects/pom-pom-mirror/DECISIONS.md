@@ -316,6 +316,70 @@ to prep for the 4 person max." This replaces the hand copies of the two sections
   a click, the start file's recalls, a morph), a third or fourth person on a live stream, frame
   times on the GPU, Dust's crumble on a performer other than 1.
 
+## A body nobody is in draws nothing (2026-12-08, T2034b)
+
+- Owner: on tracking loss the character should stop rendering, so a stale figure does not stand
+  frozen in front of the others.
+- Every Geometry that hangs on a body (50: 35 on `body_live`, 13 on `body_b`, 2 on `body_c`; found
+  from the wires by script) has Visible set to `op('<its body>').chan.present`. `present` is 0
+  before anyone has stood in the slot and once its person has been missing from the stream for
+  longer than Absent After; it does not fall on a dropout shorter than that. Absent After is 0.75 s
+  on all three bodies: longer than the tracker loses someone who is crossed in front of, short
+  enough that an empty figure is gone before it is read as one.
+- Nothing else changed: no bank, no look parameter, no slot rule. Lost stays Hold (within Absent
+  After the held pose is what should be seen). The stage, the floor and the cyc are not on a body.
+- What the body shed and left in the room goes with it too (`geometry_dust`, `geometry_grains`,
+  `geometry_leaves_fallen`, `geometry_fog`): they are wired to the body like the rest. Take their
+  Visible back to on if a floor of leaves should outlast the performer.
+- A hidden look's kernels still run (T2035b); its draws are not made. Nobody stays the cheaper
+  state for a performer who is not coming.
+- Checked by render (Take, 12 s, two people so Slot 2 is empty; Long_PomPom, Marshmallow and
+  Balloons on performers 1, 2 and 3; pictures looked at): the clump of balloons on the floor is
+  gone in Room and in Black Light, and each frame is byte-identical (`cmp`) to the frame with
+  performer 3 on Nobody, which is byte-identical to the frame of the file before this change.
+- Not checked: the live stream (a person walking out and back in the studio), a third person,
+  frame times on the studio box.
+
+### In the four-performer file (2026-12-08, T2034b on T2029b)
+
+The section above describes the file with three copies. The same rule is now in the one unit:
+
+- All four bodies (`body_live`, `body_b`, `body_c`, `body_d`) have Absent After 0.75 s.
+- All 56 Geometries of the Performer component (35 looks' draws and their 21 Black Light twins)
+  have Visible set to `op('expression_generation').chan.present`. The unit already took its
+  body's Info through the `info` socket for `generation`; `expression_generation` republishes
+  `present` beside it. Each instance reads its own body: performer 1 `body_live`, 2 `body_b`,
+  3 `body_c`, 4 `body_d`. It is a channel read on every frame, so a person walking in or out
+  recompiles nothing.
+- The relay's default for `present` is 1: with no stream at all (a render without a take, a
+  process with no bridge) the looks draw, as the stored value `true` did in main's version.
+- It combines with the look switches as it should: a look that is off has no passes (all four on
+  Nobody is still 75); a look that is on over an empty slot keeps its passes and makes no draws
+  (T2035b is what would take the passes away).
+- Checked by render (Take, 12 s and 40 s, two people, so Slots 2 and 3 are empty; pictures
+  looked at):
+  - Long_PomPom, Marshmallow and Balloons on performers 1 to 3 is byte-identical to the same
+    with performer 3 on Nobody, in Room and under Black Light, and both are byte-identical to
+    main's file in those states. No clump of balloons.
+  - Performer 4 on Balloons or on Long_PomPom, and performers 3 and 4 on Spheres and
+    Combed_Fur together, are byte-identical to both of them on Nobody, in Room and Black Light.
+  - Performer 1 alone against main's file after its T2034b: Long_PomPom, Combed_Fur,
+    Marshmallow, Spheres and Fog, Room and Black Light, 12 s and 40 s: 20 frames, all
+    byte-identical.
+  - Performers 3 and 4 moved onto the take's two people (scratch copy): all four draw, and the
+    frame is byte-identical to the one made before this change.
+  - Pass counts are the ones in the list above, state by state.
+- `never-effective.test.ts`: none of these reads waits at a frame, because the relay always
+  publishes `present`. The ledger for this file is back to the Spot pad's one read.
+- The nodes of the definition no longer lie on each other (98 moved down in their columns, 82
+  overlapping pairs before, none now). Positions only.
+- Times, headless, after the merge: load 38 ms, flatten 46 ms, compile 34 ms (main's file: 27, 6
+  and 17). Main's B332 made its own file much faster; this one gained less because flatten here
+  is mostly the instance copies (T2041b's remainder). Compile was 58 ms until T2043b.
+- Not checked: the live stream (someone walking out and back), a third or fourth real person,
+  Fixture with a live bridge connected (performer 1 reads `body_live`'s `present` in every
+  Source, as in main's version, so a Fixture figure would hide while nobody stands in Slot 0).
+
 ## Open
 
 - The list of fields HMR Studio does not yet provide has not been sent to that agent.

@@ -208,28 +208,122 @@ function splitDeclaredDefault(
  * source IS a different key, so a hit can only ever be an answer about the very bytes asked
  * about. There is no invalidation path to forget to call, because there is no invalidation.
  *
- * FIFO, not LRU, and that is the right eviction here: the working set is the distinct
- * sources in one document (a handful), so the cap is only ever reached by somebody TYPING
- * in the shader editor — where every keystroke mints a new key and the oldest entry is the
- * coldest. Reordering on hit would cost two Map writes per frame per node to defend against
- * a case that does not arise.
+ * ⚠ THE BOUND FOLLOWS THE WORKING SET; IT IS NOT A COUNT (§B332, §V1047). This was a FIFO of
+ * 64, on the argument that the working set is "the distinct sources in one document (a
+ * handful)". The pom-pom show holds 61 distinct kernels and their group texts, 66 keys in
+ * `strippedBySource`: two past the cap. From there every lookup of the oldest entry missed
+ * and evicted the next one the frame was about to ask for, so each frame stripped the
+ * comments of a megabyte of WGSL again: 33 ms of a 35 ms frame (2026-12-08). One document
+ * with 64 sources ran at full rate and one with 66 did not.
+ *
+ * What the bound is FOR is the shader editor: every keystroke mints a key that nothing will
+ * ask for again, and a memo that kept them all is a leak. So the memo keeps what is asked
+ * for and lets go of what is not:
+ *
+ *  - a hit moves its entry to the young end (`recall`), so the oldest entry is the one
+ *    nothing has asked for the longest: a dead keystroke, never a source a frame reads;
+ *  - an evicted key leaves a FINGERPRINT (two 32-bit hashes of its text, never the text);
+ *  - a miss whose fingerprint is there is a REFAULT, the proof that the limit let go of
+ *    something still wanted, and it raises that memo's limit by one, for good.
+ *
+ * A steady working set of any size therefore misses for one pass at most after the pass
+ * that filled the memo, and never again; `params-reflection.test.ts` holds that at 100 and
+ * at 5,000 sources, and `points.test.ts` with 100 kernels through the pulse watcher. A memo
+ * holds at most its limit: {@link SLACK} entries, or as many as it was shown to need. A
+ * source a frame stops reading (a look switched off) can be let go of under typing and is
+ * computed once when it is read again, which raises the limit to hold it.
+ *
+ * {@link SLACK} is not a limit on a document: it is where a memo's limit starts, i.e. how
+ * many texts are kept before anything has been proven about the working set. The one count
+ * that does bound a document is {@link FINGERPRINT_LIMIT}, the evictions a memo can
+ * recognise coming back: a pass over more distinct sources than that PLUS the limit
+ * refaults unseen for the excess. A fingerprint is one number, so 65,536 of them is about
+ * 2 MB a memo in a session that long; a pass over that many shader sources is over a
+ * gigabyte of WGSL at this show's 17.8 KB a kernel.
  */
-const REFLECTION_CACHE_LIMIT = 64;
+const SLACK = 64;
+const FINGERPRINT_LIMIT = 65_536;
+
+interface MemoState {
+  /** Entries kept. Starts at {@link SLACK} and grows by one per refault. */
+  limit: number;
+  /** Fingerprints of evicted keys, oldest first. */
+  readonly evicted: Set<number>;
+}
+
+const memoStates = new WeakMap<Map<string, unknown>, MemoState>();
+
+/** How many values `remember` has been handed, which is how many were COMPUTED. */
+let remembered = 0;
 
 /**
- * Remember `value` under `source`, dropping the oldest entry once the cap is reached.
+ * §V1047's instrument: every value a source memo was handed since the process started, i.e.
+ * every reflection that actually ran. A frame of an unchanged document must not move it.
+ */
+export function sourceMemoComputations(): number {
+  return remembered;
+}
+
+/** 53 bits of the text: FNV-1a in the high 32, a second multiplicative hash in the low 21. */
+function fingerprintOf(text: string): number {
+  let a = 0x811c9dc5;
+  let b = 0x9e3779b9;
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    a = Math.imul(a ^ code, 0x01000193);
+    b = Math.imul(b + code, 0x85ebca6b) ^ (b >>> 15);
+  }
+  return (a >>> 0) * 0x200000 + (b >>> 11);
+}
+
+/**
+ * The value remembered under `source`, and the mark that it is still asked for.
+ *
+ * Every read of a source memo goes through here: a read that went to the `Map` directly
+ * would leave a live entry looking as old as the day it was computed, and the next
+ * keystroke would evict it.
+ */
+export function recall<T>(cache: Map<string, T>, source: string): T | undefined {
+  const hit = cache.get(source);
+  if (hit === undefined) return undefined;
+  // Below its limit nothing is evicted, so the order is not read and need not be kept.
+  const state = memoStates.get(cache);
+  if (state !== undefined && cache.size >= state.limit) {
+    cache.delete(source);
+    cache.set(source, hit);
+  }
+  return hit;
+}
+
+/**
+ * Remember `value` under `source`; past the memo's limit the entry asked for longest ago
+ * goes (see the docblock above for why that is never one a frame reads twice).
  *
  * T1177 exported it: `customWgsl`'s ASSEMBLED schema wants the same cache under the same
  * key for the same reason, and a second copy of this eviction rule is how the two would
  * drift apart. Every caller must obey the docblock above — the key is the source string,
- * the value is a pure function of it, and what comes back is SHARED, so nothing may mutate
- * a remembered value.
+ * the value is a pure function of it, it is read back with `recall`, and what comes back is
+ * SHARED, so nothing may mutate a remembered value.
  */
 export function remember<T>(cache: Map<string, T>, source: string, value: T): T {
+  remembered += 1;
+  let state = memoStates.get(cache);
+  if (state === undefined) {
+    state = { limit: SLACK, evicted: new Set() };
+    memoStates.set(cache, state);
+  }
+  // A key this memo let go of, asked for again: the limit was below the working set.
+  if (state.evicted.size > 0 && state.evicted.delete(fingerprintOf(source))) state.limit += 1;
   cache.set(source, value);
-  if (cache.size > REFLECTION_CACHE_LIMIT) {
+  while (cache.size > state.limit) {
     const oldest = cache.keys().next();
-    if (oldest.done !== true) cache.delete(oldest.value);
+    if (oldest.done === true) break;
+    cache.delete(oldest.value);
+    state.evicted.add(fingerprintOf(oldest.value));
+    if (state.evicted.size > FINGERPRINT_LIMIT) {
+      const first = state.evicted.values().next();
+      if (first.done !== true) state.evicted.delete(first.value);
+    }
   }
   return value;
 }
@@ -278,7 +372,7 @@ export function declaresUniformBlock(source: string, name: string): boolean {
     cache = new Map<string, boolean>();
     uniformBlockAnswers.set(name, cache);
   }
-  const hit = cache.get(source);
+  const hit = recall(cache, source);
   if (hit !== undefined) return hit;
   let pattern = uniformBlockPatterns.get(name);
   if (pattern === undefined) {
@@ -302,7 +396,7 @@ const PARAMS_STRUCT = /struct\s+Params\s*\{([^}]*)\}/;
  * it), reflects to exactly that and no more.
  */
 export function reflectParamsStruct(source: string): readonly ReflectedField[] {
-  const hit = reflectedFieldsBySource.get(source);
+  const hit = recall(reflectedFieldsBySource, source);
   if (hit !== undefined) return hit;
   return remember(reflectedFieldsBySource, source, scanParamsStruct(source));
 }
@@ -319,7 +413,7 @@ const INSTANCE_STRUCT = /struct\s+Instance\s*\{([^}]*)\}/;
  * where the value comes from: a point attribute per instance, not a control.
  */
 export function reflectInstanceStruct(source: string): readonly ReflectedField[] {
-  const hit = instanceFieldsBySource.get(source);
+  const hit = recall(instanceFieldsBySource, source);
   if (hit !== undefined) return hit;
   return remember(instanceFieldsBySource, source, scanStruct(source, INSTANCE_STRUCT));
 }
@@ -334,7 +428,7 @@ const LOOKUP_STRUCT = /struct\s+Lookup\s*\{([^}]*)\}/;
  * `struct Instance` (§V349); each field is an attribute of the other pointset.
  */
 export function reflectLookupStruct(source: string): readonly ReflectedField[] {
-  const hit = lookupFieldsBySource.get(source);
+  const hit = recall(lookupFieldsBySource, source);
   if (hit !== undefined) return hit;
   return remember(lookupFieldsBySource, source, scanStruct(source, LOOKUP_STRUCT));
 }
@@ -416,7 +510,7 @@ function noteAt(source: string, visible: string, from: number, bodyEnd: number):
  * for character, so a `struct Params` written inside a comment is neither reflected nor cut.
  */
 export function extractParamsStruct(source: string): { declaration: string; rest: string; start: number } {
-  const hit = extractedBySource.get(source);
+  const hit = recall(extractedBySource, source);
   // T1172: a FRESH object over the cached strings. The declared return type is mutable, so
   // handing the same object to every caller would let one of them poison the cache; the
   // two strings — which are the whole cost — are shared, and the wrapper is two words.
