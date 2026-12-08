@@ -1121,7 +1121,8 @@ export function compileGraphRetaining(request: CompileRequest): CompileGraphResu
     validatedRaw,
     (nodeId, key) => morphs.keysOf(nodeId)?.has(key) === true,
     request.everySwitchInput === true,
-    (nodeId) => (switched ??= bankSwitchedNodes(request.graph)).has(nodeId),
+    // T2040b: or a published switch of its instance does, which is the same OFF one level in.
+    (nodeId) => flattened?.switchedNodes?.has(nodeId) === true || (switched ??= bankSwitchedNodes(request.graph)).has(nodeId),
   );
   diagnostics.push(...splice.diagnostics);
   const validated = { nodes: splice.nodes, edges: splice.edges };

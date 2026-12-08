@@ -8,7 +8,7 @@ import type { NodeRegistryView } from "../../nodes/registry/registry.ts";
 import { effectiveParameterSchema } from "../parameters/resolve.ts";
 import { componentAddressedDefinition, isParameterSlot } from "../parameters/slots.ts";
 import { componentNodeType, isValidComponentId } from "./component-type.ts";
-import { componentInstances, readParentBindings } from "./instance.ts";
+import { componentInstances, isSwitchTarget, readParentBindings } from "./instance.ts";
 import { parseParentReference } from "./parent-scope.ts";
 import type { ComponentGraphSource } from "./recursion.ts";
 import { PAGE_TARGET, PRESET_STATE_KEYS, PRESET_STATE_PARAMETERS, pageBanksOf } from "../presets/bank-view.ts";
@@ -50,6 +50,9 @@ export function internalPortOf(
   return nodes.port(node.type, exposed.portId, direction);
 }
 
+/** T2040b: what a published switch's target is, to the type check every target passes. */
+const SWITCH_DEFINITION: ParameterDefinition = { type: "boolean", label: "On", default: true };
+
 /** The internal parameter a published target points at. */
 export function internalParameterOf(
   graph: GraphDocument,
@@ -58,6 +61,8 @@ export function internalParameterOf(
 ): ParameterDefinition | undefined {
   const node = graph.nodes[target.nodeId];
   if (node === undefined) return undefined;
+  // T2040b: `@on` is the node's switch, which every node has; a boolean publishes it.
+  if (isSwitchTarget(target)) return SWITCH_DEFINITION;
   // T903: through the funnel — publishing a REFLECTED knob (a customWgsl's `orbitSpeed`) is
   // exactly what §T880 built E46-as-a-component for, and a static read would make every one
   // of those targets unresolvable, so the published parameter would be dropped as invalid.

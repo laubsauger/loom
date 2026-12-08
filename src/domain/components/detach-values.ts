@@ -6,7 +6,7 @@ import { numericRangeOf } from "../parameters/expression-range.ts";
 import { formatParentRead, parentReadsOf, rewriteParentReads, type ParentRead } from "../expressions/index.ts";
 import { componentNamesFor, isParameterSlot, parseComponentKey, storedStaticValue, withBinding } from "../parameters/slots.ts";
 import type { AppliedInstance } from "./apply-instance.ts";
-import { PARENT_BINDINGS_STATE_KEY, internalParameterPath, parseInternalParameterPath, readComponentInstance, readParentBindings } from "./instance.ts";
+import { PARENT_BINDINGS_STATE_KEY, internalParameterPath, isSwitchTarget, parseInternalParameterPath, readComponentInstance, readParentBindings } from "./instance.ts";
 import { buildParentScope, formatParentReference, parentBindResolver, parentScopeDrivers, parseParentReference } from "./parent-scope.ts";
 import { publishedSchema } from "./published-page.ts";
 
@@ -246,6 +246,8 @@ export function detachedValues(input: DetachedValuesInput): DetachedValues {
   const carried: Record<string, { readonly carry: Carry; readonly pageKey: string }> = {};
   for (const published of definition.parameters) {
     for (const target of published.targets) {
+      // T2040b: a switch is already the copy's bypass flag (`applyInstance.graph`); no value carries it.
+      if (isSwitchTarget(target)) continue;
       const path = internalParameterPath(target.nodeId, target.key);
       if (path in own) continue;
       const carry = carriedByKey.get(published.key);

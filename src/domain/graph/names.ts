@@ -126,7 +126,7 @@ export function rewriteNodeNameReferences(
   if (oldName === newName) return 0;
   const paths = options.paths ?? true;
   let rewritten = 0;
-  for (const nodeId of Object.keys(graph.nodes).sort()) {
+  for (const nodeId of options.only ?? Object.keys(graph.nodes).sort()) {
     const node = graph.nodes[nodeId];
     if (node === undefined) continue;
     for (const clause of REFERENCE_CLAUSES) rewritten += clause(node, oldName, newName, paths);
@@ -142,6 +142,58 @@ export interface RewriteOptions {
    * in the names the author wrote, which that renumbering does not change.
    */
   readonly paths?: boolean;
+  /**
+   * T2041b: walk these nodes only, in this order. For a caller that renames MANY names of
+   * one graph and already knows which nodes can hold each (`mentionsOf` below): the
+   * flattener, which renames every label of an instance's copy, once per colliding name.
+   * A node left out is a node the caller says holds no reference to `oldName`.
+   */
+  readonly only?: readonly NodeId[];
+}
+
+/** A run of the characters a `kind_role` name is made of, with the backslash of an escape in front of it kept. */
+const WORD = /\\?[A-Za-z0-9_]+/g;
+const WORDS_OF = new WeakMap<GraphNode["parameters"], ReadonlySet<string>>();
+
+/** True when `name` is made only of the characters `mentionsOf` splits on, so its index can be trusted for it. */
+export function isIndexableName(name: string): boolean {
+  return /^[A-Za-z0-9_]+$/.test(name);
+}
+
+/**
+ * T2041b — EVERY WORD A NODE'S PARAMETERS HOLD, so a caller can ask "could this node hold a
+ * reference to `name`?" without running the clause list over it.
+ *
+ * It is a SUPERSET by construction and never a parse: every reference kind above stores
+ * the name it means as text inside `node.parameters` (an `op('name')`, a list token, a
+ * `name.key` target, a JSON key of a bank), bounded by characters a name cannot hold. So a
+ * node whose parameters do not hold the word cannot hold the reference, whatever kind is
+ * added to the clause list later. Text nested in a string is escaped by `JSON.stringify`,
+ * which puts a letter straight in front of a name (`\n` before the second line of a
+ * target list): the word is indexed with and without what follows the backslash.
+ * Only for a name `isIndexableName` accepts; any other name walks every node.
+ *
+ * Kept per frozen `parameters` object: a component definition's nodes are the same objects
+ * for every instance and every flattening, so the text of a large definition is read once.
+ */
+export function mentionsOf(parameters: GraphNode["parameters"]): ReadonlySet<string> {
+  // Only a frozen object is remembered (as `nodeByName` above): a draft is written in place.
+  const frozen = Object.isFrozen(parameters);
+  const known = frozen ? WORDS_OF.get(parameters) : undefined;
+  if (known !== undefined) return known;
+  const words = new Set<string>();
+  for (const match of JSON.stringify(parameters).match(WORD) ?? []) {
+    if (match.charCodeAt(0) !== 92) {
+      words.add(match);
+      continue;
+    }
+    // `\n`, `\t`, … then the name; `\u0007` then the name; or a real backslash then the name.
+    words.add(match.slice(1));
+    words.add(match.slice(2));
+    if (match.charCodeAt(1) === 117 && match.length > 6) words.add(match.slice(6));
+  }
+  if (frozen) WORDS_OF.set(parameters, words);
+  return words;
 }
 
 /**
