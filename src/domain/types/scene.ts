@@ -374,6 +374,13 @@ export interface GeometryPayload {
    * still receives. Absent: it casts, as far as each light's Shadow Casters and Exclude say.
    */
   readonly castShadows?: false;
+  /**
+   * T2034b: the geometry's Visible, off — A VALUE of the frame, never structure. Every draw a
+   * Render makes for it stays in the plan and carries `skip` (the camera's picture, the
+   * mirror's, each layer, every sweep), so it draws, casts and occludes nothing this frame and
+   * is whole again on the frame the value returns. Absent: visible.
+   */
+  readonly visible?: false;
   readonly scaleAttribute?: ScenePairRef & {
     readonly type: string;
     readonly channel?: string;

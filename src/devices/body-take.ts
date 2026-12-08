@@ -459,7 +459,7 @@ export function bodyTakeRequests(nodes: Readonly<Record<string, { readonly id: s
     if (read("source") !== "take") continue;
     const file = read("take");
     const parameters = Object.fromEntries(
-      ["person", "personIndex", "trackId", "interpolate", "delay", "smoothing", "minCutoff", "beta", "dCutoff", "takeSpeed", "takeOffset", "takeLoop"].map((key) => [key, read(key)]),
+      ["person", "personIndex", "trackId", "interpolate", "delay", "smoothing", "minCutoff", "beta", "dCutoff", "absentAfter", "takeSpeed", "takeOffset", "takeLoop"].map((key) => [key, read(key)]),
     );
     requests.push({
       nodeId: node.id,

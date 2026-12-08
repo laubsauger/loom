@@ -173,7 +173,7 @@ describe("a take of HMR Studio's stream (T1922b)", () => {
 
   it("reads a node's Source, take and timing, and only for Source Take", () => {
     const requests = bodyTakeRequests({
-      a: { id: "a", type: "bodyMeshIn", label: "body_a", parameters: { source: "take", take: "media/x.loomtake", takeSpeed: 2, takeLoop: false, person: "track", trackId: 4, delay: 0.05, beta: 4 } },
+      a: { id: "a", type: "bodyMeshIn", label: "body_a", parameters: { source: "take", take: "media/x.loomtake", takeSpeed: 2, takeLoop: false, person: "track", trackId: 4, delay: 0.05, beta: 4, absentAfter: 0.4 } },
       b: { id: "b", type: "bodyMeshIn", parameters: { source: "live" } },
     });
     expect(requests).toEqual([
@@ -183,7 +183,8 @@ describe("a take of HMR Studio's stream (T1922b)", () => {
         file: "media/x.loomtake",
         selection: { by: "track", trackId: 4 },
         // T1996b: Smoothing on by default, with the node's own Beta.
-        playout: { interpolate: true, delayMs: 50, smoothing: { on: true, minCutoff: 1, beta: 4, dCutoff: 2 } },
+        // T2034b: and its own Absent After, or a take's `present` falls at the default while the live node's falls at the node's.
+        playout: { interpolate: true, delayMs: 50, smoothing: { on: true, minCutoff: 1, beta: 4, dCutoff: 2 }, absentAfterMs: 400 },
         timing: { speed: 2, offsetSeconds: 0, loop: false },
       },
     ]);
