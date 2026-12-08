@@ -5382,7 +5382,8 @@
             },
             "mode": "expression"
           },
-          "take": "media/pom-pom-mirror/takes/two-people-20261204-d.loomtake"
+          "take": "media/pom-pom-mirror/takes/two-people-20261204-d.loomtake",
+          "absentAfter": 0.75
         },
         "position": {
           "x": -560,
@@ -5574,7 +5575,20 @@
         "label": "geometry_body",
         "parameters": {
           "material": "material_skin",
-          "mode": "surface"
+          "mode": "surface",
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_live').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
+          }
         },
         "position": {
           "x": 640,
@@ -5606,6 +5620,19 @@
               }
             },
             "mode": "map"
+          },
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_live').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
           }
         },
         "position": {
@@ -5656,6 +5683,19 @@
               }
             },
             "mode": "map"
+          },
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_live').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
           }
         },
         "position": {
@@ -5733,6 +5773,19 @@
               }
             },
             "mode": "map"
+          },
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_live').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
           }
         },
         "position": {
@@ -5768,6 +5821,19 @@
               }
             },
             "mode": "map"
+          },
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_live').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
           }
         },
         "position": {
@@ -5850,6 +5916,19 @@
               }
             },
             "mode": "map"
+          },
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_live').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
           }
         },
         "position": {
@@ -5918,6 +5997,19 @@
               }
             },
             "mode": "map"
+          },
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_live').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
           }
         },
         "position": {
@@ -5968,7 +6060,20 @@
             },
             "mode": "map"
           },
-          "group": "p.layer > 0.5 && p.glassy < 0.5"
+          "group": "p.layer > 0.5 && p.glassy < 0.5",
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_live').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
+          }
         },
         "position": {
           "x": 640,
@@ -6032,6 +6137,19 @@
               }
             },
             "mode": "map"
+          },
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_live').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
           }
         },
         "position": {
@@ -6114,6 +6232,19 @@
               }
             },
             "mode": "map"
+          },
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_live').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
           }
         },
         "position": {
@@ -6184,7 +6315,20 @@
             },
             "mode": "map"
           },
-          "tipWidth": 0.35
+          "tipWidth": 0.35,
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_live').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
+          }
         },
         "position": {
           "x": 640,
@@ -10336,6 +10480,19 @@
               }
             },
             "mode": "map"
+          },
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_live').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
           }
         },
         "position": {
@@ -10774,6 +10931,19 @@
               }
             },
             "mode": "expression"
+          },
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_live').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
           }
         },
         "position": {
@@ -11176,6 +11346,19 @@
               }
             },
             "mode": "map"
+          },
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_live').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
           }
         },
         "position": {
@@ -11662,6 +11845,19 @@
               }
             },
             "mode": "map"
+          },
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_live').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
           }
         },
         "position": {
@@ -11950,7 +12146,20 @@
           "taperFrom": 1,
           "minPixelWidth": 1,
           "thinLines": "coverage",
-          "subdivisions": 2
+          "subdivisions": 2,
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_live').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
+          }
         },
         "position": {
           "x": 960,
@@ -12357,6 +12566,19 @@
               }
             },
             "mode": "map"
+          },
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_live').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
           }
         },
         "position": {
@@ -12677,6 +12899,19 @@
               }
             },
             "mode": "map"
+          },
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_live').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
           }
         },
         "position": {
@@ -13012,7 +13247,20 @@
         "parameters": {
           "material": "material_marshmallow",
           "mode": "surface",
-          "normals": "triangles"
+          "normals": "triangles",
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_live').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
+          }
         },
         "position": {
           "x": 1120,
@@ -13174,7 +13422,20 @@
         "label": "geometry_velvet",
         "parameters": {
           "material": "material_velvet",
-          "mode": "surface"
+          "mode": "surface",
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_live').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
+          }
         },
         "position": {
           "x": 880,
@@ -13423,7 +13684,20 @@
           "thinLines": "coverage",
           "tipWidth": 0.5,
           "taperFrom": 0.3,
-          "castShadows": false
+          "castShadows": false,
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_live').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
+          }
         },
         "position": {
           "x": 1360,
@@ -13487,7 +13761,20 @@
         "label": "geometry_balloons_body",
         "parameters": {
           "material": "material_balloons_body",
-          "mode": "surface"
+          "mode": "surface",
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_live').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
+          }
         },
         "position": {
           "x": 800,
@@ -13567,7 +13854,20 @@
         "parameters": {
           "material": "material_spheres_glass",
           "mode": "surface",
-          "blend": "opaque"
+          "blend": "opaque",
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_live').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
+          }
         },
         "position": {
           "x": 640,
@@ -13605,7 +13905,20 @@
         "parameters": {
           "material": "material_spheres_glint",
           "mode": "surface",
-          "blend": "additive"
+          "blend": "additive",
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_live').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
+          }
         },
         "position": {
           "x": 640,
@@ -13775,7 +14088,20 @@
             },
             "mode": "map"
           },
-          "castShadows": false
+          "castShadows": false,
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_live').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
+          }
         },
         "position": {
           "x": 1440,
@@ -13792,7 +14118,20 @@
         "label": "geometry_suit_body",
         "parameters": {
           "material": "material_suit_pins",
-          "mode": "surface"
+          "mode": "surface",
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_live').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
+          }
         },
         "position": {
           "x": 1440,
@@ -14239,6 +14578,19 @@
               }
             },
             "mode": "map"
+          },
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_live').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
           }
         },
         "position": {
@@ -14330,6 +14682,19 @@
               }
             },
             "mode": "map"
+          },
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_live').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
           }
         },
         "position": {
@@ -14696,7 +15061,20 @@
             },
             "mode": "map"
           },
-          "shape": "mesh"
+          "shape": "mesh",
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_live').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
+          }
         },
         "position": {
           "x": 1120,
@@ -14713,7 +15091,20 @@
         "label": "geometry_sequins_body",
         "parameters": {
           "material": "material_sequins_skin",
-          "mode": "surface"
+          "mode": "surface",
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_live').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
+          }
         },
         "position": {
           "x": 1120,
@@ -14920,7 +15311,20 @@
         "label": "geometry_ribbons_body",
         "parameters": {
           "material": "material_ribbons_body",
-          "mode": "surface"
+          "mode": "surface",
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_live').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
+          }
         },
         "position": {
           "x": 1120,
@@ -15747,7 +16151,20 @@
               }
             }
           },
-          "shade": "even"
+          "shade": "even",
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_live').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
+          }
         },
         "position": {
           "x": 1120,
@@ -15790,7 +16207,20 @@
         "label": "geometry_fog_body",
         "parameters": {
           "material": "material_fog_body",
-          "mode": "surface"
+          "mode": "surface",
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_live').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
+          }
         },
         "position": {
           "x": 1120,
@@ -16441,6 +16871,19 @@
               }
             },
             "mode": "map"
+          },
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_live').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
           }
         },
         "position": {
@@ -16632,7 +17075,20 @@
         },
         "parameters": {
           "material": "material_silk_body",
-          "mode": "surface"
+          "mode": "surface",
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_live').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
+          }
         },
         "ui": {
           "bypassed": true
@@ -19806,7 +20262,8 @@
             },
             "mode": "expression"
           },
-          "take": "media/pom-pom-mirror/takes/two-people-20261204-d.loomtake"
+          "take": "media/pom-pom-mirror/takes/two-people-20261204-d.loomtake",
+          "absentAfter": 0.75
         },
         "position": {
           "x": -560,
@@ -20111,7 +20568,20 @@
         "label": "geometry_body_b",
         "parameters": {
           "material": "material_skin_b",
-          "mode": "surface"
+          "mode": "surface",
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_b').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
+          }
         },
         "position": {
           "x": 640,
@@ -20181,7 +20651,20 @@
             },
             "mode": "map"
           },
-          "tipWidth": 0.35
+          "tipWidth": 0.35,
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_b').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
+          }
         },
         "position": {
           "x": 640,
@@ -20337,7 +20820,20 @@
           "thinLines": "coverage",
           "tipWidth": 0.5,
           "taperFrom": 0.3,
-          "castShadows": false
+          "castShadows": false,
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_b').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
+          }
         },
         "position": {
           "x": 640,
@@ -20491,7 +20987,20 @@
         "label": "geometry_velvet_b",
         "parameters": {
           "material": "material_velvet",
-          "mode": "surface"
+          "mode": "surface",
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_b').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
+          }
         },
         "position": {
           "x": 160,
@@ -20568,6 +21077,19 @@
               }
             },
             "mode": "map"
+          },
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_b').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
           }
         },
         "position": {
@@ -20751,7 +21273,20 @@
         "label": "geometry_sequins_body_b",
         "parameters": {
           "material": "material_sequins_skin",
-          "mode": "surface"
+          "mode": "surface",
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_b').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
+          }
         },
         "position": {
           "x": 800,
@@ -20800,7 +21335,20 @@
             },
             "mode": "map"
           },
-          "shape": "mesh"
+          "shape": "mesh",
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_b').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
+          }
         },
         "position": {
           "x": 800,
@@ -20966,7 +21514,20 @@
         "label": "geometry_balloons_body_b",
         "parameters": {
           "material": "material_balloons_body",
-          "mode": "surface"
+          "mode": "surface",
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_b').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
+          }
         },
         "position": {
           "x": 800,
@@ -21034,6 +21595,19 @@
               }
             },
             "mode": "map"
+          },
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_b').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
           }
         },
         "position": {
@@ -21246,7 +21820,20 @@
         "parameters": {
           "material": "material_marshmallow",
           "mode": "surface",
-          "normals": "triangles"
+          "normals": "triangles",
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_b').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
+          }
         },
         "position": {
           "x": 800,
@@ -21398,7 +21985,20 @@
         "parameters": {
           "material": "material_spheres_glint",
           "mode": "surface",
-          "blend": "additive"
+          "blend": "additive",
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_b').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
+          }
         },
         "position": {
           "x": 640,
@@ -21645,7 +22245,20 @@
         "parameters": {
           "material": "material_spheres_glass",
           "mode": "surface",
-          "blend": "opaque"
+          "blend": "opaque",
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_b').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
+          }
         },
         "position": {
           "x": 640,
@@ -21695,7 +22308,20 @@
             },
             "mode": "map"
           },
-          "group": "p.layer > 0.5 && p.glassy < 0.5"
+          "group": "p.layer > 0.5 && p.glassy < 0.5",
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_b').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
+          }
         },
         "position": {
           "x": 640,
@@ -21874,7 +22500,8 @@
             },
             "mode": "expression"
           },
-          "take": "media/pom-pom-mirror/takes/two-people-20261204-d.loomtake"
+          "take": "media/pom-pom-mirror/takes/two-people-20261204-d.loomtake",
+          "absentAfter": 0.75
         },
         "position": {
           "x": -560,
@@ -22178,6 +22805,19 @@
               }
             },
             "mode": "map"
+          },
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_c').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
           }
         },
         "position": {
@@ -22195,7 +22835,20 @@
         "label": "geometry_balloons_body_c",
         "parameters": {
           "material": "material_balloons_body",
-          "mode": "surface"
+          "mode": "surface",
+          "visible": {
+            "bindings": {
+              "expression": {
+                "kind": "expression",
+                "source": "op('body_c').chan.present"
+              },
+              "static": {
+                "kind": "static",
+                "value": true
+              }
+            },
+            "mode": "expression"
+          }
         },
         "position": {
           "x": 800,
