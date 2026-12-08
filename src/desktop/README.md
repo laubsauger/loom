@@ -109,7 +109,7 @@ unattended start (any start option above) prints it without being asked, so the 
 manager keeps says afterwards where a stuttering picture lost its time:
 
 ```
-LOOM_TIMING {"v":1,"t":1800000005000,"s":5,"render":{"fps":60,"target":60,"int":[16.7,16.9,33.4],"over":1,"cpu":[2.1,3.4,9],"gpu":[6.2,7.1,11.8],"gpuLost":0,"top":[["blur_glow:0",2.4]]},"body":[{"url":"ws://localhost:8785/bridge","open":1,"fps":29.8,"int":[33.4,36.1,71.2],"pull":[33.1,35.9,70.8],"dec":[0.6,0.9,2.2],"skip":1,"rep":0,"empty":0,"restart":0,"clock":"wall","age":[58.2,66,104.1],"transport":[1.1,2,6.3],"queue":[0.4,1.2,30.5],"camera":[9,12,20],"hmr":[52.3,58.8,71],"compute":[41.2,47,60.3],"nodes":[{"n":"body_a","trk":1,"mode":1,"held":0,"delay":66.7,"play":67.1,"age":125.3}]}],"whip":[{"n":"whip_out","state":"live","req":30,"src":30,"enc":30,"sent":30,"drop":0,"encMs":3.2,"lim":"none","rtt":0.4,"kbps":15800,"key":2}]}
+LOOM_TIMING {"v":2,"t":1800000005000,"s":5,"render":{"fps":60,"target":60,"int":[16.7,16.9,33.4],"over":1,"hz":59.94,"ref":[298,1,0,0],"cpu":[2.1,3.4,9],"gpu":[6.2,7.1,11.8],"gpuLost":0,"top":[["blur_glow:0",2.4]]},"body":[{"url":"ws://localhost:8785/bridge","open":1,"fps":29.8,"int":[33.4,36.1,71.2],"pull":[33.1,35.9,70.8],"dec":[0.6,0.9,2.2],"skip":1,"rep":0,"empty":0,"restart":0,"clock":"wall","age":[58.2,66,104.1],"transport":[1.1,2,6.3],"queue":[0.4,1.2,30.5],"camera":[9,12,20],"hmr":[52.3,58.8,71],"compute":[41.2,47,60.3],"nodes":[{"n":"body_a","trk":1,"mode":1,"held":0,"ext":0,"stall":0,"jump":0,"delay":66.7,"play":67.1,"age":125.3}]}],"whip":[{"n":"whip_out","state":"live","drawn":60,"req":30,"src":30,"enc":30,"sent":30,"drop":0,"encMs":3.2,"lim":"none","rtt":0.4,"kbps":15800,"key":2}]}
 ```
 
 One JSON object, its keys always in this order. Times are milliseconds, to a tenth.
@@ -119,10 +119,20 @@ sender that sends no times), never zero. The same figures, unrounded, are `timin
 in `get_runtime_metrics`.
 
 - `v` the format's version, `t` this machine's wall clock (Unix ms) when the line was
-  written, `s` seconds since the line before.
+  written, `s` seconds since the line before. `v` goes up by one whenever a key is
+  added, removed, moved or changes what it means: check it before reading a column.
+  Version 2 added `hz` and `ref` to `render`, `ext`, `stall` and `jump` to a node,
+  `drawn` to a WHIP session, and changed what `req` counts.
 - `render`: `fps` frames rendered a second, `target` the project's frame rate, `int`
   the time between two frames, `over` frames that came more than 1.5 target intervals
-  after the one before (a missed refresh at least), `cpu` the main-thread time of a
+  after the one before (a missed refresh at least), `hz` the display's refresh rate as
+  the loop measured it from its frame callbacks (to a hundredth: 59.94 is not 60),
+  `ref` the window's frames by how many refreshes each stayed up: `[one, two, three,
+  four or more]`. A loop holding its rate has every frame in the one or two counts
+  either side of `hz / target` (30 on a 60.00 Hz display: all in the second; on 59.94:
+  the second, and one frame in the first every 16.7 s, which is the 0.06 Hz the
+  display lacks); a frame beyond them waited for a refresh it should have had. `hz`
+  and `ref` are `null` while the display is being measured. `cpu` the main-thread time of a
   frame (values, encode, observers), `gpu` its GPU extent from timestamp queries,
   `gpuLost` timed frames whose GPU timing was lost (`gpu` is over the others), `top`
   the three dearest passes as `[pass, mean ms]`.
@@ -146,15 +156,24 @@ in `get_runtime_metrics`.
 - `nodes`, one per Body Mesh In on that address: `n` its name, `trk` its person is in
   the newest frame, `mode` what the frame shows (1 between two samples, 2
   extrapolating, 3 holding, 0 nothing yet), `held` frames since the line before that
-  came without its person while it held a pose, `delay` the playout delay asked for,
+  came without its person while it held a pose; rendered frames since the line before,
+  while its person was in the stream: `ext` drawn past the newest sample, `stall` on a
+  pose that stood still or fell more than half a source period behind the frame's own
+  clock (the stream came later than the delay covers), `jump` on one that leapt as far
+  ahead (with Interpolate off, `stall` and `jump` are the beat of the stream's clock
+  against the loop's); `delay` the playout delay asked for,
   `play` how long before the frame's presentation the pose shown arrived (the delay as
   applied; it grows while a pose is held), `age` how old the body on screen is at
   presentation by the camera's clock (`play` plus that pose's age at arrival; `null`
   unless `clock` is `wall`). It ends at presentation inside Loom: the encoder, the
   server and the projector come after it.
-- `whip`, one per open WHIP session, over its last second: `req` frames asked of the
-  canvas, `src` frames handed to the encoder, `enc` encoded, `sent` sent, `drop`
-  handed over and not encoded, each a second; `encMs` encoder time per frame; `lim`
+- `whip`, one per open WHIP session, over its last second: `drawn` frames the render
+  loop drew into the stream's canvas, `req` frames asked of the canvas (one per frame
+  drawn, thinned to the node's Frame rate where the loop runs faster), `src` frames
+  handed to the encoder, `enc` encoded, `sent` sent, `drop` handed over and not
+  encoded, each a second. Read them left to right: `drawn` below `render.fps` is a
+  loop that drew nothing new into this output, `req` below `drawn` is the Frame rate,
+  `src` below `req` is the browser not answering a request; `encMs` encoder time per frame; `lim`
   WebRTC's `qualityLimitationReason` (`none`, `cpu`, `bandwidth`, `other`); `rtt` the
   round trip to the server; `kbps` sent; `key` key frames encoded.
 

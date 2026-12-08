@@ -239,6 +239,15 @@ export interface LoomBackend extends RenderBackend {
   present(canvas: PresentableCanvas, options: PresentationOptions): PresentationHandle;
 
   /**
+   * B333 — the time between two refreshes of the display the realtime loop is paced on, in
+   * ms, as its gate measured it from the frame callbacks (`frame-pacing.ts`); null while it
+   * is being measured, on a timer loop, or with no loop. A reading, for the timing report:
+   * how many refreshes a frame stayed up for is its interval over this. Optional so
+   * hand-written fake backends still satisfy the interface.
+   */
+  refreshMs?(): number | null;
+
+  /**
    * §T1391b, §V202, T303 — WHOSE animation frames drive the realtime loop.
    *
    * The loop runs on the editor window's `requestAnimationFrame`, and a browser stops

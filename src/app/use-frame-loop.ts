@@ -298,7 +298,7 @@ export interface FrameLoopOptions {
    * still installing (`noteHeldTick`), and the backend's build stats after each install —
    * `effectsWarmed` among them (§T1507b) — so the pane says what a crossing cost.
    */
-  readonly telemetry?: (Pick<TelemetryHub, "noteHeldTick" | "setBuild"> & Partial<Pick<TelemetryHub, "noteFrameCpu">>) | undefined;
+  readonly telemetry?: (Pick<TelemetryHub, "noteHeldTick" | "setBuild"> & Partial<Pick<TelemetryHub, "noteFrameCpu" | "noteRefresh">>) | undefined;
 }
 
 /**
@@ -864,6 +864,8 @@ export function useFrameLoop(options: FrameLoopOptions): FrameLoopResult {
         // T2032b: what this frame cost the main thread, values to observers, for the timing report.
         const spent = performance.now() - frameStartedAt.current;
         telemetryRef.current?.noteFrameCpu?.(spent);
+        // B333: and the display's refresh period, as the loop's pacing measures it.
+        telemetryRef.current?.noteRefresh?.(backend.refreshMs?.() ?? null);
         if (waiting !== undefined) {
           const spare = 1000 / fpsRef.current - spent;
           setTimeout(() => waiting(Math.max(0, spare) / 2), 0);

@@ -22,6 +22,9 @@ export interface PacingSpread {
 /** A frame is over budget when it came later than this many target intervals after the one before. */
 export const OVER_BUDGET_FACTOR = 1.5;
 
+/** The buckets of {@link FramePacing.refreshes}: the last holds every longer frame. */
+export const REFRESH_BUCKETS = 4;
+
 /** How many of a window's dearest passes are named. */
 export const PACING_TOP_PASSES = 3;
 
@@ -34,6 +37,16 @@ export interface FramePacing {
   readonly intervalMs: PacingSpread | null;
   /** Frames that came more than {@link OVER_BUDGET_FACTOR} target intervals after the one before: a missed refresh at least. */
   readonly overBudget: number;
+  /** B333: the display's refresh period, ms, as the loop's pacing measured it. Null where nothing did. */
+  readonly refreshMs: number | null;
+  /**
+   * B333: how long each frame stayed up, counted in refreshes (its interval over
+   * {@link refreshMs}, to the nearest, at least one): frames of one refresh, two, three, and
+   * {@link REFRESH_BUCKETS} or more. A loop that holds its rate has every frame in the one or
+   * two buckets either side of `refresh rate / frame rate`; a frame beyond them waited for a
+   * refresh it should have had. Null without a refresh period.
+   */
+  readonly refreshes: readonly number[] | null;
   /** Main-thread time of a frame: values, encode, observers. Null where no frame loop times it. */
   readonly cpuMs: PacingSpread | null;
   /** GPU extent of a frame (earliest pass begin to latest pass end). Null without timestamp queries. */
@@ -73,11 +86,23 @@ export function framePacing(window: TimelineWindow, fps: number): FramePacing {
     .map(([passId, { sum, frames }]) => ({ passId, ms: sum / frames, frames }))
     .sort((a, b) => b.ms - a.ms || (a.passId < b.passId ? -1 : 1))
     .slice(0, PACING_TOP_PASSES);
+  const refreshMs = window.refreshMs ?? null;
+  let refreshes: number[] | null = null;
+  if (refreshMs !== null && refreshMs > 0) {
+    refreshes = new Array<number>(REFRESH_BUCKETS).fill(0);
+    for (const ms of intervals) {
+      const bucket = Math.min(REFRESH_BUCKETS, Math.max(1, Math.round(ms / refreshMs))) - 1;
+      refreshes[bucket] = (refreshes[bucket] as number) + 1;
+    }
+  }
   return {
     frames: window.frameAt.length,
     targetMs,
+    // Spread sorts in place: the buckets above read the intervals in order first.
     intervalMs: spread(intervals),
     overBudget,
+    refreshMs,
+    refreshes,
     cpuMs: spread((window.cpuMs ?? []).filter((ms) => Number.isFinite(ms))),
     gpuMs: spread(window.gpu.map((sample) => sample.gpuMs)),
     gpuTimingLost: window.marks.reduce((count, mark) => count + (mark.kind === "timing-lost" ? 1 : 0), 0),

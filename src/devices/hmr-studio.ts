@@ -9,6 +9,7 @@ import {
   DEFAULT_ABSENT_AFTER_MS,
   DEFAULT_PLAYOUT,
   GAP_PERIODS,
+  PLAYOUT_EXTRAPOLATE,
   PLAYOUT_HOLD,
   PLAYOUT_NONE,
   choosePlayout,
@@ -322,7 +323,25 @@ export interface HmrBodySession {
    * Point and Turn, which `x`, `y` and `z` are placed with (the node's defaults when absent).
    */
   channels(placement?: BodyPlacement): BodyChannels;
+  /** T2060b: how the presentations so far moved the pose against their own clock ({@link BodyPlayoutCounts}). */
+  playoutCounts(): BodyPlayoutCounts;
   problem(): string | undefined;
+}
+
+/**
+ * T2060b — WHAT THE PLAYOUT SHOWED, COUNTED PER PRESENTATION (a rendered frame), since the
+ * session opened, while the person was in the stream's newest frame. The pose a frame shows
+ * has a place in the stream's own time (between two samples' stamps, by the weight); from one
+ * frame to the next that place should move by exactly the time between the two frames. A
+ * frame where it moved less by more than half a source period showed a pose that stood still
+ * or fell behind (`stalled`: the stream was later than the delay covers); one where it moved
+ * more by as much leapt ahead (`jumped`). `extrapolated` are frames drawn past the newest
+ * sample. A change of person or a restart is a new motion and is counted in none.
+ */
+export interface BodyPlayoutCounts {
+  readonly extrapolated: number;
+  readonly stalled: number;
+  readonly jumped: number;
 }
 
 const sameSelection = (a: BodySelection, b: BodySelection): boolean =>
@@ -413,6 +432,25 @@ export function createHmrBodySession(options: {
   let presentedAt: number | undefined;
   /** T2032b: frames of the stream that came without this node's person while it had a pose to hold. */
   let heldFrames = 0;
+  /** T2060b: {@link BodyPlayoutCounts}, and the presentation before this one: its time, its place in the stream's time, its motion. */
+  let extrapolated = 0;
+  let stalled = 0;
+  let jumped = 0;
+  let before: { readonly at: number; readonly place: number; readonly motion: number } | undefined;
+  const count = (playout: BodyPlayout, at: number): void => {
+    const place = playout.from.stamp + playout.weight * (playout.to.stamp - playout.from.stamp);
+    const period = cadence.period();
+    if (tracked && period !== undefined) {
+      if (playout.mode === PLAYOUT_EXTRAPOLATE) extrapolated += 1;
+      // A pause (no frame for a second) or another motion is not a step of this one.
+      if (before !== undefined && before.motion === playout.to.motion && at > before.at && at - before.at < 1000) {
+        const slip = place - before.place - (at - before.at);
+        if (slip < -period / 2) stalled += 1;
+        else if (slip > period / 2) jumped += 1;
+      }
+    }
+    before = { at, place, motion: playout.to.motion };
+  };
   const heldRate = createRateMeter();
   /** T2032b: each kept sample's age at its arrival (ms, NaN when its stream could not tell), beside the ring's buffers. */
   const transit = new Float64Array(RING_SAMPLES).fill(Number.NaN);
@@ -764,7 +802,10 @@ export function createHmrBodySession(options: {
       presentedAt = at;
       shown = choosePlayout(ring, at, settings, cadence.period());
       // T2028b: a pose that stands still on a sample from before the person left.
-      if (shown !== undefined) slots.assign(shown, goneSeq !== undefined && shown.to.seq <= goneSeq && !shown.moving);
+      if (shown !== undefined) {
+        slots.assign(shown, goneSeq !== undefined && shown.to.seq <= goneSeq && !shown.moving);
+        count(shown, at);
+      }
       return shown;
     },
     feeds: {
@@ -814,6 +855,7 @@ export function createHmrBodySession(options: {
         bodyAgeMs: age === undefined || !Number.isFinite(age.transit) ? 0 : age.played + age.transit,
       };
     },
+    playoutCounts: () => ({ extrapolated, stalled, jumped }),
     problem: () => problem,
   };
 }

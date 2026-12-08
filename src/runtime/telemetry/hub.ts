@@ -280,6 +280,12 @@ export interface TelemetryHub extends TelemetrySource {
    */
   noteFrameCpu(ms: number): void;
   /**
+   * B333: the display's refresh period as the loop's pacing measures it (the backend's
+   * `refreshMs`), told by the frame loop with each frame; null where nothing measures one.
+   * `timeline` hands it on, so a frame's interval can be read in refreshes.
+   */
+  noteRefresh(ms: number | null): void;
+  /**
    * T304: performance.now()-domain timestamps of recently rendered frames — the raw
    * half of the frame-clock verdict (`frame-clock.ts` judges; this only remembers).
    * Pruned to the verdict's window on every note, so it never grows.
@@ -788,6 +794,9 @@ export function createTelemetryHub(options: TelemetryHubOptions = {}): Telemetry
     },
     noteFrameCpu(ms) {
       timeline.noteCpu(ms);
+    },
+    noteRefresh(ms) {
+      timeline.noteRefresh(ms);
     },
     noteFrame(frameIndex, ran) {
       framesRendered += 1;

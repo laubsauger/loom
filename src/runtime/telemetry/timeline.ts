@@ -44,6 +44,11 @@ export interface TimelineWindow {
    * frame nobody timed. Optional so a hand-built window stays a valid one.
    */
   readonly cpuMs?: readonly number[];
+  /**
+   * B333: the display's refresh period as the loop's pacing last measured it, ms. Null or
+   * absent where nothing measured one (a timer loop, a hand-built window).
+   */
+  readonly refreshMs?: number | null;
   readonly gpu: readonly TimelineGpuSample[];
   readonly marks: readonly TimelineMark[];
 }
@@ -52,6 +57,8 @@ export interface FrameTimeline {
   noteFrame(at: number): void;
   /** T2032b: the main-thread time of the frame last noted. A second call for one frame is ignored. */
   noteCpu(ms: number): void;
+  /** B333: the display's refresh period as last measured, or null. Kept as told, not per frame. */
+  noteRefresh(ms: number | null): void;
   noteGpu(at: number, gpuMs: number, spans: Readonly<Record<string, number>>): void;
   mark(at: number, kind: TimelineMarkKind): void;
   /** Everything from `now - spanMs` to `now`. */
@@ -72,6 +79,7 @@ export function createFrameTimeline(frameCapacity = TIMELINE_FRAME_CAPACITY): Fr
   const cpu = new Float32Array(frameCapacity);
   /** The slot of the frame last noted while it has no CPU time yet, else -1. */
   let untimed = -1;
+  let refreshMs: number | null = null;
   let frameHead = 0;
   let frameCount = 0;
   let lastFrame: number | null = null;
@@ -100,6 +108,9 @@ export function createFrameTimeline(frameCapacity = TIMELINE_FRAME_CAPACITY): Fr
       if (untimed < 0) return;
       cpu[untimed] = ms;
       untimed = -1;
+    },
+    noteRefresh(ms) {
+      refreshMs = ms;
     },
     noteGpu(at, gpuMs, spans) {
       const top = Object.entries(spans)
@@ -139,12 +150,13 @@ export function createFrameTimeline(frameCapacity = TIMELINE_FRAME_CAPACITY): Fr
         const entry = marks[(markHead - markCount + index + MARK_CAPACITY) % MARK_CAPACITY];
         if (entry !== undefined && entry.at >= start && entry.at <= now) outMarks.push(entry);
       }
-      return { start, end: now, frameAt: outAt, intervalMs: outInterval, cpuMs: outCpu, gpu: outGpu, marks: outMarks };
+      return { start, end: now, frameAt: outAt, intervalMs: outInterval, cpuMs: outCpu, refreshMs, gpu: outGpu, marks: outMarks };
     },
     clear() {
       frameHead = 0;
       frameCount = 0;
       untimed = -1;
+      refreshMs = null;
       lastFrame = null;
       gpuHead = 0;
       gpuCount = 0;
