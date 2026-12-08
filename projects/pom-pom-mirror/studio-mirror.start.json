@@ -3,7 +3,8 @@
   "recall": [
     "presets_source=Live",
     "presets_mirror=On",
-    "presets_looks_b=Combed_Fur"
+    "presets_looks=Long_PomPom",
+    "presets_looks_b=Marshmallow"
   ],
   "play": true,
   "discardUnsaved": true
