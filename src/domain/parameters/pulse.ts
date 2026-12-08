@@ -85,6 +85,12 @@ function isWatchable(node: GraphNode, key: string): boolean {
   return isParameterSlot(stored) && stored.mode !== "static";
 }
 
+/** Does the node store ANY slot a watched pulse could be? Asked before its schema is. */
+function storesWatchable(node: GraphNode): boolean {
+  for (const key of Object.keys(node.parameters)) if (isWatchable(node, key)) return true;
+  return false;
+}
+
 export interface PulseFire {
   nodeId: NodeId;
   key: string;
@@ -141,6 +147,33 @@ interface SchemaSource {
  */
 const armedKey = (nodeId: NodeId, key: string): string => `${nodeId}\u0000${key}`;
 
+/** One pulse to watch: a non-static slot whose key the node's schema says is a pulse. */
+interface WatchedPulse {
+  readonly nodeId: NodeId;
+  readonly node: GraphNode;
+  readonly key: string;
+  readonly definition: PulseParameter;
+  readonly schema: ParameterSchema;
+}
+
+/** What one node contributes to the watch, and the two things that answer is a function of. */
+interface NodeWatch {
+  readonly source: ParameterSchemaSource;
+  readonly parameters: GraphNode["parameters"];
+  readonly watched: ReadonlyArray<{ key: string; definition: PulseParameter; schema: ParameterSchema }>;
+}
+
+const NOTHING_WATCHED: NodeWatch["watched"] = [];
+
+/** The same stored record, key for key: every value the same value or the same object. */
+function sameStored(a: GraphNode["parameters"], b: GraphNode["parameters"]): boolean {
+  if (a === b) return true;
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  for (const key of keys) if (!(key in b) || a[key] !== b[key]) return false;
+  return true;
+}
+
 /**
  * Watches every non-static pulse in a document and reports rising edges (§V125).
  *
@@ -148,14 +181,67 @@ const armedKey = (nodeId: NodeId, key: string): string => `${nodeId}\u0000${key}
  * deterministic given the same frame sequence, because every value it compares comes from
  * the one parameter read path (§V61) driven by `FrameEvaluationInput` (§V44). Replay the
  * frames, get the same fires.
+ *
+ * §B332, §V1047 — WHICH pulses to watch is a function of the document, so it is worked out
+ * once per document and not once per frame. A step used to walk every node and ask for its
+ * schema to learn whether it had a pulse to watch; a point kernel's schema is reflected
+ * out of its WGSL, and on the pom-pom show (466 flat nodes, 289 of them reflecting, no pulse
+ * watched at all) that was 2 ms of every frame with every reflection remembered, and 33 ms
+ * with the reflection memo past its cap (2026-12-08). Now:
+ *
+ *  - THE SAME GRAPH OBJECT is the same watch list. The runtime's flattening is one object
+ *    per (document revision, catalogue revision) and nothing writes to it (the argument
+ *    `graph-channels.ts` makes for its name index), so a step on it resolves the watched
+ *    pulses and reads nothing else: its cost follows the pulses watched, often none.
+ *  - ANOTHER GRAPH OBJECT (an edit, a knob turned) asks each node again, and a node that
+ *    stores the same values under the same definition as before answers from last time. A
+ *    flattening copies each stored record, so the records are compared key by key; the
+ *    values are the store's own objects, shared between revisions.
+ *  - A node that stores no non-static slot is never asked for its schema: a watched pulse
+ *    IS such a slot, so there is nothing for its schema to say.
  */
 export function createPulseWatcher(registry: SchemaSource): PulseWatcher {
   /** Key → armed last step. A key absent from the map has never been seen. */
   let armed = new Map<string, boolean>();
+  let plan: { readonly graph: FlatGraph; readonly watched: readonly WatchedPulse[]; readonly byNode: ReadonlyMap<NodeId, NodeWatch> } | undefined;
+
+  const planFor = (graph: FlatGraph): readonly WatchedPulse[] => {
+    if (plan !== undefined && plan.graph === graph) return plan.watched;
+    const before = plan?.byNode;
+    const byNode = new Map<NodeId, NodeWatch>();
+    const watched: WatchedPulse[] = [];
+    for (const nodeId of Object.keys(graph.nodes).sort()) {
+      const node = graph.nodes[nodeId];
+      if (node === undefined) continue;
+      const source = registry.get(node.type);
+      if (source === undefined) continue;
+      const known = before?.get(nodeId);
+      let entry: NodeWatch;
+      if (known !== undefined && known.source === source && sameStored(known.parameters, node.parameters)) {
+        entry = known;
+      } else if (!storesWatchable(node)) {
+        entry = { source, parameters: node.parameters, watched: NOTHING_WATCHED };
+      } else {
+        const schema = effectiveParameterSchema(source, node.parameters);
+        entry = {
+          source,
+          parameters: node.parameters,
+          watched: pulseParametersOf(schema)
+            .filter(({ key }) => isWatchable(node, key))
+            .map(({ key, definition }) => ({ key, definition, schema })),
+        };
+      }
+      byNode.set(nodeId, entry);
+      for (const { key, definition, schema } of entry.watched) watched.push({ nodeId, node, key, definition, schema });
+    }
+    plan = { graph, watched, byNode };
+    return watched;
+  };
 
   return {
     reset() {
       armed = new Map();
+      plan = undefined;
     },
     step(graph, frame, channels, flattening) {
       const fires: PulseFire[] = [];
@@ -175,28 +261,20 @@ export function createPulseWatcher(registry: SchemaSource): PulseWatcher {
       const readOptions = (): ReturnType<typeof parameterReadOptions> =>
         (read ??= parameterReadOptions({ graph, registry, frame, channels, flattening }));
 
-      for (const nodeId of Object.keys(graph.nodes).sort()) {
-        const node = graph.nodes[nodeId];
-        if (node === undefined) continue;
-        const definition = registry.get(node.type);
-        if (definition === undefined) continue;
-        const schema = effectiveParameterSchema(definition, node.parameters);
-        for (const { key, definition } of pulseParametersOf(schema)) {
-          if (!isWatchable(node, key)) continue;
-          /*
-           * T628 (T593's class, fourth instance): the CHANNEL RESOLVER rides along, or
-           * a DRIVEN pulse silently resolves to its retained static and never fires —
-           * an LFO wired to a reset pulse was a wire that did nothing, with every unit
-           * suite green because each was handed the resolver it was testing.
-           */
-          const resolved = resolveParameter(node, key, definition, { ...readOptions(), schema });
-          const isArmed = isPulseArmed(resolved.value);
-          const mapKey = armedKey(nodeId, key);
-          next.set(mapKey, isArmed);
-          const was = armed.get(mapKey);
-          // `was === undefined` is the first sighting: record the level, fire nothing.
-          if (was === false && isArmed) fires.push({ nodeId, key, definition });
-        }
+      for (const { nodeId, node, key, definition, schema } of planFor(graph)) {
+        /*
+         * T628 (T593's class, fourth instance): the CHANNEL RESOLVER rides along, or
+         * a DRIVEN pulse silently resolves to its retained static and never fires —
+         * an LFO wired to a reset pulse was a wire that did nothing, with every unit
+         * suite green because each was handed the resolver it was testing.
+         */
+        const resolved = resolveParameter(node, key, definition, { ...readOptions(), schema });
+        const isArmed = isPulseArmed(resolved.value);
+        const mapKey = armedKey(nodeId, key);
+        next.set(mapKey, isArmed);
+        const was = armed.get(mapKey);
+        // `was === undefined` is the first sighting: record the level, fire nothing.
+        if (was === false && isArmed) fires.push({ nodeId, key, definition });
       }
 
       armed = next;

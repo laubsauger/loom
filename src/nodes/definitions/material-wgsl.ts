@@ -15,6 +15,7 @@ import {
   reflectParamsStruct,
   reflectedParamCollisions,
   reflectedParamSchema,
+  recall,
   reflectedUniforms,
   remember,
 } from "./params-reflection.ts";
@@ -157,7 +158,7 @@ const named = (name: string, index: number): string => `texture "${name}" (${inp
  * every frame).
  */
 export function reflectTextureNames(source: string): readonly string[] {
-  const hit = textureNamesBySource.get(source);
+  const hit = recall(textureNamesBySource, source);
   if (hit !== undefined) return hit;
   return remember(textureNamesBySource, source, [...source.matchAll(TEXTURE_DIRECTIVE)].map((match) => (match[1] ?? "").trim()));
 }
@@ -195,7 +196,7 @@ function ownParametersFor(fields: ReadonlyArray<{ readonly name: string }>): Par
 const schemasBySource = new Map<string, ParameterSchema>();
 
 function reflectedSchema(source: string): ParameterSchema {
-  const hit = schemasBySource.get(source);
+  const hit = recall(schemasBySource, source);
   if (hit !== undefined) return hit;
   const fields = reflectParamsStruct(source);
   const own = ownParametersFor(fields);
@@ -224,7 +225,7 @@ function materialSourceMap(
   declaration: string,
   start: number,
 ): NonNullable<NonNullable<MaterialPayload["custom"]>["sourceMap"]> {
-  const hit = sourceMapsBySource.get(source);
+  const hit = recall(sourceMapsBySource, source);
   if (hit !== undefined && hit.nodeId === nodeId && hit.prelude === prelude) return hit.map;
   const own = (span: Omit<MaterialSourceSpan, "nodeId">): MaterialSourceSpan => ({ ...span, nodeId });
   const map = {

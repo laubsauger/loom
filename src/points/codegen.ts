@@ -5,7 +5,7 @@ import {
   type PointAttributeSchema,
   type PointAttributeType,
 } from "./attributes.ts";
-import { remember } from "../nodes/definitions/params-reflection.ts";
+import { recall, remember } from "../nodes/definitions/params-reflection.ts";
 import { MAX_SPAWN_PER_PARENT } from "./lifecycle.ts";
 import { meshRingLayout } from "./mesh-ring.ts";
 import { regionAccessorWgsl, regionStoreWgsl } from "./packing.ts";
@@ -847,7 +847,7 @@ const TIMELINE_ANCHORED_DECLARATION = /timeline-anchored/i;
  * comment. So the READ is looked for in stripped source and the DECLARATION in raw source.
  */
 function stripWgslComments(source: string): string {
-  const hit = strippedBySource.get(source);
+  const hit = recall(strippedBySource, source);
   if (hit !== undefined) return hit;
   return remember(strippedBySource, source, stripComments(source));
 }
@@ -1072,7 +1072,7 @@ function referencedValueSlots(...sources: ReadonlyArray<string>): number[] {
 const slotsBySource = new Map<string, readonly number[]>();
 
 function slotsIn(source: string): readonly number[] {
-  const hit = slotsBySource.get(source);
+  const hit = recall(slotsBySource, source);
   if (hit !== undefined) return hit;
   const found = new Set<number>();
   VALUE_REFERENCE.lastIndex = 0;

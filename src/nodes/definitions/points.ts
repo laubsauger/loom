@@ -48,6 +48,7 @@ import {
   reflectParamsStruct,
   reflectedParamCollisions,
   reflectedParamSchema,
+  recall,
   reflectedUniforms,
   remember,
   type ReflectedField,
@@ -333,7 +334,7 @@ export function kernelSharedModules(
  * is). The node id is not in it: the same text on two nodes shares one entry.
  */
 function sharedModulesOf(kernelSource: string): KernelSharedModules {
-  const hit = sharedModulesBySource.get(kernelSource);
+  const hit = recall(sharedModulesBySource, kernelSource);
   if (hit !== undefined) return hit;
   const shared = resolveSharedModules(kernelSource);
   const own = shared.names.length === 0 ? new Set<string>() : new Set(declaredNames(kernelSource));
@@ -380,7 +381,7 @@ export function kernelSourceMap(
 ): WgslSourceMap {
   const group = texts.group ?? "";
   const spawn = texts.spawn ?? "";
-  const hit = kernelMaps.get(module.wgsl);
+  const hit = recall(kernelMaps, module.wgsl);
   if (hit !== undefined && hit.kernel === texts.kernel && hit.group === group && hit.spawn === spawn) return hit.map;
   const spans: AuthoredSpan[] = [];
   const { declaration, start } = extractParamsStruct(texts.kernel);
@@ -398,12 +399,9 @@ export function kernelSourceMap(
   if (module.placed.hook !== undefined) {
     spans.push(placed("spawn", spawn.trim(), advance(module.placed.hook, texts.spawnPrelude ?? ""), trimmedStart(spawn)));
   }
-  kernelMaps.set(module.wgsl, { kernel: texts.kernel, group, spawn, map: spans });
-  if (kernelMaps.size > KERNEL_MAP_LIMIT) {
-    const oldest = kernelMaps.keys().next();
-    if (oldest.done !== true) kernelMaps.delete(oldest.value);
-  }
-  return spans;
+  // §B332: one entry per generated module, kept while it is asked for (`remember`). This was
+  // a FIFO of 64, which a document with more kernels than that rebuilt every compile.
+  return remember(kernelMaps, module.wgsl, { kernel: texts.kernel, group, spawn, map: spans }).map;
 }
 
 type KernelModulePlacements = Extract<ReturnType<typeof generateKernelModule>, { ok: true }>["placed"];
@@ -413,7 +411,6 @@ function trimmedStart(raw: string): { line: number; column: number } {
   return endOf(raw.slice(0, raw.length - raw.trimStart().length));
 }
 
-const KERNEL_MAP_LIMIT = 64;
 const kernelMaps = new Map<
   string,
   { readonly kernel: string; readonly group: string; readonly spawn: string; readonly map: WgslSourceMap }
