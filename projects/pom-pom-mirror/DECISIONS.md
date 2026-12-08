@@ -164,6 +164,41 @@ Each entry has its date. Arithmetic that was not measured is marked as such.
   `presets_spheres_b` was read in the source and applied by the script, not run), the Panel board
   with the second Spheres bank on a phone, pass counts and frame times.
 
+## Performer 3 (2026-12-08, T2029b)
+
+- Three people in the studio. Performer 3 has ONE look, Balloons, built the way performer 2's looks
+  are: plain copies with suffix `_c`, the same stopgap until looks move into components.
+- Copied, only what performer 2's Balloons reads: `body_c` (Body Mesh In, as `body_b`, Slot 2),
+  `expression_generation_c`, `kernel_body_c`, `sdf_body_c`, `sprinkle_balloons_c`,
+  `kernel_balloons_anchors_c`, `kernel_balloons_c`, `geometry_balloons_c`,
+  `geometry_balloons_body_c`, and `material_skin_uv_c` (the dark skin under Black Light, a fixed
+  value as performer 2's). The balloon meshes, `material_balloons`, `material_balloons_body` and
+  the four Balloons sliders are shared by all three. No fur chain and no other look.
+- `presets_looks_c` (group Performer 3 on the board, beside Performer 2, on every tab): Nobody,
+  Balloons. It switches the two geometries. Performer 2's bank is three cells narrower for it.
+- Scene banks: `presets_blacklight` swaps `geometry_balloons_body_c`'s material and sets
+  `kernel_balloons_c.uv`; `presets_source` sets `body_c.source` (live in Fixture and Live, the take
+  in Take). No other bank names a node that was copied (audited by script over every bank).
+- `studio-mirror.start.json` recalls `presets_looks_c=Balloons`.
+- Checked by render (Take, 12 s and 40 s, presets applied to scratch copies by script, pictures
+  looked at):
+  - With performer 3 on Nobody the frames are byte-identical (`cmp`) to the commit before, in Room
+    and in Black Light, with Long_PomPom and Marshmallow on performers 1 and 2 and with the stored
+    looks (eight frames).
+  - In a scratch copy with `body_c` on Slot 1 and performer 2 on Nobody, a Balloons figure stands
+    beside performer 1's fur in Room and glows under Black Light with its skin dark.
+  - Passes, compiled without a device, Take, Long_PomPom and Marshmallow on: 164 with performer 3 on
+    Nobody (as before), 207 on Balloons; under Black Light 98 and 135. The load warning's texture
+    estimate rose from 6866 MB to 7040 MB.
+  - `never-effective.test.ts` and `node-names.test.ts` pass on the file.
+- **An empty Slot 2 draws a clump of balloons on the floor at Stage Point.** The take holds two
+  people, so the file as stored shows it. Lost: Hide does not remove it (rendered): Hide puts every
+  vertex at Stage Point, which empties a Surface but not instances seated on the body. `body_c`
+  keeps Lost: Hold, as `body_b`. Until an input that is absent can switch a look off, the operator
+  puts Performer 3 on Nobody while nobody is in the third slot.
+- Not checked: a third person on the live stream, recalling the presets in the app, the board on a
+  phone, frame times.
+
 ## Open
 
 - The list of fields HMR Studio does not yet provide has not been sent to that agent.

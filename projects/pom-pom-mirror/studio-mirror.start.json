@@ -4,7 +4,8 @@
     "presets_source=Live",
     "presets_mirror=On",
     "presets_looks=Long_PomPom",
-    "presets_looks_b=Marshmallow"
+    "presets_looks_b=Marshmallow",
+    "presets_looks_c=Balloons"
   ],
   "play": true,
   "discardUnsaved": true
