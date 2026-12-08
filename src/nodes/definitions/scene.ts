@@ -872,6 +872,18 @@ const GEOMETRY_PARAMETERS: ParameterSchema = {
     default: "",
     description: "Name of a material node. Empty = the default lambert material.",
   },
+  /*
+   * T2034b — THE GEOMETRY'S RENDER SWITCH, A VALUE (TouchDesigner's Render parameter on a
+   * Geometry COMP, Notch's Visible): the mechanism a value already had (`skip`, T1598b), for
+   * every draw a Render makes of this geometry. Bypass is the structural off.
+   */
+  visible: {
+    type: "boolean",
+    label: "Visible",
+    default: true,
+    description:
+      "T2034b: whether a Render draws this object this frame, and A VALUE: an expression, a cue or a preset turns it, and nothing is rebuilt. Off, it is in no picture: not the camera's, the mirror's, a Normal, Albedo, Depth or shadow matte output, and it casts no shadow, blocks no projector and encloses no ambient occlusion, whatever it draws (a Surface, Lines, instances, points, a beam). Nothing is moved or faded: its draws are not made, and the frame it is visible again it is drawn where its points are. What feeds it still runs (its kernels and simulations keep their state); to stop those too, bypass the Geometry, which rebuilds. Driven by an expression, any value but 0 is on: op('body1').chan.present draws a look only while a person is in that body's slot.",
+  },
   shadowOnly: {
     type: "boolean",
     label: "Shadow Only",
@@ -2407,6 +2419,8 @@ export const geometryNode: NodeDefinition = {
       ...(parameters["shadowOnly"] === true ? { castOnly: true as const } : {}),
       /* T1988b: on (the default) adds nothing, so every payload is the one it was. */
       ...(parameters["castShadows"] === false ? { castShadows: false as const } : {}),
+      /* T2034b: visible (the default) adds nothing. A number from an expression: 0 is off. */
+      ...(parameters["visible"] === false || parameters["visible"] === 0 ? { visible: false as const } : {}),
       ...(endpointPair === undefined ? {} : { endpoint: endpointPair }),
       /* T1581b: a mesh instance's tint, size, turn and group are already in its records
          (the resolve pass above), so none of them rides the payload for a draw to read twice. */
@@ -4217,9 +4231,10 @@ export const renderNode: NodeDefinition = {
         if (options.casters?.[geometryIndex] === false) return;
         const first = passes.length;
         sweepGeometry(geometry, geometryIndex);
-        if (options.reaches === undefined || options.reaches(geometry.payload)) return;
+        if (geometry.payload.visible !== false && (options.reaches === undefined || options.reaches(geometry.payload))) return;
         // Out of this sweep's reach this frame: every draw it just emitted is provably
         // empty. (A counted geometry's args dispatch is not a draw and is left alone.)
+        // T2034b: and a geometry that is not Visible this frame is in no sweep, by the same value.
         for (let index = first; index < passes.length; index += 1) {
           const pass = passes[index];
           if (pass !== undefined && pass.kind === "draw") passes[index] = { ...pass, skip: true };
@@ -4789,7 +4804,31 @@ export const renderNode: NodeDefinition = {
         ],
       ]),
     );
-    const emitGeometry = ({ payload, source }: { payload: GeometryPayload; source: string }, index: number, view: DrawView = mainView): void => {
+    /*
+     * T2034b — A GEOMETRY THAT IS NOT VISIBLE THIS FRAME: everything `emitVisibleGeometry` says
+     * of it is said as ever (the same passes, texts, bindings and diagnostics, so the plan is
+     * the one it has when visible), and every DRAW among them carries `skip`: the view's own
+     * and the layers'. A dispatch it brings (a counted draw's arguments, a Scatter's light
+     * pass) is not a draw and still runs (§T2035b).
+     */
+    const emitGeometry = (entry: { payload: GeometryPayload; source: string }, index: number, view: DrawView = mainView): void => {
+      if (entry.payload.visible !== false) {
+        emitVisibleGeometry(entry, index, view);
+        return;
+      }
+      const first = passes.length;
+      const layers = [...layerDraws.values()];
+      const layerFirst = layers.map((draws) => draws.length);
+      emitVisibleGeometry(entry, index, view);
+      for (let at = first; at < passes.length; at += 1) {
+        const pass = passes[at];
+        if (pass !== undefined && pass.kind === "draw") passes[at] = { ...pass, skip: true };
+      }
+      layers.forEach((draws, layer) => {
+        for (let at = layerFirst[layer] ?? 0; at < draws.length; at += 1) draws[at] = { ...(draws[at] as DrawPassDescriptor), skip: true };
+      });
+    };
+    const emitVisibleGeometry = ({ payload, source }: { payload: GeometryPayload; source: string }, index: number, view: DrawView = mainView): void => {
       /* T1414b: a shadow-only body is in the light sweeps above and in nothing the camera draws. */
       if (payload.castOnly === true) return;
       /* T1915b: the mirror picture draws a geometry again; what the Render says of it, it has said. */
@@ -5775,6 +5814,13 @@ export const renderNode: NodeDefinition = {
           clear: false,
         };
         passes.push(glassPass);
+      }
+      /* T2034b: a pane that is not Visible this frame refracts nothing; its draw is found by its id. */
+      for (const { payload, index } of transmissive) {
+        if (payload.visible !== false) continue;
+        const at = passes.findIndex((pass) => pass.id === `${nodeId}:glass:${index}`);
+        const pass = passes[at];
+        if (pass !== undefined && pass.kind === "draw") passes[at] = { ...pass, skip: true };
       }
     }
 

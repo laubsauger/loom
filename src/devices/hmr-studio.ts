@@ -6,6 +6,7 @@ import {
   writeBodyHeader,
 } from "../points/body-stream.ts";
 import {
+  DEFAULT_ABSENT_AFTER_MS,
   DEFAULT_PLAYOUT,
   GAP_PERIODS,
   PLAYOUT_HOLD,
@@ -148,6 +149,8 @@ export interface BodyChannels {
   readonly connected: number;
   readonly persons: number;
   readonly tracked: number;
+  /** T2034b: 1 while the node has a person to draw; 0 before anyone and once they have been missing longer than Absent After. */
+  readonly present: number;
   readonly trackId: number;
   readonly score: number;
   readonly ageMs: number;
@@ -184,7 +187,7 @@ export interface BodyChannels {
 }
 
 export const BODY_CHANNEL_NAMES: readonly (keyof BodyChannels)[] = [
-  "connected", "persons", "tracked", "trackId", "score", "ageMs", "frames", "generation", "intervalMs", "delayMs", "playout",
+  "connected", "persons", "tracked", "present", "trackId", "score", "ageMs", "frames", "generation", "intervalMs", "delayMs", "playout",
   "roomX", "roomY", "roomZ", "x", "y", "z",
   "arrivalMs", "arrivalJitterMs", "arrivalMaxMs", "pullMs", "decodeMs", "skipped", "skippedPerSec", "repeated", "senderClock", "transitMs", "transportMs", "hmrQueueMs",
   "heldFrames", "heldPerSec", "playedMs", "bodyAgeMs",
@@ -378,6 +381,15 @@ export function createHmrBodySession(options: {
    * back on the frame the playout shows it, not while the old pose still waits for it.
    */
   let goneSeq: number | undefined;
+  /**
+   * T2034b: the newest run of frames WITHOUT the chosen person: the newest sample's `seq` when
+   * it began, when their last sample arrived (`since`) and when the newest frame without them
+   * did (`until`), on the arrival clock. Facts only: how long counts as absent is the setting's
+   * at the moment it is asked (`absent`), so a take's frame stays a function of its time under
+   * any Absent After. Kept after they return, because the pose on screen is still the old one
+   * until the playout reaches their new sample; a later sample has a later `seq`.
+   */
+  let missed: { readonly seq: number; readonly since: number; readonly until: number } | undefined;
   let captureWanted = true;
   let lastTrackId: number | undefined;
   let score = 0;
@@ -527,6 +539,18 @@ export function createHmrBodySession(options: {
     return sum.map((value) => (vertices === 0 ? 0 : value / vertices)) as [number, number, number];
   };
 
+  /**
+   * T2034b — whether the pose on screen is of someone ABSENT: missing from every frame the
+   * stream sent for longer than Absent After, and the playout still standing on a sample from
+   * before they went. Nobody yet is absent too. A sample that came later is newer than `missed`,
+   * so the body is present on the frame the playout shows it, as Lost: Hide's `gone` is.
+   */
+  const absent = (): boolean => {
+    if (shown === undefined) return true;
+    if (missed === undefined || shown.to.seq > missed.seq || shown.moving) return false;
+    return missed.until - missed.since > (settings.absentAfterMs ?? DEFAULT_ABSENT_AFTER_MS);
+  };
+
   const shownGeneration = (): number => (shown === undefined ? generation : shown.to.generation);
 
   /** A sample's anchor, as its header carries it (f32, what the pose pass reads). */
@@ -615,6 +639,8 @@ export function createHmrBodySession(options: {
           goneSeq = seq;
           version += 1;
         }
+        // T2034b: a stall or a closed socket sends no frame, so it lengthens no absence either.
+        if (lastSampleAt !== undefined) missed = { seq, since: lastSampleAt, until: at };
         return;
       }
       if (faces === undefined) {
@@ -717,7 +743,7 @@ export function createHmrBodySession(options: {
     selection: () => selection,
     period: () => cadence.period(),
     configure(next) {
-      if (next.interpolate === settings.interpolate && next.delayMs === settings.delayMs && sameSmoothing(next.smoothing, settings.smoothing)) return;
+      if (next.interpolate === settings.interpolate && next.delayMs === settings.delayMs && sameSmoothing(next.smoothing, settings.smoothing) && next.absentAfterMs === settings.absentAfterMs) return;
       settings = next;
       version += 1;
     },
@@ -765,6 +791,7 @@ export function createHmrBodySession(options: {
         connected: open ? 1 : 0,
         persons,
         tracked: tracked ? 1 : 0,
+        present: absent() ? 0 : 1,
         trackId: lastTrackId ?? -1,
         score,
         ageMs: lastSampleAt === undefined ? 0 : now() - lastSampleAt,

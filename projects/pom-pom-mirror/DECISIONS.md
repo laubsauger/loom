@@ -199,6 +199,30 @@ Each entry has its date. Arithmetic that was not measured is marked as such.
 - Not checked: a third person on the live stream, recalling the presets in the app, the board on a
   phone, frame times.
 
+## A body nobody is in draws nothing (2026-12-08, T2034b)
+
+- Owner: on tracking loss the character should stop rendering, so a stale figure does not stand
+  frozen in front of the others.
+- Every Geometry that hangs on a body (50: 35 on `body_live`, 13 on `body_b`, 2 on `body_c`; found
+  from the wires by script) has Visible set to `op('<its body>').chan.present`. `present` is 0
+  before anyone has stood in the slot and once its person has been missing from the stream for
+  longer than Absent After; it does not fall on a dropout shorter than that. Absent After is 0.75 s
+  on all three bodies: longer than the tracker loses someone who is crossed in front of, short
+  enough that an empty figure is gone before it is read as one.
+- Nothing else changed: no bank, no look parameter, no slot rule. Lost stays Hold (within Absent
+  After the held pose is what should be seen). The stage, the floor and the cyc are not on a body.
+- What the body shed and left in the room goes with it too (`geometry_dust`, `geometry_grains`,
+  `geometry_leaves_fallen`, `geometry_fog`): they are wired to the body like the rest. Take their
+  Visible back to on if a floor of leaves should outlast the performer.
+- A hidden look's kernels still run (T2035b); its draws are not made. Nobody stays the cheaper
+  state for a performer who is not coming.
+- Checked by render (Take, 12 s, two people so Slot 2 is empty; Long_PomPom, Marshmallow and
+  Balloons on performers 1, 2 and 3; pictures looked at): the clump of balloons on the floor is
+  gone in Room and in Black Light, and each frame is byte-identical (`cmp`) to the frame with
+  performer 3 on Nobody, which is byte-identical to the frame of the file before this change.
+- Not checked: the live stream (a person walking out and back in the studio), a third person,
+  frame times on the studio box.
+
 ## Open
 
 - The list of fields HMR Studio does not yet provide has not been sent to that agent.

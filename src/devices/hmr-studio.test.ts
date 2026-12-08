@@ -655,3 +655,89 @@ describe("the stream asks the sender for as many people as its slots read (T2028
     await until(() => sender.pulls() === 3, "the retried pull", HMR_RETRY_MS + 1500);
   });
 });
+
+/**
+ * T2034b — `present`: whether there is a person for a look to be drawn on. A stage with three
+ * performers' looks and two people must not draw the third, and must not blink a look off each
+ * time the tracker loses someone for a few frames: so it is 0 for an empty slot, falls only
+ * after Absent After of frames WITHOUT the person, and rises with the picture, not before it.
+ */
+describe("the present channel: a person to draw, debounced by Absent After (T2034b)", () => {
+  const PERIOD = 31.25;
+  const person = (trackId: number, dx: number): FakePerson => ({ trackId, joints: JOINTS.map(([x, y, z]) => [x + dx, y, z] as const), vertices: quad().map(([x, y, z]) => [x + dx, y, z] as const) });
+  const sessionOf = (absentAfterMs: number) => {
+    const session = createHmrBodySession({ now: () => 0, playout: { interpolate: true, delayMs: 0, absentAfterMs } });
+    session.ready({ faces: new Uint32Array(QUAD_FACES), family: "test", coordinates: "studio-y-up" });
+    let index = 0;
+    /** One frame of the stream, a period after the last; `present` as the picture a delay (two periods) later reads it. */
+    const step = (persons: FakePerson[]): number => {
+      const bytes = encodeFakeMeshFrame(persons, { frameId: 100 + index });
+      session.frame(parseHmrMeshFrame(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer), index * PERIOD);
+      index += 1;
+      return at((index - 1) * PERIOD);
+    };
+    const at = (ms: number): number => {
+      session.present(ms);
+      return session.channels().present;
+    };
+    return { session, step, at, clock: () => (index - 1) * PERIOD };
+  };
+
+  it("is 0 in a slot nobody has stood in, however long the stream runs", () => {
+    const { step, session } = sessionOf(500);
+    expect(session.channels().present).toBe(0);
+    for (let index = 0; index < 40; index += 1) expect(step([])).toBe(0);
+  });
+
+  it("holds through a dropout shorter than Absent After, where tracked falls on the first missing frame", () => {
+    const { step, session } = sessionOf(500);
+    for (let index = 0; index < 4; index += 1) step([person(1, 0)]);
+    expect(session.channels()).toMatchObject({ present: 1, tracked: 1 });
+    // Three frames without them (a tracker's dropout), then back.
+    for (let index = 0; index < 3; index += 1) {
+      expect(step([])).toBe(1);
+      expect(session.channels().tracked).toBe(0);
+    }
+    expect(step([person(1, 0)])).toBe(1);
+  });
+
+  it("falls on the first frame that comes more than Absent After past the person's last sample, and not on the one that comes exactly then", () => {
+    const { step } = sessionOf(500);
+    for (let index = 0; index < 4; index += 1) step([person(1, 0)]);
+    // 500 ms is 16 periods: sixteen frames without them are not yet longer than Absent After.
+    for (let index = 1; index <= 16; index += 1) expect([index, step([])]).toEqual([index, 1]);
+    expect(step([])).toBe(0);
+    expect(step([])).toBe(0);
+  });
+
+  it("a stream that stops lengthens no absence: nobody left", () => {
+    const { step, at, session, clock } = sessionOf(500);
+    for (let index = 0; index < 4; index += 1) step([person(1, 0)]);
+    step([]);
+    // HMR Studio has nothing new (depth-empty) for five seconds: the pose is held, and present with it.
+    session.empty();
+    expect(at(clock() + 5000)).toBe(1);
+  });
+
+  it("rises on the frame the picture shows whoever takes the slot, not while the pose of the one who left still stands", () => {
+    const { step, at, clock } = sessionOf(500);
+    for (let index = 0; index < 4; index += 1) step([person(1, 0)]);
+    for (let index = 0; index < 20; index += 1) step([]);
+    // A newcomer two metres away: taken into the free slot on their fourth frame, a new motion.
+    for (let index = 0; index < 3; index += 1) expect(step([person(2, 2)])).toBe(0);
+    // Their first sample has arrived and is due a delay (two periods) later: until then the
+    // picture is still the old pose, and a look drawn now would be drawn on it.
+    expect(step([person(2, 2)])).toBe(0);
+    const arrived = clock();
+    expect(at(arrived + PERIOD)).toBe(0);
+    expect(at(arrived + 2 * PERIOD)).toBe(1);
+  });
+
+  it("is decided by the Absent After in force when it is read, so a take's frame is the same under a setting changed before or after it played", () => {
+    const { step, session, at, clock } = sessionOf(5000);
+    for (let index = 0; index < 4; index += 1) step([person(1, 0)]);
+    for (let index = 0; index < 20; index += 1) expect(step([])).toBe(1);
+    session.configure({ interpolate: true, delayMs: 0, absentAfterMs: 500 });
+    expect(at(clock())).toBe(0);
+  });
+});

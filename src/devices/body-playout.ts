@@ -80,17 +80,27 @@ export interface PlayoutSettings {
    * settings. A Body Mesh In's Smoothing is on unless it is switched off ({@link playoutFromParameters}).
    */
   readonly smoothing?: SmoothingSettings;
+  /**
+   * T2034b: how long (ms) the chosen person may be missing from a stream that keeps sending
+   * before the `present` channel reads 0 (Body Mesh In's Absent After). Absent: {@link DEFAULT_ABSENT_AFTER_MS}.
+   */
+  readonly absentAfterMs?: number;
 }
+
+/** T2034b: Body Mesh In's Absent After by default, in ms: longer than a tracker's dropout, short for a body nobody is in. */
+export const DEFAULT_ABSENT_AFTER_MS = 750;
 
 export const DEFAULT_PLAYOUT: PlayoutSettings = { interpolate: true, delayMs: 0 };
 
 /** A Body Mesh In's Interpolate and Delay (seconds), and its Smoothing (T1996b), as the playout reads them. */
 export function playoutFromParameters(parameters: Readonly<Record<string, unknown>>): PlayoutSettings {
   const delay = parameters["delay"];
+  const absentAfter = parameters["absentAfter"];
   return {
     interpolate: parameters["interpolate"] !== false,
     delayMs: typeof delay === "number" && Number.isFinite(delay) ? Math.max(0, delay) * 1000 : 0,
     smoothing: smoothingFromParameters(parameters),
+    absentAfterMs: typeof absentAfter === "number" && Number.isFinite(absentAfter) ? Math.max(0, absentAfter) * 1000 : DEFAULT_ABSENT_AFTER_MS,
   };
 }
 
