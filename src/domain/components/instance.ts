@@ -22,6 +22,22 @@ import { parseComponentNodeType } from "./component-type.ts";
 /** Key under which an instance's internal-parameter overrides live in `node.state`. */
 export const COMPONENT_OVERRIDES_STATE_KEY = "componentOverrides";
 
+/**
+ * T2040b (§V1050) — THE KEY OF A PUBLISHED SWITCH. A published BOOLEAN whose target is
+ * `{ nodeId, key: "@on" }` switches that internal node on and off PER INSTANCE: off is the
+ * node's bypass flag, set on this instance's copy of the definition before it is inlined
+ * (`applyInstance`), so the compiler's one mute/bypass splice prunes it and what only it
+ * reads (§V109). It is the spelling a Presets bank uses for the same thing at the root
+ * (`geometry_dust.@on`, §T1771b), and never a parameter of the node: nothing writes a value
+ * under this key. Several switches on one node AND: it is on only when each is.
+ */
+export const SWITCH_TARGET_KEY = "@on";
+
+/** Is this published target a switch (`@on`) and not a parameter of the node? */
+export function isSwitchTarget(target: { readonly key: string }): boolean {
+  return target.key === SWITCH_TARGET_KEY;
+}
+
 /** Key under which an internal node's lexical `parent.<key>` bindings live (§V81). */
 export const PARENT_BINDINGS_STATE_KEY = "parentBindings";
 

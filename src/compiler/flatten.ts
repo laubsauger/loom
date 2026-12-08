@@ -16,7 +16,7 @@ import type { ParameterMorphs } from "../domain/parameters/resolve.ts";
 import { NO_PAGES, type FlatteningReads, type InstanceChannelSource, type InstanceChannelSources, type InstancePage, type InstancePages } from "../domain/parameters/node-references.ts";
 import { NO_MORPHS, buildMorphIndex, type MorphIndexInput, type PublishedOrigin } from "../domain/presets/morph-index.ts";
 import { timelineCueProblems } from "../domain/presets/timeline-cues.ts";
-import { renumberedName, rewriteNodeNameReferences } from "../domain/graph/names.ts";
+import { isIndexableName, mentionsOf, renumberedName, rewriteNodeNameReferences } from "../domain/graph/names.ts";
 import { isPreviewablePortKind } from "../domain/graph/previewable.ts";
 import { effectiveParameterSchema, STORED_READ } from "../domain/parameters/resolve.ts";
 import { componentKey, isComponentKeyOf, isParameterSlot, parseComponentKey, storedStaticValue } from "../domain/parameters/slots.ts";
@@ -37,6 +37,7 @@ import {
   instanceOwnParameters,
   internalParameterPath,
   isComponentInstance,
+  isSwitchTarget,
   isComponentNodeType,
   parentBindResolver,
   parentScopeDrivers,
@@ -176,6 +177,12 @@ export interface FlattenedGraph extends FlatteningReads {
    * missing. Absent when there is none. (A LIST loses such a name in the flat graph itself.)
    */
   readonly dormantReferences?: ReadonlyMap<NodeId, ReadonlySet<string>>;
+  /**
+   * T2040b (§V1050): the flattened nodes a published switch (`@on`) of their instance aims
+   * at, on or off. Such a node's bypass is the show's OFF, as a bank-switched root node's is
+   * (§T1979b): the compile does not call it an incoherent bypass. Absent when there is none.
+   */
+  readonly switchedNodes?: ReadonlySet<NodeId>;
   /** True when at least one instance was inlined. */
   readonly changed: boolean;
   /**
@@ -241,6 +248,8 @@ function publishedOriginsFor(
     const origin = keyOrigins[published.key];
     if (origin === undefined) continue;
     for (const target of published.targets) {
+      // T2040b: a switch lands on no parameter, so no parameter takes its origin from it.
+      if (isSwitchTarget(target)) continue;
       const path = internalParameterPath(target.nodeId, target.key);
       if (!(path in own)) origins[path] = origin;
     }
@@ -532,6 +541,8 @@ export function flattenComponents(request: FlattenRequest): FlattenedGraph {
   const channelBoundaries: Array<{ id: string; type: string; outputType: PortType; mask: ChannelMask;
     inputs: Array<{ endpoint: FlatEndpoint; type: PortType }> }> = [];
   const publishedOrigins = new Map<NodeId, Readonly<Record<string, PublishedOrigin>>>();
+  /** T2040b: every flattened node a published switch of its instance aims at. */
+  const switchedNodes = new Set<NodeId>();
   /**
    * T1524b: each ROOT instance's published page as a schema, for the morph index — which
    * resolves a fade's ends on the instance and so must not depend on `request.registry`
@@ -560,6 +571,8 @@ export function flattenComponents(request: FlattenRequest): FlattenedGraph {
    * set, so a name the user can see is never the one renamed.
    */
   const usedNames = new Set<string>();
+  /** T2041b: the words of each node's parameters, for this flattening (nothing is written during one). */
+  const wordsOf = new Map<GraphNode["parameters"], ReadonlySet<string>>();
 
   const withUniqueNames = (level: GraphDocument): GraphDocument => {
     const levelLabels = new Set<string>();
@@ -583,8 +596,25 @@ export function flattenComponents(request: FlattenRequest): FlattenedGraph {
       // The level graph is the component DEFINITION's — shared by every instance — so
       // the rename works on a copy, never the definition.
       graph = structuredClone(level) as GraphDocument;
+      /*
+       * T2041b: which nodes can hold each name, read once for the level. Without it every
+       * rename walked every node of the level with the whole clause list: 160 names by 162
+       * nodes for each further instance of a large component, on every flattening (33 ms
+       * became 220 ms on a document with four). Read off `level`, whose nodes are the
+       * definition's own objects: every instance of one definition shares them, so its
+       * words are split once per flattening (`wordsOf`), and once per session where the
+       * definition is frozen (`mentionsOf`).
+       */
+      const holders = new Map<string, NodeId[]>(renames.map((rename) => [rename.oldName, []]));
+      for (const nodeId of Object.keys(level.nodes).sort()) {
+        const parameters = level.nodes[nodeId]!.parameters;
+        let words = wordsOf.get(parameters);
+        if (words === undefined) wordsOf.set(parameters, (words = mentionsOf(parameters)));
+        for (const word of words) holders.get(word)?.push(nodeId);
+      }
       for (const rename of renames) {
-        rewriteNodeNameReferences(graph, rename.oldName, rename.newName, { paths: false });
+        const only = isIndexableName(rename.oldName) ? holders.get(rename.oldName) : undefined;
+        rewriteNodeNameReferences(graph, rename.oldName, rename.newName, { paths: false, ...(only === undefined ? {} : { only }) });
         const node = graph.nodes[rename.nodeId];
         if (node !== undefined) graph.nodes[rename.nodeId] = { ...node, label: rename.newName };
       }
@@ -929,6 +959,20 @@ export function flattenComponents(request: FlattenRequest): FlattenedGraph {
 
       for (const path of applied.missing.channelMasks) diagnostics.push({ severity: "error", code: "component.channelMaskTargetMissing", nodeId: flatId,
         message: `Component channel mask override names missing internal node "${path}".` });
+      // T2040b (§V1050): the nodes this instance's switches aim at are OFF when bypassed, not
+      // mis-bypassed; and a switch that is written to move per frame is said, once, here.
+      for (const internalId of applied.switches.targeted) switchedNodes.add(flattenedNodeId(flatId, internalId));
+      for (const key of applied.switches.driven) {
+        report(
+          compilerDiagnostic(
+            "warning",
+            CompilerDiagnosticCode.componentParameterConflict,
+            `"${key}" switches nodes of "${label}" on and off, and it is written as an expression; a switch is read as the value the document holds, so it does not follow the expression.`,
+            { suggestion: "Set the switch to a fixed value. A Presets bank can write it; an expression cannot drive what the plan is made of." },
+          ),
+          flatId,
+        );
+      }
       // VN35: the instance is a graph of names; its own name, as written, is how a path enters it.
       scopes.set(flatId, { parent: input.prefix, label: authored, names: new Map() });
       const enclosing = scopes.get(input.prefix)?.names;
@@ -939,6 +983,7 @@ export function flattenComponents(request: FlattenRequest): FlattenedGraph {
         const authoredScope = keyScopes[publishedParameter.key] ?? input.prefix;
         pageScopes[publishedParameter.key] = authoredScope;
         for (const target of publishedParameter.targets) {
+          if (isSwitchTarget(target)) continue;
           projectedScopes[internalParameterPath(target.nodeId, target.key)] = authoredScope;
           for (const key of Object.keys(parameters)) {
             const component = parseComponentKey(key);
@@ -1201,6 +1246,7 @@ export function flattenComponents(request: FlattenRequest): FlattenedGraph {
     diagnostics,
     ...(compilerDefinitions.size === 0 ? {} : { compilerDefinitions }),
     ...(dormantReferences.size === 0 ? {} : { dormantReferences }),
+    ...(switchedNodes.size === 0 ? {} : { switchedNodes }),
     changed,
     instanceNodes,
     publishedOrigins,

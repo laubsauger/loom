@@ -57,6 +57,7 @@ export function synthesizeSourceReferenceEdges<G extends GraphDocument>(
   const diagnostics: RuntimeDiagnostic[] = [];
   let synthesized: Record<string, GraphEdge> | undefined;
   const names = nodeNames(graph);
+  let wiredInputs: Map<string, Set<string>> | undefined;
   for (const nodeId of Object.keys(graph.nodes).sort()) {
     const node = graph.nodes[nodeId];
     if (node === undefined) continue;
@@ -68,10 +69,17 @@ export function synthesizeSourceReferenceEdges<G extends GraphDocument>(
       const tokens = liveSourceReferenceTokens(spec, { id: nodeId, parameters: node.parameters }, graph.edges);
       if (tokens.length === 0) continue; // unnamed, or the name is dormant: nothing to synthesize
       if (dormant?.get(nodeId)?.has(spec.parameter) === true) continue; // §V1046: it names a node that is switched off
-      const wired = Object.values(graph.edges).find(
-        (edge) => edge.target.nodeId === nodeId && edge.target.portId === spec.input,
-      );
-      if (wired !== undefined) {
+      // T2043b: the wired inputs are read once, not once for every name. A scan of every
+      // edge per naming input was 26 ms of a 58 ms compile on a document with 233 Geometries.
+      if (wiredInputs === undefined) {
+        wiredInputs = new Map();
+        for (const edge of Object.values(graph.edges)) {
+          const ports = wiredInputs.get(edge.target.nodeId);
+          if (ports === undefined) wiredInputs.set(edge.target.nodeId, new Set([edge.target.portId]));
+          else ports.add(edge.target.portId);
+        }
+      }
+      if (wiredInputs.get(nodeId)?.has(spec.input) === true) {
         // A NAME-ONLY input that arrives wired as well (§V285, §V372): one link, one truth.
         diagnostics.push(
           compilerDiagnostic(

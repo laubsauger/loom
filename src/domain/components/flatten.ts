@@ -3,7 +3,7 @@ import type { GraphNode } from "../types/graph.ts";
 import type { NodeId } from "../types/ids.ts";
 import type { StoredParameter } from "../types/parameters.ts";
 import { formatComponentPath } from "../types/components.ts";
-import { internalParameterPath, parseDescendantParameterPath, readComponentInstance } from "./instance.ts";
+import { internalParameterPath, isSwitchTarget, parseDescendantParameterPath, readComponentInstance } from "./instance.ts";
 import { componentKey, componentNamesFor, parseComponentKey } from "../parameters/slots.ts";
 
 /**
@@ -41,6 +41,8 @@ export function internalParameterValues(
     if (value === undefined) continue;
     const components = componentNamesFor(published.definition);
     for (const target of published.targets) {
+      // T2040b: a switch is the node's bypass flag (`applyInstance`), never a value on it.
+      if (isSwitchTarget(target)) continue;
       const path = internalParameterPath(target.nodeId, target.key);
       values[path] = value;
       // A whole published vector/colour may carry independently animated channels.

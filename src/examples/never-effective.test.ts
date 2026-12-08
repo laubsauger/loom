@@ -61,31 +61,17 @@ const neverOrUnjudged = (diagnostic: RuntimeDiagnostic): boolean => {
 const FRAMES = [0, 1, 30] as const;
 
 /**
- * T2034b: the pom-pom show's Geometries that hang on a body, in name order. Each one's Visible
- * reads its live Body Mesh In's `present` (body_live, body_b by the `_b` names, body_c by the
- * `_c` names), so a look draws nothing for a slot nobody is in. Fifty names: one that joins the
- * show without its Visible is not on this list and is not a finding either, so the count is
- * what a reviewer checks against the file.
- */
-const POM_POM_FOLLOWS_PRESENT: readonly string[] = [
-  "geometry_balloons", "geometry_balloons_b", "geometry_balloons_body", "geometry_balloons_body_b", "geometry_balloons_body_c", "geometry_balloons_c",
-  "geometry_body", "geometry_body_b", "geometry_cables_hanging", "geometry_cables_tethered", "geometry_coat", "geometry_coat_b",
-  "geometry_dust", "geometry_dust_body", "geometry_filaments", "geometry_fog", "geometry_fog_body", "geometry_grains", "geometry_inner",
-  "geometry_leaves", "geometry_leaves_fallen", "geometry_marshmallow", "geometry_marshmallow_b", "geometry_nap", "geometry_nap_b",
-  "geometry_ribbons", "geometry_ribbons_body", "geometry_scalea", "geometry_scaleb", "geometry_sequins", "geometry_sequins_b",
-  "geometry_sequins_body", "geometry_sequins_body_b", "geometry_silk", "geometry_silk_body", "geometry_snippets_cut", "geometry_snippets_straight",
-  "geometry_spheres", "geometry_spheres_b", "geometry_spheres_glass", "geometry_spheres_glass_b", "geometry_spheres_glint", "geometry_spheres_glint_b",
-  "geometry_suit", "geometry_suit_body", "geometry_suit_pins", "geometry_velvet", "geometry_velvet_b", "geometry_voxels", "geometry_voxels_b",
-];
-
-/**
  * WHAT STILL WAITS AT A FRAME in a shipped document, by document and by the node's name.
  *
  * Each is a read of a channel a LIVE publisher supplies (a Person Mask's and a Matte's
  * `coverage` and `ready`, through the vision helper; T2030b: a live Body Mesh In's `roomX`
  * and `roomZ`, from HMR Studio's stream, which the show's Spot pad marks the performer
- * with; T2034b: its `present`, which the show's looks are drawn by), which no process without that publisher has. A strict render of these files stops
+ * with), which no process without that publisher has. A strict render of these files stops
  * on them, which is the truth about that render.
+ * T2034b, T2029b: the pom-pom show's looks are drawn by their body's `present`, and none of
+ * those reads waits: the Performer component takes the body's Info through its `info` socket
+ * and its `expression_generation` republishes `present` with a default of 1, so each of its 56
+ * Geometries reads a channel that always exists (drawn until a stream says nobody is there).
  * Held exactly, in both directions: a new one is a reference that resolves to nothing
  * here, and must be looked at before it ships (a misspelt channel reads the same way).
  */
@@ -93,7 +79,7 @@ const WAITING_AT_A_FRAME: Readonly<Record<string, readonly string[]>> = {
   "examples/E52-Presence.loom.json": ["level_wash parameter.reference.channel"],
   "examples/E53-Two-Cuts.loom.json": ["level_washC parameter.reference.channel", "level_washW parameter.reference.channel"],
   "examples/components/MatteCut.loom.json": ["cache_history parameter.reference.channel"],
-  "projects/pom-pom-mirror/pom-pom-mirror-show.loom.json": [...POM_POM_FOLLOWS_PRESENT.map((name) => `${name} parameter.reference.channel`), "xypad_spot parameter.reference.channel"],
+  "projects/pom-pom-mirror/pom-pom-mirror-show.loom.json": ["xypad_spot parameter.reference.channel"],
 };
 
 describe("no shipped document holds something that can never take effect (T1641b)", () => {

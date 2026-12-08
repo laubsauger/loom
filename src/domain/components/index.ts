@@ -27,10 +27,12 @@ export {
 export {
   COMPONENT_OVERRIDES_STATE_KEY,
   PARENT_BINDINGS_STATE_KEY,
+  SWITCH_TARGET_KEY,
   componentInstances,
   instanceDisplayNames,
   internalParameterPath,
   isComponentInstance,
+  isSwitchTarget,
   parseInternalParameterPath,
   readComponentInstance,
   readParentBindings,
