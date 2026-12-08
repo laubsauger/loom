@@ -67,7 +67,10 @@ requested size.
 browser enforces by dropping early frames; on the 120 Hz loop it handed the encoder 28.4
 to 29.9 frames a second, unevenly spaced. The pump opens the track at rate 0 and asks for
 a frame (`requestFrame()`) from the loop's own frames, one per frame interval with the
-remainder carried: 29.96 to 30.2 measured.
+remainder carried: 29.96 to 30.2 measured. Since 2026-12-08 (T2061b) a request is made
+per frame the loop DREW into the canvas, thinned to the Frame rate where the loop runs
+faster: asked on a clock of its own, two requests met one draw and the next draw met
+none wherever the loop's frames shifted a refresh against it.
 
 The publisher is a port of the studio's dependency-free `WhipPublish`: H.264 only,
 packetization mode 1; Opus for audio; `maxBitrate` on the sender;

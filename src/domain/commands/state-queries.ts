@@ -171,6 +171,14 @@ export interface RuntimeTimingSnapshot {
     readonly jitterMs: number | null;
     /** Frames that came more than 1.5 target intervals after the one before (a missed refresh at least). */
     readonly overBudget: number;
+    /** B333: the display's refresh period as the loop's pacing measured it, ms; null where nothing did (a timer loop, the first moments). */
+    readonly refreshMs: number | null;
+    /**
+     * B333: frames of the window by how many refreshes each stayed up: one, two, three, four
+     * or more. A loop holding its rate has every frame in the one or two counts either side of
+     * refresh rate / frame rate. Null without `refreshMs`.
+     */
+    readonly refreshes: readonly number[] | null;
     /** Main-thread time of a frame: values, encode, observers. */
     readonly cpuMs: TimingSpreadSnapshot | null;
     /** GPU extent of a frame, from timestamp queries; null where the device has none. */
@@ -233,6 +241,15 @@ export interface RuntimeTimingSnapshot {
       readonly bodyAgeMs: number | null;
       /** Frames of the stream that came without this node's person while it had a pose to hold. */
       readonly heldFrames: number;
+      /**
+       * T2060b: rendered frames, while the person was in the stream, drawn past the newest
+       * sample (`extrapolatedFrames`), on a pose that stood still or fell behind the frame's
+       * own clock by more than half a source period (`stalledFrames`: the stream came later
+       * than the delay covers), or on one that leapt ahead by as much (`jumpedFrames`).
+       */
+      readonly extrapolatedFrames: number;
+      readonly stalledFrames: number;
+      readonly jumpedFrames: number;
       readonly heldPerSec: number;
     }>;
   }>;
@@ -241,7 +258,9 @@ export interface RuntimeTimingSnapshot {
     readonly nodeId: string;
     readonly label: string;
     readonly state: string;
-    /** Frames asked of the canvas, handed to the encoder, encoded and sent, a second. */
+    /** T2061b: frames the render loop drew into the stream's canvas, a second. */
+    readonly drawnFps: number | null;
+    /** Frames asked of the canvas (one per frame drawn, thinned to the Frame rate), handed to the encoder, encoded and sent, a second. */
     readonly requestedFps: number | null;
     readonly sourceFps: number | null;
     readonly encodedFps: number | null;

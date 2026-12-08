@@ -73,7 +73,7 @@ describe("get_runtime_metrics ranks the nodes a frame is spent on", () => {
   it("hands on the provider's timing report beside the ranked nodes, and invents none where there is none", async () => {
     const timing: NonNullable<AgentRuntimeMetrics["timing"]> = {
       windowSeconds: 5,
-      render: { fps: 58, targetMs: 1000 / 60, intervalMs: { n: 290, p50: 16.7, p95: 33.4, max: 50 }, jitterMs: 16.7, overBudget: 12, cpuMs: null, gpuMs: null, gpuTimingLost: 0, topPasses: [] },
+      render: { fps: 58, targetMs: 1000 / 60, intervalMs: { n: 290, p50: 16.7, p95: 33.4, max: 50 }, jitterMs: 16.7, overBudget: 12, refreshMs: null, refreshes: null, cpuMs: null, gpuMs: null, gpuTimingLost: 0, topPasses: [] },
       bodies: [],
       whip: [],
     };

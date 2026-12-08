@@ -65,6 +65,39 @@ describe("frame pacing over a window of the timeline (T2032b)", () => {
     ]);
   });
 
+  // B333: "p95 50 ms" does not say whether a 30 fps frame on a 60 Hz display waited a refresh
+  // it should have had. Its length in refreshes does: two is the cadence, three is a stutter.
+  it("counts each frame's length in refreshes of the display the loop measured, and none where nothing measured one", () => {
+    const timeline = createFrameTimeline();
+    // 30 fps on a 59.94 Hz display (16.683 ms): two refreshes, with one frame of three, one of
+    // one after it, and one that waited five.
+    const refresh = 1000 / 59.94;
+    let at = 1000;
+    for (const refreshes of [2, 2, 3, 1, 2, 5, 2]) {
+      timeline.noteFrame(at);
+      at += refreshes * refresh + 0.4;
+    }
+    timeline.noteFrame(at);
+    // Nothing measured the display yet: no histogram, never a guess from the frame rate.
+    expect(framePacing(timeline.window(at + 1, 5000), 30)).toMatchObject({ refreshMs: null, refreshes: null });
+    timeline.noteRefresh(refresh);
+    const pacing = framePacing(timeline.window(at + 1, 5000), 30);
+    expect(pacing.refreshMs).toBe(refresh);
+    // One refresh, two, three, four or more.
+    expect(pacing.refreshes).toEqual([1, 4, 1, 1]);
+    // The spread beside it is still the intervals', in order of size.
+    expect(pacing.intervalMs?.max).toBeCloseTo(5 * refresh + 0.4, 3);
+  });
+
+  it("reaches the hub's own timeline: the refresh period told to the hub is the one the frames are counted in", () => {
+    const hub = createTelemetryHub();
+    hub.noteRefresh(8);
+    expect(hub.timeline!(60_000).refreshMs).toBe(8);
+    hub.noteRefresh(null);
+    expect(hub.timeline!(60_000).refreshMs).toBeNull();
+    hub.dispose();
+  });
+
   it("reaches the hub's own timeline: a frame's main-thread time noted on the hub is the one read back", () => {
     const hub = createTelemetryHub();
     hub.noteFrame(0);
