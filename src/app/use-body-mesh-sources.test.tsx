@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, renderHook, waitFor } from "@testing-library/react";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { useSyncExternalStore } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { graphOf, node } from "@domain/components/test-support.ts";
@@ -171,6 +171,132 @@ describe("a live Body Mesh In's channels in the app (T1943b)", () => {
       // before its frame's value channels exist, so it places with the Stage Point of the frame
       // before (the channel's help says so), and the first frame has none.
       expect(read.slice(1).map((entry) => entry.x)).toEqual([2.5, 5.5, 5.5]);
+      hook.unmount();
+    } finally {
+      runtime.dispose();
+    }
+  });
+});
+
+/**
+ * T2073b — A SLIDER WIRED TO ABSENT AFTER DRIVES IT, live, through the same pieces. The bug: the
+ * node's playout was read from the document's stored value, so `absentAfter` set to
+ * `op('slider_absent').chan.absent` stayed on its default and the slider did nothing, in silence.
+ *
+ * The stream: two people for four samples (31.25 ms apart), then the second (track 2, the one
+ * the node follows) missing from every sample up to 625 ms: gone 531.25 ms. With the slider at
+ * 2 s they are still here (`present` 1); at 0.2 s they are not (0). The slot's static value is
+ * 0.75 s, under which they would be here: what the old code showed wherever the slider stood.
+ */
+describe("a live Body Mesh In's playout driven by a slider (T2073b)", () => {
+  it("Absent After follows the slider while playing: present falls when it is moved under the time the person has been gone, and rises when it is moved back, on the session that was open", async () => {
+    vi.stubGlobal("WebSocket", SilentSocket);
+    const clock = { t: 0 };
+    vi.spyOn(performance, "now").mockImplementation(() => clock.t);
+    const graph = graphOf(
+      [
+        node(
+          "body",
+          "bodyMeshIn",
+          {
+            vertices: 4, triangles: 2, joints: "0:joint0 1:joint1 2:joint2", recenter: "off", delay: 0.0625, person: "track", trackId: 2,
+            absentAfter: { mode: "expression", bindings: { expression: { kind: "expression", source: "op('slider_absent').chan.absent" }, static: { kind: "static", value: 0.75 } } } as never,
+          },
+          { label: "body_live" },
+        ),
+        node("absent", "slider", { channel: "absent", value: 2, min: 0, max: 5 }, { label: "slider_absent" }),
+        node("geo", "geometry", { mode: "surface" }, { label: "geometry_body" }),
+        node("cam", "camera", { eye: [0, 0, 6], lookAt: [0, 0, 0] }, { label: "camera_front" }),
+        node("shot", "render", { scenes: "geometry_body", camera: "camera_front" }, { label: "render_shot" }),
+        node("out", "output", {}, { label: "output_main" }),
+        node("expr", "valueExpression", { defaults: "present = -1", expressions: "present = present" }, { label: "expression_present" }),
+      ],
+      {
+        e1: { id: "e1", source: { nodeId: "body", portId: "out" }, target: { nodeId: "geo", portId: "points" } },
+        e2: { id: "e2", source: { nodeId: "shot", portId: "out" }, target: { nodeId: "out", portId: "input" } },
+        e3: { id: "e3", source: { nodeId: "body", portId: "info" }, target: { nodeId: "expr", portId: "in" } },
+      },
+    );
+    const runtime = createAppRuntime({ identityStorage: null, document: testDocument({ name: "body-absent", graph, settings: testSettings({ outputResolution: { width: 4, height: 4 } }) }) });
+    const sources = new Map<string, MediaSource>();
+    const ids = bodySourceIdsFor("body");
+    const backend = {
+      registerMediaSource: (id: string, source: MediaSource) => {
+        sources.set(id, source);
+        return () => sources.delete(id);
+      },
+      // Every body buffer asked for the frame being rendered, as uploadExternalBuffers asks.
+      render: (_plan: CompiledExecutionPlan, inputs: FrameInputs) => {
+        for (const key of Object.keys(ids) as Array<keyof typeof ids>) sources.get(ids[key])?.currentFrame(inputs.frame);
+      },
+    } as unknown as LoomBackend;
+
+    const valuesRef: { resolver: ChannelResolver | undefined } = { resolver: undefined };
+    try {
+      const hook = renderHook(() => {
+        useSyncExternalStore(runtime.bus.store.subscribe, runtime.bus.store.getGraph);
+        const compile = useGraphCompile(runtime, TIER_B_CAPABILITIES);
+        const bodies = useBodyMeshSources(runtime, backend, compile.flatGraph, compile.compiled, {
+          channels: () => valuesRef.resolver,
+          flattening: () => runtime.flattened.current(),
+        });
+        const values = useValueGraph(runtime, bodies.resolver);
+        valuesRef.resolver = values.resolver;
+        return { bodies, values };
+      });
+      await waitFor(() => expect(sources.size).toBe(6));
+      const client = bodyMeshSessionsFor(runtime.bus).clients.get("body")!;
+      const session = client.session;
+      session.ready({ faces: new Uint32Array(FACES), family: "test", coordinates: "studio-y-up" });
+      for (let index = 0; index <= 20; index += 1) {
+        clock.t = index * 31.25;
+        const persons: FakePerson[] = [{ trackId: 1, joints: JOINTS, vertices: quad(0, 0) }];
+        if (index <= 3) persons.push({ trackId: 2, joints: JOINTS, vertices: quad(3, 0) });
+        const bytes = encodeFakeMeshFrame(persons, { frameId: 100 + index });
+        session.frame(parseHmrMeshFrame(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer), clock.t);
+      }
+
+      const driver = createFrameDriver({
+        backend,
+        transport: offlineTransport({ fps: 60, seed: 1, mode: "fixed-step" }),
+        pointer: createPointerSource(),
+        resolution: () => [4, 4],
+        onBeforeFrame: (inputs) => hook.result.current.values.evaluate(inputs),
+      });
+      driver.setPlan({} as CompiledExecutionPlan);
+      /** One frame at `at`: what the frame left `present` at (a picture parameter's read), and what the value node read through Info. */
+      const step = (at: number): { shown: unknown; wired: number | undefined } => {
+        clock.t = at;
+        driver.step();
+        return { shown: hook.result.current.bodies.resolver("body_live:present", {} as never), wired: hook.result.current.values.channels().get("expr")?.["present"] };
+      };
+      const move = async (value: number): Promise<void> => {
+        await act(async () => {
+          const result = await runtime.bus.execute(
+            "graph.applyPatch",
+            { baseRevision: runtime.bus.store.getRevision(), label: "Move slider", operations: [{ op: "setParameters", nodeId: "absent", parameters: { value } }] },
+            runtime.invocation,
+          );
+          expect(result.status).toBe("applied");
+        });
+      };
+
+      // The slider at 2 s: gone 531 ms is still here.
+      const long = [step(700), step(716)];
+      expect(long.map((entry) => entry.shown)).toEqual([1, 1]);
+      // Moved to 0.2 s while playing: absent, on the first frame after the move.
+      await move(0.2);
+      const short = [step(733), step(750)];
+      expect(short.map((entry) => entry.shown)).toEqual([0, 0]);
+      // A value node asks before its frame's value channels exist, so it reads the slider of the
+      // frame before: one frame late, as it reads a driven Stage Point (T2030b).
+      expect(short.map((entry) => entry.wired)).toEqual([1, 0]);
+      // And back: nothing latched.
+      await move(2);
+      expect([step(766), step(783)].map((entry) => entry.shown)).toEqual([1, 1]);
+      // On the client and the session that were open: no socket was dialled again for any of it.
+      expect(bodyMeshSessionsFor(runtime.bus).clients.get("body")).toBe(client);
+      expect(bodyMeshSessionsFor(runtime.bus).clients.get("body")!.session).toBe(session);
       hook.unmount();
     } finally {
       runtime.dispose();

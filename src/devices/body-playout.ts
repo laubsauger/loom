@@ -1,3 +1,7 @@
+import { resolveParameters, type ParameterRead } from "../domain/parameters/resolve.ts";
+import { isParameterSlot } from "../domain/parameters/slots.ts";
+import type { GraphNode } from "../domain/types/graph.ts";
+import type { NodeDefinition } from "../domain/types/node-definition.ts";
 import { BODY_SELECTOR_BYTES } from "../points/body-stream.ts";
 import { smoothingFromParameters, type SmoothingSettings } from "./body-smoothing.ts";
 
@@ -102,6 +106,30 @@ export function playoutFromParameters(parameters: Readonly<Record<string, unknow
     smoothing: smoothingFromParameters(parameters),
     absentAfterMs: typeof absentAfter === "number" && Number.isFinite(absentAfter) ? Math.max(0, absentAfter) * 1000 : DEFAULT_ABSENT_AFTER_MS,
   };
+}
+
+/** T2073b: the parameters {@link playoutFromParameters} reads. */
+export const PLAYOUT_PARAMETERS: readonly string[] = ["interpolate", "delay", "smoothing", "minCutoff", "beta", "dCutoff", "absentAfter"];
+
+/**
+ * T2073b — A PLAYOUT SETTING SOMETHING DRIVES, AT A FRAME. A Body Mesh In whose Absent After
+ * (or Delay, Interpolate, a Smoothing setting) is an expression has its playout read through
+ * the one parameter read path (`domain/parameters/resolve.ts`) with `read`, the frame's read as
+ * the host builds it; the host hands the answer to `configure` before it presents the frame.
+ * A slot that does not resolve keeps its static value, as any parameter does (the compile
+ * reports it). Undefined when every one of them is a plain value: the stored playout stands,
+ * and nothing is resolved.
+ */
+export function drivenPlayout(node: GraphNode, definition: NodeDefinition | undefined, read: () => ParameterRead): PlayoutSettings | undefined {
+  return playoutIsDriven(node.parameters) ? playoutFromParameters(resolveParameters(node, definition, read()).values) : undefined;
+}
+
+/** T2073b: one of the playout's parameters is not a plain value, so the stored playout is not the one to configure. */
+export function playoutIsDriven(parameters: Readonly<Record<string, unknown>>): boolean {
+  return PLAYOUT_PARAMETERS.some((key) => {
+    const stored = parameters[key];
+    return isParameterSlot(stored) && stored.mode !== "static";
+  });
 }
 
 /** 0 nothing yet; 1 between two samples; 2 extrapolating past the newest; 3 holding one sample. */

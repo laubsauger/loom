@@ -31,7 +31,7 @@ import {
   type BodyTopology,
   type HmrStudioClient,
 } from "@devices/hmr-studio.ts";
-import { playoutFromParameters, type PlayoutSettings } from "@devices/body-playout.ts";
+import { drivenPlayout, PLAYOUT_PARAMETERS, playoutFromParameters, playoutIsDriven, type PlayoutSettings } from "@devices/body-playout.ts";
 import { bodyTakeRequests, readTake, takeDeckFor, takeFacts, type BodyTake, type BodyTakeRequest } from "@devices/body-take.ts";
 import type { AppRuntime } from "./app-runtime.ts";
 import { bodyMeshSessionsFor, registerBodyMeshCommands, type BodyTakeSaved } from "./body-mesh-sessions.ts";
@@ -64,6 +64,11 @@ import { bodyMeshSessionsFor, registerBodyMeshCommands, type BodyTakeSaved } fro
  *    that reads them is evaluated before the frame's own value channels exist, so it sees a
  *    Stage Point another value node drives as of the frame before; a parameter of the picture
  *    reads this frame's. `roomX`, `roomY` and `roomZ` need no placement and are never late;
+ *  - T2073b: a playout setting an expression drives (Absent After on a slider, Delay, Interpolate,
+ *    Smoothing's) is read the same way and handed to the session, or the take's player, before
+ *    each frame is presented: for its buffers with this frame's channels, and for its channels,
+ *    which the value graph asks for first, with the channels of the frame before. A setting
+ *    that is a plain value is configured from the document, as it always was;
  *  - reports, per node, why it shows nothing: HMR Studio not answering, a protocol problem.
  *
  * T1922b — a node whose Source is Take opens no socket: its take is fetched (as a Mesh File
@@ -98,7 +103,8 @@ export function bodyMeshRequests(graph: GraphDocument, compiled: CompiledGraph |
       label: node.label ?? node.id,
       url: typeof url === "string" && url.trim() !== "" ? url.trim() : HMR_STUDIO_BRIDGE_URL,
       selection: selectionFromParameters(node.parameters),
-      playout: playoutFromParameters(node.parameters),
+      // T2073b: a driven setting starts from its static value; `configureAt` reads it per frame.
+      playout: playoutFromParameters(Object.fromEntries(PLAYOUT_PARAMETERS.map((key) => [key, storedStaticValue(node.parameters[key])]))),
       recordSeconds: typeof seconds === "number" && seconds > 0 ? seconds : 20,
     });
   }
@@ -170,6 +176,37 @@ export function useBodyMeshSources(
   const measured = useRef(new Map<string, Pick<BodyTopology, "vertices" | "triangles" | "joints">>());
   const documentIdentity = runtime.documentIdentity;
 
+  const readsRef = useRef(reads);
+  readsRef.current = reads;
+  /** T2073b: the nodes whose playout is being resolved now. An Absent After that reads its own node's channels reads them as they stand. */
+  const configuring = useRef(new Set<string>());
+  /**
+   * T2073b: a playout something drives, read at `frame` as the node's compile reads its
+   * parameters and handed to `configure` (the session's, or the take player's) before the
+   * frame is presented. Nothing to do for a node whose playout is plain values.
+   */
+  const configureAt = useCallback((nodeId: string, frame: FrameEvaluationInput | undefined, configure: (playout: PlayoutSettings) => void): void => {
+    const current = runtimeRef.current;
+    const flat = current.flattened.current().graph;
+    const node = flat.nodes[nodeId as keyof typeof flat.nodes];
+    if (frame === undefined || node === undefined || configuring.current.has(nodeId)) return;
+    configuring.current.add(nodeId);
+    try {
+      const playout = drivenPlayout(node, current.registry.get(node.type), () =>
+        parameterReadOptions({
+          graph: flat,
+          registry: current.registry,
+          frame,
+          channels: readsRef.current?.channels(),
+          flattening: readsRef.current?.flattening() ?? NO_FLATTENING,
+        }),
+      );
+      if (playout !== undefined) configure(playout);
+    } finally {
+      configuring.current.delete(nodeId);
+    }
+  }, []);
+
   useEffect(() => registerBodyMeshCommands(bus), [bus]);
 
   // T1922b: a finished recording goes to the browser's download; its end re-reads the problems.
@@ -211,23 +248,25 @@ export function useBodyMeshSources(
   }, [key, clients, sessions]);
 
   // The person and the playout asked for, each render: calls on the session, never a new socket.
+  // T2073b: a playout something drives is `configureAt`'s, each frame, and is left alone here.
   useEffect(() => {
+    const driven = (nodeId: string): boolean => playoutIsDriven(graph.nodes[nodeId as keyof typeof graph.nodes]?.parameters ?? {});
     for (const request of requests) {
       const session = clients.get(request.nodeId)?.session;
       session?.select(request.selection);
-      session?.configure(request.playout);
+      if (!driven(request.nodeId)) session?.configure(request.playout);
       sessions.recordings.set(request.nodeId, { seconds: request.recordSeconds, label: request.label });
     }
     for (const request of takeRequests) {
       const player = sessions.takes.get(request.nodeId);
       player?.select(request.selection);
-      player?.configure(request.playout);
+      if (!driven(request.nodeId)) player?.configure(request.playout);
     }
   });
 
   /** Registers a node's six sources, each offered only at the size the installed plan allocated. */
   const registerFeeds = useCallback(
-    (nodeId: string, feeds: Record<BodySourceKey, (frame?: object) => BodyFeed | undefined>): Array<() => void> => {
+    (nodeId: string, feeds: Record<BodySourceKey, (frame?: object) => BodyFeed | undefined>, configure: (playout: PlayoutSettings) => void): Array<() => void> => {
       if (backend === null) return [];
       const ids = bodySourceIdsFor(nodeId);
       return (Object.keys(feeds) as BodySourceKey[]).map((key) => {
@@ -235,6 +274,7 @@ export function useBodyMeshSources(
         const read = feeds[key];
         return backend.registerMediaSource(sourceId, {
           currentFrame: (rendering): MediaSourceFrame | undefined => {
+            configureAt(nodeId, rendering, configure);
             const frame = read(rendering);
             // Exactly the size the installed plan allocated, or not at all (see the module note).
             return frame !== undefined && sizesRef.current.get(sourceId) === frame.bytes.byteLength ? frame : undefined;
@@ -242,7 +282,7 @@ export function useBodyMeshSources(
         });
       });
     },
-    [backend],
+    [backend, configureAt],
   );
 
   useEffect(() => {
@@ -252,7 +292,7 @@ export function useBodyMeshSources(
       const client = clients.get(request.nodeId);
       const clock = clocks.current.get(request.nodeId);
       if (client === undefined || clock === undefined) continue;
-      unregisters.push(...registerFeeds(request.nodeId, bodySourceFeeds(client.session, clock)));
+      unregisters.push(...registerFeeds(request.nodeId, bodySourceFeeds(client.session, clock), (playout) => client.session.configure(playout)));
     }
     return () => {
       for (const unregister of unregisters) unregister();
@@ -293,7 +333,7 @@ export function useBodyMeshSources(
         opened.push({ nodeId: request.nodeId, release: () => player.release() });
         const timing = (): BodyTakeRequest["timing"] =>
           takeRequestsRef.current.find((entry) => entry.nodeId === request.nodeId)?.timing ?? request.timing;
-        unregisters.push(...registerFeeds(request.nodeId, player.feeds(timing)));
+        unregisters.push(...registerFeeds(request.nodeId, player.feeds(timing), (playout) => player.configure(playout)));
         measured.current.set(request.nodeId, takeFacts(take));
         changed();
       }
@@ -346,8 +386,6 @@ export function useBodyMeshSources(
     }
   }, [tick, key, takeKey, clients, bus, compiled]);
 
-  const readsRef = useRef(reads);
-  readsRef.current = reads;
   /** T2030b: the nodes whose placement is being resolved now. A Stage Point that reads its own node's `x` reads nothing. */
   const placing = useRef(new Set<string>());
   /** T2030b: the node's Recenter, Stage Point and Turn at `frame`, as its compile reads them. */
@@ -390,13 +428,16 @@ export function useBodyMeshSources(
       // T1943b: this frame presented first, on its buffers' clock (the value graph reads before the frame renders).
       const session = held.clients.get(live.nodeId)?.session;
       const clock = clocks.current.get(live.nodeId);
-      return session === undefined || clock === undefined ? undefined : bodyFrameChannels(session, clock)(context.frame, placement)[field];
+      if (session === undefined || clock === undefined) return undefined;
+      configureAt(live.nodeId, context.frame, (playout) => session.configure(playout));
+      return bodyFrameChannels(session, clock)(context.frame, placement)[field];
     }
     const player = take === undefined ? undefined : held.takes.get(take.nodeId);
     if (take === undefined || player === undefined) return undefined;
+    configureAt(take.nodeId, context.frame, (playout) => player.configure(playout));
     // The take at this frame's clock: the value graph reads it before the frame renders.
     return player.channelsFor(context.frame, take.timing, placement)[field];
-  }, []);
+  }, [configureAt]);
 
   const diagnostics = useMemo((): readonly RuntimeDiagnostic[] => {
     const found: RuntimeDiagnostic[] = [];

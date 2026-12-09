@@ -16,8 +16,14 @@ import {
   takeTimeAt,
   type BodyTake,
 } from "./body-take.ts";
+import { graphOf, node } from "../domain/components/test-support.ts";
+import { NO_FLATTENING, parameterReadOptions } from "../domain/parameters/index.ts";
+import { STORED_READ, resolveParameters } from "../domain/parameters/resolve.ts";
+import { authoredGraph } from "../domain/types/graph.ts";
+import { allNodeDefinitions } from "../nodes/definitions/index.ts";
+import { createNodeRegistry } from "../nodes/registry/registry.ts";
 import { BODY_HEADER_BYTES } from "../points/body-stream.ts";
-import { PLAYOUT_HOLD, createCadence } from "./body-playout.ts";
+import { PLAYOUT_HOLD, createCadence, drivenPlayout } from "./body-playout.ts";
 import { DEFAULT_SMOOTHING } from "./body-smoothing.ts";
 import { RETURN_SPEED_MPS, createHmrBodySession, createHmrStudioClient, type HmrStudioClient } from "./hmr-studio.ts";
 import { encodeFakeMeshFrame, startFakeHmrStudio, type FakeHmrStudio, type FakePerson } from "./hmr-studio.fixture.ts";
@@ -733,5 +739,91 @@ describe("nodes that play one take share its replay (T2028b)", () => {
     expect(newestX(other)).toBe(-6 / 4);
     other.release();
     expect(deck.replays()).toBe(0);
+  });
+});
+
+/**
+ * T2073b — A PLAYOUT SETTING SOMETHING DRIVES. The bug: Body Mesh In's Absent After (and Delay,
+ * Interpolate, Smoothing's settings) were read from the stored value, so an expression on one
+ * (`op('slider_absent').chan.absent`, a slider on the desk) was ignored and it stayed on its
+ * default, in silence. `drivenPlayout` reads them through the one parameter read path at a
+ * frame, and the host hands the answer to the take's player before it presents the frame.
+ *
+ * The take: track 1 in all 21 samples (31.25 ms apart), track 2 (the one the node follows) in
+ * the first four, then missing: at 650 ms they have been gone 531.25 ms.
+ */
+describe("a take whose playout something drives (T2073b)", () => {
+  const period = 31.25;
+  const registry = createNodeRegistry(allNodeDefinitions).view();
+  const timing = { speed: 1, offsetSeconds: 0, loop: false };
+  const gone = (): BodyTake => {
+    const recorder = createTakeRecorder({ startedAt: 0, source: "test", ready: READY });
+    for (let index = 0; index <= 20; index += 1) {
+      const persons: FakePerson[] = [{ trackId: 1, joints: JOINTS, vertices: quad(0, 0) }];
+      if (index <= 3) persons.push({ trackId: 2, joints: JOINTS, vertices: quad(3, 0) });
+      recorder.add({ kind: "frame", at: index * period, frame: frameOf(persons, undefined, { frameId: 100 + index }) });
+    }
+    return readTake(recorder.finish());
+  };
+  const reads = (source: string, value: number): never => ({ mode: "expression", bindings: { expression: { kind: "expression", source }, static: { kind: "static", value } } }) as never;
+  /** A document with the body and a slider, and the frame's read of it with the slider's channel at `slider` (undefined: nothing publishes it). */
+  const stage = (parameters: Record<string, unknown>) => {
+    const graph = authoredGraph(
+      graphOf([
+        node("body", "bodyMeshIn", { source: "take", take: "media/x.loomtake", takeLoop: false, person: "track", trackId: 2, ...parameters }, { label: "body_take" }),
+        node("absent", "slider", { channel: "absent", min: 0, max: 5 }, { label: "slider_absent" }),
+      ]),
+    );
+    const body = graph.nodes["body" as keyof typeof graph.nodes]!;
+    const read = (slider: number | undefined) => () =>
+      parameterReadOptions({ graph, registry, frame: undefined, channels: (name) => (name === "slider_absent:absent" ? slider : undefined), flattening: NO_FLATTENING });
+    return { graph, body, read };
+  };
+  const frame = { absTimeSeconds: 0.65 };
+
+  it("Absent After on a slider: the take's person, gone half a second, is absent with the slider under it and present with it over it, and moving it changes the answer on the same replay", () => {
+    const { graph, body, read } = stage({ absentAfter: reads("op('slider_absent').chan.absent", 0.75) });
+    const asked = bodyTakeRequests(graph.nodes)[0]!;
+    // What the host starts the player with: the slot's static value, under which they are still here.
+    expect(asked.playout.absentAfterMs).toBe(750);
+    const player = createTakePlayer(gone(), { selection: asked.selection, playout: asked.playout });
+    const session = player.session();
+    const presentAt = (slider: number): number => {
+      player.configure(drivenPlayout(body, registry.get(body.type), read(slider))!);
+      return player.channelsFor(frame, timing).present;
+    };
+    expect(player.channelsFor(frame, timing).present).toBe(1);
+    expect(presentAt(0.2)).toBe(0);
+    expect(presentAt(2)).toBe(1);
+    expect(presentAt(0.5)).toBe(0);
+    // Absent After is not the filter's: the take was not played again from its start for any of it.
+    expect(player.session()).toBe(session);
+  });
+
+  it("Delay on a channel is the delay the playout uses, not the stored one", () => {
+    const { graph, body, read } = stage({ person: "track", trackId: 1, delay: reads("op('slider_absent').chan.absent", 0) });
+    const asked = bodyTakeRequests(graph.nodes)[0]!;
+    const player = createTakePlayer(gone(), { selection: asked.selection, playout: asked.playout });
+    // Stored 0: two periods of the fitted cadence.
+    expect(player.channelsFor(frame, timing).delayMs).toBeCloseTo(2 * period, 6);
+    player.configure(drivenPlayout(body, registry.get(body.type), read(0.25))!);
+    expect(player.channelsFor(frame, timing).delayMs).toBe(250);
+  });
+
+  it("a setting that does not resolve keeps its static value, and the read says why, as for any parameter", () => {
+    const { body, read } = stage({ absentAfter: reads("op('slider_absent').chan.absent", 0.3) });
+    // Nothing publishes the channel (the slider is not evaluated here): 0.3 s, not the node's default of 0.75 s.
+    expect(drivenPlayout(body, registry.get(body.type), read(undefined))!.absentAfterMs).toBe(300);
+    const diagnostics = resolveParameters(body, registry.get(body.type), read(undefined)()).diagnostics;
+    expect(diagnostics.map((entry) => [entry.nodeId, entry.code])).toEqual([["body", "parameter.reference.channel"]]);
+    expect(diagnostics[0]!.message).toContain("absentAfter");
+  });
+
+  it("plain values are not resolved at all: the stored playout stands, as before", () => {
+    const { graph, body } = stage({ absentAfter: 0.4, delay: 0.05 });
+    let asked = 0;
+    expect(drivenPlayout(body, registry.get(body.type), () => ((asked += 1), STORED_READ))).toBeUndefined();
+    expect(asked).toBe(0);
+    expect(bodyTakeRequests(graph.nodes)[0]!.playout).toMatchObject({ absentAfterMs: 400, delayMs: 50 });
   });
 });
