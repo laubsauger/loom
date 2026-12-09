@@ -9,7 +9,7 @@ patchedDependencies:
     hash: xh5dy42iw5u23zofbzpxrbc42a
     path: patches/node-pty@1.1.0.patch
   vgpu@0.6.0:
-    hash: wzbpmq5ndne4oobhdn5q5g464a
+    hash: ujtrw6q2isjvry3uj4co3baupe
     path: patches/vgpu.patch
 
 importers:
@@ -96,7 +96,7 @@ importers:
         version: 2.1.9(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       vgpu:
         specifier: 0.6.0
-        version: 0.6.0(patch_hash=wzbpmq5ndne4oobhdn5q5g464a)
+        version: 0.6.0(patch_hash=ujtrw6q2isjvry3uj4co3baupe)
       zod:
         specifier: ^3.24.1
         version: 3.25.76
@@ -4780,7 +4780,7 @@ snapshots:
     dependencies:
       react: 19.2.8
 
-  vgpu@0.6.0(patch_hash=wzbpmq5ndne4oobhdn5q5g464a):
+  vgpu@0.6.0(patch_hash=ujtrw6q2isjvry3uj4co3baupe):
     dependencies:
       '@modelcontextprotocol/server': 2.0.0
       '@vgpu/adapter-mock': 0.6.0(@vgpu/adapter-node@0.6.0)
