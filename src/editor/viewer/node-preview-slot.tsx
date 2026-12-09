@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { useReactFlow } from "@xyflow/react";
 import type { NodeId } from "@domain/types/ids.ts";
-import { useNodeRuntime } from "@editor/graph-canvas/index.ts";
+import { useNodePreviewRuntime } from "@editor/graph-canvas/index.ts";
 import type { NodeRuntimeSource } from "@editor/graph-canvas/index.ts";
 import { DEFAULT_PREVIEW_LENS } from "@runtime/previews/index.ts";
 import { cx } from "@ui/cx.ts";
@@ -355,8 +355,8 @@ export function NodePreviewSlot({ nodeId, runtime, bounds, views, orbits, orbita
     };
   }, [bounds, flow, nodeId]);
 
-  const snapshot = useNodeRuntime(runtime, nodeId);
-  const preview = snapshot.preview;
+  // The preview alone: the node's numbers tick ten times a second and draw nothing here (T2082b).
+  const preview = useNodePreviewRuntime(runtime, nodeId);
 
   // Its own slice, like the runtime channel above: setting a lens on one node repaints that
   // node's slot and nothing else, and the store only notifies when a lens actually changed.

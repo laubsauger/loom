@@ -224,6 +224,22 @@ export function useNodeRuntime(source: NodeRuntimeSource, nodeId: NodeId): NodeR
 }
 
 /**
+ * T2082b — the node's PREVIEW alone (which output, its state, its size), for the slot that
+ * draws it. The store holds the same `preview` object while it says the same thing
+ * (`samePreview`), so a tick that moved only `gpuMs` returns the object this already has and
+ * the slot does not render: on a playing show that was ten renders a second of every node
+ * whose pass is timed.
+ */
+export function useNodePreviewRuntime(source: NodeRuntimeSource, nodeId: NodeId): NodeRuntimeSnapshot["preview"] {
+  const subscribe = useCallback(
+    (listener: () => void) => source.subscribe(nodeId, listener),
+    [source, nodeId],
+  );
+  const preview = useCallback(() => source.get(nodeId).preview, [source, nodeId]);
+  return useSyncExternalStore(subscribe, preview, preview);
+}
+
+/**
  * The half of a node's runtime slice that changes when something MOVED, not when a number
  * ticked — status, diagnostics, agent presence.
  *

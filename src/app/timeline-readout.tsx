@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import type { ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import type { FrameInputs } from "@domain/types/backend.ts";
 import type { FrameClockVerdict } from "@runtime/telemetry/frame-clock.ts";
 import { Tooltip } from "@ui/primitives/tooltip.tsx";
@@ -29,23 +29,46 @@ interface Sample {
   readonly timeSeconds: number;
 }
 
-export function TimelineReadout({ latestFrame, onSeek, endPoint, intervalMs = READOUT_INTERVAL_MS }: TimelineReadoutProps) {
-  const [sample, setSample] = useState<Sample | null>(null);
-  const [draft, setDraft] = useState<string | null>(null);
+/**
+ * T2082b — the sample both fields read, held OUTSIDE the readout's own state. As state of
+ * `TimelineReadout` each 10 Hz sample rendered the whole strip: the tooltip around the frame
+ * field (a Radix root, trigger, popper and presence) and whatever `endPoint` is. Each field
+ * subscribes to this instead and is the only thing a sample renders.
+ */
+interface SampleStore {
+  readonly subscribe: (listener: () => void) => () => void;
+  readonly get: () => Sample | null;
+  readonly set: (next: Sample) => void;
+}
 
-  useEffect(() => {
-    const tick = () => {
-      const frame = latestFrame();
-      if (frame === null) return;
-      setSample({
-        frameIndex: frame.frame.frameIndex,
-        timeSeconds: frame.frame.timeSeconds,
-      });
-    };
-    tick();
-    const timer = setInterval(tick, intervalMs);
-    return () => clearInterval(timer);
-  }, [intervalMs, latestFrame]);
+function createSampleStore(): SampleStore {
+  let sample: Sample | null = null;
+  const listeners = new Set<() => void>();
+  return {
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    get: () => sample,
+    set: (next) => {
+      if (sample !== null && sample.frameIndex === next.frameIndex && sample.timeSeconds === next.timeSeconds) return;
+      sample = next;
+      for (const listener of [...listeners]) listener();
+    },
+  };
+}
+
+/**
+ * The frame field. It is the tooltip's trigger, so what the tooltip hands its child (its
+ * pointer and focus handlers, `data-state`, the ref) arrives here as props and goes on the
+ * input; `onBlur` is the one both sides have.
+ */
+function FrameField({ samples, onSeek, onBlur, ...trigger }: ComponentProps<"input"> & {
+  readonly samples: SampleStore;
+  readonly onSeek: ((frameIndex: number) => void) | undefined;
+}) {
+  const sample = useSyncExternalStore(samples.subscribe, samples.get, samples.get);
+  const [draft, setDraft] = useState<string | null>(null);
 
   const commit = useCallback(() => {
     const text = draft;
@@ -56,7 +79,60 @@ export function TimelineReadout({ latestFrame, onSeek, endPoint, intervalMs = RE
     onSeek(parsed);
   }, [draft, onSeek]);
 
-  const shown = draft ?? (sample === null ? "" : String(sample.frameIndex));
+  return (
+    <input
+      {...trigger}
+      className={styles.input}
+      aria-label="Frame"
+      inputMode="numeric"
+      value={draft ?? (sample === null ? "" : String(sample.frameIndex))}
+      placeholder={EM_DASH}
+      readOnly={onSeek === undefined}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={(event) => {
+        commit();
+        onBlur?.(event);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          commit();
+          event.currentTarget.blur();
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          setDraft(null);
+          event.currentTarget.blur();
+        }
+      }}
+    />
+  );
+}
+
+function ElapsedTime({ samples }: { readonly samples: SampleStore }) {
+  const sample = useSyncExternalStore(samples.subscribe, samples.get, samples.get);
+  return (
+    <span className={styles.value} aria-label="Elapsed time">
+      {sample === null ? EM_DASH : `${sample.timeSeconds.toFixed(2)}s`}
+    </span>
+  );
+}
+
+export function TimelineReadout({ latestFrame, onSeek, endPoint, intervalMs = READOUT_INTERVAL_MS }: TimelineReadoutProps) {
+  const samples = useMemo(createSampleStore, []);
+
+  useEffect(() => {
+    const tick = () => {
+      const frame = latestFrame();
+      if (frame === null) return;
+      samples.set({
+        frameIndex: frame.frame.frameIndex,
+        timeSeconds: frame.frame.timeSeconds,
+      });
+    };
+    tick();
+    const timer = setInterval(tick, intervalMs);
+    return () => clearInterval(timer);
+  }, [intervalMs, latestFrame, samples]);
 
   return (
     <div className={styles.readout} role="group" aria-label="Timeline readout">
@@ -65,39 +141,45 @@ export function TimelineReadout({ latestFrame, onSeek, endPoint, intervalMs = RE
           {/* §V170 (as amended, VN71) on the surface, in one line: a seek JUMPS and feedback
               carries on, so nobody reads the frame as a replay from the start. */}
           <Tooltip label="Type a frame to seek — feedback carries on from where it is">
-            <input
-              className={styles.input}
-              aria-label="Frame"
-              inputMode="numeric"
-              value={shown}
-              placeholder={EM_DASH}
-              readOnly={onSeek === undefined}
-              onChange={(event) => setDraft(event.target.value)}
-              onBlur={commit}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  commit();
-                  event.currentTarget.blur();
-                } else if (event.key === "Escape") {
-                  event.preventDefault();
-                  setDraft(null);
-                  event.currentTarget.blur();
-                }
-              }}
-            />
+            <FrameField samples={samples} onSeek={onSeek} />
           </Tooltip>
         </div>
         {endPoint === undefined ? null : <><span className={styles.separator} aria-hidden="true">/</span>{endPoint}</>}
       </div>
 
       <div className={styles.field}>
-        <span className={styles.value} aria-label="Elapsed time">
-          {sample === null ? EM_DASH : `${sample.timeSeconds.toFixed(2)}s`}
-        </span>
+        <ElapsedTime samples={samples} />
       </div>
     </div>
   );
+}
+
+/**
+ * The clock's dot and its tooltip. Its props are the indicator's own three strings and the
+ * verdict's kind, so it renders when the clock's state changes and not with the fps figure
+ * beside it (T2082b: that was a Radix tooltip rendered ten times a second).
+ */
+const ClockDot = memo(function ClockDot({ kind, state, word, description }: {
+  readonly kind: string;
+  readonly state: string;
+  readonly word: string;
+  readonly description: string;
+}) {
+  return (
+    <Tooltip label={description}>
+      <span className={styles.clock} data-kind={kind} data-state={state}
+        data-testid="frame-clock-notice" role="status" aria-label={word}>
+        <span className={styles.dot} aria-hidden="true" />
+      </span>
+    </Tooltip>
+  );
+});
+
+/** Everything `TimelineMetrics` draws from a sample, as one comparable string. */
+function shown(sample: { readonly clock: FrameClockVerdict; readonly hasFrame: boolean }): string {
+  const indicator = frameClockIndicator(sample.clock);
+  const fps = !sample.hasFrame || sample.clock.kind === "paused" ? null : sample.clock.observedFps;
+  return [sample.clock.kind, indicator.state, indicator.word, indicator.description, fps === null ? "" : fps.toFixed(1)].join("\u0000");
 }
 
 /** Throughput and clock health belong with GPU/CPU timing, separate from position. */
@@ -109,7 +191,11 @@ export function TimelineMetrics({ latestFrame, frameClock, intervalMs = READOUT_
   const [sample, setSample] = useState<{ clock: FrameClockVerdict; hasFrame: boolean } | null>(null);
   const clock = sample?.clock ?? null;
   useEffect(() => {
-    const tick = () => setSample({ clock: frameClock(), hasFrame: latestFrame() !== null });
+    const tick = () => {
+      const next = { clock: frameClock(), hasFrame: latestFrame() !== null };
+      // The same reading as the last sample is the same state: nothing to render (T2082b).
+      setSample((previous) => (previous !== null && shown(previous) === shown(next) ? previous : next));
+    };
     tick();
     const timer = setInterval(tick, intervalMs);
     return () => clearInterval(timer);
@@ -118,12 +204,7 @@ export function TimelineMetrics({ latestFrame, frameClock, intervalMs = READOUT_
   const fps = !sample?.hasFrame || clock === null || clock.kind === "paused" ? null : clock.observedFps;
   return (
     <div className={styles.field}>
-      <Tooltip label={indicator.description}>
-        <span className={styles.clock} data-kind={clock?.kind ?? "paused"} data-state={indicator.state}
-          data-testid="frame-clock-notice" role="status" aria-label={indicator.word}>
-          <span className={styles.dot} aria-hidden="true" />
-        </span>
-      </Tooltip>
+      <ClockDot kind={clock?.kind ?? "paused"} state={indicator.state} word={indicator.word} description={indicator.description} />
       <span className={styles.label}>fps</span>
       <span className={styles.fps} aria-label="Frames per second">{fps === null ? EM_DASH : fps.toFixed(1)}</span>
     </div>

@@ -101,7 +101,13 @@ export function TimelineScrubber({
    * handler's starting point. Sampled at 10 Hz (§V16). The PLAYHEAD does not come from
    * here; see the animations below.
    */
-  const [frameIndex, setFrameIndex] = useState<number | null>(null);
+  /*
+   * T2082b: a REF, and the attribute is written on the track by the tick below. As state it
+   * rendered this strip ten times a second for as long as a document played: both range
+   * ends, the track's tooltip, and through `readout` the frame field and its tooltip, for
+   * one attribute nobody on screen reads.
+   */
+  const frameIndexRef = useRef<number | null>(null);
   const trackRef = useRef<HTMLDivElement | null>(null);
   const elapsedRef = useRef<HTMLDivElement | null>(null);
   const playheadRef = useRef<HTMLDivElement | null>(null);
@@ -202,7 +208,10 @@ export function TimelineScrubber({
   useEffect(() => {
     const tick = () => {
       const frame = latestFrame();
-      if (frame !== null) setFrameIndex(frame.frame.frameIndex);
+      if (frame !== null && frame.frame.frameIndex !== frameIndexRef.current) {
+        frameIndexRef.current = frame.frame.frameIndex;
+        trackRef.current?.setAttribute("aria-valuenow", String(frame.frame.frameIndex));
+      }
       sync();
     };
     tick();
@@ -297,7 +306,8 @@ export function TimelineScrubber({
     />
   );
 
-  const shownFrame = frameIndex;
+  // What a render of this strip writes: the value the tick last wrote, so React leaves the attribute alone.
+  const shownFrame = frameIndexRef.current;
   const seekable = onSeek !== undefined;
 
   return (
@@ -336,6 +346,7 @@ export function TimelineScrubber({
             cancelLiveSeek();
           }}
           onKeyDown={(event) => {
+            const frameIndex = frameIndexRef.current;
             if (onSeek === undefined || frameIndex === null) return;
             // Both directions go through `seek`, including forward. `stepFrame` would be
             // cheaper for +1 and would ALSO advance past the out point, which is a second
