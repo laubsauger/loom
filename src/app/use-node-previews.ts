@@ -509,8 +509,8 @@ export function useNodePreviews(inputs: NodePreviewInputs): void {
      *  - a NODE moved, was measured, or changed stacking (T1102) — the paint-order boxes.
      *    T1248: asked of the CANVAS (`nodeLayoutRevision`) rather than of the DOM, because
      *    reading the boxes to find out was 37 of the 48 ms a paused five seconds spent in
-     *    this tick. The read still happens on every tick that runs; it no longer happens on
-     *    the ones that do not.
+     *    this tick. T2052b: and of the ticks that run, only the first after the counter or
+     *    the pane moved reads them (`stackCache`).
      *  - a per-node store wrote without a render: the viewer's interest (T756), a slot's
      *    bounds (copy-on-write map, T892), a candidate's lens (T336) or orbit (T561).
      *
@@ -546,6 +546,8 @@ export function useNodePreviews(inputs: NodePreviewInputs): void {
       readonly orbits: ReadonlyArray<unknown>;
     }
     let lastStamp: TickStamp | null = null;
+    /** T2052b: the boxes the last read returned, and what they were read under. */
+    let stackCache: { readonly revision: number; readonly inputs: NodePreviewInputs; readonly boxes: ReadonlyArray<NodeStackBox> } | null = null;
     const sameBoxes = (a: ReadonlyArray<NodeStackBox>, b: ReadonlyArray<NodeStackBox>): boolean => {
       if (a.length !== b.length) return false;
       for (let index = 0; index < a.length; index += 1) {
@@ -635,7 +637,7 @@ export function useNodePreviews(inputs: NodePreviewInputs): void {
         }
       }
       /* T1248: the counter if the canvas offers one, and only then is the DOM read skipped
-         — the boxes are still read below, once, on every tick that is not quiet. */
+         — the boxes are read below, once per change of it (T2052b). */
       const layout = current.nodeLayoutRevision?.() ?? current.getNodeBoxes();
 
       // T1241 — nothing this tick reads has moved since the last one: see `TickStamp`.
@@ -660,7 +662,20 @@ export function useNodePreviews(inputs: NodePreviewInputs): void {
       };
       if (quiet(lastStamp, stamp)) return;
       lastStamp = stamp;
-      const stack = typeof layout === "number" ? current.getNodeBoxes() : layout;
+      /*
+       * T2052b: T1248 moved this read off the QUIET ticks, and a playing document has none
+       * (a cooked frame is a tick), so a show still paid a `querySelectorAll` and a walk of
+       * every node per frame: 1.5 % of its main thread. The boxes can only differ when the
+       * canvas says so or the pane rendered (the two things the stamp already takes for
+       * "the layout moved"), so the read is kept until one of them does.
+       */
+      let stack: ReadonlyArray<NodeStackBox>;
+      if (typeof layout !== "number") stack = layout;
+      else if (stackCache !== null && stackCache.revision === layout && stackCache.inputs === current) stack = stackCache.boxes;
+      else {
+        stack = current.getNodeBoxes();
+        stackCache = { revision: layout, inputs: current, boxes: stack };
+      }
 
       /*
        * T1102 — the DOM's stacking order, in screen rects, once per tick.

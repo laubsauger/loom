@@ -1872,6 +1872,62 @@ describe("the tick skips itself when nothing it reads has moved (T1241)", () => 
       t.dispose();
     });
 
+    /*
+     * T2052b — T1248 saved the read on the QUIET ticks, and a playing document has none:
+     * every cooked frame is a tick that runs. On the live show that was a
+     * `querySelectorAll` and a walk of every node per frame, for boxes that had not moved.
+     */
+    it("a PLAYING document reads the boxes once, not once per cooked frame", () => {
+      const t = mount({ withLayoutSignal: true });
+      t.ticks(1);
+      const before = t.boxReads();
+      for (let frame = 0; frame < 100; frame += 1) {
+        t.status.framesSubmitted += 1;
+        t.ticks(1);
+      }
+      // It did tick a hundred times: a tick that stopped running would also read nothing.
+      expect(t.presents).toHaveLength(101);
+      expect(t.boxReads()).toBe(before);
+      t.dispose();
+    });
+
+    it("while it plays, a moved node and a re-rendered pane are each read once, and the tile follows the new stack", () => {
+      const front = { nodeId: "front" as never, x: 100, y: 0, width: 400, height: 400 };
+      const n1 = { nodeId: "n1" as never, x: 0, y: 0, width: 200, height: 160 };
+      const t = mount({ withLayoutSignal: true });
+      t.setBoxes([n1]);
+      t.bumpLayout();
+      const play = (count: number): void => {
+        for (let frame = 0; frame < count; frame += 1) {
+          t.status.framesSubmitted += 1;
+          t.ticks(1);
+        }
+      };
+      play(3);
+      /** Where the last frame let n1's tile paint: undefined is everywhere. */
+      const clip = () => t.presents.at(-1)?.composite.find((tile) => tile.ref.nodeId === "n1")?.clip;
+      expect(t.presents.at(-1)?.composite).toHaveLength(1);
+      expect(clip()).toBeUndefined();
+      const before = t.boxReads();
+
+      // A node dropped in front of the tile: the canvas says so, the boxes are read once
+      // more, and the tile gives up the part the node covers.
+      t.setBoxes([n1, front]);
+      t.bumpLayout();
+      play(5);
+      expect(t.boxReads()).toBe(before + 1);
+      expect(clip()?.length ?? 0).toBeGreaterThan(0);
+
+      // The document moved it away again (an undo re-renders the pane and raises no node
+      // change): a render of the pane is the other thing that invalidates the boxes.
+      t.setBoxes([n1]);
+      t.rerender({ identity: "document-under-test" });
+      play(5);
+      expect(t.boxReads()).toBe(before + 2);
+      expect(clip()).toBeUndefined();
+      t.dispose();
+    });
+
     it("moving a box WITHOUT the signal changes nothing — the canvas is the source of truth", () => {
       /*
        * The trade this row makes, stated as a test rather than left implicit. With the signal
