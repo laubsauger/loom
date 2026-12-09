@@ -19,6 +19,7 @@ import { useKeymapPane } from "@editor/keymap/pane.ts";
 import { LaneList } from "./lane-list.tsx";
 import type { NodeRegistryView } from "@nodes/registry/registry.ts";
 import type { ParameterDragPayload } from "@ui/controls/parameter-drag-context.ts";
+import { isElementVisible } from "@ui/hooks/use-visible-subscribe.ts";
 import { laneDropOperations } from "../parameter-drag/lane-drop.ts";
 import { RULER_HEIGHT, frameAtX, paintTimeline, type DrawLane } from "./timeline-draw.ts";
 import {
@@ -160,16 +161,29 @@ export function TimelinePane(props: TimelinePaneProps) {
 
   // The playhead: a 10 Hz sample of the last rendered frame (§V16).
   const playhead = useRef<number | null>(null);
+  /*
+   * T2052b: a pane in a tab that is not selected stays mounted (§V96), and this one went on
+   * sampling, re-rendering and repainting a canvas with no box, every display frame of a
+   * show. `unseen` is the sample's answer to "can anybody see this pane" (the one rule,
+   * `isElementVisible`), asked at the sample's rate and never per frame; while it holds,
+   * the sample sets no state and the playing loop paints nothing. The canvas's resize
+   * observer samples too, and a pane that is shown again gets its size in that same
+   * callback, so its first painted frame is current.
+   */
+  const unseen = useRef(false);
+  const sample = useCallback(() => {
+    const pane = paneRef.current;
+    unseen.current = pane !== null && !isElementVisible(pane);
+    if (unseen.current) return;
+    const inputs = latestFrame();
+    playhead.current = inputs === null ? null : playheadTicks(inputs.frame);
+    setFrame(inputs === null ? null : inputs.frame.frameIndex);
+  }, [latestFrame]);
   useEffect(() => {
-    const sample = () => {
-      const inputs = latestFrame();
-      playhead.current = inputs === null ? null : playheadTicks(inputs.frame);
-      setFrame(inputs === null ? null : inputs.frame.frameIndex);
-    };
     sample();
     const timer = setInterval(sample, SAMPLE_MS);
     return () => clearInterval(timer);
-  }, [latestFrame]);
+  }, [sample]);
 
   const width = (): number => canvasRef.current?.clientWidth ?? 0;
   const curveHeight = (): number => Math.max(1, (canvasRef.current?.clientHeight ?? 0) - RULER_HEIGHT);
@@ -198,9 +212,11 @@ export function TimelinePane(props: TimelinePaneProps) {
     if (!playing || typeof requestAnimationFrame === "undefined") return;
     let handle = 0;
     const tick = () => {
-      const inputs = latestFrame();
-      playhead.current = inputs === null ? null : playheadTicks(inputs.frame);
-      paint();
+      if (!unseen.current) {
+        const inputs = latestFrame();
+        playhead.current = inputs === null ? null : playheadTicks(inputs.frame);
+        paint();
+      }
       handle = requestAnimationFrame(tick);
     };
     handle = requestAnimationFrame(tick);
@@ -208,17 +224,21 @@ export function TimelinePane(props: TimelinePaneProps) {
   }, [latestFrame, paint, playing]);
   // Follow-playhead paging.
   useEffect(() => {
-    if (!follow || playhead.current === null) return;
+    // A canvas with no width has no page to turn: every tick is past its end (T2052b).
+    if (!follow || playhead.current === null || width() === 0) return;
     const next = followPage(view, width(), playhead.current);
     if (next !== view) setView(next);
   }, [follow, frame, view]);
   useEffect(() => {
     const canvas = canvasRef.current;
     if (canvas === null || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => paint());
+    const observer = new ResizeObserver(() => {
+      sample();
+      paint();
+    });
     observer.observe(canvas);
     return () => observer.disconnect();
-  }, [paint]);
+  }, [paint, sample]);
 
   // ── Writes ─────────────────────────────────────────────────────────────────────────
 

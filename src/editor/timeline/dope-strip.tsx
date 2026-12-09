@@ -7,6 +7,7 @@ import type { InvocationContext } from "@domain/types/commands.ts";
 import type { GraphDocument } from "@domain/types/graph.ts";
 import type { NodeId } from "@domain/types/ids.ts";
 import type { GraphPatchOperation } from "@domain/types/patch.ts";
+import { readToken } from "@ui/token-reads.ts";
 import { DOPE_ROW_HEIGHT, dopeHit, dopeRows, refsAtTicks, retimeColumns } from "./dope-sheet.ts";
 import { beginGesture, type GestureWriter } from "./gesture-writer.ts";
 import { snapTicks, type KeyRef, type SnapMode } from "./timeline-edits.ts";
@@ -64,7 +65,7 @@ export function DopeStrip(props: DopeStripProps) {
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     context.fillStyle = tokenColour(canvas, "bg-panel");
     context.fillRect(0, 0, width, height);
-    context.font = `9px ${getComputedStyle(canvas).getPropertyValue("--font-mono").trim() || "monospace"}`;
+    context.font = `9px ${readToken(canvas, "--font-mono") || "monospace"}`;
     context.textBaseline = "middle";
     rows.forEach((row, index) => {
       const middle = index * DOPE_ROW_HEIGHT + DOPE_ROW_HEIGHT / 2;

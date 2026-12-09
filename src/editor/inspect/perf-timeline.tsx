@@ -3,6 +3,7 @@ import type { TelemetrySource, TimelineWindow } from "@runtime/telemetry/index.t
 import { EnumField } from "@ui/controls/enum-field.tsx";
 import { Button } from "@ui/primitives/button.tsx";
 import { useVisibleSubscribe } from "@ui/hooks/use-visible-subscribe.ts";
+import { readToken } from "@ui/token-reads.ts";
 import styles from "./inspect.module.css";
 
 /**
@@ -153,10 +154,8 @@ export function describeAt(window: TimelineWindow, fraction: number): string {
   return `${head} · GPU ${formatNumber(sample.gpuMs)} ms${top === "" ? "" : ` (${top})`}`;
 }
 
-/** Token values, read from the canvas's own computed style (§V17: no literal colours). */
-function token(element: HTMLElement, name: string): string {
-  return getComputedStyle(element).getPropertyValue(name).trim();
-}
+/** Token values, as the canvas's own style computes them (§V17: no literal colours), asked of the DOM once per theme change (T2052b). */
+const token = readToken;
 
 function paint(element: HTMLCanvasElement, window: TimelineWindow, fps: number): void {
   const ratio = element.ownerDocument.defaultView?.devicePixelRatio ?? 1;
