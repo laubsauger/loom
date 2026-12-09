@@ -1,8 +1,125 @@
+diff --git a/dist/bind-cache.js b/dist/bind-cache.js
+index 3819e62f45ed5cad6b92f0e28cc24891624918cb..20b114eaee74b8b5252ffaee1d40a2172448536e 100644
+--- a/dist/bind-cache.js
++++ b/dist/bind-cache.js
+@@ -7,6 +7,7 @@ export const CAPTURE_PAGE_KIND = "uniform-page";
+  * draw order. Evicting an entry never invalidates a bind group already encoded into a command or bundle.
+  */
+ export const MAX_OWNER_ENTRIES = 64;
++/** shaderloom patch (T2053b): no longer enforced; a captured entry is bounded by its page (see `getOrCreate`). */
+ export const MAX_CAPTURE_VARIANTS = 16;
+ class CacheEntry {
+     cache;
+@@ -62,7 +63,7 @@ export function createBindGroupCache() {
+                 return existing.bindGroup;
+             }
+             const capture = bindings.some(({ key }) => isCapturedRange(key));
+-            const entry = new CacheEntry(state, new WeakRef(shard), group, layout, key, capture, factory());
++            const entry = new CacheEntry(state, new WeakRef(shard), group, layout, key, capture, creation ? creation(factory) : factory());
+             entries.set(key, entry);
+             shard.lru.set(entry, true);
+             entry.record = state.lifetime.register(entry, dependencies.map(baseIdentityKey));
+@@ -71,11 +72,16 @@ export function createBindGroupCache() {
+                 if (!variants)
+                     shard.captures.set(group, variants = new Map());
+                 variants.set(entry, true);
+-                if (variants.size > MAX_CAPTURE_VARIANTS)
+-                    removeEntry(state, leastRecent(variants));
++                shard.captured = (shard.captured ?? 0) + 1;
+             }
+-            if (shard.lru.size > MAX_OWNER_ENTRIES)
+-                removeEntry(state, leastRecent(shard.lru));
++            // shaderloom patch (T2053b): the count bounds the entries that name no captured range, and
++            // only those. A captured entry is bounded by its page instead (frame-uniforms.js
++            // `release`). A consumer encoded N times a frame owns N captured ranges of each page it is
++            // captured into, twice that when it reads a ping-pong: a kernel of 12 steps is 24 bind
++            // groups a page, so 16 variants per group (and 64 entries per owner) evicted what the next
++            // frame binds, and every one of them was created again, every frame.
++            else if (shard.lru.size - (shard.captured ?? 0) > MAX_OWNER_ENTRIES)
++                removeEntry(state, leastRecentFixed(shard.lru));
+             return entry.bindGroup;
+         },
+         marker(resource, identity, subscribe) {
+@@ -142,13 +148,29 @@ export function bindGroupCacheTestState(cache) {
+         trackedEntries() { return lifetime.liveTargets().filter((target) => target instanceof CacheEntry).length; },
+     };
+ }
+-function leastRecent(entries) {
++function leastRecentFixed(entries) {
+     let oldest;
+     for (const entry of entries.keys())
+-        if (!oldest || entry.used < oldest.used)
++        if (!entry.capture && (!oldest || entry.used < oldest.used))
+             oldest = entry;
+     return oldest;
+ }
++/**
++ * shaderloom patch (T2053b): while `run` executes, every bind group a cache has to CREATE is created
++ * through `create`, which is how a frame's dispatch keeps its device error scope around the one call
++ * that can fail outside the encoder (createBindGroup) without opening a scope when the cache hits.
++ */
++let creation;
++export function withBindGroupCreation(create, run) {
++    const outer = creation;
++    creation = create;
++    try {
++        return run();
++    }
++    finally {
++        creation = outer;
++    }
++}
+ /** Compound key of a bind group's binding identities, in binding order. */
+ export function bindGroupKeyOf(bindings) {
+     keyBuilds++;
+@@ -181,7 +203,8 @@ function removeEntry(state, entry) {
+     entries.delete(entry.key);
+     shard.lru.delete(entry);
+     const variants = entry.capture ? shard.captures.get(entry.group) : undefined;
+-    variants?.delete(entry);
++    if (variants?.delete(entry))
++        shard.captured -= 1;
+     if (variants?.size === 0)
+         shard.captures.delete(entry.group);
+     if (entries.size === 0)
 diff --git a/dist/compute.js b/dist/compute.js
-index 858c08e..6de765c 100644
+index 858c08e9fd6753b1244d0da3231157ae3665718f..ba33414153fe73b11a4c94973826b9bb9b7ca490 100644
 --- a/dist/compute.js
 +++ b/dist/compute.js
-@@ -183,13 +183,25 @@ export class ComputePipeline {
+@@ -1,5 +1,6 @@
+ import { FRAME_COMPUTE } from "./frame-protocols.js";
+-import { deliverOperations, operationError, validateOperation } from "./native-validation.js";
++import { deliverOperations, operationError, unscopedOperation, validateOperation } from "./native-validation.js";
++import { withBindGroupCreation } from "./bind-cache.js";
+ import { submittedWorkDone } from "./claim-validation.js";
+ import { entryMetadata } from "./entry-metadata.js";
+ import { createBindGroupCache } from "./bind-cache.js";
+@@ -151,6 +152,24 @@ export class ComputePipeline {
+         validateComputeWorkgroupState(this.label, state);
+         const pipeline = state.pipelines.getSync(state.key, () => state.device.gpu.createComputePipeline(state.descriptor), this.#context(state, "dispatch"));
+         const origin = state.pipelines.failure(state.key);
++        // shaderloom patch (T2053b): inside a frame (`capture`), the dispatch opens a device error scope
++        // only around a bind group it has to CREATE, the one call here that answers outside the
++        // encoder; a frame whose bind groups are all cached opens none. The encoder calls are the
++        // frame's to scope, at finish(). A one-shot dispatch() keeps upstream's scope.
++        if (capture) {
++            const where = `${this.label}.dispatch`;
++            unscopedOperation(validations, where, () => {
++                const bindings = withBindGroupCreation(factory => validateOperation(state.device, validations, where, factory, () => origin), () => state.setCore.bindGroups(capture));
++                pass.setPipeline(pipeline);
++                for (const binding of bindings)
++                    pass.setBindGroup(binding.group, binding.bindGroup, binding.offsets);
++                if (indirect)
++                    pass.dispatchWorkgroupsIndirect(indirect.buffer, indirect.offset);
++                else
++                    pass.dispatchWorkgroups(x, y ?? 1, z ?? 1);
++            }, () => origin);
++            return;
++        }
+         validateOperation(state.device, validations, `${this.label}.dispatch`, () => {
+             const bindings = state.setCore.bindGroups(capture);
+             pass.setPipeline(pipeline);
+@@ -183,13 +202,25 @@ export class ComputePipeline {
                  continue;
              if (!buckets.has(buffer))
                  buckets.set(buffer, []);
@@ -30,7 +147,7 @@ index 858c08e..6de765c 100644
          }
      }
 diff --git a/dist/draw.d.ts b/dist/draw.d.ts
-index a008f07..17f5dcc 100644
+index a008f07f8f6f9c2f1e56fd6864a59d23df728bce..17f5dccfe74dcdcccc6f62ae7dc11385a6be189a 100644
 --- a/dist/draw.d.ts
 +++ b/dist/draw.d.ts
 @@ -231,7 +231,7 @@ export declare class InternalDraw implements Draw {
@@ -43,7 +160,7 @@ index a008f07..17f5dcc 100644
      compileSync(target?: CompileTarget): this;
      pipelineFor(target: Target | TargetSignature): GPURenderPipeline | undefined;
 diff --git a/dist/draw.js b/dist/draw.js
-index 00f836c..946bf55 100644
+index 00f836c7e7b538af22aa525d42cf0c7eab271630..946bf552f77d220fb260038411c6980c2195b750 100644
 --- a/dist/draw.js
 +++ b/dist/draw.js
 @@ -250,14 +250,19 @@ export class InternalDraw {
@@ -69,7 +186,7 @@ index 00f836c..946bf55 100644
              pass.setBlendConstant(state.blendConstant);
          // Explicit ref always emits — even 0, which restores the pass default after an earlier draw changed it.
 diff --git a/dist/frame-protocols.d.ts b/dist/frame-protocols.d.ts
-index e96011c..4b8b576 100644
+index e96011c321b7f7c2d2c92f2c977fb31d4d7ce296..4b8b576913a1f16155b226755c90ec5ecd53ed60 100644
 --- a/dist/frame-protocols.d.ts
 +++ b/dist/frame-protocols.d.ts
 @@ -28,10 +28,12 @@ import type { Target } from "./target.ts";
@@ -87,42 +204,79 @@ index e96011c..4b8b576 100644
      writesDepth(): boolean;
      /** Names of the stencil ops that can write, empty when none — rejected by a `depthReadOnly` pass on a stencil format. */
 diff --git a/dist/frame-uniforms.js b/dist/frame-uniforms.js
-index 772a2b9..5792fe3 100644
+index 772a2b93bada8b622f6297fa2733209de401878f..bee595c01e41153a68016c629e39a22145533cfe 100644
 --- a/dist/frame-uniforms.js
 +++ b/dist/frame-uniforms.js
-@@ -43,9 +43,12 @@ export class FrameUniforms {
+@@ -11,9 +11,14 @@ const disposed = new WeakSet();
+ let nextPage = 1;
+ /**
+  * Captures each uniform revision into an aligned range of a pooled page. A page belongs to one
+- * frame until that frame completes or is abandoned, so frames in flight never share a range; the
+- * pool hands pages back first in, first out, so a repeated frame captures into the same physical
+- * ranges and finds its bind groups again.
++ * frame until that frame completes or is abandoned, so frames in flight never share a range.
++ *
++ * shaderloom patch (T2053b): the pool hands out the page it got back LAST. Upstream hands them out
++ * first in, first out, so every page the pool ever grew to stays in rotation: a burst of frames
++ * encoded back to back (an offline warm-up, a preview beside the frame) leaves N pages, each
++ * consumer then needs a bind group per page and ping-pong half, and past the cache's bounds every
++ * frame creates all of them again. Last in, first out keeps a loop on as many pages as it has
++ * frames in flight; the others wait at the bottom and let go of their bind groups (`release`).
+  */
+ export class FrameUniforms {
+     device;
+@@ -43,9 +48,25 @@ export class FrameUniforms {
          const pool = disposed.has(this.device) ? undefined : pools.get(this.device);
          for (const page of this.#pages) {
              if (pool && pool.pages.length < MAX_RETAINED_UNIFORM_PAGES && pool.bytes + page.bytes.byteLength <= MAX_RETAINED_UNIFORM_BYTES) {
 -                // Bind groups this frame did not use belong to draws that moved or stopped drawing.
-+                // shaderloom patch (T1705b, fork PR #9): bind groups neither this frame nor the page's
-+                // previous frame used belong to draws that moved or stopped drawing. One frame is not
-+                // enough: a consumer bound to a ping-pong alternates between two bind groups, so each
-+                // frame would evict the one the next needs.
++                // shaderloom patch (T1705b, fork PR #9; widened by T2053b): a bind group of this page that
++                // no frame used for as many takes as the pool may hold pages belongs to a draw that
++                // moved or stopped drawing. One frame is not enough: a consumer bound to a ping-pong
++                // alternates between two bind groups, so each frame would evict the one the next
++                // needs. Two takes of the page (T1705b) are not enough either: pages change hands
++                // whenever a second frame is in flight or a preview renders beside the frame, so a
++                // page meets the halves of a ping-pong in no fixed order. The horizon is counted in
++                // takes of the pool, and its length is the pool's own bound on pages.
++                const horizon = pool.horizon;
                  for (const cache of page.caches)
 -                    cache.evictIdentity(pageIdentity(page), page.taken);
-+                    cache.evictIdentity(pageIdentity(page), page.previouslyTaken);
++                    cache.evictIdentity(pageIdentity(page), horizon);
++                // A page that waited out the whole horizon holds bind groups nothing has asked for.
++                for (const idle of pool.pages) {
++                    if (idle.caches.size === 0 || idle.taken > horizon)
++                        continue;
++                    for (const cache of idle.caches)
++                        cache.evictIdentity(pageIdentity(idle));
++                    idle.caches.clear();
++                }
                  pool.pages.push(page);
                  pool.bytes += page.bytes.byteLength;
              }
-@@ -83,13 +86,14 @@ export class FrameUniforms {
+@@ -77,13 +98,19 @@ export class FrameUniforms {
+     #take(minimum) {
+         let pool = pools.get(this.device);
+         if (!pool && !disposed.has(this.device))
+-            pools.set(this.device, pool = { pages: [], bytes: 0 });
+-        const index = pool?.pages.findIndex(candidate => candidate.bytes.byteLength >= minimum) ?? -1;
++            pools.set(this.device, pool = { pages: [], bytes: 0, takes: 0, clocks: [], horizon: 0 });
++        const index = pool?.pages.findLastIndex(candidate => candidate.bytes.byteLength >= minimum) ?? -1;
+         const page = index >= 0 ? pool.pages.splice(index, 1)[0] : this.#createPage(minimum);
          if (index >= 0)
              pool.bytes -= page.bytes.byteLength;
          page.used = 0;
-+        page.previouslyTaken = page.taken;
          page.taken = bindGroupClock();
++        if (pool) {
++            // The use clock as it stood MAX_RETAINED_UNIFORM_PAGES takes ago: what `release` evicts up to.
++            const slot = pool.takes++ % MAX_RETAINED_UNIFORM_PAGES;
++            pool.horizon = pool.clocks[slot] ?? 0;
++            pool.clocks[slot] = page.taken;
++        }
          return page;
      }
      #createPage(minimum) {
-         const size = Math.min(this.device.limits.maxBufferSize, Math.max(65536, Math.ceil(minimum / 4) * 4));
-         const buffer = this.device.gpu.createBuffer({ label: "vgpu.frame.uniforms", size, usage: 0x40 | 0x08 });
--        return { id: nextPage++, buffer, bytes: new Uint8Array(size), used: 0, taken: 0, caches: new Set(), ranges: new Map() };
-+        return { id: nextPage++, buffer, bytes: new Uint8Array(size), used: 0, taken: 0, previouslyTaken: 0, caches: new Set(), ranges: new Map() };
-     }
- }
- function pageIdentity(page) {
 diff --git a/dist/frame.d.ts b/dist/frame.d.ts
-index ab91962..507cf93 100644
+index ab91962b1912c4eed76ed494bbd5ae6390a1e7f8..507cf93f891c865eeb3a631840446e059bc3a259 100644
 --- a/dist/frame.d.ts
 +++ b/dist/frame.d.ts
 @@ -40,6 +40,8 @@ export declare function frame<R>(gpu: Gpu, cb: SyncFrameCallback<R> | undefined)
@@ -144,10 +298,17 @@ index ab91962..507cf93 100644
      /**
       * Wraps one or more draws in begin/endOcclusionQuery. The body ALWAYS executes; condition your
 diff --git a/dist/frame.js b/dist/frame.js
-index b8c2ec5..6d913fe 100644
+index b8c2ec5226404c7cbf7b75fed6b07acbb3a53011..91bc493752305863053f2e689f53b2c7e803579b 100644
 --- a/dist/frame.js
 +++ b/dist/frame.js
-@@ -108,7 +108,20 @@ export class Frame {
+@@ -1,5 +1,5 @@
+ import { FrameUniforms, disposeFrameUniforms } from "./frame-uniforms.js";
+-import { deliverOperations, validateOperation } from "./native-validation.js";
++import { deliverOperations, unscopedOperation, validateOperation } from "./native-validation.js";
+ import { frameComputeOf } from "./frame-protocols.js";
+ import { claimedGroupValidationDone, discardClaimedGroupValidationResults, discardClaimedGroupValidationScopes, popLastClaimedGroupValidationScope, preferClaimedGroupValidationResult, pushClaimedGroupValidationScope, submittedWorkDone } from "./claim-validation.js";
+ import { endRenderPassWithClaimValidation } from "./claim-validation-encode.js";
+@@ -108,7 +108,21 @@ export class Frame {
          if (typeof callback !== "function")
              throw new VGPUError({ code: "VGPU-COMPUTE-PASS-INVALID", message: "computePass requires a synchronous callback.", where: "Frame.computePass" });
          const label = typeof options === "function" ? "vgpu.computePass" : options.label ?? "vgpu.computePass";
@@ -160,7 +321,8 @@ index b8c2ec5..6d913fe 100644
 +        const timer = typeof options === "function" || options.timer === undefined ? undefined : this.#attach(options.timer, undefined, attached, computeTimerAttachmentInvalidError);
 +        let encoder;
 +        try {
-+            encoder = validateOperation(this.device, this.#computeValidations, `${label}.begin`, () => this.#encoder.beginComputePass(timer?.timestampWrites ? { label, timestampWrites: timer.timestampWrites } : { label }));
++            // shaderloom patch (T2053b): no scope per compute pass; see `unscopedOperation`.
++            encoder = unscopedOperation(this.#computeValidations, `${label}.begin`, () => this.#encoder.beginComputePass(timer?.timestampWrites ? { label, timestampWrites: timer.timestampWrites } : { label }));
 +        }
 +        catch (error) {
 +            this.#discardOwners(attached);
@@ -169,7 +331,7 @@ index b8c2ec5..6d913fe 100644
          this.#passActive = true;
          let open = true;
          const pass = {
-@@ -132,6 +145,7 @@ export class Frame {
+@@ -132,13 +146,14 @@ export class Frame {
          }
          catch (error) {
              failed = true;
@@ -177,7 +339,15 @@ index b8c2ec5..6d913fe 100644
              throw error;
          }
          finally {
-@@ -176,8 +190,8 @@ export class Frame {
+             open = false;
+             this.#passActive = false;
+             try {
+-                validateOperation(this.device, this.#computeValidations, `${label}.end`, () => encoder.end());
++                unscopedOperation(this.#computeValidations, `${label}.end`, () => encoder.end());
+             }
+             catch (error) {
+                 if (!failed)
+@@ -176,8 +191,8 @@ export class Frame {
              throw surfaceNotInFrameError("Frame.pass");
          const clear = targetOnly ? undefined : target.clear;
          const preserve = clear === false;
@@ -188,7 +358,7 @@ index b8c2ec5..6d913fe 100644
          const clearDepth = targetOnly ? undefined : target.clearDepth;
          if (clearDepth !== undefined) {
              if (typeof clearDepth !== "number" || !(clearDepth >= 0 && clearDepth <= 1))
-@@ -259,7 +273,7 @@ export class Frame {
+@@ -259,7 +274,7 @@ export class Frame {
                          throw frameCanceledError(where);
                      if (!this.#passActive)
                          throw framePassActiveError(where);
@@ -197,7 +367,7 @@ index b8c2ec5..6d913fe 100644
              }
              finally {
                  this.#passActive = false;
-@@ -490,8 +504,9 @@ export class FramePass {
+@@ -490,8 +505,9 @@ export class FramePass {
      frame;
      assertFrameOpen;
      capture;
@@ -208,7 +378,7 @@ index b8c2ec5..6d913fe 100644
          this.encoder = encoder;
          this.target = target;
          this.validations = validations;
-@@ -500,13 +515,14 @@ export class FramePass {
+@@ -500,13 +516,14 @@ export class FramePass {
          this.frame = frame;
          this.assertFrameOpen = assertFrameOpen;
          this.capture = capture;
@@ -224,7 +394,7 @@ index b8c2ec5..6d913fe 100644
      }
      /**
       * Wraps one or more draws in begin/endOcclusionQuery. The body ALWAYS executes; condition your
-@@ -548,6 +564,9 @@ export class FramePass {
+@@ -548,6 +565,9 @@ export class FramePass {
          // whole list or none of it.
          for (const entry of recorded)
              entry.assertReplayable(this.target);
@@ -234,7 +404,7 @@ index b8c2ec5..6d913fe 100644
          this.encoder.executeBundles(recorded.map((entry) => entry.gpu));
      }
  }
-@@ -583,6 +602,10 @@ function invalidBundle() {
+@@ -583,6 +603,10 @@ function invalidBundle() {
  function timerAttachmentInvalidError(value) {
      return timerInvalidError(`FramePassOptions.timer received ${previewValue(value)}; expected a TimerSpan from timer.span(name).`, `Create const passTimer = timer(gpu) once, then pass passTimer.span("name") per pass.`, "Frame.pass");
  }
@@ -246,7 +416,7 @@ index b8c2ec5..6d913fe 100644
      return visibilityInvalidError(`FramePassOptions.visibility received ${previewValue(value)}; expected a Visibility from visibility(gpu).`, "Create const vis = visibility(gpu) once, then pass { target, visibility: vis } per pass.", "Frame.pass");
  }
 diff --git a/dist/index.d.ts b/dist/index.d.ts
-index 1d4e321..b6978c8 100644
+index 1d4e321708920ede5b5eee7b9507dad7d8422c98..b6978c81df4b5b802f4f56b831ca776a96dbf4de 100644
 --- a/dist/index.d.ts
 +++ b/dist/index.d.ts
 @@ -1,6 +1,6 @@
@@ -258,7 +428,7 @@ index 1d4e321..b6978c8 100644
  export { Geometry } from "./scene/geometry-descriptor.ts";
  export type { GeometryAttributeOverride, GeometryAttributes, GeometryBuffer, GeometryBufferOptions, GeometryData, GeometryOptions, GeometrySlice, GeometrySliceOptions } from "./scene/geometry-descriptor.ts";
 diff --git a/dist/init.d.ts b/dist/init.d.ts
-index d4cb959..7298e1e 100644
+index d4cb959be6bc7d6e9c8fbad4d42cd90058c1ade1..7298e1eb27755e12f8fe3bad29b102c0c74ce385 100644
 --- a/dist/init.d.ts
 +++ b/dist/init.d.ts
 @@ -3,7 +3,7 @@ export { initFromDevice } from "./init-from-device.ts";
@@ -271,7 +441,7 @@ index d4cb959..7298e1e 100644
  export type { Bundle, BundleOptions, BundleRecorder } from "./bundle.ts";
  export type { Surface, SurfaceOptions, SurfaceResizeEvent } from "./surface.ts";
 diff --git a/dist/mock.d.ts b/dist/mock.d.ts
-index aca81bf..5739e59 100644
+index aca81bf7e5444b28819fb08be152290bf05821a4..5739e59c609b3927bf270c6dafcf4cd2a4cc1dd8 100644
 --- a/dist/mock.d.ts
 +++ b/dist/mock.d.ts
 @@ -3,7 +3,7 @@ export { initFromDevice } from "./init-from-device.ts";
@@ -284,7 +454,7 @@ index aca81bf..5739e59 100644
  export { Geometry } from "./scene/geometry-descriptor.ts";
  export type { GeometryAttributeOverride, GeometryAttributes, GeometryBuffer, GeometryBufferOptions, GeometryData, GeometryOptions, GeometrySlice, GeometrySliceOptions } from "./scene/geometry-descriptor.ts";
 diff --git a/dist/native-validation.js b/dist/native-validation.js
-index 0703145..87dff38 100644
+index 0703145fbb7c2cf8b3b1f1e34a68fb3d4ec57084..246aa9dacdcc05814b26c395a292ce670b28ffd9 100644
 --- a/dist/native-validation.js
 +++ b/dist/native-validation.js
 @@ -27,17 +27,24 @@ export function nativeScope(device, operation) {
@@ -317,8 +487,38 @@ index 0703145..87dff38 100644
  }
  export function objectValidation(objects) {
      return Promise.all(objects.map(object => {
+@@ -66,6 +73,29 @@ export function validateOperation(device, results, where, operation, origin) {
+         throw operationError(where, cause);
+     }
+ }
++/**
++ * shaderloom patch (T2053b): an encoder call of a frame's compute pass, with NO error scope of its
++ * own. WebGPU defers what a pass encoder objects to (begin, setPipeline, setBindGroup, dispatch, end)
++ * to the command encoder's finish(), which the frame still scopes together with its submit, so the
++ * three scopes upstream opened per compute pass per frame caught nothing there and cost a push and a
++ * pop each (435 pairs a frame on a show of 144 dispatches). A dispatch still leaves its record:
++ * `origin` is what keeps a failed pipeline's cascade from being reported a second time
++ * (`deliverOperations`), and a frame with a record is a frame whose finish and submit are scoped.
++ */
++const NO_ERROR = Promise.resolve(null);
++export function unscopedOperation(results, where, operation, origin) {
++    try {
++        const value = operation();
++        if (origin)
++            results.push({ error: NO_ERROR, where, origin });
++        return value;
++    }
++    catch (cause) {
++        if (cause instanceof VGPUError)
++            throw cause;
++        throw operationError(where, cause);
++    }
++}
+ export function operationError(where, cause) {
+     return new VGPUError({ code: "VGPU-COMPUTE-VALIDATION", message: "WebGPU compute operation failed validation.", where, cause, fix: "Check pipeline compilation, resource compatibility, dispatch counts, and device limits." });
+ }
 diff --git a/dist/node.d.ts b/dist/node.d.ts
-index 31612df..309b85e 100644
+index 31612df8ba9f8980a82f15c093dda8e8b6133594..309b85e9a365db451eff1dd69613018f21faa049 100644
 --- a/dist/node.d.ts
 +++ b/dist/node.d.ts
 @@ -2,7 +2,7 @@ import { type NodeAdapterInfo, type NodeAdapterMode } from "@vgpu/adapter-node";
@@ -331,7 +531,7 @@ index 31612df..309b85e 100644
  export { Geometry } from "./scene/geometry-descriptor.ts";
  export type { GeometryAttributeOverride, GeometryAttributes, GeometryBuffer, GeometryBufferOptions, GeometryData, GeometryOptions, GeometrySlice, GeometrySliceOptions } from "./scene/geometry-descriptor.ts";
 diff --git a/dist/target-offscreen.js b/dist/target-offscreen.js
-index 6f4d4c6..e6d2546 100644
+index 6f4d4c66dc70c5bafd93cb0d6f75ee6c44ded985..e6d25467a4d0373ee2827eadcd2d686a6315c6aa 100644
 --- a/dist/target-offscreen.js
 +++ b/dist/target-offscreen.js
 @@ -155,6 +155,8 @@ export class OffscreenTarget {
@@ -344,7 +544,7 @@ index 6f4d4c6..e6d2546 100644
              label: this.options.label ? `${this.options.label}.color${index}.resolve` : undefined,
          }));
 diff --git a/dist/target-utils.js b/dist/target-utils.js
-index 08e3548..018734b 100644
+index 08e3548152929bc12ba3beceb4041b27a17bc8f9..018734b76fed82fc48150170c0d5d2940fb75d9b 100644
 --- a/dist/target-utils.js
 +++ b/dist/target-utils.js
 @@ -53,11 +53,15 @@ function validateMsaaFormat(format, caps) {
@@ -383,7 +583,7 @@ index 08e3548..018734b 100644
              attachment.stencilClearValue = clearStencil ?? 0;
      }
 diff --git a/dist/target.d.ts b/dist/target.d.ts
-index 0d21af7..4249729 100644
+index 0d21af733f7e1108fd68fd2015821fee4156cb90..4249729dbdd3466ece7241343715d1af330fcb9e 100644
 --- a/dist/target.d.ts
 +++ b/dist/target.d.ts
 @@ -2,6 +2,8 @@ import type { ClearColor } from "./target-utils.ts";
@@ -396,7 +596,7 @@ index 0d21af7..4249729 100644
       * Default clear color of this target, used by passes that clear without naming a color.
       * Defaults to `[0, 0, 0, 1]`; mutable at runtime through `target.clearColor`.
 diff --git a/dist/timer.d.ts b/dist/timer.d.ts
-index 4571da5..56c8bef 100644
+index 4571da5a860793c7250ad8862c5341d700217765..56c8beff209ce9025a80c8f7a453c4ffce49ad78 100644
 --- a/dist/timer.d.ts
 +++ b/dist/timer.d.ts
 @@ -10,12 +10,33 @@ import { type QueryHostOptions } from "./query-ring.ts";
@@ -446,7 +646,7 @@ index 4571da5..56c8bef 100644
      /**
       * @internal Frame.pass hook: registers the span for the current frame and returns the pass
 diff --git a/dist/timer.js b/dist/timer.js
-index 88f2111..98e5030 100644
+index 88f211164c7f4d19a965d45ef4cce5d75fe08086..98e5030a072c43bf01a965dcb9c58e59093c1b4a 100644
 --- a/dist/timer.js
 +++ b/dist/timer.js
 @@ -8,6 +8,14 @@ const INITIAL_SPAN_CAPACITY = 32;
