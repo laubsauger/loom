@@ -225,11 +225,16 @@ describe("a live Body Mesh In's playout driven by a slider (T2073b)", () => {
         sources.set(id, source);
         return () => sources.delete(id);
       },
-      // Every body buffer asked for the frame being rendered, as uploadExternalBuffers asks.
+      // Fifty parameters read `present` for the frame (a show's Geometries, each Visible on it, in
+      // the frame's compile), then every body buffer is asked for it, as uploadExternalBuffers asks.
       render: (_plan: CompiledExecutionPlan, inputs: FrameInputs) => {
+        for (let reader = 0; reader < 50; reader += 1) bodiesRef.resolver?.("body_live:present", { frame: inputs.frame } as never);
         for (const key of Object.keys(ids) as Array<keyof typeof ids>) sources.get(ids[key])?.currentFrame(inputs.frame);
       },
     } as unknown as LoomBackend;
+    const bodiesRef: { resolver: ChannelResolver | undefined } = { resolver: undefined };
+    /** How often the frame's read of the body's own parameters was built (it asks for the flattening once each time). */
+    let readsBuilt = 0;
 
     const valuesRef: { resolver: ChannelResolver | undefined } = { resolver: undefined };
     try {
@@ -238,10 +243,11 @@ describe("a live Body Mesh In's playout driven by a slider (T2073b)", () => {
         const compile = useGraphCompile(runtime, TIER_B_CAPABILITIES);
         const bodies = useBodyMeshSources(runtime, backend, compile.flatGraph, compile.compiled, {
           channels: () => valuesRef.resolver,
-          flattening: () => runtime.flattened.current(),
+          flattening: () => ((readsBuilt += 1), runtime.flattened.current()),
         });
         const values = useValueGraph(runtime, bodies.resolver);
         valuesRef.resolver = values.resolver;
+        bodiesRef.resolver = bodies.resolver;
         return { bodies, values };
       });
       await waitFor(() => expect(sources.size).toBe(6));
@@ -265,10 +271,11 @@ describe("a live Body Mesh In's playout driven by a slider (T2073b)", () => {
       });
       driver.setPlan({} as CompiledExecutionPlan);
       /** One frame at `at`: what the frame left `present` at (a picture parameter's read), and what the value node read through Info. */
-      const step = (at: number): { shown: unknown; wired: number | undefined } => {
+      const step = (at: number): { shown: unknown; wired: number | undefined; resolved: number } => {
         clock.t = at;
+        const before = readsBuilt;
         driver.step();
-        return { shown: hook.result.current.bodies.resolver("body_live:present", {} as never), wired: hook.result.current.values.channels().get("expr")?.["present"] };
+        return { shown: hook.result.current.bodies.resolver("body_live:present", {} as never), wired: hook.result.current.values.channels().get("expr")?.["present"], resolved: readsBuilt - before };
       };
       const move = async (value: number): Promise<void> => {
         await act(async () => {
@@ -288,6 +295,13 @@ describe("a live Body Mesh In's playout driven by a slider (T2073b)", () => {
       await move(0.2);
       const short = [step(733), step(750)];
       expect(short.map((entry) => entry.shown)).toEqual([0, 0]);
+      // What it costs: the playout is resolved once a frame, and once more in the frame whose value
+      // graph moved the slider under it (the first frame's publishes it for the first time),
+      // whatever number of buffers and parameters ask (57 here). Resolved on every ask it was 30 ms
+      // a frame on the show. Three more reads a frame are not the playout's: the Expression node
+      // takes x, y and z off Info, and each reads the node's placement (T2030b).
+      const PLACED = 3;
+      expect([...long, ...short].map((entry) => entry.resolved - PLACED)).toEqual([2, 1, 2, 1]);
       // A value node asks before its frame's value channels exist, so it reads the slider of the
       // frame before: one frame late, as it reads a driven Stage Point (T2030b).
       expect(short.map((entry) => entry.wired)).toEqual([1, 0]);

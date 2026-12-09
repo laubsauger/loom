@@ -38,7 +38,7 @@ import { OUTPUT_NODE_ID, paritySettings } from "../fixtures/parity-graphs.ts";
 import { bodyTakeRequests, readTake, takeDeckFor, takeFacts, type BodyTake, type TakePlayer, type TakeTiming } from "../../devices/body-take.ts";
 import { BODY_CHANNEL_NAMES, BODY_PLACED_CHANNELS, placementFromParameters, type BodyChannels, type BodySourceKey } from "../../devices/hmr-studio.ts";
 import { bodySourceIdsFor } from "../../points/body-stream.ts";
-import { drivenPlayout, playoutIsDriven } from "../../devices/body-playout.ts";
+import { createDrivenPlayouts } from "../../devices/body-playout.ts";
 
 /**
  * One graph, one device, N deterministic frames, pixels out.
@@ -1298,28 +1298,33 @@ export async function renderHeadless(unmeasured: HeadlessRenderRequest): Promise
      * T2073b — a take's playout when something drives it (Absent After on a slider), read at the
      * frame as the placement is and handed to the player before the frame is presented: by the
      * buffers with this frame's channels, by the channels (asked first) with the frame before's.
-     * A node that reads its own channels there reads them as they stand.
+     * A node that reads its own channels there reads them as they stand. Every buffer and every
+     * reader of a channel asks: `createDrivenPlayouts` resolves once a frame, and once more when
+     * the frame's value graph has moved what it read.
      */
-    const bodyConfiguring = new Set<string>();
+    const bodyPlayouts = createDrivenPlayouts();
+    /** The catalogue a body's own parameters are read with, built the first time one is. */
+    let bodyCatalogueBuilt: ReturnType<typeof registry> | undefined;
+    const bodyCatalogue = (): ReturnType<typeof registry> => (bodyCatalogueBuilt ??= registry(request.nodes, request.components));
     const configureBody = (nodeId: string, player: TakePlayer, frame: FrameEvaluationInput | undefined): void => {
       const node = logicalGraph.nodes[nodeId as keyof typeof logicalGraph.nodes];
-      if (frame === undefined || node === undefined || bodyConfiguring.has(nodeId) || !playoutIsDriven(node.parameters)) return;
-      bodyConfiguring.add(nodeId);
-      try {
-        const catalogue = registry(request.nodes, request.components);
-        const playout = drivenPlayout(node, catalogue.get(node.type), () =>
+      if (frame === undefined || node === undefined) return;
+      const playout = bodyPlayouts.at({
+        node,
+        graph: logicalGraph,
+        frame,
+        channels: bodyReadChannels,
+        definition: () => bodyCatalogue().get(node.type),
+        read: (channels) =>
           parameterReadOptions({
             graph: logicalGraph,
-            registry: catalogue,
+            registry: bodyCatalogue(),
             frame,
-            channels: bodyReadChannels,
+            channels,
             flattening: { morphs, instanceChannels: flattened?.instanceChannels ?? NO_INSTANCES, instancePages: flattened?.instancePages ?? NO_PAGES },
           }),
-        );
-        if (playout !== undefined) player.configure(playout);
-      } finally {
-        bodyConfiguring.delete(nodeId);
-      }
+      });
+      if (playout !== undefined) player.configure(playout);
     };
     /** T1927b: each take's player by its node's name, for its channels. */
     const bodyPlayers = new Map<string, { readonly player: TakePlayer; readonly timing: TakeTiming; readonly nodeId: string }>();
@@ -1362,7 +1367,7 @@ export async function renderHeadless(unmeasured: HeadlessRenderRequest): Promise
             if (node === undefined || bodyPlacing.has(entry.nodeId)) return undefined;
             bodyPlacing.add(entry.nodeId);
             try {
-              const catalogue = registry(request.nodes, request.components);
+              const catalogue = bodyCatalogue();
               const options = parameterReadOptions({
                 graph: logicalGraph,
                 registry: catalogue,

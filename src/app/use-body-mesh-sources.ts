@@ -31,7 +31,7 @@ import {
   type BodyTopology,
   type HmrStudioClient,
 } from "@devices/hmr-studio.ts";
-import { drivenPlayout, PLAYOUT_PARAMETERS, playoutFromParameters, playoutIsDriven, type PlayoutSettings } from "@devices/body-playout.ts";
+import { createDrivenPlayouts, PLAYOUT_PARAMETERS, playoutFromParameters, playoutIsDriven, type PlayoutSettings } from "@devices/body-playout.ts";
 import { bodyTakeRequests, readTake, takeDeckFor, takeFacts, type BodyTake, type BodyTakeRequest } from "@devices/body-take.ts";
 import type { AppRuntime } from "./app-runtime.ts";
 import { bodyMeshSessionsFor, registerBodyMeshCommands, type BodyTakeSaved } from "./body-mesh-sessions.ts";
@@ -178,34 +178,34 @@ export function useBodyMeshSources(
 
   const readsRef = useRef(reads);
   readsRef.current = reads;
-  /** T2073b: the nodes whose playout is being resolved now. An Absent After that reads its own node's channels reads them as they stand. */
-  const configuring = useRef(new Set<string>());
+  /** T2073b: each node's driven playout, resolved at most twice a frame whoever asks (`createDrivenPlayouts`). */
+  const playouts = useMemo(() => createDrivenPlayouts(), []);
   /**
    * T2073b: a playout something drives, read at `frame` as the node's compile reads its
    * parameters and handed to `configure` (the session's, or the take player's) before the
-   * frame is presented. Nothing to do for a node whose playout is plain values.
+   * frame is presented. Every fed buffer and every reader of a channel asks; the read is built
+   * and resolved once a frame, and once more when the frame's value graph has moved what it
+   * read. Nothing to do for a node whose playout is plain values.
    */
-  const configureAt = useCallback((nodeId: string, frame: FrameEvaluationInput | undefined, configure: (playout: PlayoutSettings) => void): void => {
-    const current = runtimeRef.current;
-    const flat = current.flattened.current().graph;
-    const node = flat.nodes[nodeId as keyof typeof flat.nodes];
-    if (frame === undefined || node === undefined || configuring.current.has(nodeId)) return;
-    configuring.current.add(nodeId);
-    try {
-      const playout = drivenPlayout(node, current.registry.get(node.type), () =>
-        parameterReadOptions({
-          graph: flat,
-          registry: current.registry,
-          frame,
-          channels: readsRef.current?.channels(),
-          flattening: readsRef.current?.flattening() ?? NO_FLATTENING,
-        }),
-      );
+  const configureAt = useCallback(
+    (nodeId: string, frame: FrameEvaluationInput | undefined, configure: (playout: PlayoutSettings) => void): void => {
+      if (frame === undefined) return;
+      const current = runtimeRef.current;
+      const flat = current.flattened.current().graph;
+      const node = flat.nodes[nodeId as keyof typeof flat.nodes];
+      if (node === undefined) return;
+      const playout = playouts.at({
+        node,
+        graph: flat,
+        frame,
+        channels: readsRef.current?.channels(),
+        definition: () => current.registry.get(node.type),
+        read: (channels) => parameterReadOptions({ graph: flat, registry: current.registry, frame, channels, flattening: readsRef.current?.flattening() ?? NO_FLATTENING }),
+      });
       if (playout !== undefined) configure(playout);
-    } finally {
-      configuring.current.delete(nodeId);
-    }
-  }, []);
+    },
+    [playouts],
+  );
 
   useEffect(() => registerBodyMeshCommands(bus), [bus]);
 

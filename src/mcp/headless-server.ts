@@ -19,7 +19,7 @@ import { registerResetFeedbackCommand } from "../app/runtime-commands.ts";
 import { registerTransportCommands, type TransportHandlers } from "../app/transport-commands.ts";
 import { loadMeshes, meshRequests, meshRequestsKey } from "../app/mesh-loader.ts";
 import { createHeadlessBodies } from "./headless-bodies.ts";
-import { drivenPlayout } from "../devices/body-playout.ts";
+import { createDrivenPlayouts } from "../devices/body-playout.ts";
 import { NO_FLATTENING, parameterReadOptions } from "../domain/parameters/index.ts";
 import type { PreparedMesh } from "../points/mesh.ts";
 import { localMediaFile } from "../tooling/local-media-file.ts";
@@ -234,14 +234,24 @@ export function createHeadlessEngine(options: HeadlessEngineOptions, events: Eng
   const meshPrepared = new Map<string, PreparedMesh | null>();
   const meshFileTimes = new Map<string, number>();
   /** T1922b: the document's Body Mesh In nodes, live and taken, in this process. */
+  const bodyPlayouts = createDrivenPlayouts();
   const bodies = createHeadlessBodies({
     directory: process.cwd(),
     onChange: () => scheduleCompile(),
-    // T2073b: a playout an expression drives, read as this process's compile reads a parameter: no channels, no flattening.
+    // T2073b: a playout an expression drives, read as this process's compile reads a parameter (no
+    // channels, no flattening), once a frame and document for the node's six buffers.
     playout: (nodeId, frame) => {
       const graph = session.store.view.getGraph();
       const node = graph.nodes[nodeId as keyof typeof graph.nodes];
-      return node === undefined ? undefined : drivenPlayout(node, registry.get(node.type), () => parameterReadOptions({ graph: authoredGraph(graph), registry, frame, channels: undefined, flattening: NO_FLATTENING }));
+      if (node === undefined || frame === undefined) return undefined;
+      return bodyPlayouts.at({
+        node,
+        graph,
+        frame,
+        channels: undefined,
+        definition: () => registry.get(node.type),
+        read: (channels) => parameterReadOptions({ graph: authoredGraph(graph), registry, frame, channels, flattening: NO_FLATTENING }),
+      });
     },
   });
   const forgetMeshes = (): void => {

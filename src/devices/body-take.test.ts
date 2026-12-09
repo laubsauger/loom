@@ -23,7 +23,7 @@ import { authoredGraph } from "../domain/types/graph.ts";
 import { allNodeDefinitions } from "../nodes/definitions/index.ts";
 import { createNodeRegistry } from "../nodes/registry/registry.ts";
 import { BODY_HEADER_BYTES } from "../points/body-stream.ts";
-import { PLAYOUT_HOLD, createCadence, drivenPlayout } from "./body-playout.ts";
+import { PLAYOUT_HOLD, createCadence, createDrivenPlayouts, drivenPlayout } from "./body-playout.ts";
 import { DEFAULT_SMOOTHING } from "./body-smoothing.ts";
 import { RETURN_SPEED_MPS, createHmrBodySession, createHmrStudioClient, type HmrStudioClient } from "./hmr-studio.ts";
 import { encodeFakeMeshFrame, startFakeHmrStudio, type FakeHmrStudio, type FakePerson } from "./hmr-studio.fixture.ts";
@@ -825,5 +825,48 @@ describe("a take whose playout something drives (T2073b)", () => {
     expect(drivenPlayout(body, registry.get(body.type), () => ((asked += 1), STORED_READ))).toBeUndefined();
     expect(asked).toBe(0);
     expect(bodyTakeRequests(graph.nodes)[0]!.playout).toMatchObject({ absentAfterMs: 400, delayMs: 50 });
+  });
+
+  /**
+   * The cost that came with the first fix: every one of a body's six buffers and every parameter
+   * that reads one of its channels (fifty Geometries on `present`) resolved the playout again and
+   * built the frame's read again, 30 ms a frame on the show. A frame resolves a node once, and
+   * once more only when a channel it read has moved (the value graph ran in between).
+   */
+  it("a frame resolves a driven playout once however many ask, and once more when the slider it read has moved within the frame", () => {
+    const { graph, body } = stage({ absentAfter: reads("op('slider_absent').chan.absent", 0.75) });
+    const playouts = createDrivenPlayouts();
+    let slider = 2;
+    let built = 0;
+    const ask = (frame: object, from: typeof graph = graph) =>
+      playouts.at({
+        node: body,
+        graph: from,
+        frame,
+        channels: (name) => (name === "slider_absent:absent" ? slider : undefined),
+        definition: () => registry.get(body.type),
+        read: (channels) => ((built += 1), parameterReadOptions({ graph: from, registry, frame: undefined, channels, flattening: NO_FLATTENING })),
+      });
+    const many = (frame: object): number[] => [...new Set(Array.from({ length: 300 }, () => ask(frame)!.absentAfterMs!))];
+    const first = {};
+    expect([many(first), built]).toEqual([[2000], 1]);
+    // The value graph ran: the same frame, the slider elsewhere. One more resolve, then none.
+    slider = 0.2;
+    expect([many(first), built]).toEqual([[200], 2]);
+    // The next frame: one.
+    expect([many({}), built]).toEqual([[200], 3]);
+    // Another graph (an edit elsewhere in the document) is another answer, even in a frame already asked.
+    const edited = authoredGraph({ ...graph });
+    expect([ask(first, edited)!.absentAfterMs, built]).toEqual([200, 4]);
+  });
+
+  it("a node whose playout is plain values is never resolved, however often it is asked", () => {
+    const { graph, body } = stage({ absentAfter: 0.4 });
+    const playouts = createDrivenPlayouts();
+    let built = 0;
+    for (let index = 0; index < 300; index += 1) {
+      expect(playouts.at({ node: body, graph, frame: {}, channels: () => ((built += 1), 1), definition: () => ((built += 1), registry.get(body.type)), read: () => ((built += 1), STORED_READ) })).toBeUndefined();
+    }
+    expect(built).toBe(0);
   });
 });
