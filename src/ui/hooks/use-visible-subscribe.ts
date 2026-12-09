@@ -83,6 +83,32 @@ interface Box {
 const apart = (a: Box, b: Box): boolean => a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom;
 
 /**
+ * T2081b — THE VIEW'S OWN BOX, READ ONCE PER TICK. Every tile on a canvas is under the same
+ * `VIEW_CLIP_ATTRIBUTE` ancestor and each asked layout for that ancestor's box on every
+ * store tick: with sixty-odd value tiles, half of the 1 290 `getBoundingClientRect` calls a
+ * second a playing show made here. A store notifies its subscribers in one synchronous
+ * pass, so the box is kept for the task it was read in and dropped in a microtask, before
+ * anything else can run and before the next tick.
+ */
+let clipBoxes: Map<Element, Box> | null = null;
+
+function clipBox(clip: Element): Box {
+  if (clipBoxes === null) {
+    const boxes = new Map<Element, Box>();
+    clipBoxes = boxes;
+    queueMicrotask(() => {
+      if (clipBoxes === boxes) clipBoxes = null;
+    });
+  }
+  let box = clipBoxes.get(clip);
+  if (box === undefined) {
+    box = clip.getBoundingClientRect();
+    clipBoxes.set(clip, box);
+  }
+  return box;
+}
+
+/**
  * True while a write to this element could change something a person sees: see the four
  * reasons above. `legibleScale` is the share of its own size below which what the element
  * draws cannot be read (0, the default: it has no such size).
@@ -98,7 +124,7 @@ export function isElementVisible(element: Element, legibleScale = 0): boolean {
   const view = doc.defaultView;
   if (view !== null && apart(box, { left: 0, top: 0, right: view.innerWidth, bottom: view.innerHeight })) return false;
   const clip = element.closest(`[${VIEW_CLIP_ATTRIBUTE}]`);
-  if (clip !== null && apart(box, clip.getBoundingClientRect())) return false;
+  if (clip !== null && apart(box, clipBox(clip))) return false;
   if (legibleScale > 0) {
     const laidOut = (element as Partial<HTMLElement>).offsetHeight;
     if (typeof laidOut === "number" && laidOut > 0 && box.height / laidOut < legibleScale) return false;

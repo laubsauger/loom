@@ -1547,6 +1547,8 @@ describe("the tick skips itself when nothing it reads has moved (T1241)", () => 
    */
   function mount(options: {
     readonly withLayoutSignal?: boolean;
+    /** T2081b: a browser's ResizeObserver stands behind the surface (jsdom has none). */
+    readonly withResizeObserver?: boolean;
     readonly isExporting?: () => boolean;
     readonly isHeld?: () => boolean;
     readonly outputs?: ReadonlyArray<ResolvedOutput>;
@@ -1561,8 +1563,22 @@ describe("the tick skips itself when nothing it reads has moved (T1241)", () => 
     const interest = createPreviewInterestStore();
     const canvas = document.createElement("canvas");
     const size = { width: 400, height: 300 };
-    canvas.getBoundingClientRect = () =>
-      ({ x: 0, y: 0, top: 0, left: 0, right: size.width, bottom: size.height, ...size }) as DOMRect;
+    /* T2081b: how many times the tick asked layout for the surface's box. */
+    let rectReads = 0;
+    canvas.getBoundingClientRect = () => {
+      rectReads += 1;
+      return { x: 0, y: 0, top: 0, left: 0, right: size.width, bottom: size.height, ...size } as DOMRect;
+    };
+    const resizeListeners: Array<() => void> = [];
+    if (options.withResizeObserver === true) {
+      document.body.append(canvas);
+      vi.stubGlobal("ResizeObserver", class {
+        readonly #notify: () => void;
+        constructor(notify: () => void) { this.#notify = notify; }
+        observe(): void { resizeListeners.push(this.#notify); }
+        disconnect(): void { resizeListeners.splice(0); }
+      });
+    }
 
     const status = { ...fakeBackend().status } as { framesSubmitted: number; resourceBuilds: number };
     const presents: PreviewFrameCommand[] = [];
@@ -1640,9 +1656,22 @@ describe("the tick skips itself when nothing it reads has moved (T1241)", () => 
         revision += 1;
       },
       boxReads: () => boxReads,
+      rectReads: () => rectReads,
+      /** The browser's report that the surface's box changed, as it delivers it: after layout. */
+      resizeTo: (width: number, height: number) => {
+        size.width = width;
+        size.height = height;
+        for (const notify of [...resizeListeners]) notify();
+      },
       rerender,
       ticks,
-      dispose: () => nodeRuntime.dispose(),
+      dispose: () => {
+        nodeRuntime.dispose();
+        if (options.withResizeObserver === true) {
+          vi.unstubAllGlobals();
+          canvas.remove();
+        }
+      },
     };
   }
 
@@ -1926,6 +1955,51 @@ describe("the tick skips itself when nothing it reads has moved (T1241)", () => 
       expect(t.boxReads()).toBe(before + 2);
       expect(clip()).toBeUndefined();
       t.dispose();
+    });
+
+    /*
+     * T2081b — the same question about the surface's own box: `getBoundingClientRect` once
+     * per frame, 24 ms of the live show's 12.3 s profile under this tick, for a size that
+     * had not moved. The browser says when it does.
+     */
+    it("a PLAYING document asks layout for the surface's box once, and again when the browser says it resized", () => {
+      const t = mount({ withLayoutSignal: true, withResizeObserver: true });
+      const play = (count: number): void => {
+        for (let frame = 0; frame < count; frame += 1) {
+          t.status.framesSubmitted += 1;
+          t.ticks(1);
+        }
+      };
+      play(1);
+      const before = t.rectReads();
+      play(100);
+      expect(t.presents).toHaveLength(101);
+      expect(t.rectReads()).toBe(before);
+
+      // A pane's edge dragged: the frame presented after it is for the new size.
+      t.resizeTo(100, 300);
+      play(3);
+      expect(t.rectReads()).toBe(before + 1);
+      expect(t.presents.at(-1)?.surface).toMatchObject({ size: [100, 300] });
+      t.dispose();
+    });
+
+    it("PAUSED, a resize alone wakes the tick; and without a ResizeObserver the box is read every tick, as before", () => {
+      const t = mount({ withLayoutSignal: true, withResizeObserver: true });
+      t.ticks(3);
+      expect(t.presents).toHaveLength(1);
+      t.resizeTo(250, 300);
+      t.ticks(3);
+      expect(t.presents).toHaveLength(2);
+      expect(t.presents.at(-1)?.surface).toMatchObject({ size: [250, 300] });
+      t.dispose();
+
+      const plain = mount({ withLayoutSignal: true });
+      plain.ticks(1);
+      const before = plain.rectReads();
+      plain.ticks(10);
+      expect(plain.rectReads()).toBe(before + 10);
+      plain.dispose();
     });
 
     it("moving a box WITHOUT the signal changes nothing — the canvas is the source of truth", () => {

@@ -78,6 +78,50 @@ export interface WhipOutputs {
   readonly surface: WhipSectionSurface;
 }
 
+/**
+ * T2080b — THE WARNINGS OF THE SESSIONS AS THEY STAND, AND THE SAME ARRAY WHILE THEY SAY THE SAME.
+ *
+ * A session that cannot reach its server alternates between `retrying` and `connecting`
+ * every `WHIP_RETRY_MS`. The warning was written for `retrying` alone, so it left the list
+ * for the length of each attempt and came back when the attempt failed, and the list is
+ * state of `App`: two renders of the whole application per retry, for as long as a show
+ * ran with its server down. An attempt that follows a failure has not changed the fact the
+ * warning states (the server was not reached), so the warning is HELD through it, for the
+ * same session, until that session is live or gone. The node's own section still says
+ * `connecting`: it has its own subscription.
+ *
+ * Call it with every node's view, and the session behind it (any identity; null for none).
+ */
+export function whipProblemList(): (rows: ReadonlyArray<{ readonly id: string; readonly view: WhipSectionView; readonly session: unknown }>) => readonly RuntimeDiagnostic[] {
+  const failing = new Map<string, { readonly session: unknown; readonly message: string }>();
+  let held: readonly RuntimeDiagnostic[] = [];
+  return (rows) => {
+    const problems: RuntimeDiagnostic[] = [];
+    const seen = new Set<string>();
+    for (const { id, view, session } of rows) {
+      seen.add(id);
+      let message: string | null = null;
+      if (view.state === "retrying") {
+        failing.set(id, { session, message: view.message });
+        message = view.message;
+      } else {
+        const failed = failing.get(id);
+        if (view.state === "connecting" && failed !== undefined && failed.session === session) message = failed.message;
+        else failing.delete(id);
+        if (view.state === "refused" || view.state === "paused" || view.state === "frozen") message = view.message;
+      }
+      if (message !== null) problems.push({ nodeId: id as NonNullable<RuntimeDiagnostic["nodeId"]>, severity: "warning", code: "whip.output", message });
+    }
+    for (const id of [...failing.keys()]) if (!seen.has(id)) failing.delete(id);
+    const same = problems.length === held.length && problems.every((problem, index) => {
+      const before = held[index]!;
+      return problem.nodeId === before.nodeId && problem.message === before.message;
+    });
+    if (!same) held = problems;
+    return held;
+  };
+}
+
 const num = (value: unknown, fallback: number): number => (typeof value === "number" && Number.isFinite(value) ? value : fallback);
 
 export function useWhipOutputs({ runtime, backend, graph, compiled, sinks, publisherDeps }: WhipOutputsOptions): WhipOutputs {
@@ -133,6 +177,7 @@ export function useWhipOutputs({ runtime, backend, graph, compiled, sinks, publi
     let frame = 0;
     let sinkKey = "";
     let shown = "";
+    const problemsOf = whipProblemList();
     const frames = backend.frames ?? window;
     /** The nodes that should be publishing as of the last tick, and their Publish read. */
     let wanted = new Set<string>();
@@ -174,7 +219,7 @@ export function useWhipOutputs({ runtime, backend, graph, compiled, sinks, publi
       const policy = renderRangeHolderFor(runtime.bus).current?.busy() === true ? "blocked" : "live-session";
       const frozen = document.visibilityState === "hidden" && backend.frames?.foreign !== true;
       const next = new Map<string, WhipSectionView>();
-      const problems: RuntimeDiagnostic[] = [];
+      const rows: Array<{ id: string; view: WhipSectionView; session: unknown }> = [];
       for (const request of latest.current) {
         const hasToken = tokens.current.has(request.id);
         const tokenInClear = hasToken && request.url !== "" && sendsTokenInClear(request.url);
@@ -202,15 +247,14 @@ export function useWhipOutputs({ runtime, backend, graph, compiled, sinks, publi
           };
         } else view = { state: "connecting", message: `Connecting to ${request.url}`, measured: null, hasToken, tokenInClear };
         next.set(request.id, view);
-        if (view.state === "refused" || view.state === "retrying" || view.state === "paused" || view.state === "frozen") {
-          problems.push({ nodeId: request.id, severity: "warning", code: "whip.output", message: view.message });
-        }
+        rows.push({ id: request.id, view, session: entry?.publisher ?? null });
       }
       const text = JSON.stringify([...next]);
       if (text === shown) return;
       shown = text;
       views.current = next;
-      setDiagnostics(problems);
+      // The same array while the warnings say the same (T2080b): React keeps `App` as it is.
+      setDiagnostics(problemsOf(rows));
       for (const listener of listeners.current) listener();
     };
 
