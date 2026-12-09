@@ -22,7 +22,7 @@ import { buildMorphIndex } from "../../domain/presets/morph-index.ts";
 import { buildTimelineStructure, type TimelineStructureState } from "../../domain/presets/timeline-cues.ts";
 import { resolveParameters, type ChannelResolver } from "../../domain/parameters/resolve.ts";
 import { createUniformAnimator } from "../../app/animate-parameters.ts";
-import type { AudioFeatures } from "../../domain/types/frame.ts";
+import type { AudioFeatures, FrameEvaluationInput } from "../../domain/types/frame.ts";
 import type { FeatureTrackRecorder } from "../../domain/audio/feature-track.ts";
 import type { GpuHost } from "../../runtime/backend/vgpu/gpu-host.ts";
 import type { AccumulatedSum, BackendStatus, LinearDecode, OutputAccumulator } from "../../runtime/backend/backend-types.ts";
@@ -38,6 +38,7 @@ import { OUTPUT_NODE_ID, paritySettings } from "../fixtures/parity-graphs.ts";
 import { bodyTakeRequests, readTake, takeDeckFor, takeFacts, type BodyTake, type TakePlayer, type TakeTiming } from "../../devices/body-take.ts";
 import { BODY_CHANNEL_NAMES, BODY_PLACED_CHANNELS, placementFromParameters, type BodyChannels, type BodySourceKey } from "../../devices/hmr-studio.ts";
 import { bodySourceIdsFor } from "../../points/body-stream.ts";
+import { drivenPlayout, playoutIsDriven } from "../../devices/body-playout.ts";
 
 /**
  * One graph, one device, N deterministic frames, pixels out.
@@ -1287,6 +1288,39 @@ export async function renderHeadless(unmeasured: HeadlessRenderRequest): Promise
       backend.registerMediaSource(ids.ring, { currentFrame: () => ({ frameId: 1, bytes: prepared.ring() }) });
     }
     // T1922b: a take's six sources, played at each rendered frame's absolute clock.
+    /**
+     * T2030b — what a body's own placement is read with, as the app's `liveReads` hands it: the
+     * channels of the newest frame whose value graph has been evaluated (this frame's once the
+     * plan's parameters are read; the frame before's while the value graph itself reads).
+     */
+    let bodyReadChannels: ChannelResolver | undefined;
+    /**
+     * T2073b — a take's playout when something drives it (Absent After on a slider), read at the
+     * frame as the placement is and handed to the player before the frame is presented: by the
+     * buffers with this frame's channels, by the channels (asked first) with the frame before's.
+     * A node that reads its own channels there reads them as they stand.
+     */
+    const bodyConfiguring = new Set<string>();
+    const configureBody = (nodeId: string, player: TakePlayer, frame: FrameEvaluationInput | undefined): void => {
+      const node = logicalGraph.nodes[nodeId as keyof typeof logicalGraph.nodes];
+      if (frame === undefined || node === undefined || bodyConfiguring.has(nodeId) || !playoutIsDriven(node.parameters)) return;
+      bodyConfiguring.add(nodeId);
+      try {
+        const catalogue = registry(request.nodes, request.components);
+        const playout = drivenPlayout(node, catalogue.get(node.type), () =>
+          parameterReadOptions({
+            graph: logicalGraph,
+            registry: catalogue,
+            frame,
+            channels: bodyReadChannels,
+            flattening: { morphs, instanceChannels: flattened?.instanceChannels ?? NO_INSTANCES, instancePages: flattened?.instancePages ?? NO_PAGES },
+          }),
+        );
+        if (playout !== undefined) player.configure(playout);
+      } finally {
+        bodyConfiguring.delete(nodeId);
+      }
+    };
     /** T1927b: each take's player by its node's name, for its channels. */
     const bodyPlayers = new Map<string, { readonly player: TakePlayer; readonly timing: TakeTiming; readonly nodeId: string }>();
     for (const [nodeId, take] of bodyTakes) {
@@ -1302,7 +1336,7 @@ export async function renderHeadless(unmeasured: HeadlessRenderRequest): Promise
       const feeds = player.feeds(() => asked.timing);
       const ids = bodySourceIdsFor(nodeId);
       for (const key of Object.keys(feeds) as BodySourceKey[]) {
-        backend.registerMediaSource(ids[key], { currentFrame: (frame) => feeds[key](frame) });
+        backend.registerMediaSource(ids[key], { currentFrame: (frame) => (configureBody(nodeId, player, frame), feeds[key](frame)) });
       }
       bodyPlayers.set(asked.label, { player, timing: asked.timing, nodeId });
     }
@@ -1312,12 +1346,6 @@ export async function renderHeadless(unmeasured: HeadlessRenderRequest): Promise
      * the frame renders describe one moment. A colon, a take's node name and one of its channel
      * names, so it shadows nothing.
      */
-    /**
-     * T2030b — what a body's own placement is read with, as the app's `liveReads` hands it: the
-     * channels of the newest frame whose value graph has been evaluated (this frame's once the
-     * plan's parameters are read; the frame before's while the value graph itself reads).
-     */
-    let bodyReadChannels: ChannelResolver | undefined;
     const bodyPlacing = new Set<string>();
     const bodyChannels: ChannelResolver | null =
       bodyPlayers.size === 0
@@ -1327,6 +1355,7 @@ export async function renderHeadless(unmeasured: HeadlessRenderRequest): Promise
             const field = name.slice(at + 1) as keyof BodyChannels;
             const entry = at <= 0 || !BODY_CHANNEL_NAMES.includes(field) ? undefined : bodyPlayers.get(name.slice(0, at));
             if (entry === undefined) return undefined;
+            configureBody(entry.nodeId, entry.player, context.frame);
             if (!BODY_PLACED_CHANNELS.includes(field)) return entry.player.channelsFor(context.frame, entry.timing)[field];
             // T2030b: x, y, z are placed with the node's Recenter, Stage Point and Turn at this frame.
             const node = logicalGraph.nodes[entry.nodeId as keyof typeof logicalGraph.nodes];

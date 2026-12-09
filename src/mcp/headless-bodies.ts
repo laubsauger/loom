@@ -3,10 +3,11 @@ import { readFile } from "node:fs/promises";
 import { enteredThrough } from "../domain/components/addressing.ts";
 import { storedStaticValue } from "../domain/parameters/slots.ts";
 import type { RuntimeDiagnostic } from "../domain/types/diagnostics.ts";
+import type { FrameEvaluationInput } from "../domain/types/frame.ts";
 import type { GraphDocument, GraphNode } from "../domain/types/graph.ts";
 import type { GraphPatchOperation } from "../domain/types/patch.ts";
 import { bodyTakeRequests, readTake, takeDeckFor, takeFacts, type BodyTake } from "../devices/body-take.ts";
-import { playoutFromParameters } from "../devices/body-playout.ts";
+import { playoutFromParameters, playoutIsDriven, type PlayoutSettings } from "../devices/body-playout.ts";
 import { HMR_STUDIO_BRIDGE_URL } from "../devices/hmr-studio-protocol.ts";
 import {
   bodySourceFeeds,
@@ -32,6 +33,10 @@ import { localMediaFile } from "../tooling/local-media-file.ts";
  *    and answers each rendered frame with the playout at that moment (`performance.now()`, the
  *    clock its arrivals are stamped on). This process renders one frame per change, so a
  *    `step` (or a seek) shows the body as it is then.
+ *  - T2073b: a playout setting an expression drives is read for each rendered frame through the
+ *    one parameter read path (`playout`, the server's read) and handed to the session or the
+ *    take's player before the frame is presented. This process has no value graph, so one that
+ *    reads a channel keeps its static value and the compile says so.
  *
  * Only the document's own nodes are read (a Body Mesh In inside a component is not), as the
  * helper's mesh loader does.
@@ -70,7 +75,12 @@ const measure = (nodeId: string, facts: Fact): GraphPatchOperation => {
   };
 };
 
-export function createHeadlessBodies(options: { readonly directory: string; readonly onChange: () => void }): HeadlessBodies {
+export function createHeadlessBodies(options: {
+  readonly directory: string;
+  readonly onChange: () => void;
+  /** T2073b: the node's playout at `frame` when something drives it (`drivenPlayout`); undefined for plain values. */
+  readonly playout?: (nodeId: string, frame: FrameEvaluationInput | undefined) => PlayoutSettings | undefined;
+}): HeadlessBodies {
   const clients = new Map<string, HmrStudioClient>();
   /** T2028b: one stream per address, shared by every node that names it. */
   const streams = createHmrStreamPool({ now: () => performance.now() });
@@ -110,7 +120,8 @@ export function createHeadlessBodies(options: { readonly directory: string; read
           clients.set(key, client);
         }
         client.session.select(selectionFromParameters(node.parameters));
-        client.session.configure(playoutFromParameters(node.parameters));
+        // T2073b: a driven playout is read per frame, where the feeds are asked.
+        if (!playoutIsDriven(node.parameters)) client.session.configure(playoutFromParameters(node.parameters));
         const topology = client.session.topology();
         if (topology !== undefined && !sizedFor(node, topology)) problems.push(...(await target.applyPatch(measure(node.id, topology))));
         const error = client.error();
@@ -131,10 +142,20 @@ export function createHeadlessBodies(options: { readonly directory: string; read
         unregister();
         registeredKey = key;
         const liveProblems = problems.splice(0);
-        const feed = (nodeId: string, feeds: Record<BodySourceKey, (frame?: object) => BodyFeed | undefined>, ready: () => boolean): void => {
+        const feed = (nodeId: string, feeds: Record<BodySourceKey, (frame?: object) => BodyFeed | undefined>, ready: () => boolean, configure: (playout: PlayoutSettings) => void): void => {
           const ids = bodySourceIdsFor(nodeId);
           for (const source of Object.keys(feeds) as BodySourceKey[]) {
-            registered.push(backend.registerMediaSource(ids[source], { currentFrame: (frame) => (ready() ? feeds[source](frame) : undefined) }));
+            registered.push(
+              backend.registerMediaSource(ids[source], {
+                currentFrame: (frame) => {
+                  if (!ready()) return undefined;
+                  // T2073b: the playout something drives, at this frame, before it is presented.
+                  const playout = options.playout?.(nodeId, frame);
+                  if (playout !== undefined) configure(playout);
+                  return feeds[source](frame);
+                },
+              }),
+            );
           }
         };
         /** T2028b: each file read once: the nodes that play it share its deck. */
@@ -160,7 +181,7 @@ export function createHeadlessBodies(options: { readonly directory: string; read
             }
             const player = takeDeckFor(take).attach({ selection: request.selection, playout: request.playout, timing: request.timing });
             registered.push(() => player.release());
-            feed(request.nodeId, player.feeds(() => request.timing), () => true);
+            feed(request.nodeId, player.feeds(() => request.timing), () => true, (playout) => player.configure(playout));
           } catch (error) {
             problems.push({ severity: "warning", code: "bodyMesh.take", message: `Body Mesh In "${request.label}": ${local.path} could not be read (${error instanceof Error ? error.message : String(error)}).`, nodeId: request.nodeId });
           }
@@ -173,7 +194,7 @@ export function createHeadlessBodies(options: { readonly directory: string; read
             const topology = client.session.topology();
             return topology !== undefined && facts["vertices"] === topology.vertices && facts["triangles"] === topology.triangles && facts["joints"] === topology.joints;
           };
-          feed(node.id, bodySourceFeeds(client.session, liveFrameClock(() => performance.now())), ready);
+          feed(node.id, bodySourceFeeds(client.session, liveFrameClock(() => performance.now())), ready, (playout) => client.session.configure(playout));
         }
         registeredProblems = problems.splice(0);
         problems.push(...liveProblems);

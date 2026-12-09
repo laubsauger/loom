@@ -120,7 +120,7 @@ async function openHelper() {
     if (image?.data === undefined) throw new Error("render_preview returned no image");
     return readPng8(Buffer.from(image.data, "base64"));
   };
-  const build = async (body: Record<string, unknown>): Promise<Record<string, string>> => {
+  const build = async (body: Record<string, unknown>, more: Array<Record<string, unknown>> = []): Promise<Record<string, string>> => {
     const settings = await call("set_project_settings", { settings: { outputResolution: { width: SIZE, height: SIZE }, workingFormat: "rgba8unorm", fps: FPS } });
     expect(settings.status, JSON.stringify(settings.diagnostics)).toBe("ok");
     const revision = Number((await call("get_project_summary")).data?.["revision"] ?? 0);
@@ -133,6 +133,7 @@ async function openHelper() {
         { op: "addNode", ref: "$sun", type: "light", position: { x: 300, y: 400 }, label: "light_sun", parameters: { kind: "directional", direction: [0, 0, -1], intensity: 1 } },
         { op: "addNode", ref: "$shot", type: "render", position: { x: 600, y: 0 }, label: "render_shot", parameters: { scenes: "geometry_body", camera: "camera_front", lights: "light_sun", ambientColor: [1, 1, 1, 1], ambientIntensity: 0.12 } },
         { op: "addNode", ref: "$out", type: "output", position: { x: 900, y: 0 }, label: "output_main" },
+        ...more,
         { op: "connect", source: { nodeId: "$body", portId: "out" }, target: { nodeId: "$geo", portId: "points" } },
         { op: "connect", source: { nodeId: "$shot", portId: "out" }, target: { nodeId: "$out", portId: "input" } },
       ],
@@ -166,6 +167,37 @@ describe("Body Mesh In in the headless helper (T1922b)", () => {
         expect([litAt(shown, LEFT), litAt(shown, RIGHT)]).toEqual([left, right]);
         expect(Buffer.from(shown).equals(Buffer.from(await offlineFrame(text, frame)))).toBe(true);
       }
+    } finally {
+      server.dispose();
+    }
+  }, 180_000);
+
+  // T2073b: the bug was a playout read from the stored value, so an expression on Delay (or Absent
+  // After, Interpolate, Smoothing's) was ignored. The right square is taken at sample 8 (500 ms):
+  // due at frame 20 with the default delay the slot stores (0), and at 750 ms, frame 24, with the
+  // 0.25 s the expression reads off a Constant's parameter (this process has no channels).
+  it("plays a take with the Delay an expression gives it, not the stored one: the frame pnpm render makes", async () => {
+    const { server, call, preview, build } = await openHelper();
+    try {
+      const delay = { mode: "expression", bindings: { expression: { kind: "expression", source: "op('constant_delay').par.value" }, static: { kind: "static", value: 0 } } };
+      const ids = await build({ source: "take", take: takePath, takeLoop: false, delay }, [
+        { op: "addNode", ref: "$delay", type: "constant", position: { x: 0, y: 300 }, label: "constant_delay", parameters: { value: 0.25 } },
+      ]);
+      expect((await call("get_diagnostics")).data?.["diagnostics"]).toEqual([]);
+      const text = String((await call("serialize_project")).data?.["text"]);
+      for (const [frame, left, right] of [[22, true, false], [25, false, true]] as const) {
+        expect((await call("seek", { frame })).status).toBe("ok");
+        const shown = await preview(ids["$shot"]!);
+        expect([frame, litAt(shown, LEFT), litAt(shown, RIGHT)]).toEqual([frame, left, right]);
+        expect(Buffer.from(shown).equals(Buffer.from(await offlineFrame(text, frame)))).toBe(true);
+      }
+      // The Constant moved to 0, the default delay: frame 22 shows the right square, with no take read again.
+      const revision = Number((await call("get_project_summary")).data?.["revision"] ?? 0);
+      const moved = await call("apply_graph_patch", { baseRevision: revision, operations: [{ op: "setParameters", nodeId: ids["$delay"], parameters: { value: 0 } }] });
+      expect(moved.status, JSON.stringify(moved.diagnostics)).toBe("ok");
+      expect((await call("seek", { frame: 22 })).status).toBe("ok");
+      const shown = await preview(ids["$shot"]!);
+      expect([litAt(shown, LEFT), litAt(shown, RIGHT)]).toEqual([false, true]);
     } finally {
       server.dispose();
     }

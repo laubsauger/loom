@@ -19,6 +19,8 @@ import { registerResetFeedbackCommand } from "../app/runtime-commands.ts";
 import { registerTransportCommands, type TransportHandlers } from "../app/transport-commands.ts";
 import { loadMeshes, meshRequests, meshRequestsKey } from "../app/mesh-loader.ts";
 import { createHeadlessBodies } from "./headless-bodies.ts";
+import { drivenPlayout } from "../devices/body-playout.ts";
+import { NO_FLATTENING, parameterReadOptions } from "../domain/parameters/index.ts";
 import type { PreparedMesh } from "../points/mesh.ts";
 import { localMediaFile } from "../tooling/local-media-file.ts";
 import { defaultWarmupFrames, temporalStateOf } from "../runtime/execution/temporal-state.ts";
@@ -29,7 +31,7 @@ import { compileGraph, flattenComponents, timelineStructureRequest, type Compile
 import { buildTimelineStructure } from "../domain/presets/timeline-cues.ts";
 import type { BackendCapabilities } from "../domain/types/backend.ts";
 import { frameFromClock, type FrameEvaluationInput } from "../domain/types/frame.ts";
-import { DEFAULT_PROJECT_SETTINGS, type ProjectDocument, type ProjectSettings } from "../domain/types/graph.ts";
+import { authoredGraph, DEFAULT_PROJECT_SETTINGS, type ProjectDocument, type ProjectSettings } from "../domain/types/graph.ts";
 import type { NodeDefinition } from "../domain/types/node-definition.ts";
 import { createVgpuBackend } from "../runtime/backend/vgpu/vgpu-backend.ts";
 import { nodeGpuHost, probeDawn } from "../runtime/backend/vgpu/node-gpu-host.ts";
@@ -232,7 +234,16 @@ export function createHeadlessEngine(options: HeadlessEngineOptions, events: Eng
   const meshPrepared = new Map<string, PreparedMesh | null>();
   const meshFileTimes = new Map<string, number>();
   /** T1922b: the document's Body Mesh In nodes, live and taken, in this process. */
-  const bodies = createHeadlessBodies({ directory: process.cwd(), onChange: () => scheduleCompile() });
+  const bodies = createHeadlessBodies({
+    directory: process.cwd(),
+    onChange: () => scheduleCompile(),
+    // T2073b: a playout an expression drives, read as this process's compile reads a parameter: no channels, no flattening.
+    playout: (nodeId, frame) => {
+      const graph = session.store.view.getGraph();
+      const node = graph.nodes[nodeId as keyof typeof graph.nodes];
+      return node === undefined ? undefined : drivenPlayout(node, registry.get(node.type), () => parameterReadOptions({ graph: authoredGraph(graph), registry, frame, channels: undefined, flattening: NO_FLATTENING }));
+    },
+  });
   const forgetMeshes = (): void => {
     bodies.forget();
     for (const unregister of meshUnregisters.splice(0)) unregister();

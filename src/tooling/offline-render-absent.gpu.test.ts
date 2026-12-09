@@ -10,7 +10,7 @@ import { testDocument, testSettings } from "../domain/project/test-support.ts";
 import type { GraphNode } from "../domain/types/graph.ts";
 import { authoredPoints, curveEdge, curveGraph, curveNode } from "../nodes/definitions/curve-test-support.ts";
 import { probeDawn } from "../runtime/backend/vgpu/node-gpu-host.ts";
-import { outputNodeOf, prepareProject, renderFrames, type OutputFrame } from "./offline-render.ts";
+import { outputNodeOf, prepareProject, renderFrames, type OutputFrame, type RenderOutcome } from "./offline-render.ts";
 
 /**
  * T2034b — A LOOK ON A BODY NOBODY IS IN DRAWS NOTHING, the literal bug through `pnpm render`'s
@@ -76,13 +76,30 @@ function takeBytes(): Uint8Array {
  *  - `always`: B's look (slot 1), always drawn. No Visible stored: a document from before it.
  *  - `follows`: B's look and a third performer's (slot 2), every Geometry's Visible following its body's `present`.
  *  - `unwired`: the same two looks with no Visible: the bug.
+ *
+ * T2073b, each body's playout driven instead of stored:
+ *  - `driven`: `follows`, with every body's Absent After on `slider_absent` (the slot's static
+ *    value is the 0.5 s the others store). The slider stands at 5 s until MOVED_FRAME, then at 0.5 s.
+ *  - `unresolved`: `follows`, with Absent After reading a channel the slider does not publish.
+ *  - `delayed`: `follows`, with slot 1's Delay stored as 0.25 s, so the newcomer (arriving at
+ *    1750 ms) is shown at 2000 ms, DELAYED_BACK_FRAME, and not at BACK_FRAME; `delaydriven`: the
+ *    same Delay read off `constant_delay` (the slot's static value is 0, the default delay).
  */
-type Which = "alone" | "always" | "follows" | "unwired";
+type Which = "alone" | "always" | "follows" | "unwired" | "driven" | "unresolved" | "delayed" | "delaydriven";
+
+/** The frame `driven`'s slider is moved from 5 s to 0.5 s in: after Absent After 0.5 s has passed, before anyone is back. */
+const MOVED_FRAME = ABSENT_FRAME + 4;
+const DELAYED_BACK_FRAME = ((28 * PERIOD + 250) * FPS) / 1000;
+const reads = (source: string, value: number): Record<string, unknown> => ({ mode: "expression", bindings: { static: { kind: "static", value }, expression: { kind: "expression", source } } });
 
 function projectText(file: string, which: Which): string {
-  const body = (slot: number): Record<string, unknown> => ({ source: "take", take: file, takeLoop: false, recenter: "off", personIndex: slot, absentAfter: 0.5 });
+  const absentAfter = which === "driven" ? reads("op('slider_absent').chan.absent", 0.5) : which === "unresolved" ? reads("op('slider_absent').chan.nothing", 0.5) : 0.5;
+  const delay = (slot: number): Record<string, unknown> =>
+    slot !== 1 ? {} : which === "delayed" ? { delay: 0.25 } : which === "delaydriven" ? { delay: reads("op('constant_delay').chan.value", 0) } : {};
+  const body = (slot: number): Record<string, unknown> => ({ source: "take", take: file, takeLoop: false, recenter: "off", personIndex: slot, absentAfter, ...delay(slot) });
+  const wired = which !== "alone" && which !== "always" && which !== "unwired";
   const visibleBy = (bodyName: string): Record<string, unknown> =>
-    which === "follows"
+    wired
       ? { visible: { mode: "expression", bindings: { static: { kind: "static", value: true }, expression: { kind: "expression", source: `op('${bodyName}').chan.present` } } } }
       : {};
   /** A look seated on a body: a box at every vertex, and the vertices strung as two strands. */
@@ -110,6 +127,9 @@ function projectText(file: string, which: Which): string {
       curveNode("geometry_wall", "geometry", { mode: "surface", material: "material_matte" }),
       curveNode("material_matte", "materialPhong", { color: [1, 1, 1, 1], specular: [0, 0, 0, 1] }),
       ...looks.flatMap((entry) => entry.nodes),
+      // T2073b: what drives a playout. The slider is moved at MOVED_FRAME (its Value follows the clock here; a hand moves it live).
+      curveNode("slider_absent", "slider", { channel: "absent", min: 0, max: 5, value: reads(`5 - 4.5 * (time >= ${MOVED_FRAME / FPS})`, 5) }),
+      curveNode("constant_delay", "constant", { value: 0.25 }),
       curveNode("camera_front", "camera", { eye: [0, 0.5, 6], lookAt: [0, 0.5, 0] }),
       // From the camera's right, so a body's shadow falls on the wall to its left, in view.
       curveNode("light_sun", "light", { kind: "directional", direction: [-1, 0, -1], intensity: 1, shadows: true, shadowExtent: 5, shadowSoftness: 0 }),
@@ -139,19 +159,21 @@ const same = (a: OutputFrame, b: OutputFrame): boolean => Buffer.from(a.rgba.buf
 let dawnError: string | undefined;
 let dir = "";
 const rendered: Partial<Record<Which, OutputFrame[]>> = {};
+const findings: Partial<Record<Which, RenderOutcome["findings"]>> = {};
 beforeAll(async () => {
   dawnError = (await probeDawn()).error;
   if (dawnError !== undefined) return;
   dir = mkdtempSync(join(tmpdir(), "loom-render-absent-"));
   mkdirSync(join(dir, "media"));
   writeFileSync(join(dir, "media", "two.loomtake"), takeBytes());
-  for (const which of ["alone", "always", "follows", "unwired"] as const) {
+  for (const which of ["alone", "always", "follows", "unwired", "driven", "unresolved", "delayed", "delaydriven"] as const) {
     const path = join(dir, `absent-${which}.loom.json`);
     writeFileSync(path, projectText("media/two.loomtake", which));
     const prepared = prepareProject(readFileSync(path, "utf8"), { path });
     const frames: OutputFrame[] = [];
-    await renderFrames({ project: prepared, outputNodeId: outputNodeOf(prepared.document, "render_shot"), fps: FPS, spp: 1, first: 0, count: FRAMES, onFrame: (frame) => void frames.push(frame) });
+    const outcome = await renderFrames({ project: prepared, outputNodeId: outputNodeOf(prepared.document, "render_shot"), fps: FPS, spp: 1, first: 0, count: FRAMES, onFrame: (frame) => void frames.push(frame) });
     rendered[which] = frames;
+    findings[which] = outcome.findings;
   }
 }, 240_000);
 afterAll(() => {
@@ -194,5 +216,42 @@ describe("a look whose Geometry follows its body's `present` draws nothing for a
       expect([index, same(follows[index]!, always[index]!)]).toEqual([index, true]);
       expect([index, same(follows[index]!, alone[index]!)]).toEqual([index, false]);
     }
+  });
+});
+
+/**
+ * T2073b — A SLIDER WIRED TO ABSENT AFTER DRIVES IT, the literal bug through `pnpm render`'s path.
+ * The bug: the node's playout was read from the stored value, so an expression on Absent After
+ * (or on Delay, Interpolate, a Smoothing setting) was ignored, in silence: `driven` rendered as
+ * `follows` does, whatever the slider said.
+ */
+describe("a Body Mesh In's playout an expression drives is the playout the take is played with (T2073b)", () => {
+  it("Absent After on a slider at 5 s keeps the look of someone gone 0.5 s; moved to 0.5 s mid-render, the look is gone on that frame; and it is back with whoever takes the slot", () => {
+    const [alone, always, follows, driven] = [frames("alone"), frames("always"), frames("follows"), frames("driven")];
+    // Past the 0.5 s the slot stores (where `follows` has already cleared the look), under the slider's 5 s.
+    for (let index = SHOWN_FRAME; index < MOVED_FRAME; index += 1) expect([index, same(driven[index]!, always[index]!)]).toEqual([index, true]);
+    expect(same(follows[ABSENT_FRAME]!, alone[ABSENT_FRAME]!)).toBe(true);
+    // The slider moved: no reload, no other document, and the frame it is moved in already draws nothing for them.
+    for (let index = MOVED_FRAME; index < BACK_FRAME; index += 1) expect([index, same(driven[index]!, alone[index]!)]).toEqual([index, true]);
+    for (let index = BACK_FRAME; index < FRAMES; index += 1) expect([index, same(driven[index]!, always[index]!)]).toEqual([index, true]);
+  });
+
+  it("a Delay read off a channel is the delay of the same number stored: every frame the same bytes, and not the default delay's", () => {
+    const [alone, follows, delayed, driven] = [frames("alone"), frames("follows"), frames("delayed"), frames("delaydriven")];
+    for (let index = 0; index < FRAMES; index += 1) expect([index, same(driven[index]!, delayed[index]!)]).toEqual([index, true]);
+    // The newcomer is due two periods after they arrive by default, and 0.25 s after here: four frames later.
+    expect(DELAYED_BACK_FRAME).toBe(BACK_FRAME + 4);
+    expect([same(follows[BACK_FRAME]!, alone[BACK_FRAME]!), same(driven[BACK_FRAME]!, alone[BACK_FRAME]!)]).toEqual([false, true]);
+    expect([same(driven[DELAYED_BACK_FRAME - 1]!, alone[DELAYED_BACK_FRAME - 1]!), same(driven[DELAYED_BACK_FRAME]!, alone[DELAYED_BACK_FRAME]!)]).toEqual([true, false]);
+  });
+
+  it("an Absent After that does not resolve keeps the slot's static value, and the render says so by the node's name", () => {
+    const [follows, unresolved] = [frames("follows"), frames("unresolved")];
+    for (let index = 0; index < FRAMES; index += 1) expect([index, same(unresolved[index]!, follows[index]!)]).toEqual([index, true]);
+    // The compile's own warning for a parameter whose channel is not published, as any parameter gets it.
+    const warned = (which: Which): string[] =>
+      findings[which]!.map((finding) => finding.diagnostic).filter((diagnostic) => diagnostic.severity === "warning" && diagnostic.message.includes('"absentAfter"')).map((diagnostic) => `${diagnostic.nodeId}: ${diagnostic.code}`).sort();
+    expect(warned("unresolved")).toEqual(["body_one: parameter.reference.channel", "body_three: parameter.reference.channel", "body_two: parameter.reference.channel"]);
+    expect(warned("driven")).toEqual([]);
   });
 });
