@@ -221,6 +221,46 @@ describe("T1691b — an element nobody can see or read is not told, and is told 
     expect(listener).toHaveBeenCalledOnce();
   });
 
+  /*
+   * T2081b — sixty tiles on one canvas each asked layout for the CANVAS's box on every tick
+   * of the store: half of the 1 290 `getBoundingClientRect` calls a second a playing show
+   * made here.
+   */
+  it("OFF SCREEN: sixty tiles under one view ask for the view's box once a tick, and a view that moved is seen on the next", async () => {
+    const tiles = Array.from({ length: 60 }, placed);
+    const canvas = document.createElement("div");
+    canvas.setAttribute(VIEW_CLIP_ATTRIBUTE, "");
+    document.body.append(canvas);
+    let view = new DOMRect(0, 0, 500, 400);
+    const asked = vi.fn(() => view);
+    canvas.getBoundingClientRect = asked;
+    for (const tile of tiles) canvas.append(tile.parent);
+    const store = source();
+    const listeners = tiles.map((tile) => {
+      const listener = vi.fn();
+      renderHook(() => useVisibleSubscribe({ current: tile.box as Element | null }, store.subscribe)).result.current(listener);
+      return listener;
+    });
+    // Subscribing looked once already; a tick is a task of its own.
+    await Promise.resolve();
+    asked.mockClear();
+
+    store.emit();
+    expect(listeners.every((listener) => listener.mock.calls.length === 1), "a tile inside the view was not told").toBe(true);
+    expect(asked).toHaveBeenCalledTimes(1);
+
+    // The pane's edge was dragged over the tiles (they sit at x = 100..300): no attribute of
+    // an ancestor says so, and the next tick is where it is noticed.
+    await Promise.resolve();
+    view = new DOMRect(0, 0, 50, 400);
+    store.emit();
+    expect(listeners.every((listener) => listener.mock.calls.length === 1), "a tile outside the narrowed view was written").toBe(true);
+    await Promise.resolve();
+    view = new DOMRect(0, 0, 500, 400);
+    store.emit();
+    expect(listeners.every((listener) => listener.mock.calls.length === 2)).toBe(true);
+  });
+
   it("COVERED: under another element's fullscreen it is not told; the moment fullscreen ends it is, with no tick", () => {
     const view = placed();
     const viewer = document.createElement("div");

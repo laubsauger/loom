@@ -599,6 +599,35 @@ export function useNodePreviews(inputs: NodePreviewInputs): void {
       return candidateCache.list;
     };
 
+    /*
+     * T2081b — THE SURFACE'S SIZE, read from layout when it may have changed and not once
+     * per frame. `getBoundingClientRect` in a frame callback makes the browser lay the page
+     * out there and then if anything was written before it: on the live show's profile it
+     * was 24 ms of 12.3 s under this tick, for a size that had not moved. A ResizeObserver
+     * says when it does; so does a render of the pane, and the canvas changing document (a
+     * floated pane). The observer reports after the frame's own callbacks, so a resize is
+     * seen one tick late, which moves only which tiles count as on the surface: a tile is
+     * placed by the viewport, never by this size. Where there is no ResizeObserver the
+     * size is read every tick, as it was.
+     */
+    let sized: { readonly width: number; readonly height: number; readonly inputs: NodePreviewInputs; readonly document: Document } | null = null;
+    let resizes: ResizeObserver | null = null;
+    let observedView: (Window & typeof globalThis) | null = null;
+    const surfaceSize = (current: NodePreviewInputs): { readonly width: number; readonly height: number } => {
+      const view = canvas.ownerDocument.defaultView;
+      if (view !== observedView) {
+        resizes?.disconnect();
+        observedView = view;
+        resizes = typeof view?.ResizeObserver === "function" ? new view.ResizeObserver(() => { sized = null; }) : null;
+        resizes?.observe(canvas);
+        sized = null;
+      }
+      if (resizes !== null && sized !== null && sized.inputs === current && sized.document === canvas.ownerDocument) return sized;
+      const rect = canvas.getBoundingClientRect();
+      sized = { width: rect.width, height: rect.height, inputs: current, document: canvas.ownerDocument };
+      return sized;
+    };
+
     const step = (): void => {
       // §V23 — a device rebuild invalidates cadence state (refresh clocks, tile keys)
       // that the backend cannot know about; the backend's own rebuild is separate and
@@ -615,7 +644,7 @@ export function useNodePreviews(inputs: NodePreviewInputs): void {
       // Keep §V23/document invalidation above this guard; export owns the GPU cadence.
       if (current.isExporting?.()) return;
 
-      const rect = canvas.getBoundingClientRect();
+      const rect = surfaceSize(current);
       const surface = { x: 0, y: 0, width: rect.width, height: rect.height };
       const viewport = current.getViewport();
       const devicePixelRatio = typeof window === "undefined" ? 1 : window.devicePixelRatio || 1;
@@ -1148,6 +1177,7 @@ export function useNodePreviews(inputs: NodePreviewInputs): void {
       stepRef.current = null;
       boundaryRef.current = null;
       frames.cancelAnimationFrame(frameHandle);
+      resizes?.disconnect();
       sinkWriter?.set([], sinkOwner);
       system.reset();
       host.dispose();
