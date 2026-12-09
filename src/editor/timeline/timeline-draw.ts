@@ -4,12 +4,14 @@ import { TICKS_PER_SECOND, ticksToFrames, type FrameRate } from "@domain/time/ti
 import { formatTimecode, ticksToTimecode, supportsDropFrame } from "@domain/time/timecode.ts";
 import type { KeyRef } from "./timeline-edits.ts";
 import type { Rect } from "./timeline-hit.ts";
+import { readToken } from "@ui/token-reads.ts";
 import { displayValue, sampleColumns, tickToX, valueToY, type TimelineView, type ValueMode } from "./timeline-view.ts";
 
 /**
  * VN62 — PAINTING THE TIMELINE, Canvas 2D. Every colour is a token read from the canvas's
  * own computed style (§V17); a lane's colour is a token NAME (`signal`, `axis-z`), drawn as
- * `--<name>`, falling back to `--signal` when the name is not a token.
+ * `--<name>`, falling back to `--signal` when the name is not a token. A paint reads no
+ * style from the DOM: `readToken` asks once per theme change (T2052b).
  *
  * Layout, top to bottom: the two-tier ruler (timecode or frames over min:sec), then the
  * curve area. The curve is one sample per pixel column (`sampleColumns`), solid between
@@ -44,9 +46,8 @@ export interface DrawState {
 
 /** `--<name>` from the element's computed style, falling back to `--signal` for a name that is not a token. */
 export function tokenColour(element: Element, name: string): string {
-  const style = getComputedStyle(element);
-  const value = style.getPropertyValue(`--${name}`).trim();
-  return value === "" ? style.getPropertyValue("--signal").trim() : value;
+  const value = readToken(element, `--${name}`);
+  return value === "" ? readToken(element, "--signal") : value;
 }
 
 /** "1:05", "12:00:05" — the lower ruler tier's wall-clock reading. */
@@ -96,7 +97,7 @@ export function paintTimeline(canvas: HTMLCanvasElement, state: DrawState): void
   // ── Ruler ──
   context.fillStyle = colour("bg-panel");
   context.fillRect(0, 0, width, RULER_HEIGHT);
-  context.font = `10px ${getComputedStyle(canvas).getPropertyValue("--font-mono").trim() || "monospace"}`;
+  context.font = `10px ${readToken(canvas, "--font-mono") || "monospace"}`;
   context.textBaseline = "middle";
   const start = view.startTicks;
   const end = view.startTicks + width * view.ticksPerPixel;

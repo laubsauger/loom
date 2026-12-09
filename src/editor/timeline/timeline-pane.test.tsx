@@ -294,3 +294,110 @@ describe("review — selection belongs to its automation node", () => {
     runtime.dispose();
   });
 });
+
+/**
+ * T2052b — THE TIMELINE ON A LIVE SHOW. The pane repaints every display frame while the
+ * transport plays. Each paint asked the browser for the computed style of the canvas once
+ * per colour, and a colour is used per key: 3 200 `getComputedStyle` calls a frame on the
+ * show document, from a pane whose tab was not even selected, because a dock pane stays
+ * mounted while hidden (§V96). These run the real pane, playing, against a canvas context
+ * that records what was painted, and count the questions asked of the DOM per frame.
+ */
+describe("T2052b — a playing timeline reads no style from the DOM per frame", () => {
+  /** A 2D context that paints nothing and remembers the styles it was given and how often it filled. */
+  function recordingContext() {
+    const state = { fills: 0, strokeStyles: [] as string[] };
+    const context = new Proxy({} as Record<string, unknown>, {
+      get: (target, property) => {
+        if (property === "fillRect") return () => { state.fills += 1; };
+        return property in target ? target[property as string] : () => {};
+      },
+      set: (target, property, value) => {
+        if (property === "strokeStyle") state.strokeStyles.push(String(value));
+        target[property as string] = value;
+        return true;
+      },
+    });
+    return { context, state };
+  }
+
+  const frames = async (count: number): Promise<void> => {
+    await act(async () => {
+      for (let index = 0; index < count; index += 1) await new Promise((resolve) => requestAnimationFrame(resolve));
+    });
+  };
+  const wait = async (ms: number): Promise<void> => {
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); });
+  };
+
+  async function playing() {
+    const { runtime } = await runtimeWith();
+    const { context, state } = recordingContext();
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(() => context as never);
+    const sheet = document.createElement("style");
+    sheet.textContent = "canvas { --signal: teal; --line: gray; }";
+    document.head.append(sheet);
+    let frame = 0;
+    const latestFrame = () => frameAt(frame += 1)();
+    const graph = runtime.bus.store.getGraph() as GraphDocument;
+    const view = await act(async () => render(
+      <TimelinePane graph={graph} bus={runtime.bus} invocation={runtime.invocation} selection={[]} latestFrame={latestFrame}
+        fps={30} range={{ start: 0, end: 299 }} playing />,
+    ));
+    const canvas = view.container.querySelector<HTMLCanvasElement>("[data-timeline-canvas]")!;
+    Object.defineProperty(canvas, "clientWidth", { value: 400 });
+    Object.defineProperty(canvas, "clientHeight", { value: 232 });
+    const pane = view.container.querySelector<HTMLElement>("[data-timeline-pane]")!;
+    const asked = vi.spyOn(window, "getComputedStyle");
+    return {
+      state, sheet, pane, asked,
+      dispose: () => {
+        asked.mockRestore();
+        getContext.mockRestore();
+        sheet.remove();
+        runtime.dispose();
+      },
+    };
+  }
+
+  it("thirty playing frames paint thirty times and ask the DOM for no style after the first", async () => {
+    const t = await playing();
+    await frames(3);
+    const before = t.state.fills;
+    t.asked.mockClear();
+    await frames(30);
+    // It did paint: a pane that stopped drawing would also read nothing.
+    expect(t.state.fills - before).toBeGreaterThanOrEqual(30);
+    expect(t.asked).not.toHaveBeenCalled();
+    t.dispose();
+  });
+
+  it("a theme change reaches the next painted frame", async () => {
+    const t = await playing();
+    await frames(3);
+    // The playhead is the last stroke of a paint, in `--signal`.
+    expect(t.state.strokeStyles.at(-1)).toBe("teal");
+    t.sheet.textContent = "canvas { --signal: orange; --line: gray; }";
+    await frames(2);
+    expect(t.state.strokeStyles.at(-1)).toBe("orange");
+    t.dispose();
+  });
+
+  it("a pane nobody can see paints nothing, and paints again as soon as it is seen", async () => {
+    const t = await playing();
+    await frames(3);
+    // What a tab that is not selected reports for its pane: no box.
+    let seen = false;
+    (t.pane as unknown as { checkVisibility: () => boolean }).checkVisibility = () => seen;
+    // The pane asks at its 10 Hz sample, so the answer is in force one sample later.
+    await wait(150);
+    const hidden = t.state.fills;
+    await frames(20);
+    expect(t.state.fills).toBe(hidden);
+    seen = true;
+    await wait(150);
+    await frames(5);
+    expect(t.state.fills - hidden).toBeGreaterThanOrEqual(5);
+    t.dispose();
+  });
+});
