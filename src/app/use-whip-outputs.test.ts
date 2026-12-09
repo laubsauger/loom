@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { RuntimeDiagnostic } from "@domain/types/diagnostics.ts";
 import type { WhipSectionView } from "@editor/inspector/whip-section.tsx";
-import { createWhipProblems } from "./use-whip-outputs.ts";
+import { whipProblemList } from "./use-whip-outputs.ts";
 import { createWhipPublisher, WHIP_RETRY_MS } from "./whip-publisher.ts";
 import type { WhipPublisher, WhipPublisherDeps } from "./whip-publisher.ts";
 
@@ -68,7 +68,7 @@ const viewOf = (publisher: WhipPublisher): WhipSectionView => {
 /** One WHIP Out, its session, and every list the pump would have handed React. */
 function session(reachable: () => boolean) {
   const { deps, stream, settle, retry, peers } = world(reachable);
-  const problemsOf = createWhipProblems();
+  const problemsOf = whipProblemList();
   const lists: Array<readonly RuntimeDiagnostic[]> = [];
   const states: string[] = [];
   let publisher: WhipPublisher | null = null;
@@ -127,7 +127,7 @@ describe("a WHIP Out's warning while its server is down (T2080b)", () => {
   });
 
   it("is replaced when the reason changes, and is not carried over to another session of the node", () => {
-    const problemsOf = createWhipProblems();
+    const problemsOf = whipProblemList();
     const rest = { measured: null, hasToken: false, tokenInClear: false };
     const one = {};
     const refused = problemsOf([{ id: "whip1", session: one, view: { state: "retrying", message: "The server answered 401.", ...rest } }]);
@@ -139,7 +139,7 @@ describe("a WHIP Out's warning while its server is down (T2080b)", () => {
   });
 
   it("still raises what it raised for a refusal, a take and a hidden tab", () => {
-    const problemsOf = createWhipProblems();
+    const problemsOf = whipProblemList();
     const rest = { measured: null, hasToken: false, tokenInClear: false };
     for (const state of ["refused", "paused", "frozen"] as const) {
       expect(problemsOf([{ id: "whip1", session: null, view: { state, message: `why ${state}`, ...rest } }])).toEqual([

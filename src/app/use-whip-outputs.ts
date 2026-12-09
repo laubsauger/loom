@@ -92,7 +92,7 @@ export interface WhipOutputs {
  *
  * Call it with every node's view, and the session behind it (any identity; null for none).
  */
-export function createWhipProblems(): (rows: ReadonlyArray<{ readonly id: string; readonly view: WhipSectionView; readonly session: unknown }>) => readonly RuntimeDiagnostic[] {
+export function whipProblemList(): (rows: ReadonlyArray<{ readonly id: string; readonly view: WhipSectionView; readonly session: unknown }>) => readonly RuntimeDiagnostic[] {
   const failing = new Map<string, { readonly session: unknown; readonly message: string }>();
   let held: readonly RuntimeDiagnostic[] = [];
   return (rows) => {
@@ -177,7 +177,7 @@ export function useWhipOutputs({ runtime, backend, graph, compiled, sinks, publi
     let frame = 0;
     let sinkKey = "";
     let shown = "";
-    const problemsOf = createWhipProblems();
+    const problemsOf = whipProblemList();
     const frames = backend.frames ?? window;
     /** The nodes that should be publishing as of the last tick, and their Publish read. */
     let wanted = new Set<string>();
