@@ -403,6 +403,17 @@ costs no rebuild.
   byte-identical on all 135 frames; the return was looked at.
 - Not checked: the live stream in the studio, frame times on the studio box.
 
+### How long a lost body stays is a Panel choice (2026-12-09)
+
+The owner found 0.75 s possibly too quick and asked for an easy way to change it. Bank
+`presets_gone_after` (Panel, Body group) writes Absent After on all four bodies: Fast 0.4 s,
+Normal 0.75 s (unchanged default), Slow 1.5 s, Patient 3 s. Checked on the two-person take:
+with Patient, performer 2's 1.9 s and 0.4 s tracking gaps no longer hide the body. A start
+file can pick one (`presets_gone_after=Slow`).
+
+It is a bank and not a slider because Body Mesh In reads this setting from its stored value:
+an expression on it would be ignored without a diagnostic (engine row T2073b).
+
 ## Open
 
 - The list of fields HMR Studio does not yet provide has not been sent to that agent.
