@@ -185,6 +185,15 @@ export interface BackendStatus {
   readonly framesSkipped?: number;
   /** Readbacks performed. Playback must leave this at zero (§V7, §V48). */
   readonly readbacks: number;
+  /** T2035b: compute passes encoded since the backend was made. Optional: older fakes omit it. */
+  readonly dispatchesEncoded?: number;
+  /**
+   * T2035b: dispatches and swaps HELD as of the last render, because nothing read what they
+   * write that frame (every draw they feed was skipped). Zero for a plan with no skipped draw.
+   */
+  readonly heldPasses?: number;
+  /** T2035b: liveness sweeps the installed program has run. A steady frame adds none (§V1047). */
+  readonly livenessSweeps?: number;
   /**
    * §V9: true when the latest compile attempt failed and the retained program from an
    * earlier compile is what is still rendering. The UI flags the output as stale.

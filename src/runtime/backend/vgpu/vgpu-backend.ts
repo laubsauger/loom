@@ -46,6 +46,7 @@ import {
 import { bufferRegionProblem, encodeBufferRows } from "../buffer-write.ts";
 import type { BufferRegionValues, BufferWritePassDescriptor } from "../plan.ts";
 import { createFrameGuard } from "../frame-guard.ts";
+import { buildPassLiveness, type PassLiveness } from "../pass-liveness.ts";
 import { createPacedGate } from "../frame-pacing.ts";
 import {
   BUILD_KEY_UNIFORM,
@@ -255,6 +256,20 @@ interface Program {
   readonly builtKeys: Map<string, UniformValues[string] | undefined>;
   /** T1966b: the build passes this render encodes, decided once per render (`decideBuilds`). */
   readonly buildsDue: Set<string>;
+  /**
+   * T2035b: which dispatches and swaps are HELD this frame because nothing reads what they
+   * write (`pass-liveness.ts`). Tables per program; swept when an input moved, never per frame.
+   */
+  readonly liveness: PassLiveness;
+  /** T2035b: the `livenessEpoch` the last sweep saw; another value means an input moved. */
+  livenessSeen: number;
+  /** T2035b: buffers read from outside the plan (`readBuffer`), whose writers therefore run. */
+  readonly observed: Set<string>;
+  /**
+   * T2035b: held dispatches whose storage was created or cleared while they were held. Their
+   * `firstRun` (T510) is owed: they read 1u on the first frame they run, however much later.
+   */
+  readonly firstRunOwed: Set<string>;
   /** Something changed since the last encoded frame: uniforms, a compile, a reset. */
   dirty: boolean;
 }
@@ -428,6 +443,14 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
   /** Frames the T254 idle gate skipped outright under cookPolicy "auto". */
   let framesSkipped = 0;
   let readbacks = 0;
+  /** T2035b: compute passes encoded since the backend was made (`BackendStatus.dispatchesEncoded`). */
+  let dispatchesEncoded = 0;
+  /**
+   * T2035b: moves whenever something a liveness sweep reads moves: a draw's skip, a gate, a
+   * buffer observed from outside, a preview host's set. A program sweeps when it has not
+   * seen the current value (`decideLiveness`), so a steady frame sweeps nothing (§V1047).
+   */
+  let livenessEpoch = 0;
   let planCounter = 0;
   /** §V9: latest compile attempt failed; the retained program is what still renders. */
   let stale = false;
@@ -733,6 +756,15 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
     },
     get readbacks() {
       return readbacks;
+    },
+    get dispatchesEncoded() {
+      return dispatchesEncoded;
+    },
+    get heldPasses() {
+      return program?.liveness.held.size ?? 0;
+    },
+    get livenessSweeps() {
+      return program?.liveness.sweeps ?? 0;
     },
     get stale() {
       return stale;
@@ -1728,6 +1760,7 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
         const name = headName ?? cpuSpanName(head.id);
         cpuSpans[name] = (cpuSpans[name] ?? 0) + (performance.now() - started - inDraws);
       };
+      const held = active.liveness.held;
       /** T1831b: passes a gate closed this encode — they rendered nothing, so they stamp nothing. */
       const gatedOff = new Set<string>();
       gatedOffLastEncode = gatedOff;
@@ -1760,6 +1793,8 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
         if (pass.kind === "draw" && preparation?.take(pass)) { preparation.completed(pass); continue; }
         if (pass.kind === "loop") continue; // expanded away before we get here
         if (pass.kind === "swap") {
+          // T2035b: a pair none of whose writers ran keeps its halves' roles.
+          if (held.has(pass.id)) continue;
           active.resources.pingPongs.get(pass.resourceId)?.swap();
           active.resources.bufferPairs.get(pass.resourceId)?.swap();
           // T237/§V226: a ring rotates on the same pass kind, because a swap IS a
@@ -1778,6 +1813,8 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
         if (pass.kind === "dispatch") {
           // T1966b: a build that stands is not encoded again until something asks for it.
           if (pass.build === true && !active.buildsDue.has(pass.id)) continue;
+          // T2035b: nothing reads what this pass writes this frame, so it is not encoded.
+          if (held.has(pass.id)) continue;
           // Reserve only an input its CPU consumer can use. The decision is made while
           // encoding, rather than again after a model may have finished asynchronously.
           const demand = passGates.get(pass.id);
@@ -1801,6 +1838,7 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
           // T1247: the GPU span is keyed exactly like a render pass's (same `spanFor`, same
           // substep numbering), so the compute lands in the per-pass column and the extent.
           const dispatchSpan = spanFor(pass.id);
+          dispatchesEncoded += 1;
           timed(pass.id, () => encodeDispatch(f, active, pass, dispatchSpan));
           continue;
         }
@@ -2274,11 +2312,35 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
         );
       });
       if (!due) continue;
+      // T2035b: a build nothing reads this frame is not run, and stays owed: forgetting
+      // that it ever ran makes it due on the frame something reads it again.
+      if (active.liveness.held.has((group[0] as DispatchPassDescriptor).id)) {
+        for (const pass of group) active.builtKeys.delete(pass.id);
+        continue;
+      }
       for (const pass of group) {
         active.buildsDue.add(pass.id);
         active.builtKeys.set(pass.id, active.liveUniforms.get(pass.id)?.[BUILD_KEY_UNIFORM]);
       }
     }
+  }
+
+  /**
+   * T2035b — WHICH PASSES ARE HELD THIS RENDER. Swept only when an input moved since the
+   * last sweep (`livenessEpoch`); a plan in which nothing feeds a draw is never swept.
+   * A preview host's draws bind the main program's point storage (T563), so what they bind
+   * is read from outside the plan.
+   */
+  function decideLiveness(active: Program): void {
+    if (!active.liveness.prunable || active.livenessSeen === livenessEpoch) return;
+    active.livenessSeen = livenessEpoch;
+    const observed = new Set(active.observed);
+    for (const host of previewHosts) {
+      for (const bindings of host.set?.dynamicBuffers.values() ?? []) {
+        for (const binding of bindings) observed.add(binding.resourceId);
+      }
+    }
+    active.liveness.sweep(active.skipped, (passId) => passGates.has(passId), observed);
   }
 
   function lookupTargets(outputId: string): ReadonlyArray<Target> {
@@ -2515,6 +2577,7 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
   function buildPreviewHost(h: PreviewHostState): void {
     const active = session;
     if (!active || h.disposed) return;
+    livenessEpoch += 1; // T2035b: what a preview's draws bind is read from outside the plan.
     try {
       if (!h.surface) {
         // V106: the preview canvas composites OVER the graph DOM — it must be
@@ -2866,8 +2929,20 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
         }
         program.stepped = steppedDispatches(read.passes);
         // T1598b: which draws are skipped is a value too, and moves with the rest.
-        program.skipped.clear();
-        for (const passId of planSkippedDraws(read.passes)) program.skipped.add(passId);
+        const skippedNow = planSkippedDraws(read.passes);
+        let skipMoved = skippedNow.size !== program.skipped.size;
+        if (!skipMoved) {
+          for (const passId of skippedNow) {
+            if (program.skipped.has(passId)) continue;
+            skipMoved = true;
+            break;
+          }
+        }
+        if (skipMoved) {
+          program.skipped.clear();
+          for (const passId of skippedNow) program.skipped.add(passId);
+          livenessEpoch += 1; // T2035b: what is skipped decides what is held.
+        }
         program.dirty = true; // values moved; the next frame must draw them (§V159)
         stale = false;
         return program.compiled;
@@ -3054,6 +3129,12 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
         pendingBufferClear: false,
         builtKeys: new Map(),
         buildsDue: new Set(),
+        liveness: buildPassLiveness(read.passes, read.resources),
+        livenessSeen: -1,
+        observed: new Set(),
+        // T2035b: a carried buffer keeps its contents, so a held kernel that has not run
+        // on them yet still owes its first run under the new program.
+        firstRunOwed: new Set(program?.firstRunOwed),
       };
       // Reused uniform blocks still hold pre-recompile values; the plan's values are
       // authoritative (they come from the domain graph), so sync every block.
@@ -3153,17 +3234,26 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
         active.stepRuns.set(passId, { total, done: 0 });
         stepsOf.set(passId, { run: 0, substeps, iterations });
       }
+      decideLiveness(active);
+      const held = active.liveness.held;
       for (const pass of active.passes) {
         if (pass.kind === "dispatch" && pass.uniformBinding !== undefined) {
           // T510: firstRun = 1u exactly when this pass's storage was created or cleared
           // since the last submitted frame — never at a plain frameIndex wrap (a LAP
           // keeps its buffers, so a sim must survive it; §T510).
-          const firstRun =
+          const fresh =
             active.pendingBufferClear ||
             (pass.buffers ?? []).some((binding) =>
               active.resources.freshStorage.has(binding.resourceId),
             );
           const declared = pass.uniforms ?? {};
+          // T2035b: a held pass is not encoded, so nothing is written for it. The seeding
+          // frame it misses is owed to it: it reads firstRun = 1u when it next runs.
+          if (held.has(pass.id)) {
+            if (fresh && Object.hasOwn(declared, "firstRun")) active.firstRunOwed.add(pass.id);
+            continue;
+          }
+          const firstRun = fresh || active.firstRunOwed.has(pass.id);
           const values: Record<string, UniformValues[string]> = {};
           dispatchValues ??= Object.entries(dispatchFrameUniforms(frameInputs.frame, shared));
           for (const [name, value] of dispatchValues) {
@@ -3269,6 +3359,10 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
       // until storage is created or cleared again.
       active.pendingBufferClear = false;
       active.resources.freshStorage.clear();
+      // T2035b: and so is the first run a pass was owed, if it ran in this frame.
+      if (active.firstRunOwed.size > 0) {
+        for (const passId of active.firstRunOwed) if (!held.has(passId)) active.firstRunOwed.delete(passId);
+      }
     },
 
     resize(outputId, size) {
@@ -3517,6 +3611,7 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
           );
           return;
         }
+        if (update.skip !== program.skipped.has(update.passId)) livenessEpoch += 1; // T2035b
         if (update.skip) program.skipped.add(update.passId);
         else program.skipped.delete(update.passId);
         // A draw with no uniform block, or an update that moves nothing else, ends here.
@@ -3870,6 +3965,7 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
             // A lost device already tore it down.
           }
           previewHosts.delete(h);
+          livenessEpoch += 1; // T2035b
         },
       };
     },
@@ -3885,6 +3981,13 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
         const message = `readBuffer() referenced unknown buffer "${resourceId}".`;
         hub.report(backendDiagnostic("error", BackendDiagnosticCode.unknownResource, message));
         throw new Error(message);
+      }
+      // T2035b: a buffer read from here has a reader the plan cannot see. Its writers run
+      // from the next frame on, for as long as this program is installed; this read returns
+      // what they last wrote.
+      if (program !== undefined && !program.observed.has(resourceId) && program.liveness.holdable(resourceId)) {
+        program.observed.add(resourceId);
+        livenessEpoch += 1;
       }
       readbacks += 1;
       return buffer.read();
@@ -4100,8 +4203,11 @@ export function createVgpuBackend(options: VgpuBackendOptions = {}): VgpuBackend
     registerPassGate(passId, gate) {
       const registration = { gate };
       passGates.set(passId, registration);
+      livenessEpoch += 1; // T2035b: a gated pass is decided by its gate, never held.
       return () => {
-        if (passGates.get(passId) === registration) passGates.delete(passId);
+        if (passGates.get(passId) !== registration) return;
+        passGates.delete(passId);
+        livenessEpoch += 1;
       };
     },
 

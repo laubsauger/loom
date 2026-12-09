@@ -25,7 +25,7 @@ import { createUniformAnimator } from "../../app/animate-parameters.ts";
 import type { AudioFeatures } from "../../domain/types/frame.ts";
 import type { FeatureTrackRecorder } from "../../domain/audio/feature-track.ts";
 import type { GpuHost } from "../../runtime/backend/vgpu/gpu-host.ts";
-import type { AccumulatedSum, LinearDecode, OutputAccumulator } from "../../runtime/backend/backend-types.ts";
+import type { AccumulatedSum, BackendStatus, LinearDecode, OutputAccumulator } from "../../runtime/backend/backend-types.ts";
 import type { ColorSpace } from "../../domain/types/ports.ts";
 import { analyzeChannelEntries, analyzeOperationOf, createAnalyzeChannels } from "../../runtime/execution/analyze-channels.ts";
 import { NO_INSTANCES, NO_PAGES, parameterReadOptions } from "../../domain/parameters/node-references.ts";
@@ -367,6 +367,11 @@ export interface HarnessControl {
    * absolute clock keeps counting. What lets a gate render "frame 45 on the second lap".
    */
   wrapTo(frameIndex: number): void;
+  /**
+   * T2035b: what the backend has done so far, read between frames: `dispatchesEncoded` and
+   * `heldPasses` are the cost no picture shows (a kernel that ran for a draw that drew nothing).
+   */
+  readonly status: BackendStatus;
   readonly outputResourceId: string;
   readonly plan: CompiledGraph;
 }
@@ -1379,6 +1384,7 @@ export async function renderHeadless(unmeasured: HeadlessRenderRequest): Promise
       },
     };
     const control: HarnessControl = {
+      status: backend.status,
       resize: (outputId, size) => {
         backend.resize(outputId, size);
       },
