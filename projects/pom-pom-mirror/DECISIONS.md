@@ -331,8 +331,7 @@ to prep for the 4 person max." This replaces the hand copies of the two sections
 - What the body shed and left in the room goes with it too (`geometry_dust`, `geometry_grains`,
   `geometry_leaves_fallen`, `geometry_fog`): they are wired to the body like the rest. Take their
   Visible back to on if a floor of leaves should outlast the performer.
-- A hidden look's kernels still run (T2035b); its draws are not made. Nobody stays the cheaper
-  state for a performer who is not coming.
+- A hidden look's kernels still ran when this was written; since T2035b (below) they are held.
 - Checked by render (Take, 12 s, two people so Slot 2 is empty; Long_PomPom, Marshmallow and
   Balloons on performers 1, 2 and 3; pictures looked at): the clump of balloons on the floor is
   gone in Room and in Black Light, and each frame is byte-identical (`cmp`) to the frame with
@@ -355,7 +354,7 @@ The section above describes the file with three copies. The same rule is now in 
   process with no bridge) the looks draw, as the stored value `true` did in main's version.
 - It combines with the look switches as it should: a look that is off has no passes (all four on
   Nobody is still 75); a look that is on over an empty slot keeps its passes and makes no draws
-  (T2035b is what would take the passes away).
+  (and since T2035b, below, runs none of them).
 - Checked by render (Take, 12 s and 40 s, two people, so Slots 2 and 3 are empty; pictures
   looked at):
   - Long_PomPom, Marshmallow and Balloons on performers 1 to 3 is byte-identical to the same
@@ -379,6 +378,30 @@ The section above describes the file with three copies. The same rule is now in 
 - Not checked: the live stream (someone walking out and back), a third or fourth real person,
   Fixture with a live bridge connected (performer 1 reads `body_live`'s `present` in every
   Source, as in main's version, so a Fixture figure would hide while nobody stands in Slot 0).
+
+### What feeds an absent performer is not run (2026-12-09, engine T2035b)
+
+No change to the show file. The engine now holds every compute pass whose results reach nothing
+but draws that are skipped this frame: an absent performer's body pose, its distance field, its
+coats and their simulations. The plan and every pipeline stay as they are, so a person walking in
+costs no rebuild.
+
+- A held simulation keeps its state and goes on from it. A return after Absent After is always
+  a new `generation` from Body Mesh In, and the looks start cold on that, as they did before.
+- Measured headless at 1920x1080 on the two-person take at 12 s (medians of 120 frames, before
+  and after): performers 3 and 4 in Balloons and Marshmallow on empty slots, 144 to 68 compute
+  passes a frame, GPU 28.4 to 21.0 ms, CPU 10.6 to 6.3 ms, which is what the same two cost on
+  Nobody (68 passes, about 22 ms, 6.5 ms). An empty room with looks on all four: 144 to 11
+  passes, GPU 24.4 to 5.4 ms, CPU 9.0 to 2.6 ms; all four on Nobody is 11 passes and 3 to 5 ms.
+- So a look left on an empty slot now costs what Nobody costs on the GPU. What it still costs is
+  about 1 ms of CPU in an empty room (the frame compile reads its parameters, T2071b), and the
+  memory of its buffers.
+- Checked by render: 12 s and 40 s, Room and Black Light, performers 1 and 2 in Long_PomPom and
+  Marshmallow with 3 and 4 on Nobody and with 3 and 4 in Balloons and Marshmallow, are
+  byte-identical to the frames of the engine before the change and to each other. A clip from
+  3.0 to 7.5 s, in which performer 2 walks in, is lost at 4.1 s and returns at 6.0 s, is
+  byte-identical on all 135 frames; the return was looked at.
+- Not checked: the live stream in the studio, frame times on the studio box.
 
 ## Open
 

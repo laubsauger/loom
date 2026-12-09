@@ -319,6 +319,11 @@ interface Rig {
   setGeneration(value: number): void;
   /** T1966b: a seek's boundary: every buffer cleared. */
   clearBuffers(): void;
+  /**
+   * T2035b: skips or draws the one draw that reads the last reader, the way a Geometry's
+   * Visible does (the per-frame `skip` value). Skipped, nothing reads the reader or the field.
+   */
+  drawSeen(visible: boolean): void;
 }
 
 async function withScene<T>(scene: Scene, body: (rig: Rig) => Promise<T>): Promise<T> {
@@ -420,6 +425,11 @@ async function withScene<T>(scene: Scene, body: (rig: Rig) => Promise<T>): Promi
         for (const pass of plan.passes) if (pass.id.startsWith(field)) backend.updateUniforms({ passId: pass.id, values: { buildKey: value } });
       },
       clearBuffers: () => backend.resetTemporalHistory(undefined, { buffers: true, silent: true }),
+      drawSeen: (visible) => {
+        const draws = plan.passes.filter((pass) => pass.kind === "draw" && (pass as { nodeId?: string }).nodeId === "draw");
+        if (draws.length === 0) throw new Error("the scene's Render Points emitted no draw");
+        for (const pass of draws) backend.updateUniforms({ passId: pass.id, values: {}, skip: !visible });
+      },
       render: (frameIndex) =>
         backend.render(compiled, {
           frame: { timeSeconds: frameIndex * FRAME_DELTA, deltaSeconds: FRAME_DELTA, frameIndex, mode: "offline", randomSeed: 7 },
@@ -1057,6 +1067,47 @@ fn process(p: Point, ctx: PointCtx) -> Point {
         expect((await rig.lattice()).built).toBe(1);
       },
     );
+  });
+
+  /*
+   * T2035b: a build nothing reads is not run, and what it missed is OWED. The reads come last
+   * in each case on purpose: a readback is itself a reader, and would keep the field live.
+   */
+  it("a field nothing reads this frame is not built (its reader's only draw is skipped); it builds on the frame it is first read, from the mesh as it is then", async () => {
+    await withScene({ ...BOX_SCENE, build: "once", mover, readers: [readerKernel([probe])] }, async (rig) => {
+      rig.drawSeen(false);
+      for (const frame of [0, 1]) {
+        rig.render(frame);
+        expect(rig.encodedField()).toEqual([]);
+      }
+      rig.drawSeen(true);
+      rig.render(2);
+      expect(rig.encodedField()).toEqual(rig.fieldPasses);
+      rig.render(3);
+      // Built once, on frame 2, and standing: not zeros (never built), not frame 0's pose.
+      expect(rig.encodedField()).toEqual([]);
+      expect(Math.abs(((await rig.read("reader", "d"))[0] as number) - near(2 / 32))).toBeLessThanOrEqual(F32_SLACK);
+      expect(Math.abs(near(2 / 32) - near(0))).toBeGreaterThan(BOX_CELL / 2);
+    });
+  });
+
+  it("a Generation that changes while the field is held rebuilds it on the frame it is read again, not before and not never", async () => {
+    await withScene({ ...BOX_SCENE, build: "once", mover, readers: [readerKernel([probe])] }, async (rig) => {
+      rig.render(0);
+      expect(rig.encodedField()).toEqual(rig.fieldPasses);
+      rig.drawSeen(false);
+      rig.setGeneration(1);
+      for (const frame of [1, 2]) {
+        rig.render(frame);
+        expect(rig.encodedField()).toEqual([]);
+      }
+      rig.drawSeen(true);
+      rig.render(3);
+      expect(rig.encodedField()).toEqual(rig.fieldPasses);
+      rig.render(4);
+      expect(rig.encodedField()).toEqual([]);
+      expect(Math.abs(((await rig.read("reader", "d"))[0] as number) - near(3 / 32))).toBeLessThanOrEqual(F32_SLACK);
+    });
   });
 
   it("Every Frame, the default, still encodes the whole build every frame", async () => {

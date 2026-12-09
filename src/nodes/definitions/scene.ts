@@ -882,7 +882,7 @@ const GEOMETRY_PARAMETERS: ParameterSchema = {
     label: "Visible",
     default: true,
     description:
-      "T2034b: whether a Render draws this object this frame, and A VALUE: an expression, a cue or a preset turns it, and nothing is rebuilt. Off, it is in no picture: not the camera's, the mirror's, a Normal, Albedo, Depth or shadow matte output, and it casts no shadow, blocks no projector and encloses no ambient occlusion, whatever it draws (a Surface, Lines, instances, points, a beam). Nothing is moved or faded: its draws are not made, and the frame it is visible again it is drawn where its points are. What feeds it still runs (its kernels and simulations keep their state); to stop those too, bypass the Geometry, which rebuilds. Driven by an expression, any value but 0 is on: op('body1').chan.present draws a look only while a person is in that body's slot.",
+      "T2034b: whether a Render draws this object this frame, and A VALUE: an expression, a cue or a preset turns it, and nothing is rebuilt. Off, it is in no picture: not the camera's, the mirror's, a Normal, Albedo, Depth or shadow matte output, and it casts no shadow, blocks no projector and encloses no ambient occlusion, whatever it draws (a Surface, Lines, instances, points, a beam). Nothing is moved or faded: its draws are not made, and the frame it is visible again it is drawn where its points are. What feeds ONLY objects that are off is not run either (T2035b): its kernels, simulations and fields are held, keep their state and go on from it the frame it is visible again (one that should start over does so by its own rule, such as a body's generation); whatever something still reads (another visible object, an Analyze, a points readback) keeps running. Driven by an expression, any value but 0 is on: op('body1').chan.present draws a look only while a person is in that body's slot.",
   },
   shadowOnly: {
     type: "boolean",
@@ -4809,7 +4809,8 @@ export const renderNode: NodeDefinition = {
      * of it is said as ever (the same passes, texts, bindings and diagnostics, so the plan is
      * the one it has when visible), and every DRAW among them carries `skip`: the view's own
      * and the layers'. A dispatch it brings (a counted draw's arguments, a Scatter's light
-     * pass) is not a draw and still runs (§T2035b).
+     * pass) is not a draw and carries nothing: the backend holds it, and everything else that
+     * feeds only skipped draws, from the plan's own bindings (§T2035b, `pass-liveness.ts`).
      */
     const emitGeometry = (entry: { payload: GeometryPayload; source: string }, index: number, view: DrawView = mainView): void => {
       if (entry.payload.visible !== false) {

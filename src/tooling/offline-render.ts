@@ -24,7 +24,7 @@ import type { ParameterValue } from "../domain/types/parameters.ts";
 import type { ColorSpace } from "../domain/types/ports.ts";
 import { allNodeDefinitions } from "../nodes/definitions/index.ts";
 import { createNodeRegistry, type NodeRegistryView } from "../nodes/registry/registry.ts";
-import type { LinearDecode } from "../runtime/backend/backend-types.ts";
+import type { BackendStatus, LinearDecode } from "../runtime/backend/backend-types.ts";
 import { nodeGpuHost, probeDawn } from "../runtime/backend/vgpu/node-gpu-host.ts";
 import { defaultWarmupFrames, temporalStateOf } from "../runtime/execution/temporal-state.ts";
 import { bytesAreEncoded, decodeToLinear, transferForSpace } from "../runtime/export/image.ts";
@@ -888,6 +888,12 @@ export interface RenderRun {
   readonly onFrame: (frame: OutputFrame) => void | Promise<void>;
   /** A sentence about the media this render feeds, or its warm-up, before the first frame. */
   readonly onNote?: (note: string) => void;
+  /**
+   * T2035b: after each sub-frame is stepped (the warm-up's included), with its index on the
+   * timeline and the backend's counters: how many compute passes it has encoded, how many
+   * passes the last frame held.
+   */
+  readonly onStepped?: (subFrame: number, status: BackendStatus) => void;
 }
 
 export interface RenderOutcome {
@@ -1046,7 +1052,10 @@ export async function renderFrames(run: RenderRun): Promise<RenderOutcome> {
         if (averager.count === run.spp) await emit(frame.width, frame.height, averager.resolve(resolveOptions));
       },
       // Between frames, the warm-up's included: the next frame's movie bytes off the decoder.
-      betweenFrames: (_control, index) => feeds.prefetch(index + 1),
+      betweenFrames: (control, index) => {
+        run.onStepped?.(index, control.status);
+        return feeds.prefetch(index + 1);
+      },
     });
     if (made !== run.count) throw new Error(`The render made ${made} of ${run.count} frames.`);
     return { findings: result.findings, firstSubFrame, subFps, warmupFrames, state, averaged, readbacks: result.readbacks };
