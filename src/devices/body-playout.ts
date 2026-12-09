@@ -1,4 +1,4 @@
-import { resolveParameters, type ParameterRead } from "../domain/parameters/resolve.ts";
+import { resolveParameters, type ChannelResolver, type ParameterDriverContext, type ParameterRead } from "../domain/parameters/resolve.ts";
 import { isParameterSlot } from "../domain/parameters/slots.ts";
 import type { GraphNode } from "../domain/types/graph.ts";
 import type { NodeDefinition } from "../domain/types/node-definition.ts";
@@ -130,6 +130,80 @@ export function playoutIsDriven(parameters: Readonly<Record<string, unknown>>): 
     const stored = parameters[key];
     return isParameterSlot(stored) && stored.mode !== "static";
   });
+}
+
+/** What a host asks {@link DrivenPlayouts} with: the node as the frame's graph holds it, and the frame's read. */
+export interface DrivenPlayoutAsk {
+  readonly node: GraphNode;
+  /** The graph the node was read from (the flattening, the document): another one is another answer. */
+  readonly graph: object;
+  readonly frame: object;
+  /** The channels the frame's read resolves with, as they stand now. */
+  readonly channels: ChannelResolver | undefined;
+  readonly definition: () => NodeDefinition | undefined;
+  /** The frame's read (`parameterReadOptions`) over `channels`, which is the host's with its reads noted. Built only when the playout is resolved. */
+  readonly read: (channels: ChannelResolver | undefined) => ParameterRead;
+}
+
+/**
+ * T2073b — {@link drivenPlayout}, RESOLVED ONCE. A frame asks for a body many times: six fed
+ * buffers, and every parameter that reads one of its channels (a show's fifty Geometries on
+ * `present`). The playout is resolved the first time a frame asks, and again in that frame only
+ * when a channel the resolve read answers differently: the value graph asks first, with the
+ * channels of the frame before, and the frame's own channels exist after it. So at most twice
+ * a frame for a node, whoever asks and however often; every other ask costs the channels the
+ * resolve read (one, for a slider) and nothing is built. A node whose playout is plain values
+ * costs a lookup. Undefined for one, and for a node asked while it is being resolved (its
+ * expression reads its own channels: they answer as they stand).
+ */
+export interface DrivenPlayouts {
+  at(ask: DrivenPlayoutAsk): PlayoutSettings | undefined;
+}
+
+export function createDrivenPlayouts(): DrivenPlayouts {
+  interface Entry {
+    readonly parameters: object;
+    readonly driven: boolean;
+    graph: object | undefined;
+    frame: object | undefined;
+    playout: PlayoutSettings | undefined;
+    reads: ReadonlyArray<{ readonly channel: string; readonly context: ParameterDriverContext; readonly value: unknown }>;
+    busy: boolean;
+  }
+  const entries = new Map<string, Entry>();
+  return {
+    at(ask) {
+      let entry = entries.get(ask.node.id);
+      if (entry === undefined || entry.parameters !== ask.node.parameters) {
+        entry = { parameters: ask.node.parameters, driven: playoutIsDriven(ask.node.parameters), graph: undefined, frame: undefined, playout: undefined, reads: [], busy: false };
+        entries.set(ask.node.id, entry);
+      }
+      if (!entry.driven || entry.busy) return undefined;
+      entry.busy = true;
+      try {
+        const channels = ask.channels;
+        if (entry.playout !== undefined && entry.frame === ask.frame && entry.graph === ask.graph && entry.reads.every((read) => Object.is(channels?.(read.channel, read.context), read.value))) {
+          return entry.playout;
+        }
+        const reads: Array<{ channel: string; context: ParameterDriverContext; value: unknown }> = [];
+        const noted: ChannelResolver | undefined =
+          channels === undefined
+            ? undefined
+            : (channel, context) => {
+                const value = channels(channel, context);
+                reads.push({ channel, context, value });
+                return value;
+              };
+        entry.playout = playoutFromParameters(resolveParameters(ask.node, ask.definition(), ask.read(noted)).values);
+        entry.frame = ask.frame;
+        entry.graph = ask.graph;
+        entry.reads = reads;
+        return entry.playout;
+      } finally {
+        entry.busy = false;
+      }
+    },
+  };
 }
 
 /** 0 nothing yet; 1 between two samples; 2 extrapolating past the newest; 3 holding one sample. */
