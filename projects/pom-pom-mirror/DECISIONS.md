@@ -417,3 +417,11 @@ and ignored an expression. Engine row T2073b fixed that the same day, and the ba
 ## Open
 
 - The list of fields HMR Studio does not yet provide has not been sent to that agent.
+
+## The Room camera's angle is a Panel slider (2026-12-10)
+
+The mirror stream is 960 x 936, a centre crop of the 16:9 render, so at the Room camera's composed
+angle (34 degrees) the mirror shows only the middle 58 % of the picture's width and a performer near
+the side is cut. `slider_view` ("View width", Panel group Body) drives `camera_stage`'s angle from
+34 to 56 degrees; at 56 the mirror shows the full width the 16:9 picture had. Default 46. The render
+stays 16:9: changing the project's output shape on a show day would touch every look.
